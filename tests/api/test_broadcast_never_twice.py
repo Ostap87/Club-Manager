@@ -395,3 +395,38 @@ def test_an_address_the_mail_server_does_not_take_is_a_definite_refusal(
     b = send(admin_client, [a])
     Post(db, mail_error=smtplib.SMTPNotSupportedError("no SMTPUTF8")).run()
     assert [r.status for r in recipients(db, b)] == ["failed"]
+
+
+def test_a_fallback_does_not_repeat_a_letter_to_the_same_address(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The teenager's account has the family's e-mail, which is only on the card of the
+    younger one; Telegram refuses the teenager."""
+    address = "family@example.com"
+    kid = person(db, seed, "Менша", years=9, parents=(("Мама", address),))
+    teen = person(db, seed, "Старший", years=16)
+    account(db, seed, "teen", teen, email=address, chat="940", letters=True)
+    b = send(admin_client, [kid, teen], audience="athletes")
+    post = Post(db)
+    post.bot.replies = [REFUSED]
+    for _ in range(3):
+        post.run()
+    assert post.chats() == ["940"] and post.letters() == [address]
+    assert sorted((r.relation, r.channel, r.status) for r in recipients(db, b)) == [
+        ("parent", "email", "sent"),
+        ("self", "in_app", "sent"),
+    ]
+
+
+def test_a_parent_who_opened_a_cabinet_before_the_fallback_is_told_there(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    kid = person(db, seed, "Дитина", years=9, parents=(("Мама", "new@example.com"),))
+    b = send(admin_client, [kid])
+    db.execute(update(Delivery).values(status="failed", attempts=5, last_error="refused"))
+    db.commit()
+    account(db, seed, "mother", kid, relation="parent", email="new@example.com")
+    post = Post(db)
+    for _ in range(3):
+        post.run()
+    assert [(r.channel, r.status) for r in recipients(db, b)] == [("in_app", "sent")]

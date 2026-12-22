@@ -421,6 +421,13 @@ class _Reached:
         """The person is one of the others who were reached."""
         return any(found & person.marks for i, found in self.marks.items() if i != r.id)
 
+    def at(self, r: BroadcastRecipient, person: Person, channel: str) -> bool:
+        """Another recipient has the message at the address ``person`` has on ``channel``."""
+        if channel == Channel.IN_APP.value or channel not in person.addresses:
+            return False
+        address = mark(channel, person.addresses[channel])
+        return any(address in found for i, found in self.marks.items() if i != r.id)
+
     def side(self, r: BroadcastRecipient) -> bool:
         """Somebody else of the same side (the other parent) was reached for one of the
         same athletes: then an unknown person there may well be that one."""
@@ -578,21 +585,28 @@ def _next_channel(
         return
     people = _people(session, b, rows, sender)
     w = writer_for(session, b, sender.sources, kind)
+    reached = _Reached(session, b)
     for r in rows:
         d = deliveries[str(r.delivery_id)]
         person = _find(session, r, people, d)
         waiting = d.status == DeliveryStatus.FAILED.value and d.next_attempt_at is not None
-        fallback = [c for c in _after(b, r.channel) if person and c in person.addresses]
+        fallback = [
+            c
+            for c in _after(b, r.channel)
+            if person and c in person.addresses and not reached.at(r, person, c)
+        ]
         if waiting and person is not None and not fallback:
             continue  # nothing else to try: the queue goes on trying this channel
         if waiting and not _take_back(session, [d.id], NOT_CURRENT):
             continue  # a worker is sending it at this moment
         if person is not None:
-            r.athlete_ids = person.athlete_ids
+            r.person_key, r.user_id, r.athlete_ids = person.key, person.user_id, person.athlete_ids
         if person is None:
             r.status = RecipientStatus.CANCELLED.value
         elif not _send_by(session, w, r, person, fallback):
             r.status = RecipientStatus.FAILED.value
+        elif r.channel != Channel.IN_APP.value:
+            reached.marks[r.id] = {mark(str(r.channel), person.addresses[str(r.channel)])}
 
 
 # ---- by a person's decision ------------------------------------------------------------------
