@@ -92,6 +92,32 @@
       </div>
     </form>
     {% endif %}
+    {% if writable and not protected and not admin_locked %}
+    <section class="card space-y-3 p-6" data-reset-link aria-labelledby="reset-link-h">
+      <h2 class="card-title" id="reset-link-h">{{ _("admin.users.reset_link.title") }}</h2>
+      {% if reset_route.problem %}
+      <div class="alert alert-warning" data-reset-link-problem>{{ _(reset_route.problem) }}</div>
+      {% set mail_page = settings_href("club_mail") %}
+      {% if reset_route.problem.endswith(".no_mail") and mail_page %}
+      <a href="{{ mail_page }}" class="btn btn-secondary">{{ _("admin.users.reset_link.open_mail") }}</a>
+      {% endif %}
+      {% if is_self %}
+      <a href="/account/password" class="btn btn-secondary">{{ _("admin.users.reset_link.or_own") }}</a>
+      {% elif not reset_route.problem.endswith(".inactive") %}
+      <p class="text-sm text-muted">{{ _("admin.users.reset_link.or_temporary") }}</p>
+      {% endif %}
+      {% else %}
+      <p class="text-sm text-muted">{{ _("admin.users.reset_link.hint", minutes=settings.password_reset_minutes) }}</p>
+      <p class="text-sm"><span class="text-muted">{{ _("admin.users.reset_link.to") }}</span>
+        {% if reset_route.mail_club %}<span class="copy-value break-all">{{ u.email }}</span>{{ copy_btn(u.email, _("auth.email.address")) }}{% endif %}
+        {%- for club, channel in reset_route.others.values() %}{% if reset_route.mail_club or not loop.first %}, {% endif %}{{ _(channel.label_key) }}{% endfor %}</p>
+      <form method="post" action="/admin/users/{{ u.id }}/reset-link" class="flex justify-end">
+        {{ csrf() }}
+        <button type="submit" class="btn btn-secondary">{{ icon("mail", "size-4") }}{{ _("admin.users.reset_link.send") }}</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
     {% if admin_locked and not protected %}
     <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.locked_hint") }}</div>
     {% elif not protected and not is_self and writable %}

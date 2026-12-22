@@ -90,3 +90,43 @@ def test_forgot_password_link_sets_a_new_password(page: Page, e2e_data: Path) ->
 
     _sign_in(page, COACH, NEW)
     expect(page).not_to_have_url(re.compile(r"/login"))
+
+
+def test_administrator_sends_a_link_from_a_phone(page: Page) -> None:
+    _sign_in(page, ADMIN_USER, ADMIN_PASSWORD)
+    expect(page).not_to_have_url(re.compile(r"/login"))
+    page.goto("/admin/club-mail")
+    page.fill("#f-address", "club@example.com")
+    page.fill("#f-password", "abcd efgh ijkl mnop")
+    page.click("[data-club-mail-save]")
+    expect(page.locator("[data-club-mail-state=on]")).to_be_visible()
+    csrf = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    r = page.request.post(
+        "/api/v1/admin/users",
+        data={
+            "username": "e2e-link",
+            "display_name": "Link Coach",
+            "role": "coach",
+            "password": OLD,
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status == 201, r.text()
+    user = f"/admin/users/{r.json()['id']}"
+
+    page.set_viewport_size({"width": 360, "height": 780})
+    page.goto(user)
+    card = page.locator("[data-reset-link]")
+    expect(card.locator("[data-reset-link-problem]")).to_be_visible()  # no address yet
+    expect(card.locator("button")).to_have_count(0)
+    address = "a-rather-long-address-of-a-coach@mail.club.example.com"
+    page.fill("#f-email", address)
+    page.click(f"form[action='{user}'] button[type=submit]")
+    expect(page).to_have_url(re.compile(r"/admin/users$"))
+
+    page.goto(user)
+    expect(card).to_contain_text(address)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    card.locator("button[type=submit]").click()
+    expect(page).to_have_url(re.compile(re.escape(user) + "$"))
+    expect(page.get_by_text("Посилання для скидання пароля надіслано.")).to_be_visible()
