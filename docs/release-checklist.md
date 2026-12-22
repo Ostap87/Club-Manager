@@ -52,6 +52,65 @@ tags (`v*`). To test `main` between releases set
 
 ---
 
+## Upgrade rehearsal
+
+Needs no owner's hardware and no real data; run it before every tag, on the commit to be
+tagged. It takes a few minutes, depending on what else the computer is doing.
+
+```powershell
+python scripts/upgrade_rehearsal.py --old-ref v1.2.1 --work ..\rehearsal --report ..\rehearsal.md
+```
+
+`scripts/upgrade_rehearsal.py` checks out the released version next to this checkout
+(`git worktree`, remove it afterwards with `git worktree remove <folder>`) and lets that
+version make the data: at least one row in every table, photos, documents, a letter that
+was sent, one still in the queue, and a backup. On copies of it the script then checks:
+
+| Part | What must hold |
+|------|----------------|
+| Upgrade | every migration applied; every old row, value and file (SHA-256) unchanged |
+| Downgrade | the old rows, tables, columns, indexes and references, nothing else |
+| Downgrade after use | the same rows with data in the new tables first; the old version starts and shows its pages |
+| Restore | the backup of the old version in the new one; in the old one over upgraded data |
+| Run | health, sign-in, one page of each kind, a photo and two scans; again after a kill |
+| Letters | every scheduled job three times: the queued letter once, no letter twice |
+
+SQLite's `integrity_check` and `foreign_key_check` run on every result. The versions run
+without the `SCM_*` settings of the computer and cannot reach any other host; an existing
+folder with anything in it is refused as `--work`.
+
+**A migration that changes old values on purpose** fails the first part. Look at it, then
+name what is intended: `--allow-change table.column`, `--allow-new-rows table` (each may be
+repeated; the report lists them).
+
+**Going back.** The application has no downgrade command. The documented way back is the
+backup made before the upgrade, restored by the old version (part "Restore"). The script
+runs the `downgrade` of each new migration itself, to prove that they work.
+
+**The image**, with the data the first script left in `--work` (built locally, never
+pushed; containers get no network):
+
+```powershell
+python scripts/docker_rehearsal.py --work ..\rehearsal --platform linux/amd64
+python scripts/docker_rehearsal.py --work ..\rehearsal --platform linux/arm64
+```
+
+Migrations, Docker's own health check, three restarts, all jobs and the letters. On a PC
+`linux/arm64` runs emulated and takes several times longer. `--image` tests an image that
+is already there. Remove the images afterwards: `docker image rm scm-rehearsal:amd64
+scm-rehearsal:arm64`.
+
+Result / notes: **first run, 2026-12-22,** `v1.2.1` → `main` f8406c70 (Claude Code,
+owner's PC): pass. 1374 rows in 110 tables and 39 files; all six parts. `main` had no new
+migration yet, so this run says nothing about the migrations of 1.3.0: **run it again when
+all its features are merged.** To test the script itself, the commit `0106ffe8` (17.12) was
+upgraded over ten real migrations: tables and files came back exactly, and the script
+named the columns those migrations rewrite on purpose (`audit_log.changes`,
+`invitation.preset`, the parents' confirmation moved to its own table).
+Image `linux/amd64`: pass. Image `linux/arm64` (emulated): ARM_PLACEHOLDER
+
+---
+
 ## 1. PC, Docker
 
 Clean folder, Windows PowerShell, Docker Desktop running.
