@@ -34,25 +34,25 @@
   <div class="table-scroll mt-4">
     <table class="table" data-poll-table>
       <thead><tr>
-        <th scope="col" class="px-1.5! sm:px-4!">{{ _("polls.results.option") }}</th>
-        <th scope="col" class="px-1.5! text-right sm:px-4!">{{ _("polls.results.total") }}</th>
-        <th scope="col" class="px-1.5! text-right sm:px-4!">{{ _("polls.channel.cabinet") }}</th>
-        <th scope="col" class="px-1.5! text-right sm:px-4!">{{ _("polls.channel.telegram") }}</th>
+        <th scope="col" class="tracking-normal! px-1! sm:px-4!">{{ _("polls.results.option") }}</th>
+        <th scope="col" class="tracking-normal! px-1! text-right sm:px-4!">{{ _("polls.results.total") }}</th>
+        <th scope="col" class="tracking-normal! px-1! text-right sm:px-4!">{{ _("polls.channel.cabinet") }}</th>
+        <th scope="col" class="tracking-normal! px-1! text-right sm:px-4!">{{ _("polls.channel.telegram") }}</th>
       </tr></thead>
       <tbody>
         {% for o in r.options %}
         <tr>
-          <td role="rowheader" class="min-w-24 wrap-anywhere px-1.5! sm:px-4!">{{ o.text }}</td>
-          <td class="whitespace-nowrap px-1.5! text-right sm:px-4! font-semibold tabular-nums">{{ o.total }} <span class="block font-normal text-muted sm:inline">({{ o.percent }}%)</span></td>
-          <td class="px-1.5! text-right sm:px-4! tabular-nums">{{ shown(o.cabinet) }}</td>
-          <td class="px-1.5! text-right sm:px-4! tabular-nums">{{ shown(o.telegram) }}</td>
+          <td role="rowheader" class="min-w-24 wrap-anywhere px-1! sm:px-4!">{{ o.text }}</td>
+          <td class="whitespace-nowrap px-1! text-right sm:px-4! font-semibold tabular-nums">{{ o.total }} <span class="block font-normal text-muted sm:inline">({{ o.percent }}%)</span></td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(o.cabinet) }}</td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(o.telegram) }}</td>
         </tr>
         {% endfor %}
         <tr>
-          <td role="rowheader" class="px-1.5! font-medium sm:px-4!">{{ _("polls.results.voted") }}</td>
-          <td class="px-1.5! text-right sm:px-4! font-semibold tabular-nums">{{ r.voted }}</td>
-          <td class="px-1.5! text-right sm:px-4! tabular-nums">{{ shown(r.voted_cabinet) }}</td>
-          <td class="px-1.5! text-right sm:px-4! tabular-nums">{{ shown(r.voted_telegram) }}</td>
+          <td role="rowheader" class="px-1! font-medium sm:px-4!">{{ _("polls.results.voted") }}</td>
+          <td class="px-1! text-right sm:px-4! font-semibold tabular-nums">{{ r.voted }}</td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(r.voted_cabinet) }}</td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(r.voted_telegram) }}</td>
         </tr>
       </tbody>
     </table>
