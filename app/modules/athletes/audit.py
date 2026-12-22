@@ -4,6 +4,7 @@ the stored values and which record an entry is about."""
 
 from typing import Any
 
+from app.core.audit.describe import Summary, contact_summary
 from app.core.audit.labels import AuditEntity, choice, named, number, owned, path
 from app.core.i18n import Translator
 
@@ -37,12 +38,11 @@ def _matched_by(t: Translator, value: Any) -> str | None:
     return ", ".join(t.gettext(f"athletes.duplicate.by.{v}") for v in value)
 
 
-def _confirmed(t: Translator, entry: Any) -> Any:
-    """«Це інша людина» said to the warning about a possible duplicate."""
-    from app.core.audit.describe import Summary
-
+def _summary(t: Translator, entry: Any) -> Any:
+    """«Це інша людина» said to the warning about a possible duplicate; a contact saved
+    to a phone."""
     if entry.action != "duplicate_confirmed":
-        return None
+        return contact_summary(t, entry)
     kind, _, change = (entry.summary or "").partition(":")
     url = f"/changes/{change}" if kind == "change_request" and change else None
     return Summary(t.gettext("athletes.duplicate.audit.summary"), url=url)
@@ -69,7 +69,7 @@ ENTITIES: list[AuditEntity] = [
         url=path("/athletes/{id}"),
         refs={"duplicate_of": "athlete"},
         lists=frozenset({"duplicate_of", "duplicate_by"}),
-        summary=_confirmed,
+        summary=_summary,
     ),
     AuditEntity(
         "athlete_parent",
@@ -83,6 +83,7 @@ ENTITIES: list[AuditEntity] = [
         values={"relation": choice("athletes.parents.relation.")},
         title=owned("athlete_parent", "athlete_id", "athlete", "name"),
         refs={"verified_by": "user"},
+        summary=contact_summary,
     ),
     AuditEntity(
         "athlete_weight",
