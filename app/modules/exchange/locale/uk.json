@@ -84,6 +84,7 @@
   "exchange.import.status.error": "Помилка",
   "exchange.import.matched.link": "Імпортований раніше",
   "exchange.import.matched.name": "Збіг за ПІБ і датою народження",
+  "exchange.import.duplicates": "Можливий дублікат, тому типово рядок пропускається. Якщо це інша людина, виберіть для рядка іншу дію.",
   "exchange.import.action": "Дія",
   "exchange.import.action.create": "Створити",
   "exchange.import.action.update": "Оновити",

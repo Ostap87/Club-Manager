@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from zlib import crc32
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,13 +43,15 @@ def _rank(client: TestClient, scale: str, code: str) -> str:
 
 
 def _rich_athlete(client: TestClient, last: str = "Шевченко") -> str:
+    # Everybody has a phone of their own: a shared one would warn about a duplicate.
+    own = 2233 if last == "Шевченко" else crc32(last.encode()) % 10000
     r = client.post(
         "/api/v1/athletes",
         json={
             **ADULT,
             "last_name": last,
             "patronymic": "Григорович",
-            "phone": "067 111 22 33",
+            "phone": f"067 111 {own:04d}",
             "id_doc_type": "passport_book",
             "id_doc_series": "АА",
             "id_doc_number": "123456",

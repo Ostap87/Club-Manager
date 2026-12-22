@@ -16,6 +16,7 @@ from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, StorageDep
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.schemas import DuplicateOut
 from app.modules.exchange.package import PackageError
 from app.modules.exchange.service import (
     PENDING_MINUTES,
@@ -454,7 +455,10 @@ class RowOut(BaseModel):
     status: str
     match_id: str | None
     matched_by: str | None
+    # "skip" when there are possible duplicates: another action says it is somebody else.
     default_action: str
+    duplicates: list[DuplicateOut]
+    hidden_match: bool
     error: str | None
     handlers: list[HandlerOut]
     reference: dict[str, str]
@@ -640,6 +644,11 @@ def _preview_out(svc: ExchangeService, p: Preview) -> PreviewOut:
                 match_id=r.match_id,
                 matched_by=r.matched_by,
                 default_action=r.default_action,
+                duplicates=[
+                    DuplicateOut.model_validate(m.payload())
+                    for m in (r.duplicates.matches if r.duplicates else ())
+                ],
+                hidden_match=r.duplicates is not None and r.duplicates.hidden,
                 error=r.error,
                 handlers=[
                     HandlerOut(

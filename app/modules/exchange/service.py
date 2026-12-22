@@ -59,9 +59,10 @@ from app.core.storage.images import sniff
 from app.core.tenancy import NotFound
 from app.core.version import APP_VERSION
 from app.modules.athletes.domain import fold
+from app.modules.athletes.duplicates import Duplicates
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.queries import has_disciplines, in_clubs, scoped, search
-from app.modules.athletes.service import MemberClubService
+from app.modules.athletes.service import AthleteService, MemberClubService
 from app.modules.athletes.sharing import ShareService
 from app.modules.exchange import package as pkg
 from app.modules.exchange.extensions import (
@@ -233,13 +234,16 @@ class RowPreview:
     handlers: list[HandlerState] = field(default_factory=list)
     reference: list[tuple[str, str]] = field(default_factory=list)  # read-only columns
     error: str | None = None
+    # Other athletes the incoming data matches: the row is skipped unless the person
+    # chooses an action, which says "it is somebody else".
+    duplicates: Duplicates | None = None
     # The outcome, when an earlier attempt at this parked package stored the row: it is
     # not a choice any more, a second attempt leaves it alone.
     done: str | None = None
 
     @property
     def default_action(self) -> str:
-        if self.done:
+        if self.done or self.duplicates is not None:
             return "skip"
         return {"new": "create", "duplicate": "update"}.get(self.status, "skip")
 
@@ -635,6 +639,7 @@ class ExchangeService:
         enabled = {h.key: h for h in self.handlers()}
         all_handlers = {h.key: h for _, h in self.all_handlers()}
         xc = self.xc()
+        athletes = AthleteService(xc.session, xc.ctx, xc.perms, xc.storage)
         before = _done(upload)
         rows: list[RowPreview] = []
         present: set[str] = set()
@@ -672,6 +677,12 @@ class ExchangeService:
                     row.handlers.append(HandlerState(h, "no_permission"))
                     continue
                 row.handlers.append(HandlerState(h, "ok", h.preview(xc, match, data)))
+            if row.status != "error" and not row.done:
+                incoming: dict[str, Any] = {}
+                for state in row.handlers:
+                    if state.status == "ok" and state.handler.module == "athletes":
+                        incoming.update(entry["data"][state.handler.key])
+                row.duplicates = athletes.possible_duplicates(match, incoming)
             row.handlers.sort(key=lambda hs: hs.handler.order)
             importable = self.importable_keys()
             labels = {c["key"]: c.get("label") or c["key"] for c in manifest.get("columns", [])}

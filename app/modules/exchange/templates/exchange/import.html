@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "athletes/_duplicate_list.html" import duplicate_list with context %}
 {% block title %}{{ _("exchange.title") }}{% endblock %}
 {% block heading %}{{ _("exchange.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("exchange.subtitle") }}</p>{% endblock %}
@@ -90,6 +91,12 @@
           </label>
           {% endif %}
         </div>
+        {% if r.duplicates %}
+        <div class="alert alert-warning" data-row-duplicates>{{ icon("alert") }}<div class="grid min-w-0 gap-2 text-sm">
+          <p>{{ _("exchange.import.duplicates") }}</p>
+          {{ duplicate_list(r.duplicates) }}
+        </div></div>
+        {% endif %}
         <div x-show="open" x-cloak class="grid gap-3 pl-6">
           {% for h in r.handlers %}
           <div>
