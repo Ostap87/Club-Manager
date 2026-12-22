@@ -6,11 +6,14 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-22
+
+Before upgrading, keep a copy of the entire data directory. Migration `cloud_0002` clears the old Drive scheduler timestamp, not files. The next successful file operation sets the new sync time.
+
 ### Added
 
 - Dashboard: mailbox problems and queue counts, last successful mail sync, Telegram poll and Drive sync. The super-admin can see the last successful local backup, size, location and warnings.
 - The sidebar, API and new archives share the project version. Asset URLs change across upgrades even if the file timestamps and sizes match.
-
 - A copy icon next to codes, e-mail addresses, phones, links and similar values (athlete card and documents, 2FA codes with «Копіювати все» and the key, Telegram codes and links, invite links, group, club, coach and helper contacts, insurance policy, cabinet). It shows «Скопійовано.» and works on plain HTTP in the local network too. One click on such a value selects all of it. Nothing hidden before is shown now.
 
 ### Changed
