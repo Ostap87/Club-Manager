@@ -1,0 +1,22 @@
+{# The personal cabinet: the athlete's own private trainings. No links to the staff pages. #}
+{% from "athletes/_status.html" import status_badge %}
+<div class="grid gap-4" data-portal-private>
+  {% for key, rows in card.blocks %}
+  <div>
+    <p class="stat-label">{{ _("private_training.portal." ~ key) }}</p>
+    <ul class="mt-2 grid gap-3 text-sm">
+      {% for row in rows %}
+      <li data-portal-private-status="{{ row.t.status }}">
+        <p class="flex flex-wrap items-center gap-2">
+          <span class="font-medium tabular-nums">{{ fmt_date(row.t.held_on) }} {{ row.t.starts_at }}</span>
+          <span class="tabular-nums text-ink-500 dark:text-ink-400">{{ _("private_training.minutes", n=row.t.duration_min) }}</span>
+          {% if key == "ahead" %}{{ status_badge(card.tones.get(row.t.status, "muted"), _("private_training.status." ~ row.t.status)) }}{% endif %}
+          {% if row.t.held_on == card.today %}<span class="badge badge-accent">{{ _("private_training.portal.today") }}</span>{% endif %}
+        </p>
+        <p class="[overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">{% if row.coach %}{{ _("private_training.portal.coach", name=row.coach) }}{% endif %}{% if row.discipline %}{% if row.coach %} · {% endif %}{{ row.discipline }}{% endif %}{% if row.t.place %}{% if row.coach or row.discipline %} · {% endif %}{{ row.t.place }}{% endif %}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+</div>

@@ -356,7 +356,7 @@ def athlete_profile(
         "sport": view.can_weight or bool(by_tab.get("sport")),
         "competitions": bool(by_tab.get("competitions")),
         "contact": bool(by_tab.get("contact")),
-        "history": bool(has_progress) or can_audit,
+        "history": bool(has_progress) or can_audit or bool(by_tab.get("history")),
     }
     tabs = [t for t in PROFILE_TABS if shown[t[0]]]
     tab_keys = [t[0] for t in tabs]
