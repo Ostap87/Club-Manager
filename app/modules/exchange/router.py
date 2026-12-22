@@ -16,9 +16,11 @@ from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, StorageDep
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.duplicates import CODE
 from app.modules.athletes.schemas import DuplicateOut
 from app.modules.exchange.package import PackageError
 from app.modules.exchange.service import (
+    CONFIRM,
     PENDING_MINUTES,
     RESOURCE,
     ExchangeService,
@@ -317,15 +319,17 @@ def _committed(
     actions: dict[str, str],
     columns: list[str],
     target: str | None,
+    confirmed: list[str],
 ) -> Response:
     svc = _svc(*svc_args)
     try:
-        counts = svc.commit(token, actions, columns, target)
+        counts = svc.commit(token, actions, columns, target, confirmed)
     except PackageError as e:
         return _import_page(page, svc, error=e.key, status_code=422)
     except ValidationFailed as e:
         preview: Preview = svc.preview(token)
-        return _import_page(page, svc, preview=preview, errors=e.errors, status_code=422)
+        status = 409 if CONFIRM in e.errors else 422
+        return _import_page(page, svc, preview=preview, errors=e.errors, status_code=status)
     except ImportStopped:
         # The database was busy or gone. What was imported is stored and noted on the
         # package, which is kept. Nothing is rendered here: the session may be beyond
@@ -362,6 +366,7 @@ async def import_commit(
         actions,
         [str(x) for x in form.getlist("columns")],
         str(form.get("target_member_club_id") or "") or None,
+        str(form.get(CONFIRM) or "").split(),
     )
 
 
@@ -459,6 +464,9 @@ class RowOut(BaseModel):
     default_action: str
     duplicates: list[DuplicateOut]
     hidden_match: bool
+    same_rows: list[str]  # names of earlier rows of the package that look the same
+    # To send in "confirm_duplicates" with another action than "skip"; "": nothing to confirm.
+    confirm_token: str
     error: str | None
     handlers: list[HandlerOut]
     reference: dict[str, str]
@@ -479,6 +487,14 @@ class CommitIn(BaseModel):
     actions: dict[str, str] = Field(default_factory=dict)
     columns: list[str] = Field(default_factory=list, max_length=200)
     target_member_club_id: str | None = None
+    confirm_duplicate: bool = Field(
+        False, description="Every chosen row is another person than those it looks like"
+    )
+    confirm_duplicates: list[str] = Field(
+        default_factory=list,
+        max_length=5000,
+        description="The confirm_token of the rows that are another person",
+    )
 
 
 class CountsOut(BaseModel):
@@ -649,6 +665,8 @@ def _preview_out(svc: ExchangeService, p: Preview) -> PreviewOut:
                     for m in (r.duplicates.matches if r.duplicates else ())
                 ],
                 hidden_match=r.duplicates is not None and r.duplicates.hidden,
+                same_rows=r.same_rows,
+                confirm_token=r.confirm_token,
                 error=r.error,
                 handlers=[
                     HandlerOut(
@@ -695,7 +713,7 @@ def api_import_preview(
         return _err(settings, e.key)
 
 
-@api.post("/import/commit", response_model=CountsOut, responses={422: {}, 503: {}})
+@api.post("/import/commit", response_model=CountsOut, responses={409: {}, 422: {}, 503: {}})
 def api_import_commit(
     body: CommitIn,
     db: DbSession,
@@ -706,10 +724,18 @@ def api_import_commit(
 ) -> Response | CountsOut:
     svc = _api_svc(db, ctx, perms, storage, settings)
     try:
-        counts = svc.commit(body.token, body.actions, body.columns, body.target_member_club_id)
+        counts = svc.commit(
+            body.token,
+            body.actions,
+            body.columns,
+            body.target_member_club_id,
+            True if body.confirm_duplicate else body.confirm_duplicates,
+        )
     except PackageError as e:
         return _err(settings, e.key)
     except ValidationFailed as e:
+        if CONFIRM in e.errors:  # nothing is imported: preview the package again
+            return JSONResponse({"detail": CODE, "errors": e.errors}, status_code=409)
         return JSONResponse({"detail": "invalid", "errors": e.errors}, status_code=422)
     except ImportStopped as e:
         # 503: what was imported is stored, the package is kept. The same request can be

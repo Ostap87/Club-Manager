@@ -184,8 +184,8 @@ def _make(
         if not raw and photo is None and consent is None:
             return Applied("skipped", athlete.id if athlete else None)
         try:
-            # The person chose the action of the row with its warning in the preview
-            # (a row with possible duplicates is skipped unless they say otherwise).
+            # ``ExchangeService.commit`` has checked that the person was shown whom the
+            # row looks like and chose its action all the same.
             result = _service(xc).save(
                 athlete, raw, photo=photo, consent_doc=consent, confirm_duplicate=True
             )

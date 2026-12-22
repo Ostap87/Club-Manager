@@ -130,7 +130,8 @@ async def import_preview(
     default_club = str(form.get("default_club") or "")
     commit = form.get("commit") == "1"
     # The rows ticked as «Це інша людина» in the preview of the same file.
-    lines = {int(v) for v in form.getlist("confirm_line") if isinstance(v, str) and v.isdecimal()}
+    ticked = (v for v in form.getlist("confirm_line") if isinstance(v, str))
+    lines = {int(v) for v in ticked if v.isdecimal() and len(v) < 10}
     upload = form.get("file")
     if hasattr(upload, "read") and not commit:
         data: bytes = await upload.read(MAX_CSV_BYTES + 1)  # type: ignore[union-attr]

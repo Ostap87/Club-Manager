@@ -114,7 +114,9 @@ def change_approve(
         # It came up after the page was opened: the page again, with the warning.
         db.rollback()
         detail = _detail(svc, svc.get(change_id), page.t)
-        return page.render("core/changes/detail.html", status_code=409, **detail, errors={})
+        return page.render(
+            "core/changes/detail.html", status_code=409, **detail, errors={}, note=note
+        )
     except ValidationFailed as e:
         db.rollback()
         detail = _detail(svc, svc.get(change_id), page.t)

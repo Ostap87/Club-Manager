@@ -5,6 +5,7 @@ match may learn; what the change log keeps."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,13 +19,14 @@ from app.modules.athletes.models import Athlete
 from tests.api.test_admin import set_level
 from tests.api.test_athlete_import import _csv, _import
 from tests.api.test_athletes import ADULT, _birth
-from tests.api.test_exchange import _export, _preview
+from tests.api.test_exchange import PASS, _export, _preview, other_installation
 from tests.api.test_member_clubs import _club
 from tests.conftest import Seed
 
 PHONE, LOCAL = "+380501112233", "050 111 22 33"
 OTHER = {"last_name": "Мельник", "first_name": "Олег", "birth_date": _birth(25)}
 API = "/api/v1/athletes"
+COMMIT = "/api/v1/exchange/import/commit"
 
 
 def _new(client: TestClient, data: dict[str, Any], **params: Any) -> Any:
@@ -65,10 +67,9 @@ def test_names_compare_without_case_apostrophes_and_hyphens() -> None:
     assert norm("Коваль") != norm("Ковель")
 
 
-def test_token_belongs_to_the_values() -> None:
+def test_a_phone_is_compared_in_one_format() -> None:
     one, two = MatchKeys.of({"phone": LOCAL}), MatchKeys.of({"phone": PHONE})
-    assert one.token == two.token
-    assert one.token != MatchKeys.of({"phone": "0501112234"}).token
+    assert one == two != MatchKeys.of({"phone": "0501112234"})
 
 
 # ---- API -------------------------------------------------------------------------------
@@ -226,11 +227,17 @@ def test_form_shows_the_match_and_saves_after_the_confirmation(
     r = admin_client.post("/athletes/new", data=changed)
     assert r.status_code == 409 and f'data-duplicate="{third}"' in r.text
     assert _count(db) == 2
-    r = admin_client.post(
-        "/athletes/new", data={**data, "confirm_duplicate": token}, follow_redirects=False
+    # So is another athlete with that phone, added since the warning.
+    late = _made(
+        admin_client, {**ADULT, "last_name": "Пізній", "phone": PHONE}, confirm_duplicate=1
     )
-    assert r.status_code == 303 and _count(db) == 3
-    assert len(_confirmed(db)) == 1
+    data["confirm_duplicate"] = token
+    r = admin_client.post("/athletes/new", data=data)
+    assert r.status_code == 409 and f'data-duplicate="{late}"' in r.text
+    data["confirm_duplicate"] = _token(r.text)
+    r = admin_client.post("/athletes/new", data=data, follow_redirects=False)
+    assert r.status_code == 303 and _count(db) == 4
+    assert len(_confirmed(db)) == 2
 
 
 def test_edit_form_and_restore_button(admin_client: TestClient) -> None:
@@ -278,8 +285,10 @@ def test_proposal_carries_the_warning_to_the_approver(
     url = f"/api/v1/changes/{change}/approve"
     r = admin_client.post(url, json={})
     assert r.status_code == 409 and r.json()["duplicates"][0]["id"] == hidden
-    r = admin_client.post(f"/changes/{change}/approve", data={}, follow_redirects=False)
+    typed = {"note": "Перевірено"}
+    r = admin_client.post(f"/changes/{change}/approve", data=typed, follow_redirects=False)
     assert r.status_code == 409 and "data-duplicate-warning" in r.text
+    assert "Перевірено</textarea>" in r.text  # the note is not lost
     assert _count(db) == 1
     r = admin_client.post(
         f"/changes/{change}/approve", data={"confirm": _token(page)}, follow_redirects=False
@@ -383,18 +392,77 @@ def test_exchange_preview_skips_a_possible_duplicate_by_default(
     [row] = preview["rows"]
     assert row["status"] == "new" and row["default_action"] == "skip"
     assert {m["id"] for m in row["duplicates"]} == {aid, other}
-    r = admin_client.post(
-        "/api/v1/exchange/import/commit",
-        json={
-            "token": preview["token"],
-            "actions": {row["source_id"]: "create"},
-            "columns": ["full_name", "phone"],
-            "target_member_club_id": home,
-        },
-    )
+    body = {
+        "token": preview["token"],
+        "actions": {row["source_id"]: "create"},
+        "columns": ["full_name", "phone"],
+        "target_member_club_id": home,
+    }
+    r = admin_client.post(COMMIT, json=body)
+    assert r.status_code == 409 and r.json()["detail"] == "possible_duplicate"
+    assert _count(db) == 2 and _confirmed(db) == []
+    r = admin_client.post(COMMIT, json={**body, "confirm_duplicates": [row["confirm_token"]]})
     assert r.status_code == 200 and r.json()["created"] == 1, r.text
     found = {i for e in _confirmed(db) for i in e.changes["duplicate_of"]}
     assert found == {aid, other}
+
+
+def test_exchange_warns_about_two_rows_of_one_package(
+    admin_client: TestClient, db: Session, tmp_path: Path, template_db: Path
+) -> None:
+    """Two siblings with one phone, neither in the club yet: the second row says so."""
+    ids = [_made(admin_client, {**ADULT, "phone": PHONE})]
+    ids.append(_made(admin_client, {**OTHER, "phone": PHONE}, confirm_duplicate="true"))
+    package = _export(admin_client, ids, columns=["full_name", "phone"], files=[])
+    with other_installation(tmp_path, template_db) as (b, session, _club_id):
+        target = _club(b, "Філія")
+        preview = _preview(b, package)
+        plain, doubtful = sorted(preview["rows"], key=lambda r: len(r["same_rows"]))
+        assert plain["default_action"] == "create" and plain["confirm_token"] == ""
+        assert doubtful["default_action"] == "skip" and doubtful["duplicates"] == []
+        assert doubtful["same_rows"] == [" ".join(plain["name"].split()[:2])]
+        form = {
+            "token": preview["token"],
+            "target_member_club_id": target,
+            "columns": ["full_name", "phone"],
+            **{f"action_{r['source_id']}": "create" for r in preview["rows"]},
+        }
+        page = b.post("/exchange/import/commit", data=form)
+        assert page.status_code == 409 and "data-same-rows" in page.text
+        assert _count(session) == 0
+        # An athlete added after the preview is a new question for the same form.
+        late = {"last_name": "Пізній", "first_name": "Іван", "birth_date": _birth(40)}
+        form["confirm_duplicates"] = doubtful["confirm_token"]
+        added = _made(b, {**late, "phone": PHONE})
+        page = b.post("/exchange/import/commit", data=form)
+        assert page.status_code == 409 and f'data-duplicate="{added}"' in page.text
+        assert _count(session) == 1 and _confirmed(session) == []
+        shown = re.search(r'name="confirm_duplicates" value="([0-9a-f ]+)"', page.text)
+        assert shown
+        form["confirm_duplicates"] = shown.group(1)
+        assert b.post("/exchange/import/commit", data=form).status_code == 200
+        assert _count(session) == 3 and len(_confirmed(session)) == 2
+
+
+def test_exchange_preview_of_a_coach_does_not_name_a_hidden_match(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    mine = _club(admin_client, "Північ", [seed.coach.id])
+    other = _club(admin_client, "Південь")
+    aid = _made(admin_client, {**ADULT, "phone": PHONE, "member_club": mine})
+    package = _export(admin_client, [aid], columns=["full_name", "phone"], files=[])
+    admin_client.patch(f"{API}/{aid}", json={"phone": "", "last_name": "Інакший"})
+    hidden = _made(admin_client, {**OTHER, "phone": PHONE, "member_club": other})
+    for resource in ("athlete.core", "athlete.contacts", "exchange"):
+        set_level(admin_client, seed, resource, "write")
+    r = coach_client.post(
+        "/api/v1/exchange/import/preview",
+        files={"file": ("p.gce", package, "application/octet-stream")},
+        data={"passphrase": PASS},
+    )
+    [row] = r.json()["rows"]
+    assert row["hidden_match"] is True and row["duplicates"] == [] and row["confirm_token"]
+    assert hidden not in r.text and "Мельник" not in r.text
 
 
 # ---- the change log --------------------------------------------------------------------

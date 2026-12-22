@@ -62,7 +62,7 @@
   {{ csrf() }}
   {% if needs %}<input type="hidden" name="confirm" value="{{ needs.token }}">{% endif %}
   <label class="label" for="decision-note">{{ _("changes.note") }}</label>
-  <textarea class="input" id="decision-note" name="note" rows="2" maxlength="2000"></textarea>
+  <textarea class="input" id="decision-note" name="note" rows="2" maxlength="2000">{{ note|default("") }}</textarea>
   <div class="flex flex-wrap justify-end gap-2">
     <button class="btn btn-secondary" type="submit" formaction="/changes/{{ v.cr.id }}/reject">{{ icon("x") }}{{ _("changes.reject") }}</button>
     <button class="btn btn-primary" type="submit" formaction="/changes/{{ v.cr.id }}/approve">{{ icon("check") }}{{ _("changes.approve") }}</button>

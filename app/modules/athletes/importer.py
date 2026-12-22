@@ -352,7 +352,9 @@ class AthleteImporter:
                     row.outcome = "duplicate"
                     continue
             try:
-                result = self.svc.save(None, raw, confirm_duplicate=confirmed)
+                result = self.svc.save(
+                    None, raw, confirm_duplicate=confirmed, look_for_duplicates=confirmed
+                )
             except ValidationFailed as exc:
                 row.outcome, row.errors = "error", dict(exc.errors)
                 continue

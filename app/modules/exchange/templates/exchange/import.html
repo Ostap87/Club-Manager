@@ -31,6 +31,8 @@
 <form method="post" action="/exchange/import/commit" class="grid gap-6" x-data="{ sent: false }" @submit="sent = true">
   {{ csrf() }}
   <input type="hidden" name="token" value="{{ preview.token }}">
+  <input type="hidden" name="confirm_duplicates" value="{{ preview.rows|map(attribute="confirm_token")|select|join(" ") }}">
+  {% if errors.confirm_duplicates %}<div class="alert alert-warning" role="alert" tabindex="-1" data-error-summary>{{ icon("alert") }}<p>{{ _(errors.confirm_duplicates) }}</p></div>{% endif %}
   <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="x-src">
     <h2 id="x-src" class="card-title sm:col-span-2">{{ icon("package", "size-5") }}{{ preview.upload.file_name }}</h2>
     <dl class="grid gap-1 text-sm sm:col-span-2 sm:grid-cols-4">
@@ -91,10 +93,11 @@
           </label>
           {% endif %}
         </div>
-        {% if r.duplicates %}
+        {% if r.duplicates or r.same_rows %}
         <div class="alert alert-warning" data-row-duplicates>{{ icon("alert") }}<div class="grid min-w-0 gap-2 text-sm">
           <p>{{ _("exchange.import.duplicates") }}</p>
-          {{ duplicate_list(r.duplicates) }}
+          {% if r.duplicates %}{{ duplicate_list(r.duplicates) }}{% endif %}
+          {% if r.same_rows %}<p data-same-rows>{{ _("exchange.import.same_rows", names=r.same_rows|join(", ")) }}</p>{% endif %}
         </div></div>
         {% endif %}
         <div x-show="open" x-cloak class="grid gap-3 pl-6">

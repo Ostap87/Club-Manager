@@ -58,8 +58,7 @@ from app.core.storage import Storage
 from app.core.storage.images import sniff
 from app.core.tenancy import NotFound
 from app.core.version import APP_VERSION
-from app.modules.athletes.domain import fold
-from app.modules.athletes.duplicates import Duplicates
+from app.modules.athletes.duplicates import Duplicates, digest, norm
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.queries import has_disciplines, in_clubs, scoped, search
 from app.modules.athletes.service import AthleteService, MemberClubService
@@ -137,6 +136,10 @@ class _Turns:
         if self.pause > 0 and time.monotonic() - self.last >= self.every:
             time.sleep(self.pause)
             self.last = time.monotonic()
+
+
+# The key of ``ValidationFailed.errors`` when a possible duplicate is not confirmed.
+CONFIRM = "confirm_duplicates"
 
 
 class _Gone(Exception):
@@ -234,18 +237,61 @@ class RowPreview:
     handlers: list[HandlerState] = field(default_factory=list)
     reference: list[tuple[str, str]] = field(default_factory=list)  # read-only columns
     error: str | None = None
-    # Other athletes the incoming data matches: the row is skipped unless the person
-    # chooses an action, which says "it is somebody else".
+    # Others the incoming data matches, athletes and earlier rows of the package (their
+    # names): the row is skipped unless the person chooses an action, which says "it is
+    # somebody else" and needs ``confirm_token`` ("": nothing to confirm).
     duplicates: Duplicates | None = None
+    same_rows: list[str] = field(default_factory=list)
+    confirm_token: str = ""
     # The outcome, when an earlier attempt at this parked package stored the row: it is
     # not a choice any more, a second attempt leaves it alone.
     done: str | None = None
 
     @property
     def default_action(self) -> str:
-        if self.done or self.duplicates is not None:
+        if self.done or self.duplicates is not None or self.same_rows:
             return "skip"
         return {"new": "create", "duplicate": "update"}.get(self.status, "skip")
+
+
+class _Resemblance:
+    """Whom the rows of a package look like, row by row in their order. The preview shows
+    it and ``commit`` looks again before it writes: a token stands for what the person
+    was shown, so nobody confirms an athlete added in the meantime unseen."""
+
+    def __init__(self, svc: ExchangeService, xc: ExchangeContext, source: str) -> None:
+        self.athletes = AthleteService(xc.session, xc.ctx, xc.perms, xc.storage)
+        self.xc = xc
+        self.handlers = [h for h in svc.handlers() if h.module == "athletes"]
+        self.links = svc.linked(source)
+        self.seen: dict[tuple[str, Any], list[tuple[str, str]]] = {}
+        self.stored: set[str] = set()  # athletes of rows an earlier attempt stored
+
+    def skip(self, src: str) -> None:
+        """A row an earlier attempt stored: its athlete is that row, no news."""
+        if src in self.links:
+            self.stored.add(self.links[src])
+
+    def of(
+        self, entry: Mapping[str, Any], match: Athlete | None
+    ) -> tuple[Duplicates | None, list[str], str]:
+        """``(athletes, names of earlier rows, token)``."""
+        data = entry.get("data") or {}
+        incoming: dict[str, Any] = {}
+        for h in self.handlers:
+            if h.key in data and h.writable(self.xc, match is None):
+                incoming.update(data[h.key])
+        keys = self.athletes.match_keys(match, incoming).items()
+        rows = sorted({r for k in keys for r in self.seen.get(k, ())})
+        name = f"{incoming.get('last_name') or ''} {incoming.get('first_name') or ''}".strip()
+        for k in keys:
+            self.seen.setdefault(k, []).append((_src(entry), name or "—"))
+        found = self.athletes.possible_duplicates(match, incoming)
+        ids = {h.athlete_id for h in found.hits} - self.stored if found is not None else set()
+        if not ids and not rows and match is None:
+            return found, [], ""
+        about = [_src(entry), match.id if match else None, sorted(ids), [src for src, _ in rows]]
+        return found, [n for _, n in rows], digest(about)
 
 
 @dataclass
@@ -629,6 +675,43 @@ class ExchangeService:
                     return a, "name"
         return None, None
 
+    def linked(self, source_install: str) -> dict[str, str]:
+        """{id of an athlete at the source: id of the athlete imported from it here}."""
+        stmt = select(ExchangeLink.source_athlete_id, ExchangeLink.athlete_id).where(
+            ExchangeLink.club_id == self.ctx.club_id,
+            ExchangeLink.source_installation_id == source_install,
+            ExchangeLink.deleted_at.is_(None),
+        )
+        return {src: athlete for src, athlete in self.session.execute(stmt)}
+
+    def _check_confirmed(
+        self,
+        source: str,
+        entries: Iterable[Mapping[str, Any]],
+        actions: Mapping[str, str],
+        before: Mapping[str, str],
+        visible: Mapping[str, Athlete],
+        confirmed: Iterable[str] | bool,
+    ) -> None:
+        """Before anything is written: every chosen row that looks like somebody else has
+        the token of the warning the person was shown (True: an API call confirms all)."""
+        if confirmed is True:
+            return
+        tokens = set() if confirmed is False else set(confirmed)
+        like = _Resemblance(self, self.xc(), source)
+        for src in before:
+            like.skip(src)
+        for entry in entries:
+            src = _src(entry)
+            if src in before:
+                continue
+            match, _how = self._match(source, entry, visible)
+            found, rows, token = like.of(entry, match)
+            action = actions.get(src, "skip")
+            asks = bool(found or rows) or (match is not None and action == "create")
+            if action in ("create", "update") and token and asks and token not in tokens:
+                raise ValidationFailed({CONFIRM: "exchange.error.duplicates"})
+
     def preview(self, token: str) -> Preview:
         if not self.can_import():
             raise PermissionDenied(f"{RESOURCE}.create")
@@ -639,8 +722,10 @@ class ExchangeService:
         enabled = {h.key: h for h in self.handlers()}
         all_handlers = {h.key: h for _, h in self.all_handlers()}
         xc = self.xc()
-        athletes = AthleteService(xc.session, xc.ctx, xc.perms, xc.storage)
         before = _done(upload)
+        like = _Resemblance(self, xc, source)
+        for src in before:
+            like.skip(src)
         rows: list[RowPreview] = []
         present: set[str] = set()
         for entry in package.athletes:
@@ -678,11 +763,7 @@ class ExchangeService:
                     continue
                 row.handlers.append(HandlerState(h, "ok", h.preview(xc, match, data)))
             if row.status != "error" and not row.done:
-                incoming: dict[str, Any] = {}
-                for state in row.handlers:
-                    if state.status == "ok" and state.handler.module == "athletes":
-                        incoming.update(entry["data"][state.handler.key])
-                row.duplicates = athletes.possible_duplicates(match, incoming)
+                row.duplicates, row.same_rows, row.confirm_token = like.of(entry, match)
             row.handlers.sort(key=lambda hs: hs.handler.order)
             importable = self.importable_keys()
             labels = {c["key"]: c.get("label") or c["key"] for c in manifest.get("columns", [])}
@@ -715,8 +796,13 @@ class ExchangeService:
         actions: Mapping[str, str],
         columns: Iterable[str],
         target_member_club_id: str | None,
+        confirmed: Iterable[str] | bool = False,
     ) -> dict[str, int]:
         """Import the chosen rows of the parked package; returns the counts.
+
+        ``confirmed``: the ``confirm_token`` of the rows whose warning about a possible
+        duplicate the person was shown (True: of every row). A chosen row that looks like
+        somebody else without it refuses the import before anything is written.
 
         The counts describe the package, not the request. An import that stopped half
         way (``ImportStopped``) leaves the package parked with a note of the rows it
@@ -745,6 +831,7 @@ class ExchangeService:
         manifest = package.manifest
         source = str(manifest.get("source_installation", {}).get("id") or "")
         visible = {a.id: a for a in self.visible_athletes()}
+        self._check_confirmed(source, package.athletes, actions, before, visible, confirmed)
         enabled = [h for h in self.handlers()]
         # Files a row writes go with the row when it is rolled back.
         xc = replace(self.xc(target_member_club_id), storage=RowStorage(self.storage, self.session))
@@ -1162,7 +1249,7 @@ def _plain(value: Any) -> Any:
 
 
 def _dup_key(last: Any, first: Any, birth: Any) -> tuple[str, str, str]:
-    return (fold(str(last or "")), fold(str(first or "")), str(birth or ""))
+    return (norm(str(last or "")), norm(str(first or "")), str(birth or ""))
 
 
 def _fmt_date(value: str) -> str:

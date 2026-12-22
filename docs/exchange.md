@@ -155,7 +155,10 @@ API: `POST /api/v1/exchange/import/preview` (multipart `file` + `passphrase`) re
 token and the preview; `POST /api/v1/exchange/import/commit` with
 `{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`
 answers with the counts of the package. A row of the preview may carry `duplicates` and
-`hidden_match` (a match the viewer may not see, without any data).
+`hidden_match` (a match the viewer may not see, without any data), `same_rows` (earlier rows of the
+package that look the same) and `confirm_token`. A chosen row that looks like somebody
+else needs its token in `confirm_duplicates` (or `"confirm_duplicate": true` for all):
+otherwise the answer is 409 and nothing is imported.
 
 Every attempt at an import is audited (`import`, entity `exchange`); the import is
 listed in the admin tab.

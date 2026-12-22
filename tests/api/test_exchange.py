@@ -452,6 +452,7 @@ def test_coach_imports_into_own_club_only(
         "actions": {src: "create"},
         "columns": [],
         "target_member_club_id": other,
+        "confirm_duplicates": [prev["rows"][0]["confirm_token"]],  # deleted here
     }
     r = coach_client.post("/api/v1/exchange/import/commit", json=body)
     assert r.status_code == 422
@@ -481,6 +482,7 @@ def test_propose_level_creates_change_request(
             "actions": {src: "create"},
             "columns": [],
             "target_member_club_id": mine,
+            "confirm_duplicates": [prev["rows"][0]["confirm_token"]],  # deleted here
         },
     )
     assert r.json()["proposed"] == 1

@@ -978,10 +978,12 @@ class AthleteService:
         remove_photo: bool = False,
         consent_doc: bytes | None = None,
         confirm_duplicate: bool | str = False,
+        look_for_duplicates: bool = True,
     ) -> SaveResult:
         """Raises ``duplicates.PossibleDuplicates`` when the record looks like another one
         of the club. ``confirm_duplicate``: True, or the token of the warning a person was
-        shown: "it is somebody else"; the log then says so."""
+        shown: "it is somebody else"; the log then says so. ``look_for_duplicates=False``:
+        the caller has just looked, and there are none."""
         create = athlete is None
         decisions = self.decisions(create=create)
         if create and decisions[CORE] == Decision.DENY:
@@ -1017,7 +1019,7 @@ class AthleteService:
         if errors:
             raise ValidationFailed(errors)
 
-        found = self.possible_duplicates(athlete, changes)
+        found = self.possible_duplicates(athlete, changes) if look_for_duplicates else None
         if found is not None:
             warning = duplicates.PossibleDuplicates(found)
             if not warning.accepts(confirm_duplicate):
@@ -1078,17 +1080,22 @@ class AthleteService:
         """Other athletes who share the phone, the e-mail or the name with the birth date
         that ``changes`` would give the record, as the actor may see them. What the record
         keeps as it was is not looked at."""
-        current = snapshot(athlete)
-        keys = duplicates.MatchKeys.of({**current, **changes})
-        if athlete is not None:
-            keys = keys.changed_from(duplicates.MatchKeys.of(current))
         return duplicates.find(
             self.session,
             self.ctx,
             self.perms,
-            keys,
+            self.match_keys(athlete, changes),
             exclude=athlete.id if athlete is not None else None,
         )
+
+    @staticmethod
+    def match_keys(athlete: Athlete | None, changes: Mapping[str, Any]) -> duplicates.MatchKeys:
+        """What ``changes`` would give the record to be compared by, if it is new to it."""
+        current = snapshot(athlete)
+        keys = duplicates.MatchKeys.of({**current, **changes})
+        if athlete is None:
+            return keys
+        return keys.changed_from(duplicates.MatchKeys.of(current))
 
     def log_confirmed(
         self,

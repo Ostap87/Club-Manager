@@ -81,6 +81,7 @@
   </ul>
 </div>
 
+<div x-data="{ ready: {{ s.create + s.propose }} }" @change="ready += $event.target.checked ? 1 : -1">
 <div class="card mb-4 overflow-x-auto">
   <table class="table w-full" id="import-rows">
     <thead><tr>
@@ -110,7 +111,7 @@
       <div class="sticky left-4 grid max-w-[calc(100vw-5rem)] gap-1 text-sm sm:max-w-none">
         {% if r.duplicates %}{{ duplicate_list(r.duplicates) }}{% endif %}
         {% if r.same_lines %}<p>{{ _("athletes.import.same_lines", lines=r.same_lines|join(", ")) }}</p>{% endif %}
-        <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" form="import-commit-form" name="confirm_line" value="{{ r.line }}">{{ _("athletes.import.confirm_line") }}</label>
+        <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" form="import-commit-form" name="confirm_line" value="{{ r.line }}" aria-label="{{ _("athletes.import.confirm_line") }}: {{ r.name }}">{{ _("athletes.import.confirm_line") }}</label>
       </div>
     </td></tr>
     {% endif %}
@@ -126,9 +127,10 @@
   <input type="hidden" name="commit" value="1">
   <input type="hidden" name="payload" value="{{ payload }}">
   <input type="hidden" name="default_club" value="{{ default_club }}">
-  <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s.propose or s.duplicate) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("athletes.import.commit", n=s.create + s.propose) }}</button>
+  <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s.propose or s.duplicate) %} disabled{% endif %}>{{ icon("check", "size-4") }}{% set words = _("athletes.import.commit", n="|").split("|") %}<span>{{ words[0] }}<span x-text="ready">{{ s.create + s.propose }}</span>{{ words[1] }}</span></button>
   <a class="btn btn-ghost" href="/athletes/import">{{ _("common.cancel") }}</a>
   {% if s.duplicate or s.error %}<p class="text-sm text-muted">{{ _("athletes.import.skip_note") }}</p>{% endif %}
 </form>
+</div>
 {% endif %}
 {% endblock %}

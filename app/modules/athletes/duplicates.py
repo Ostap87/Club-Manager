@@ -99,11 +99,10 @@ class MatchKeys:
         found = ((NAME, self.name), (PHONE, self.phone), (EMAIL, self.email))
         return [(k, v) for k, v in found if v is not None]
 
-    @property
-    def token(self) -> str:
-        """Stands for these very values in a form: a confirmation given for one phone
-        does not confirm another one typed after the warning."""
-        return hashlib.sha256(json.dumps(self.items()).encode("utf-8")).hexdigest()[:32]
+
+def digest(value: Any) -> str:
+    """A short stand-in for what a warning was about, for a form to send back."""
+    return hashlib.sha256(json.dumps(value).encode("utf-8")).hexdigest()[:32]
 
 
 @dataclass(frozen=True)
@@ -197,6 +196,8 @@ class Match:
 class Duplicates:
     matches: tuple[Match, ...]
     hidden: bool  # there is a match the viewer may not see
+    # Stands for the values and their matches: a confirmation does not cover another phone
+    # typed after the warning, or another athlete added since.
     token: str
     # Every match with what it shares, for the change log only: never shown to the viewer.
     hits: tuple[Hit, ...]
@@ -257,7 +258,7 @@ def find(
     return Duplicates(
         matches=tuple(matches),
         hidden=len(matches) < len(found),
-        token=keys.token,
+        token=digest([keys.items(), sorted(h.athlete_id for h in found)]),
         hits=tuple(found),
     )
 

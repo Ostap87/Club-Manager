@@ -68,6 +68,8 @@ def _body(prev: dict[str, Any], target: str | None, action: str = "create") -> d
         "actions": {row["source_id"]: action for row in prev["rows"]},
         "columns": prev["importable_columns"],
         "target_member_club_id": target,
+        # What the preview warned about (some tests import athletes who are deleted here).
+        "confirm_duplicates": [r["confirm_token"] for r in prev["rows"] if r["confirm_token"]],
     }
 
 
@@ -487,6 +489,7 @@ def _page_form(prev: dict[str, Any], target: str | None, **over: Any) -> dict[st
         "token": prev["token"],
         "target_member_club_id": target or "",
         "columns": prev["importable_columns"],
+        "confirm_duplicates": " ".join(row["confirm_token"] for row in prev["rows"]),
         **{f"action_{row['source_id']}": "create" for row in prev["rows"]},
         **over,
     }
