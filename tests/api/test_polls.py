@@ -577,7 +577,8 @@ def test_the_page_of_the_broadcast_links_the_results(
 ) -> None:
     a, _ = _one(app, db, seed)
     poll = ask(admin_client, [a])
-    assert f'href="/polls/{poll.id}"' in admin_client.get(f"/broadcasts/{poll.broadcast_id}").text
+    b = db.scalars(select(Poll.broadcast_id).where(Poll.id == poll)).one()
+    assert f'href="/polls/{poll}"' in admin_client.get(f"/broadcasts/{b}").text
 
 
 def test_change_log_of_a_named_answer(
