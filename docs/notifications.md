@@ -1,7 +1,8 @@
 # Notifications: Telegram and e-mail setup
 
 The notifications module sends reminders (birthdays, tournaments, expiring medical
-certificates, insurance and memberships, membership debts, team departures, custom dates,
+certificates, insurance and memberships, membership debts, team departures, equipment to
+return, custom dates,
 medal congratulations) to:
 
 - **in-app**: the `/notifications` page of each user. It always works and needs no setup.
@@ -290,13 +291,21 @@ and e-mail messages then end with an "Open in the app" link to the athlete, tour
 coach page. Without it, messages are sent without links. In-app notifications always
 link inside the app.
 
+## Equipment to return
+
+The kind `equipment_return` reports the open issues of the module `equipment`: on the
+rule's day before the day of return, and once more when that day has passed and the thing
+is not back. The overdue notice does not wait for the rule's day; it is told once per issue
+and day of return, by whichever rule of the kind is checked first, and again if the return
+is put off and missed again. An athlete who left the club is reported too.
+
 ## Personal cabinets
 
 Athletes and parents with a personal cabinet (`/my`) get reminders about their own
 athletes only, on the page **Сповіщення** (`/my/notifications`) and, if they switch it
 on themselves, in Telegram and by e-mail.
 
-- **Rules.** A rule about memberships (expiring, debt), medical certificates, insurance,
+- **Rules.** A rule about memberships (expiring, debt), medical certificates, insurance, equipment to return,
   tournaments (the athletes entered; a withdrawn entry does not count) or a custom date
   has the switch **Також нагадувати спортсменові та батькам**. The form offers it only
   for these kinds and only while the cabinets are on; saving a rule while they are off

@@ -1,0 +1,73 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_copy.html" import copy_value with context %}
+{% from "equipment/_parts.html" import badge, period, terms, who, actions with context %}
+{% set item = row.item %}
+{% macro delete_issue(r) %}
+{% if actor.is_admin %}
+<form method="post" action="/equipment/issues/{{ r.issue.id }}/delete" data-confirm="{{ _('equipment.issue.delete_confirm') }}" data-confirm-label="{{ _('common.delete') }}">
+  {{ csrf() }}<button class="btn btn-ghost btn-sm text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("equipment.issue.delete") }}</button>
+</form>
+{% endif %}
+{% endmacro %}
+{% block title %}{{ row.item.name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/equipment">{{ icon("chevron-left", "size-4") }}{{ _("nav.equipment") }}</a>{% endblock %}
+{% block heading %}{{ row.item.name }}{% endblock %}
+{% block actions %}
+{% if actor.is_admin and not row.issue %}
+<form method="post" action="/equipment/items/{{ row.item.id }}/delete" data-confirm="{{ _('equipment.item.delete_confirm') }}" data-confirm-label="{{ _('common.delete') }}">
+  {{ csrf() }}<button class="btn btn-ghost text-rose-600" type="submit">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+</form>
+{% endif %}
+{% if can_manage %}<a class="btn btn-secondary" href="/equipment/items/{{ row.item.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
+{% if can_issue and not row.issue %}<a class="btn btn-primary" href="/equipment/issues/new?item={{ row.item.id }}">{{ icon("share", "size-4") }}{{ _("equipment.issue.give") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<div class="grid max-w-3xl gap-6">
+  <section class="card p-5" aria-label="{{ _('equipment.item.about') }}">
+    <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+      <div><dt class="text-muted">{{ _("equipment.field.kind") }}</dt><dd class="font-medium">{{ _("equipment.kind." ~ item.kind) }}</dd></div>
+      <div><dt class="text-muted">{{ _("equipment.field.size") }}</dt><dd class="font-medium [overflow-wrap:anywhere]">{{ item.size or "—" }}</dd></div>
+      <div><dt class="text-muted">{{ _("equipment.field.inventory_number") }}</dt><dd class="font-medium [overflow-wrap:anywhere]">{% if item.inventory_number %}{{ copy_value(item.inventory_number, _("common.copy_what.code")) }}{% else %}—{% endif %}</dd></div>
+      <div><dt class="text-muted">{{ _("equipment.field.condition") }}</dt><dd class="font-medium">{{ _("equipment.condition." ~ item.condition) }}</dd></div>
+    </dl>
+  </section>
+  <section class="card p-5" aria-labelledby="now-h" data-equipment-now="{{ row.status }}">
+    <h2 id="now-h" class="card-title mb-3">{{ icon("user", "size-5") }}{{ _("equipment.item.now") }}</h2>
+    <div class="flex flex-wrap items-center gap-2">
+      {{ badge(row.status) }}
+      {% if row.athlete %}<span class="font-medium [overflow-wrap:anywhere]">{{ who(row.athlete, can_open_athlete) }}</span>{% endif %}
+    </div>
+    {% if current %}
+    <p class="mt-2 text-sm tabular-nums">{{ period(current.issue) }}</p>
+    {% if terms(current)|trim %}<p class="text-sm text-muted">{{ terms(current) }}</p>{% endif %}
+    {% if current.issue.note %}<p class="mt-1 whitespace-pre-line text-sm [overflow-wrap:anywhere]">{{ current.issue.note }}</p>{% endif %}
+    <div class="mt-3 flex flex-wrap gap-2">{{ actions(current) }}{{ delete_issue(current) }}</div>
+    {% elif row.issue %}
+    <p class="mt-2 text-sm tabular-nums">{{ _("equipment.until", date=fmt_date(row.issue.due_on)) }}</p>
+    {% if can_see_issues %}<p class="text-sm text-muted">{{ _("equipment.item.not_yours") }}</p>{% endif %}
+    {% else %}
+    <p class="mt-2 text-sm text-muted">{{ _("equipment.item.free") }}</p>
+    {% endif %}
+  </section>
+  {% if history %}
+  <section class="card p-5" aria-labelledby="hist-h">
+    <h2 id="hist-h" class="card-title mb-1">{{ icon("history", "size-5") }}{{ _("equipment.item.history") }}</h2>
+    <ul class="divide-y divide-tint" data-equipment-history>
+      {% for r in history %}
+      <li class="flex flex-wrap items-center gap-2 py-3 text-sm">
+        <div class="min-w-0 flex-1 basis-56">
+          <p class="font-medium [overflow-wrap:anywhere]">{{ who(r.athlete, can_open_athlete) }}</p>
+          <p class="tabular-nums text-muted">{{ period(r.issue) }}</p>
+          {% if terms(r)|trim %}<p class="text-muted">{{ terms(r) }}</p>{% endif %}
+          {% if r.issue.note %}<p class="whitespace-pre-line [overflow-wrap:anywhere]">{{ r.issue.note }}</p>{% endif %}
+        </div>
+        {{ delete_issue(r) }}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

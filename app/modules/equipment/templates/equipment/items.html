@@ -1,0 +1,66 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "equipment/_parts.html" import tabs, badge, about, who with context %}
+{% block title %}{{ _("nav.equipment") }}{% endblock %}
+{% block heading %}{{ _("nav.equipment") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("equipment.lead") }}</p>{% endblock %}
+{% block actions %}
+{% if can_issue and any_items %}<a href="/equipment/issues/new" class="btn btn-secondary">{{ icon("share", "size-4") }}{{ _("equipment.issue.new") }}</a>{% endif %}
+{% if can_manage %}<a href="/equipment/items/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("equipment.item.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{{ tabs("items") }}
+{% if any_items %}
+<form method="get" action="/equipment" class="mb-4 grid gap-2 sm:flex sm:flex-wrap sm:items-end" role="search">
+  <div class="sm:w-64">
+    <label class="sr-only" for="f-q">{{ _("equipment.search") }}</label>
+    <input class="input" id="f-q" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="{{ _('equipment.search') }}">
+  </div>
+  <div>
+    <label class="sr-only" for="f-kind">{{ _("equipment.field.kind") }}</label>
+    <select class="input" id="f-kind" name="kind">
+      <option value="">{{ _("equipment.filter.all_kinds") }}</option>
+      {% for k in kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ _("equipment.kind." ~ k) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="sr-only" for="f-status">{{ _("equipment.filter.status") }}</label>
+    <select class="input" id="f-status" name="status">
+      <option value="">{{ _("equipment.filter.all_statuses") }}</option>
+      {% for s in statuses %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ _("equipment.filter." ~ s) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="flex gap-2">
+    <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
+    {% if rows and (q or kind or status) %}<a class="btn btn-ghost" href="/equipment">{{ _("common.reset") }}</a>{% endif %}
+  </div>
+</form>
+{% endif %}
+{% if rows %}
+<ul class="card divide-y divide-tint p-0" data-equipment-items>
+  {% for r in rows %}
+  <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3" data-equipment-item="{{ r.item.id }}">
+    <div class="min-w-0 flex-1 basis-56">
+      <a class="font-medium [overflow-wrap:anywhere] hover:underline" href="/equipment/items/{{ r.item.id }}">{{ r.item.name }}</a>
+      <p class="text-xs text-muted [overflow-wrap:anywhere]">{{ about(r.item) }} · {{ _("equipment.condition." ~ r.item.condition)|lower }}</p>
+      {% if r.athlete %}<p class="text-sm [overflow-wrap:anywhere]">{{ who(r.athlete, can_open_athlete) }}</p>{% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if r.issue %}<span class="text-xs tabular-nums text-muted">{{ _("equipment.until", date=fmt_date(r.issue.due_on)) }}</span>{% endif %}
+      {{ badge(r.status) }}
+      {% if can_issue and not r.issue %}<a class="btn btn-secondary btn-sm" href="/equipment/issues/new?item={{ r.item.id }}">{{ _("equipment.issue.give") }}</a>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% elif any_items %}
+<div class="card empty-state">{{ icon("archive") }}<p>{{ _("equipment.empty_filtered") }}</p>
+  <a class="btn btn-secondary mt-2" href="/equipment" data-empty-reset>{{ _("common.reset_filters") }}</a>
+</div>
+{% else %}
+<div class="card empty-state">{{ icon("archive") }}<p class="font-medium">{{ _("equipment.empty") }}</p>
+  {% if can_manage %}<p class="text-sm">{{ _("equipment.empty_hint") }}</p>
+  <a class="btn btn-primary mt-2" href="/equipment/items/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("equipment.item.new") }}</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

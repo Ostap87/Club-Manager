@@ -619,7 +619,7 @@ def test_t12_what_is_queued_is_cancelled_once_switched_off(
 def test_t13_texts_name_only_the_own_athlete_and_link_to_the_cabinet(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    """Every one of the nine kinds, for two families side by side: what is said, that it
+    """Every one of the ten kinds, for two families side by side: what is said, that it
     says nothing about anybody else and nothing internal, and where the link leads."""
     from app.modules.medical.models import MedicalCertificate
 
@@ -646,6 +646,14 @@ def test_t13_texts_name_only_the_own_athlete_and_link_to_the_cabinet(
         )
         body = {"provider": "Поліс-Страх", "policy_number": "AB-777", "valid_until": str(policy)}
         assert admin_client.post(f"/api/v1/athletes/{a}/insurance", json=body).status_code == 201
+        kimono = admin_client.post("/api/v1/equipment/items", json={"name": "Кімоно", "size": "A1"})
+        give = {
+            "item_id": kimono.json()["id"],
+            "athlete_id": a,
+            "due_on": str(TODAY + timedelta(days=7)),
+            "note": "Позичили через борг",
+        }
+        assert admin_client.post("/api/v1/equipment/issues", json=give).status_code == 201
         entry = {"tournament_id": r.json()["id"]}
         assert (
             admin_client.post(f"/api/v1/athletes/{a}/registrations", json=entry).status_code == 201
@@ -655,6 +663,7 @@ def test_t13_texts_name_only_the_own_athlete_and_link_to_the_cabinet(
     _rule(db, seed, kind="membership_debt", days_before=27)
     _rule(db, seed, kind="medical_expiring", days_before=14)
     _rule(db, seed, kind="insurance_expiring", days_before=10)
+    _rule(db, seed, kind="equipment_return", days_before=7)
     _rule(db, seed, kind="tournament_upcoming", days_before=5)
     _rule(db, seed, kind="custom", custom_text="Збори батьків", custom_date=TODAY, days_before=0)
     for client, athlete_id, text in ((parent, first, "Олі"), (other, kid, "Чужинцю")):
@@ -675,7 +684,7 @@ def test_t13_texts_name_only_the_own_athlete_and_link_to_the_cabinet(
 
     mine = [d for d in _mine(db, user) if d.athlete_id == first]
     texts = {d.kind.removeprefix("my."): f"{d.title}\n{d.body}" for d in mine}
-    assert set(texts) == set(cabinet.KINDS)  # all nine
+    assert set(texts) == set(cabinet.KINDS)  # all ten
     assert texts["membership_expiring"] == (
         f"Оля: 🎫 Абонемент закінчується {day(ends)}\n"
         "Абонемент «Місячний» закінчується (через 3 дні)"
@@ -693,6 +702,10 @@ def test_t13_texts_name_only_the_own_athlete_and_link_to_the_cabinet(
     assert texts["tournament_upcoming"] == (
         f"Оля: 🏆 Турнір: Кубок Дніпра\nПочаток {day(starts)}, через 5 днів, Дніпро."
     )
+    back = day(TODAY + timedelta(days=7))
+    assert texts["equipment_return"] == (
+        f"Оля: 🥋 Поверніть спорядження до {back}\nКімоно A1: повернути до {back} (через 7 днів)"
+    )
     assert texts["custom"] == f"Оля: Збори батьків\nДата: {day(TODAY)}"
     assert texts["club_reply"] == (
         "Оля: 💬 Клуб відповів у повідомленнях\n"
@@ -702,7 +715,7 @@ def test_t13_texts_name_only_the_own_athlete_and_link_to_the_cabinet(
     assert texts["change_decided"] == (
         "Оля: ❌ Ваш запит на зміну даних відхилено\nКоментар клубу: Не той номер"
     )
-    internal = ("Астма", "Поліклініка", "AB-777", "Поліс-Страх")
+    internal = ("Астма", "Поліклініка", "AB-777", "Поліс-Страх", "Позичили")
     for owner, foreign in ((user, ("Чужинець", "Чужий")), (stranger, ("Оля", "Петро", "Перша"))):
         told = _mine(db, owner)
         assert {d.kind.removeprefix("my.") for d in told} == set(cabinet.KINDS)

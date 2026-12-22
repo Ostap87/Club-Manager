@@ -1,0 +1,9 @@
+{# The personal cabinet: the club's things to return, without the staff's note. #}
+<ul class="grid gap-2 text-sm" data-portal-equipment>
+  {% for t in card.things %}
+  <li>
+    <span class="font-medium [overflow-wrap:anywhere]">{{ t.name }}{% if t.size %} · {{ t.size }}{% endif %}</span>
+    <span class="flex flex-wrap items-center gap-2 tabular-nums text-muted">{{ _("equipment.portal.until", date=fmt_date(t.due_on)) }}{% if t.deposit %} · {{ _("equipment.deposit", amount=t.deposit) }}{% endif %}{% if t.overdue %} <span class="badge badge-danger">{{ _("equipment.status.overdue") }}</span>{% endif %}</span>
+  </li>
+  {% endfor %}
+</ul>

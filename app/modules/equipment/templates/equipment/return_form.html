@@ -1,0 +1,32 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, select, error_summary with context %}
+{% from "equipment/_parts.html" import about, period with context %}
+{% set condition_options = [] %}{% for c in conditions %}{% set _x = condition_options.append((c, _("equipment.condition." ~ c))) %}{% endfor %}
+{% block title %}{{ _("equipment.return.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/equipment/issues">{{ icon("chevron-left", "size-4") }}{{ _("equipment.issues.title") }}</a>{% endblock %}
+{% block heading %}{{ _("equipment.return.title") }}{% endblock %}
+{% block content %}
+{% set who = row.athlete.id %}
+<form method="post" action="/equipment/issues/{{ row.issue.id }}/return" novalidate class="card max-w-3xl p-0" data-equipment-return-form>
+  {{ csrf() }}
+  <input type="hidden" name="back" value="{{ back }}">
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {"returned_on": _("equipment.field.returned_on"), "condition": _("equipment.field.condition")}) }}
+    <div class="text-sm [overflow-wrap:anywhere]">
+      <p><span class="font-medium">{{ row.item.name }}</span> <span class="text-muted">{{ about(row.item) }}</span></p>
+      <p>{{ row.athlete.full_name }}</p>
+      <p class="tabular-nums text-muted">{{ period(row.issue) }}</p>
+      {% if row.issue.deposit %}<p class="mt-2 font-medium" data-return-deposit>{{ _("equipment.return.deposit", amount=money(row.issue.deposit, row.issue.currency)) }}</p>{% endif %}
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ input("returned_on", _("equipment.field.returned_on"), v.get("returned_on"), type="date", errors=errors, required=True) }}
+      {{ select("condition", _("equipment.field.condition"), condition_options, v.get("condition"), errors=errors, required=True) }}
+    </div>
+  </div>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("check", "size-4") }}{{ _("equipment.return.submit") }}</button>
+    <a class="btn btn-ghost" href="{{ '/athletes/' ~ who ~ '#equipment' if back == 'athlete' and who else '/equipment/issues' }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}

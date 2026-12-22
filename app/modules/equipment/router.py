@@ -1,0 +1,482 @@
+"""Equipment pages ("/equipment": the things, their issues and returns) and the API."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import Response
+
+from app.core.auth.deps import ClubCtx, DbSession
+from app.core.errors import ValidationFailed
+from app.core.money import CURRENCIES, fmt_money
+from app.core.web.templating import PageDep, redirect
+from app.modules.equipment.models import EquipmentIssue, EquipmentItem
+from app.modules.equipment.schemas import (
+    IssueIn,
+    IssueOut,
+    IssuePatch,
+    ItemIn,
+    ItemOut,
+    ReturnIn,
+)
+from app.modules.equipment.service import (
+    CONDITIONS,
+    ISSUE,
+    ISSUE_STATUSES,
+    ITEM,
+    ITEM_STATUSES,
+    KINDS,
+    PAGE,
+    EquipmentService,
+    IssueRow,
+    ItemRow,
+)
+
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["equipment"])
+
+ITEM_FIELDS = ("name", "kind", "size", "inventory_number", "condition")
+ISSUE_FIELDS = ("item_id", "athlete_id", "issued_on", "due_on", "deposit", "currency", "note")
+EDIT_FIELDS = ISSUE_FIELDS[2:]
+RETURN_FIELDS = ("returned_on", "condition")
+ISSUE_TABS = (*ISSUE_STATUSES, "all")
+TONES = {
+    "free": "success",
+    "issued": "accent",
+    "open": "accent",
+    "overdue": "danger",
+    "returned": "muted",
+}
+PROFILE = "athlete"  # the form was opened from the profile and goes back there
+
+
+def _common(svc: EquipmentService) -> dict[str, Any]:
+    return {
+        "money": fmt_money,
+        "tones": TONES,
+        "kinds": KINDS,
+        "conditions": CONDITIONS,
+        "currencies": CURRENCIES,
+        "can_manage": svc.can_manage(),
+        "can_see_issues": svc.can_see_issues(),
+        "can_issue": svc.can_issue(),
+        "can_update_issues": svc.can_update_issues(),
+        "can_open_athlete": svc.perms.can("athlete.core.read"),
+    }
+
+
+async def _form(request: Request, fields: Sequence[str]) -> dict[str, Any]:
+    form = await request.form()
+    return {k: str(form.get(k) or "") for k in fields}
+
+
+def _amount(value: Any) -> str:
+    return "" if value is None else f"{value:.2f}".replace(".", ",")
+
+
+def _back(issue: EquipmentIssue, back: str, item_page: bool = True) -> str:
+    if back == PROFILE:
+        return f"/athletes/{issue.athlete_id}#equipment"
+    return f"/equipment/items/{issue.item_id}" if item_page else "/equipment/issues"
+
+
+# ---- the things -----------------------------------------------------------------------
+
+
+@web.get("/equipment")
+def items_page(
+    page: PageDep, db: DbSession, ctx: ClubCtx, q: str = "", kind: str = "", status: str = ""
+) -> Response:
+    svc = EquipmentService(db, ctx)
+    kind = kind if kind in KINDS else ""  # the page forgives a bad link
+    status = status if status in ITEM_STATUSES else ""
+    q = q.strip()[:100]
+    rows = svc.items(q=q, kind=kind, status=status)
+    return page.render(
+        "equipment/items.html",
+        rows=rows,
+        any_items=bool(rows) or bool(svc.items()),
+        q=q,
+        kind=kind,
+        status=status,
+        statuses=ITEM_STATUSES,
+        **_common(svc),
+    )
+
+
+def _item_form(
+    page: Any, svc: EquipmentService, item: EquipmentItem | None, values: Any, errors: Any
+) -> Response:
+    return page.render(  # type: ignore[no-any-return]
+        "equipment/item_form.html",
+        status_code=422 if errors else 200,
+        item=item,
+        v=values,
+        errors=errors,
+        **_common(svc),
+    )
+
+
+@web.get("/equipment/items/new")
+def item_new(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = EquipmentService(db, ctx)
+    svc.perms.require(f"{ITEM}.create")
+    return _item_form(page, svc, None, {"kind": KINDS[0], "condition": "good"}, {})
+
+
+@web.post("/equipment/items/new")
+async def item_create(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = EquipmentService(db, ctx)
+    raw = await _form(request, ITEM_FIELDS)
+    try:
+        item = svc.save_item(raw)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _item_form(page, svc, None, raw, exc.errors)
+    db.commit()
+    return redirect(f"/equipment/items/{item.id}", flash=("success", "equipment.flash.item_added"))
+
+
+@web.get("/equipment/items/{item_id}")
+def item_page(item_id: str, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = EquipmentService(db, ctx)
+    item = svc.item(item_id)
+    history = svc.issues(item_id=item.id) if svc.can_see_issues() else []
+    return page.render(
+        "equipment/item.html",
+        row=svc.item_row(item),
+        current=next((r for r in history if r.issue.is_open), None),
+        history=[r for r in history if not r.issue.is_open],
+        **_common(svc),
+    )
+
+
+@web.get("/equipment/items/{item_id}/edit")
+def item_edit(item_id: str, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = EquipmentService(db, ctx)
+    svc.perms.require(f"{ITEM}.update")
+    item = svc.item(item_id)
+    return _item_form(page, svc, item, {k: getattr(item, k) for k in ITEM_FIELDS}, {})
+
+
+@web.post("/equipment/items/{item_id}/edit")
+async def item_update(
+    item_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx
+) -> Response:
+    svc = EquipmentService(db, ctx)
+    svc.perms.require(f"{ITEM}.update")
+    item = svc.item(item_id)
+    raw = await _form(request, ITEM_FIELDS)
+    try:
+        svc.save_item(raw, item)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _item_form(page, svc, item, raw, exc.errors)
+    db.commit()
+    return redirect(f"/equipment/items/{item.id}", flash=("success", "common.saved"))
+
+
+@web.post("/equipment/items/{item_id}/delete")
+def item_delete(item_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = EquipmentService(db, ctx)
+    item = svc.item(item_id)
+    try:
+        svc.delete_item(item)
+    except ValidationFailed as exc:
+        db.rollback()
+        return redirect(f"/equipment/items/{item_id}", flash=("error", exc.errors["_"]))
+    db.commit()
+    return redirect("/equipment", flash=("success", "common.deleted"))
+
+
+# ---- issues ---------------------------------------------------------------------------
+
+
+@web.get("/equipment/issues")
+def issues_page(page: PageDep, db: DbSession, ctx: ClubCtx, status: str = "open") -> Response:
+    svc = EquipmentService(db, ctx)
+    status = status if status in ISSUE_TABS else "open"
+    rows = svc.issues(status="" if status == "all" else status, limit=PAGE + 1)
+    return page.render(
+        "equipment/issues.html",
+        rows=rows[:PAGE],
+        more=len(rows) > PAGE,
+        page_size=PAGE,
+        status=status,
+        tabs=ISSUE_TABS,
+        **_common(svc),
+    )
+
+
+def _issue_form(
+    page: Any, svc: EquipmentService, values: dict[str, Any], errors: Any, back: str
+) -> Response:
+    return page.render(  # type: ignore[no-any-return]
+        "equipment/issue_form.html",
+        status_code=422 if errors else 200,
+        row=None,
+        items=svc.free_items(),
+        athletes=svc.athletes(),
+        v=values,
+        errors=errors,
+        back=back,
+        **_common(svc),
+    )
+
+
+@web.get("/equipment/issues/new")
+def issue_new(
+    page: PageDep, db: DbSession, ctx: ClubCtx, item: str = "", athlete: str = "", back: str = ""
+) -> Response:
+    svc = EquipmentService(db, ctx)
+    svc.perms.require(f"{ISSUE}.create")
+    start = {
+        "item_id": item,
+        "athlete_id": athlete,
+        "issued_on": ctx.today().isoformat(),
+        "currency": "UAH",
+    }
+    return _issue_form(page, svc, start, {}, back)
+
+
+@web.post("/equipment/issues/new")
+async def issue_create(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = EquipmentService(db, ctx)
+    raw = await _form(request, (*ISSUE_FIELDS, "back"))
+    back = raw.pop("back")
+    try:
+        issue = svc.give(raw)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _issue_form(page, svc, raw, exc.errors, back)
+    db.commit()
+    return redirect(_back(issue, back), flash=("success", "equipment.flash.issued"))
+
+
+def _edit_form(
+    page: Any, svc: EquipmentService, issue: EquipmentIssue, values: Any, errors: Any, back: str
+) -> Response:
+    return page.render(  # type: ignore[no-any-return]
+        "equipment/issue_form.html",
+        status_code=422 if errors else 200,
+        row=svc.issue_rows([issue])[0],
+        v=values,
+        errors=errors,
+        back=back,
+        **_common(svc),
+    )
+
+
+@web.get("/equipment/issues/{issue_id}/edit")
+def issue_edit(
+    issue_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, back: str = ""
+) -> Response:
+    svc = EquipmentService(db, ctx)
+    svc.perms.require(f"{ISSUE}.update")
+    issue = svc.issue(issue_id)
+    if not issue.is_open:
+        return redirect(_back(issue, back), flash=("error", "equipment.error.already_returned"))
+    values = {k: getattr(issue, k) for k in EDIT_FIELDS}
+    values["deposit"] = _amount(issue.deposit)
+    return _edit_form(page, svc, issue, values, {}, back)
+
+
+@web.post("/equipment/issues/{issue_id}/edit")
+async def issue_update(
+    issue_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx
+) -> Response:
+    svc = EquipmentService(db, ctx)
+    issue = svc.issue(issue_id)
+    raw = await _form(request, (*EDIT_FIELDS, "back"))
+    back = raw.pop("back")
+    try:
+        svc.update_issue(issue, raw)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _edit_form(page, svc, issue, raw, exc.errors, back)
+    db.commit()
+    return redirect(_back(issue, back), flash=("success", "common.saved"))
+
+
+def _return_form(
+    page: Any, svc: EquipmentService, issue: EquipmentIssue, values: Any, errors: Any, back: str
+) -> Response:
+    return page.render(  # type: ignore[no-any-return]
+        "equipment/return_form.html",
+        status_code=422 if errors else 200,
+        row=svc.issue_rows([issue])[0],
+        v=values,
+        errors=errors,
+        back=back,
+        **_common(svc),
+    )
+
+
+@web.get("/equipment/issues/{issue_id}/return")
+def return_new(
+    issue_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, back: str = ""
+) -> Response:
+    svc = EquipmentService(db, ctx)
+    svc.perms.require(f"{ISSUE}.update")
+    issue = svc.issue(issue_id)
+    if not issue.is_open:
+        return redirect(_back(issue, back), flash=("error", "equipment.error.already_returned"))
+    item = svc.item(issue.item_id)
+    start = {"returned_on": ctx.today().isoformat(), "condition": item.condition}
+    return _return_form(page, svc, issue, start, {}, back)
+
+
+@web.post("/equipment/issues/{issue_id}/return")
+async def return_create(
+    issue_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx
+) -> Response:
+    svc = EquipmentService(db, ctx)
+    issue = svc.issue(issue_id)
+    raw = await _form(request, (*RETURN_FIELDS, "back"))
+    back = raw.pop("back")
+    try:
+        svc.take_back(issue, raw)
+    except ValidationFailed as exc:
+        db.rollback()
+        return _return_form(page, svc, issue, raw, exc.errors, back)
+    db.commit()
+    return redirect(_back(issue, back), flash=("success", "equipment.flash.returned"))
+
+
+@web.post("/equipment/issues/{issue_id}/delete")
+def issue_delete(issue_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+    svc = EquipmentService(db, ctx)
+    issue = svc.issue(issue_id)
+    svc.delete_issue(issue)
+    db.commit()
+    return redirect(f"/equipment/items/{issue.item_id}", flash=("success", "common.deleted"))
+
+
+# ---- API ------------------------------------------------------------------------------
+
+
+def _item_out(row: ItemRow) -> ItemOut:
+    i = row.item
+    return ItemOut(
+        id=i.id,
+        name=i.name,
+        kind=i.kind,
+        size=i.size,
+        inventory_number=i.inventory_number,
+        condition=i.condition,
+        status=row.status,
+        due_on=row.issue.due_on if row.issue is not None else None,
+    )
+
+
+def _issue_out(row: IssueRow) -> IssueOut:
+    i = row.issue
+    return IssueOut(
+        id=i.id,
+        item_id=i.item_id,
+        item_name=row.item.name,
+        inventory_number=row.item.inventory_number,
+        athlete_id=i.athlete_id,
+        athlete_name=row.athlete.full_name,
+        issued_on=i.issued_on,
+        due_on=i.due_on,
+        deposit=i.deposit,
+        currency=i.currency,
+        note=i.note,
+        returned_on=i.returned_on,
+        returned_condition=i.returned_condition,
+        status=row.status,
+    )
+
+
+@api.get("/equipment/items", response_model=list[ItemOut])
+def api_items(
+    db: DbSession, ctx: ClubCtx, q: str = "", kind: str = "", status: str = ""
+) -> list[ItemOut]:
+    """The club's things. ``status``: free, issued (the overdue too) or overdue."""
+    rows = EquipmentService(db, ctx).items(q=q, kind=kind, status=status)
+    return [_item_out(r) for r in rows]
+
+
+@api.post("/equipment/items", response_model=ItemOut, status_code=201)
+def api_item_create(body: ItemIn, db: DbSession, ctx: ClubCtx) -> ItemOut:
+    svc = EquipmentService(db, ctx)
+    item = svc.save_item(body.model_dump(exclude_unset=True))
+    db.commit()
+    return _item_out(svc.item_row(item))
+
+
+@api.get("/equipment/items/{item_id}", response_model=ItemOut)
+def api_item(item_id: str, db: DbSession, ctx: ClubCtx) -> ItemOut:
+    svc = EquipmentService(db, ctx)
+    return _item_out(svc.item_row(svc.item(item_id)))
+
+
+@api.patch("/equipment/items/{item_id}", response_model=ItemOut)
+def api_item_update(item_id: str, body: ItemIn, db: DbSession, ctx: ClubCtx) -> ItemOut:
+    """Change the fields that are sent; an empty text clears the size or the number."""
+    svc = EquipmentService(db, ctx)
+    item = svc.save_item(body.model_dump(exclude_unset=True), svc.item(item_id))
+    db.commit()
+    return _item_out(svc.item_row(item))
+
+
+@api.delete("/equipment/items/{item_id}", status_code=204)
+def api_item_delete(item_id: str, db: DbSession, ctx: ClubCtx) -> None:
+    """Into the deleted records (administrators only); refused while it is issued."""
+    svc = EquipmentService(db, ctx)
+    svc.delete_item(svc.item(item_id))
+    db.commit()
+
+
+@api.get("/equipment/issues", response_model=list[IssueOut])
+def api_issues(
+    db: DbSession, ctx: ClubCtx, status: str = "", athlete_id: str = "", item_id: str = ""
+) -> list[IssueOut]:
+    """Issues of the athletes the user may see, 300 at most. ``status``: open (the overdue
+    too), overdue or returned."""
+    rows = EquipmentService(db, ctx).issues(status=status, athlete_id=athlete_id, item_id=item_id)
+    return [_issue_out(r) for r in rows]
+
+
+@api.post("/equipment/issues", response_model=IssueOut, status_code=201)
+def api_issue_create(body: IssueIn, db: DbSession, ctx: ClubCtx) -> IssueOut:
+    """Give a thing to an athlete. 422 while the thing is with somebody."""
+    svc = EquipmentService(db, ctx)
+    issue = svc.give(body.model_dump(exclude_unset=True))
+    db.commit()
+    return _issue_out(svc.issue_rows([issue])[0])
+
+
+@api.get("/equipment/issues/{issue_id}", response_model=IssueOut)
+def api_issue(issue_id: str, db: DbSession, ctx: ClubCtx) -> IssueOut:
+    svc = EquipmentService(db, ctx)
+    return _issue_out(svc.issue_rows([svc.issue(issue_id)])[0])
+
+
+@api.patch("/equipment/issues/{issue_id}", response_model=IssueOut)
+def api_issue_update(issue_id: str, body: IssuePatch, db: DbSession, ctx: ClubCtx) -> IssueOut:
+    """Correct or extend an open issue; the fields that are not sent stay."""
+    svc = EquipmentService(db, ctx)
+    issue = svc.update_issue(svc.issue(issue_id), body.model_dump(exclude_unset=True))
+    db.commit()
+    return _issue_out(svc.issue_rows([issue])[0])
+
+
+@api.post("/equipment/issues/{issue_id}/return", response_model=IssueOut)
+def api_issue_return(issue_id: str, body: ReturnIn, db: DbSession, ctx: ClubCtx) -> IssueOut:
+    """The thing is back; its condition becomes the condition of the thing."""
+    svc = EquipmentService(db, ctx)
+    issue = svc.take_back(svc.issue(issue_id), body.model_dump(exclude_unset=True))
+    db.commit()
+    return _issue_out(svc.issue_rows([issue])[0])
+
+
+@api.delete("/equipment/issues/{issue_id}", status_code=204)
+def api_issue_delete(issue_id: str, db: DbSession, ctx: ClubCtx) -> None:
+    """An issue recorded by mistake, into the deleted records (administrators only)."""
+    svc = EquipmentService(db, ctx)
+    svc.delete_issue(svc.issue(issue_id))
+    db.commit()

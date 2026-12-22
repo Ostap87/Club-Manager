@@ -1,0 +1,483 @@
+"""The club's things and their issues: validation, who sees which issues, returns.
+
+Things: everybody with ``equipment.item`` read sees the list; the write level manages it.
+
+Issues: ``equipment.issue`` on top of the read level of the things. An administrator sees
+all of them, a coach those of the athletes of their member clubs. A thing that is with an
+athlete the viewer may not see is shown as issued, without a name.
+
+One thing is with one athlete at a time. The service checks it under a lock of the thing's
+row and says so in words; the unique index of the open issue stops whatever gets past.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import Select, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.db import savepoint
+from app.core.errors import ValidationFailed
+from app.core.models import User
+from app.core.money import CURRENCIES, parse_money
+from app.core.rbac.admin_rights import visible_users
+from app.core.rbac.service import PermissionService
+from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.domain import fold
+from app.modules.athletes.models import Athlete, AthleteStatus
+from app.modules.athletes.queries import scoped
+from app.modules.athletes.records import Cleaner
+from app.modules.equipment.models import EquipmentIssue, EquipmentItem
+
+ITEM = "equipment.item"
+ISSUE = "equipment.issue"
+KINDS = (
+    "kimono",
+    "gloves",
+    "helmet",
+    "shin_guards",
+    "protection",
+    "pads",
+    "clothing",
+    "other",
+)
+CONDITIONS = ("new", "good", "worn", "damaged")
+FREE, ISSUED, OVERDUE = "free", "issued", "overdue"
+ITEM_STATUSES = (FREE, ISSUED, OVERDUE)
+ISSUE_STATUSES = ("open", OVERDUE, "returned")
+NAME_MAX, SIZE_MAX, NUMBER_MAX, NOTE_MAX = 160, 40, 40, 500
+DEPOSIT_MAX = Decimal("9999999.99")
+PAGE = 300  # issues shown on the page and returned by the API at once
+
+TAKEN = "equipment.error.already_issued"
+NUMBER_TAKEN = "equipment.error.number_taken"
+
+
+class ItemRepository(TenantRepository[EquipmentItem]):
+    model = EquipmentItem
+
+
+class IssueRepository(TenantRepository[EquipmentIssue]):
+    model = EquipmentIssue
+
+
+@dataclass(frozen=True)
+class ItemRow:
+    item: EquipmentItem
+    status: str  # ITEM_STATUSES
+    issue: EquipmentIssue | None = None  # the open one
+    athlete: Athlete | None = None  # None: free, or an athlete the viewer may not see
+
+
+@dataclass(frozen=True)
+class IssueRow:
+    issue: EquipmentIssue
+    item: EquipmentItem
+    athlete: Athlete
+    status: str  # ISSUE_STATUSES
+    issued_by: str | None = None  # the name of who gave it out, when the viewer may see them
+
+
+def issue_status(issue: EquipmentIssue, today: date) -> str:
+    if issue.returned_on is not None:
+        return "returned"
+    return OVERDUE if issue.overdue_on(today) else "open"
+
+
+def conflict(
+    session: Session, item_id: str, start: date, end: date | None, *, skip: str | None = None
+) -> str | None:
+    """Why the thing cannot be with somebody from ``start`` to ``end`` (None: still
+    there): it is issued now, or it was with somebody else on those days. It may be
+    returned and issued again on one day."""
+    others = select(EquipmentIssue).where(
+        EquipmentIssue.item_id == item_id, EquipmentIssue.deleted_at.is_(None)
+    )
+    if skip is not None:
+        others = others.where(EquipmentIssue.id != skip)
+    if end is None:
+        now = session.scalar(others.where(EquipmentIssue.returned_on.is_(None)).limit(1))
+        if now is not None:
+            return TAKEN
+    else:
+        others = others.where(EquipmentIssue.issued_on < end)
+    then = others.where(
+        or_(EquipmentIssue.returned_on.is_(None), EquipmentIssue.returned_on > start)
+    )
+    return "equipment.error.overlap" if session.scalar(then.limit(1)) is not None else None
+
+
+def _given(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """What a partial change says: a field left out (or null) stays, "" clears it."""
+    return {k: v for k, v in raw.items() if v is not None}
+
+
+class EquipmentService:
+    def __init__(self, session: Session, ctx: ClubContext) -> None:
+        self.session = session
+        self.ctx = ctx
+        self.perms = PermissionService(session, ctx.actor)
+        self.items_repo = ItemRepository(session, ctx)
+        self.issues_repo = IssueRepository(session, ctx)
+
+    # ---- rights -------------------------------------------------------------------------
+
+    def _issue_right(self, action: str) -> None:
+        """The issues are a part of the list of things: its read level is needed too."""
+        self.perms.require(f"{ITEM}.read")
+        self.perms.require(f"{ISSUE}.{action}")
+
+    def can_manage(self) -> bool:
+        return self.perms.can(f"{ITEM}.update")
+
+    def can_see_issues(self) -> bool:
+        return self.perms.can(f"{ITEM}.read") and self.perms.can(f"{ISSUE}.read")
+
+    def can_issue(self) -> bool:
+        return self.perms.can(f"{ITEM}.read") and self.perms.can(f"{ISSUE}.create")
+
+    def can_update_issues(self) -> bool:
+        return self.can_see_issues() and self.perms.can(f"{ISSUE}.update")
+
+    # ---- things -------------------------------------------------------------------------
+
+    def items(self, *, q: str = "", kind: str = "", status: str = "") -> list[ItemRow]:
+        """The club's things by name. ``q``: every word in the name, the size or the
+        number."""
+        self.perms.require(f"{ITEM}.read")
+        if kind and kind not in KINDS:
+            raise ValidationFailed({"kind": "athletes.error.choice"})
+        if status and status not in ITEM_STATUSES:
+            raise ValidationFailed({"status": "athletes.error.choice"})
+        stmt = self.items_repo.query()
+        if kind:
+            stmt = stmt.where(EquipmentItem.kind == kind)
+        found = self.items_repo.list(
+            stmt.order_by(EquipmentItem.name, EquipmentItem.inventory_number, EquipmentItem.id)
+        )
+        words = fold(q).split()
+        if words:
+            found = [
+                i
+                for i in found
+                if all(
+                    w in fold(f"{i.name} {i.size or ''} {i.inventory_number or ''}") for w in words
+                )
+            ]
+        rows = self._item_rows(found)
+        if status == ISSUED:  # everything that is with somebody, the overdue too
+            return [r for r in rows if r.issue is not None]
+        return [r for r in rows if not status or r.status == status]
+
+    def _item_rows(self, items: Iterable[EquipmentItem]) -> list[ItemRow]:
+        today = self.ctx.today()
+        given = {
+            i.item_id: i
+            for i in self.issues_repo.list(
+                self.issues_repo.query().where(EquipmentIssue.returned_on.is_(None))
+            )
+        }
+        people = (
+            self._people({i.athlete_id for i in given.values()}) if self.can_see_issues() else {}
+        )
+        rows = []
+        for item in items:
+            issue = given.get(item.id)
+            status = FREE
+            if issue is not None:
+                status = OVERDUE if issue.overdue_on(today) else ISSUED
+            athlete = people.get(issue.athlete_id) if issue is not None else None
+            rows.append(ItemRow(item, status, issue, athlete))
+        return rows
+
+    def item(self, item_id: str) -> EquipmentItem:
+        self.perms.require(f"{ITEM}.read")
+        return self.items_repo.get(item_id)
+
+    def item_row(self, item: EquipmentItem) -> ItemRow:
+        return self._item_rows([item])[0]
+
+    def free_items(self) -> list[EquipmentItem]:
+        return [r.item for r in self.items(status=FREE)]
+
+    def _clean_item(self, raw: Mapping[str, Any], existing: EquipmentItem | None) -> dict[str, Any]:
+        if existing is not None:
+            kept = {k: getattr(existing, k) for k in ("name", "kind", "size", "inventory_number")}
+            raw = {**kept, "condition": existing.condition, **_given(raw)}
+        c = Cleaner(raw, "equipment")
+        number = c.text("inventory_number", NUMBER_MAX)
+        values = {
+            "name": c.text("name", NAME_MAX, required=True),
+            "kind": c.choice("kind", KINDS) or "other",
+            "size": c.text("size", SIZE_MAX),
+            "inventory_number": number.upper() if number else None,
+            "condition": c.choice("condition", CONDITIONS) or "good",
+        }
+        if values["inventory_number"] and self._number_taken(values["inventory_number"], existing):
+            c.error("inventory_number", NUMBER_TAKEN)
+        c.done()
+        return values
+
+    def _number_taken(self, number: str, existing: EquipmentItem | None) -> bool:
+        stmt = select(EquipmentItem.id).where(
+            EquipmentItem.club_id == self.ctx.club_id,
+            EquipmentItem.deleted_at.is_(None),
+            EquipmentItem.inventory_number == number,
+        )
+        if existing is not None:
+            stmt = stmt.where(EquipmentItem.id != existing.id)
+        return self.session.scalar(stmt.limit(1)) is not None
+
+    def save_item(
+        self, raw: Mapping[str, Any], existing: EquipmentItem | None = None
+    ) -> EquipmentItem:
+        self.perms.require(f"{ITEM}.{'update' if existing else 'create'}")
+        values = self._clean_item(raw, existing)
+        try:
+            with savepoint(self.session):
+                if existing is None:
+                    item = self.items_repo.add(EquipmentItem(**values))
+                else:
+                    item = self.items_repo.update(existing, values)
+                self.session.flush()
+        except IntegrityError:  # another request took the number a moment ago
+            raise ValidationFailed({"inventory_number": NUMBER_TAKEN}) from None
+        return item
+
+    def delete_item(self, item: EquipmentItem) -> None:
+        """Into the deleted records; refused while the thing is with an athlete."""
+        self.perms.require(f"{ITEM}.delete")
+        with savepoint(self.session):
+            self._lock(item.id)
+            if self._open_issue(item.id) is not None:
+                raise ValidationFailed({"_": "equipment.error.delete_issued"})
+            self.items_repo.soft_delete(item)
+            self.session.flush()
+
+    def _lock(self, item_id: str) -> EquipmentItem:
+        """The thing, held until the end of the transaction: two requests about one
+        thing take turns (SQLite: ``savepoint`` holds the write lock already)."""
+        item = self.session.scalar(
+            self.items_repo.query(include_deleted=False)
+            .where(EquipmentItem.id == item_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if item is None:
+            raise NotFound(item_id)
+        return item
+
+    def _open_issue(self, item_id: str) -> EquipmentIssue | None:
+        issue: EquipmentIssue | None = self.session.scalar(
+            self.issues_repo.query(include_deleted=False).where(
+                EquipmentIssue.item_id == item_id, EquipmentIssue.returned_on.is_(None)
+            )
+        )
+        return issue
+
+    # ---- people -------------------------------------------------------------------------
+
+    def _visible_athletes(self) -> Select[Any]:
+        """An administrator also sees the issues of a deleted athlete: the thing is still
+        to be returned."""
+        stmt = select(Athlete).where(Athlete.club_id == self.ctx.club_id)
+        if self.ctx.actor.is_admin:
+            return stmt
+        return scoped(stmt.where(Athlete.deleted_at.is_(None)), self.ctx)
+
+    def _people(self, ids: Iterable[str]) -> dict[str, Athlete]:
+        wanted = set(ids)
+        if not wanted:
+            return {}
+        stmt = self._visible_athletes().where(Athlete.id.in_(wanted))
+        return {a.id: a for a in self.session.scalars(stmt)}
+
+    def athletes(self) -> list[Athlete]:
+        """Whom the viewer may give a thing to: the athletes who have not left."""
+        stmt = self._visible_athletes().where(
+            Athlete.deleted_at.is_(None), Athlete.status != AthleteStatus.LEFT.value
+        )
+        return list(self.session.scalars(stmt.order_by(Athlete.sort_name)))
+
+    # ---- issues -------------------------------------------------------------------------
+
+    def _issues(self) -> Select[Any]:
+        visible = self._visible_athletes().with_only_columns(Athlete.id)
+        return self.issues_repo.query().where(EquipmentIssue.athlete_id.in_(visible))
+
+    def issues(
+        self, *, status: str = "", athlete_id: str = "", item_id: str = "", limit: int = PAGE
+    ) -> list[IssueRow]:
+        """Visible issues: the open ones by the day of return, then the returned ones,
+        the latest first. ``status`` ``open`` includes the overdue."""
+        self._issue_right("read")
+        if status and status not in ISSUE_STATUSES:
+            raise ValidationFailed({"status": "athletes.error.choice"})
+        stmt = self._issues()
+        if athlete_id:
+            stmt = stmt.where(EquipmentIssue.athlete_id == athlete_id)
+        if item_id:
+            stmt = stmt.where(EquipmentIssue.item_id == item_id)
+        if status == "returned":
+            stmt = stmt.where(EquipmentIssue.returned_on.is_not(None))
+        elif status:
+            stmt = stmt.where(EquipmentIssue.returned_on.is_(None))
+            if status == OVERDUE:
+                stmt = stmt.where(EquipmentIssue.due_on < self.ctx.today())
+        stmt = stmt.order_by(
+            EquipmentIssue.returned_on.is_not(None),
+            EquipmentIssue.returned_on.desc(),
+            EquipmentIssue.due_on,
+            EquipmentIssue.id,
+        )
+        return self.issue_rows(self.session.scalars(stmt.limit(limit)).all())
+
+    def issue_rows(self, found: Iterable[EquipmentIssue]) -> list[IssueRow]:
+        found = list(found)
+        people = self._people(i.athlete_id for i in found)
+        items = {
+            i.id: i
+            for i in self.session.scalars(
+                # A deleted thing keeps its history.
+                select(EquipmentItem).where(
+                    EquipmentItem.club_id == self.ctx.club_id,
+                    EquipmentItem.id.in_({i.item_id for i in found}),
+                )
+            )
+        }
+        staff = {
+            uid: name or username
+            for uid, name, username in self.session.execute(
+                select(User.id, User.display_name, User.username).where(
+                    User.id.in_({i.created_by for i in found if i.created_by}),
+                    visible_users(self.ctx.actor),
+                )
+            )
+        }
+        today = self.ctx.today()
+        return [
+            IssueRow(
+                i,
+                items[i.item_id],
+                people[i.athlete_id],
+                issue_status(i, today),
+                staff.get(i.created_by or ""),
+            )
+            for i in found
+        ]
+
+    def issue(self, issue_id: str) -> EquipmentIssue:
+        self._issue_right("read")
+        issue: EquipmentIssue | None = self.session.scalar(
+            self._issues().where(EquipmentIssue.id == issue_id)
+        )
+        if issue is None:
+            raise NotFound(issue_id)
+        return issue
+
+    def _clean_issue(self, raw: Mapping[str, Any], c: Cleaner) -> dict[str, Any]:
+        issued = c.day("issued_on", not_future=self.ctx.today()) or self.ctx.today()
+        due = c.day("due_on", required=True)
+        if due is not None and due < issued:
+            c.error("due_on", "equipment.error.due_before_issue")
+        deposit = None
+        if raw.get("deposit") not in (None, ""):
+            deposit = parse_money(raw["deposit"])
+            if deposit is None or not 0 <= deposit <= DEPOSIT_MAX:
+                c.error("deposit", "equipment.error.deposit")
+        return {
+            "issued_on": issued,
+            "due_on": due,
+            "deposit": deposit or None,
+            "currency": c.choice("currency", CURRENCIES) or "UAH",
+            "note": c.long_text("note", NOTE_MAX),
+        }
+
+    def give(self, raw: Mapping[str, Any]) -> EquipmentIssue:
+        """Give a thing to an athlete."""
+        self._issue_right("create")
+        c = Cleaner(raw, "equipment")
+        item_id = c.text("item_id", 26, required=True)
+        athlete_id = c.text("athlete_id", 26, required=True)
+        if athlete_id and athlete_id not in {a.id for a in self.athletes()}:
+            c.error("athlete_id", "athletes.error.choice")
+        values = self._clean_issue(raw, c)
+        if (
+            item_id
+            and self.session.scalar(
+                self.items_repo.query(include_deleted=False).where(EquipmentItem.id == item_id)
+            )
+            is None
+        ):
+            c.error("item_id", "athletes.error.choice")
+        c.done()
+        assert item_id is not None
+        try:
+            with savepoint(self.session):
+                self._lock(item_id)
+                self._refuse_conflict(item_id, values["issued_on"])
+                issue = self.issues_repo.add(
+                    EquipmentIssue(item_id=item_id, athlete_id=athlete_id, **values)
+                )
+                self.session.flush()
+        except IntegrityError:
+            raise ValidationFailed({"item_id": TAKEN}) from None
+        return issue
+
+    def _refuse_conflict(self, item_id: str, start: date, skip: str | None = None) -> None:
+        reason = conflict(self.session, item_id, start, None, skip=skip)
+        if reason is not None:
+            raise ValidationFailed({"item_id" if reason == TAKEN else "issued_on": reason})
+
+    def _still_open(self, issue: EquipmentIssue, field: str) -> None:
+        """Hold the thing and look again: another request may have closed the issue."""
+        self._lock(issue.item_id)
+        self.session.refresh(issue)
+        if not issue.is_open or issue.deleted_at is not None:
+            raise ValidationFailed({field: "equipment.error.already_returned"})
+
+    def update_issue(self, issue: EquipmentIssue, raw: Mapping[str, Any]) -> EquipmentIssue:
+        """Correct or extend an open issue (the dates, the deposit, the note)."""
+        self._issue_right("update")
+        kept = ("issued_on", "due_on", "deposit", "currency", "note")
+        raw = {**{k: getattr(issue, k) for k in kept}, **_given(raw)}
+        c = Cleaner(raw, "equipment")
+        values = self._clean_issue(raw, c)
+        if not raw["issued_on"]:
+            c.error("issued_on", "athletes.error.required")
+        c.done()
+        with savepoint(self.session):
+            self._still_open(issue, "_")
+            self._refuse_conflict(issue.item_id, values["issued_on"], issue.id)
+            self.issues_repo.update(issue, values)
+            self.session.flush()
+        return issue
+
+    def take_back(self, issue: EquipmentIssue, raw: Mapping[str, Any]) -> EquipmentIssue:
+        """The thing is back: the day and the condition, which becomes the thing's own."""
+        self._issue_right("update")
+        c = Cleaner(raw, "equipment")
+        day = c.day("returned_on", not_future=self.ctx.today()) or self.ctx.today()
+        condition = c.choice("condition", CONDITIONS, required=True)
+        if day < issue.issued_on:
+            c.error("returned_on", "equipment.error.return_before_issue")
+        c.done()
+        with savepoint(self.session):
+            self._still_open(issue, "_")
+            self.issues_repo.update(issue, {"returned_on": day, "returned_condition": condition})
+            self.items_repo.update(self._lock(issue.item_id), {"condition": condition})
+            self.session.flush()
+        return issue
+
+    def delete_issue(self, issue: EquipmentIssue) -> None:
+        """An issue recorded by mistake (administrators only); the thing is free again."""
+        self.perms.require(f"{ISSUE}.delete")
+        self.issues_repo.soft_delete(issue)
+        self.session.flush()
