@@ -59,6 +59,9 @@ class ResultsOut(BaseModel):
     answers: list[AnswerOut] = Field(description="Always empty for an anonymous poll")
     waiting: list[WaitingOut] = Field(description="Not answered yet; empty for an anonymous poll")
     unseen: int = Field(description="Athletes counted in the totals whom the caller may not see")
+    not_in_telegram: int = Field(
+        description="Chats that have got the text of the broadcast but not the poll itself"
+    )
 
 
 class MyPollOut(BaseModel):

@@ -240,7 +240,8 @@ poll to each private chat that has got the text, one message per athlete, and cl
   person must still be one the club writes to about the athlete: an answer from a chat that
   was unlinked or said `/stop`, or of a parent whose access has ended, does not count.
 - **One answer per athlete**, whichever parent and whichever channel: the last one counts;
-  an anonymous vote is final.
+  an anonymous vote is final. `poll_answer` has no time in it, so "last" is the last one
+  read: an answer in Telegram read a minute after one in the cabinet replaces it.
 - **The deadline:** Telegram closes a native poll itself when the deadline is less than
   about 30 days ahead (`close_date`), otherwise, or when it is closed by hand, the job calls
   `stopPoll`. The application checks the deadline when it reads the answer, once a minute.

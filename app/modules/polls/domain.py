@@ -28,6 +28,8 @@ MAX_OPEN = timedelta(days=180)
 # Fewer people than this cannot be anonymous: the totals would name them.
 ANONYMOUS_MIN = 3
 PARTICIPATION = (PollKind.TRAINING.value, PollKind.TOURNAMENT.value, PollKind.GATHERING.value)
+# Zero-width characters: an option made of them looks empty, or the same as another.
+INVISIBLE = dict.fromkeys((0x200B, 0x2060, 0xFEFF))
 ANSWERS = ("yes", "no", "unsure")  # polls.participation.<key>
 
 
@@ -79,7 +81,10 @@ class PollSpec:
 
 
 def _line(raw: Any) -> str:
-    return " ".join(str(raw or "").split())
+    """One line of plain text; "" for what is not a text (a list from the API)."""
+    if not isinstance(raw, str | int | float):
+        return ""
+    return " ".join(str(raw or "").translate(INVISIBLE).split())
 
 
 def _flag(raw: Any) -> bool:

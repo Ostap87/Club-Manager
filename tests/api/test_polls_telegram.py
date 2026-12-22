@@ -15,6 +15,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
+from app.core.models import User
 from app.modules.athletes.models import Athlete
 from app.modules.notifications.models import NotificationPref
 from app.modules.polls import telegram
@@ -53,7 +54,7 @@ def test_athlete_deleted_for_good_does_not_stop_the_polls(
     assert results(admin_client, first)["invited"] == 1
     _expire(db, first)
     tick(db, bot)
-    states = dict(db.execute(select(Poll.id, Poll.status)).tuples().all())
+    states = {p.id: p.status for p in db.scalars(select(Poll))}
     assert states == {first: "closed", second: "open"}
 
 
@@ -157,7 +158,7 @@ def test_chat_unlinked_since_cannot_answer(
     assert "адресоване не вам" in bot.sent("answerCallbackQuery")[0]["text"]
 
 
-@pytest.mark.parametrize("change", ["access", "adult"])
+@pytest.mark.parametrize("change", ["access", "account", "adult"])
 def test_parent_whose_access_has_ended_cannot_answer(
     admin_client: TestClient, db: Session, seed: Seed, change: str
 ) -> None:
@@ -170,6 +171,8 @@ def test_parent_whose_access_has_ended_cannot_answer(
     assert results(admin_client, poll)["voted"] == 1
     if change == "access":
         db.execute(delete(PortalLink).where(PortalLink.athlete_id == a))
+    elif change == "account":
+        db.execute(update(User).where(User.username == "parent").values(is_active=False))
     else:
         db.execute(update(Athlete).where(Athlete.id == a).values(birth_date=_born(19)))
     db.commit()

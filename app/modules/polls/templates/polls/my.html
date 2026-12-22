@@ -17,7 +17,7 @@
   {% for p in polls %}
   {% set poll = p.poll %}
   {% set error = errors.get(poll.id) %}
-  <section class="card p-5" aria-labelledby="poll-{{ poll.id }}-h" id="poll-{{ poll.id }}" data-my-poll="{{ poll.id }}">
+  <section class="card scroll-mt-24 p-5" aria-labelledby="poll-{{ poll.id }}-h" id="poll-{{ poll.id }}" data-my-poll="{{ poll.id }}">
     <h2 id="poll-{{ poll.id }}-h" class="break-words font-semibold">{{ poll.question }}</h2>
     <p class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
       {% if not p.open %}<span class="badge badge-muted">{{ _("polls.status.closed") }}</span>
@@ -28,7 +28,7 @@
     </p>
     {% if error %}<p class="field-error mt-3" role="alert" id="poll-{{ poll.id }}-error">{{ _(error) }}</p>{% endif %}
     {% if p.can_answer %}
-    <form method="post" action="/my/polls/{{ poll.id }}?a={{ athlete.id }}" class="mt-4 grid gap-4">
+    <form method="post" action="/my/polls/{{ poll.id }}?a={{ athlete.id }}#poll-{{ poll.id }}" class="mt-4 grid gap-4">
       {{ csrf() }}
       <fieldset class="grid gap-1"{% if error %} aria-describedby="poll-{{ poll.id }}-error"{% endif %}>
         <legend class="mb-1 text-sm text-muted">{{ _("polls.my.pick_many" if poll.multiple else "polls.my.pick_one") }}</legend>

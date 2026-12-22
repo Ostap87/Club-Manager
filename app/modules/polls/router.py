@@ -30,7 +30,7 @@ from app.modules.polls.schemas import (
     WaitingOut,
 )
 from app.modules.polls.service import MyPoll, PollService, polls_of, waiting_for
-from app.modules.polls.voting import cast_vote, is_open
+from app.modules.polls.voting import aware, cast_vote, is_open
 from app.modules.portal.service import PortalService, cabinets_on
 
 web = APIRouter(include_in_schema=False)
@@ -177,7 +177,7 @@ def _poll_out(poll: Poll) -> PollOut:
         multiple=poll.multiple,
         anonymous=poll.anonymous,
         is_open=is_open(poll),
-        closes_at=poll.closes_at,
+        closes_at=aware(poll.closes_at),
     )
 
 
@@ -208,12 +208,13 @@ def api_results(poll_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resu
                 athlete=a.athlete,
                 choices=list(a.choices),
                 channel=a.channel,
-                at=a.at,
+                at=aware(a.at),
             )
             for a in r.answers
         ],
         waiting=[WaitingOut(athlete_id=i, athlete=name) for i, name in r.waiting],
         unseen=r.unseen,
+        not_in_telegram=r.not_in_telegram,
     )
 
 
@@ -245,7 +246,7 @@ def _my_out(p: MyPoll) -> MyPollOut:
         multiple=p.poll.multiple,
         anonymous=p.poll.anonymous,
         is_open=p.open,
-        closes_at=p.poll.closes_at,
+        closes_at=aware(p.poll.closes_at),
         answered=p.answered,
         can_answer=p.can_answer,
         choices=list(p.choices),

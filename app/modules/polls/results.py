@@ -15,7 +15,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -25,7 +25,14 @@ from app.core.i18n import Translator
 from app.core.reports import csv_safe
 from app.modules.athletes.models import Athlete
 from app.modules.polls.domain import ANONYMOUS_MIN
-from app.modules.polls.models import Poll, PollAnswer, PollChannel, PollRecipient, PollTally
+from app.modules.polls.models import (
+    Poll,
+    PollAnswer,
+    PollChannel,
+    PollMessage,
+    PollRecipient,
+    PollTally,
+)
 from app.modules.polls.voting import VOTERS, is_open
 
 Seen = Callable[[list[str]], set[str]]
@@ -64,6 +71,9 @@ class Results:
     answers: list[AnswerRow] = field(default_factory=list)
     waiting: list[tuple[str, str]] = field(default_factory=list)  # (athlete id, name)
     unseen: int = 0  # athletes in the totals whom the viewer may not see
+    # Chats that have got the text but not the poll: Telegram refused it, or the
+    # connection broke. Only how many: it says nothing of who has answered.
+    not_in_telegram: int = 0
 
 
 NOT_FOR_YOU = Results(invited=0, voted=0, hidden="people")
@@ -179,7 +189,18 @@ def _anonymous(session: Session, poll: Poll) -> Results:
 def results_of(session: Session, poll: Poll, seen: Seen) -> Results:
     """The caller has checked that the viewer may read the poll's broadcast. ``seen``:
     those of the athletes whose names the viewer may see."""
-    return _anonymous(session, poll) if poll.anonymous else _named(session, poll, seen)
+    r = _anonymous(session, poll) if poll.anonymous else _named(session, poll, seen)
+    missing = session.scalar(
+        select(func.count())
+        .select_from(PollMessage)
+        .where(
+            PollMessage.poll_id == poll.id,
+            PollMessage.message_id.is_(None),
+            PollMessage.tg_poll_id.is_(None),
+            PollMessage.live.is_(False) | PollMessage.unconfirmed.is_(True),
+        )
+    )
+    return replace(r, not_in_telegram=int(missing or 0))
 
 
 def to_csv(poll: Poll, r: Results, t: Translator, fmt_dt: Callable[[datetime], str]) -> bytes:
@@ -233,4 +254,6 @@ def to_csv(poll: Poll, r: Results, t: Translator, fmt_dt: Callable[[datetime], s
             line(name, _("polls.results.no_answer"), "", "")
         if r.unseen:
             line(_("polls.results.unseen", count=r.unseen))
+    if r.not_in_telegram:
+        line(_("polls.results.not_in_telegram", count=r.not_in_telegram))
     return ("\ufeff" + buf.getvalue()).encode("utf-8")

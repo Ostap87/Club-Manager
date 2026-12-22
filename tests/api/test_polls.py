@@ -21,7 +21,7 @@ from app.core.models import AuditLog
 from app.modules.polls.domain import clean
 from app.modules.polls.models import Poll, PollAnswer, PollMessage
 from tests.api.broadcast_helpers import API, Post, account, at, confirm, draft, person, preview
-from tests.api.conftest_b import disable_module, set_level
+from tests.api.conftest_b import club, disable_module, set_level
 from tests.api.polls_helpers import (
     OPTIONS,
     PollBot,
@@ -74,6 +74,7 @@ def test_answers_in_telegram_and_the_cabinet_count_once(
     assert totals(admin_client, poll) == [(0, 1, 1), (0, 0, 0), (0, 0, 0)]
     (mine,) = c.get(f"/api/v1/my/athletes/{a}/polls").json()
     assert mine["answered"] and mine["choices"] == [0]
+    assert mine["closes_at"].endswith("Z") and results(admin_client, poll)["not_in_telegram"] == 0
 
     # The same athlete answers in the cabinet: the last answer replaces the first.
     vote(c, a, poll, 2)
@@ -324,6 +325,8 @@ def test_blocked_bot_is_not_tried_again(
     poll = ask_in_chat(admin_client, db, bot, [a])
     tick(db, bot)
     assert len(bot.sent("sendPoll")) == 1
+    assert results(admin_client, poll)["not_in_telegram"] == 1
+    assert "data-poll-not-in-telegram" in admin_client.get(f"/polls/{poll}").text
     vote(c, a, poll, 0)  # the cabinet still takes the answer
 
 
@@ -417,6 +420,9 @@ def test_participation_is_named_and_shows_who_has_not_answered(
         ({"kind": "training", "subject": ""}, "subject"),
         ({"kind": "training", "subject": "Зал", "subject_on": "31.31"}, "subject_on"),
         ({"options": 5}, "options"),
+        ({"options": [["а"], ["б"]]}, "options"),
+        ({"options": ["а", "а\u200b"]}, "options"),
+        ({"question": {"a": 1}}, "question"),
         ({"closes_at": "0001-01-01T00:00"}, "closes_at"),
     ],
 )
@@ -506,7 +512,9 @@ def test_csv_and_results_follow_the_rights_of_the_broadcast(
 def test_results_of_a_poll_among_debtors_need_the_right_to_payments(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    a, c = _one(app, db, seed)
+    a = person(db, seed, "Учень", member_club=club(admin_client, "Зал", [seed.coach.id]))
+    account(db, seed, "pupil", a)
+    c = _signed_in(app, "pupil")
     set_level(admin_client, seed, "broadcast", "write")
     set_level(admin_client, seed, "athlete.core", "read")
     poll = ask(coach_client, [a])
@@ -530,8 +538,6 @@ def test_results_of_a_poll_among_debtors_need_the_right_to_payments(
 def test_coach_reads_the_own_poll_and_needs_write_to_close(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    from tests.api.conftest_b import club
-
     hall = club(admin_client, "Зал тренера", [seed.coach.id])
     a = person(db, seed, "Учень", member_club=hall)
     account(db, seed, "pupil", a)

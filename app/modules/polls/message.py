@@ -69,8 +69,13 @@ def _body(session: Session, b: Broadcast, r: BroadcastRecipient | None, text: st
         how = "polls.message.cabinet" if spec.cabinet_only else "polls.message.account"
     lines = [
         t.gettext("polls.message.question", question=spec.question),
-        t.gettext(how, until=f"{until:%d.%m.%Y %H:%M}"),
+        t.gettext("polls.message.options", options="; ".join(spec.options)),
     ]
+    if spec.multiple:
+        lines.append(t.gettext("polls.message.multiple"))
+    if spec.anonymous:
+        lines.append(t.gettext("polls.message.anonymous"))
+    lines.append(t.gettext(how, until=f"{until:%d.%m.%Y %H:%M}"))
     return "\n\n".join([text, "\n".join(lines)])
 
 
