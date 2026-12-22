@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
@@ -15,6 +16,7 @@ from app.modules.athletes.extensions import (
     ProfileSection,
 )
 from app.modules.medical import widgets
+from app.modules.medical.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.medical.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.medical.events import MedicalCertExpiring
 from app.modules.medical.exchange import HANDLER as EXCHANGE_HANDLER
@@ -65,6 +67,7 @@ module = ModuleSpec(
     seed=seed,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         ATHLETE_FILES: [FILES],

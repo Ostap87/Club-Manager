@@ -70,6 +70,9 @@ class NavItem:
     # bar: the user's own profile). Either way it stays a registered entry of the module:
     # its paths, ``ui_key`` and ``section_keys()`` do not change.
     place: str = "sidebar"
+    # False: a top-level entry that takes no place in the phone's bottom bar (its four
+    # places are for daily work); the menu shows it all the same.
+    bar: bool = True
 
     @property
     def ui_key(self) -> str:

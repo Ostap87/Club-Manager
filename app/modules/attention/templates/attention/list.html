@@ -1,0 +1,71 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "attention/_macros.html" import term, which with context %}
+{% block title %}{{ _("attention.title") }}{% endblock %}
+{% block heading %}{{ _("attention.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-muted">{{ _("attention.lead") }}</p>{% endblock %}
+{% block content %}
+{% if not has_sources %}
+<div class="card empty-state" data-attention-empty>
+  {{ icon("lock") }}
+  <p class="font-medium">{{ _("attention.no_sources") }}</p>
+  <p class="text-sm">{{ _("attention.no_sources_hint") }}</p>
+  <a class="btn btn-secondary mt-3" href="/">{{ _("attention.no_sources_action") }}</a>
+</div>
+{% else %}
+{% if failed %}
+<p class="alert alert-warning mb-4" role="status" data-attention-failed>{{ _("attention.failed", names=failed_names) }}</p>
+{% endif %}
+<nav class="tabs" aria-label="{{ _('attention.states') }}">
+  {% for s in states %}
+  <a class="tab{% if s == state %} tab-active{% endif %}" href="{{ address(s) }}"{% if s == state %} aria-current="page"{% endif %} data-attention-tab="{{ s }}">{{ _("attention.state." ~ s) }} <span class="tabular-nums">{{ counts[s] }}</span></a>
+  {% endfor %}
+</nav>
+{% if choices|length > 1 or chosen %}
+<nav class="mb-4 flex flex-wrap gap-2" aria-label="{{ _('attention.filter.source') }}">
+  <a class="badge {{ 'badge-muted' if chosen else 'badge-accent' }} px-3 py-2" href="{{ address(state) }}"{% if not chosen %} aria-current="true"{% endif %}>{{ _("attention.filter.all") }}</a>
+  {% for s, total in choices %}
+  {% set on = chosen and chosen.key == s.key %}
+  <a class="badge {{ 'badge-accent' if on else 'badge-muted' }} px-3 py-2" href="{{ address(state, s.key) }}"{% if on %} aria-current="true"{% endif %} data-attention-filter="{{ s.key }}">{{ _(s.label_key) }} <span class="tabular-nums">{{ total }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+{% if groups %}
+<div class="space-y-4" data-attention-list>
+  {% for g, limit in groups %}
+  {% set gid = loop.index %}
+  <section class="card p-5" aria-labelledby="att-{{ gid }}" data-attention-group="{{ g.source.key }}">
+    <h2 id="att-{{ gid }}" class="card-title mb-3">{{ icon(g.source.icon, "size-5") }}{{ _(g.source.label_key) }}</h2>
+    <ul class="divide-y divide-line-soft">
+      {% for e in g.entries[:limit] %}{% set n = gid ~ "-" ~ loop.index %}{% include "attention/_item.html" %}{% endfor %}
+    </ul>
+    {% if g.entries|length > limit %}
+    <a class="block-link mt-4 inline-block text-sm font-medium text-link hover:underline" href="{{ address(state, g.source.key) }}" data-attention-more>{{ _("attention.show_all", n=g.entries|length) }}</a>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% if pages > 1 %}
+<nav class="mt-4 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
+  {% if current > 1 %}<a class="btn btn-secondary btn-sm" href="{{ address(state, chosen.key, current - 1) }}" rel="prev">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
+  <span class="text-sm text-fg-muted">{{ _("common.page_of", page=current, pages=pages) }}</span>
+  {% if current < pages %}<a class="btn btn-secondary btn-sm" href="{{ address(state, chosen.key, current + 1) }}" rel="next">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="card empty-state" data-attention-empty>
+  {{ icon("check" if state == "open" else "inbox") }}
+  {% if chosen and counts[state] %}
+  <p class="font-medium">{{ _("attention.empty.kind") }}</p>
+  <p class="text-sm">{{ _(chosen.label_key) }}</p>
+  <a class="btn btn-secondary mt-3" href="{{ address(state) }}">{{ _("attention.empty.all_kinds") }}</a>
+  {% else %}
+  <p class="font-medium">{{ _("attention.empty." ~ state) }}</p>
+  <p class="text-sm">{{ _("attention.empty." ~ state ~ "_hint") }}</p>
+  {% if state != "open" %}<a class="btn btn-secondary mt-3" href="{{ address('open') }}">{{ _("attention.empty.to_open") }}</a>{% endif %}
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}
