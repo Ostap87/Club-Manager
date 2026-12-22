@@ -16,7 +16,7 @@
   <button class="sr-only" type="submit" name="action" value="review" tabindex="-1" aria-hidden="true">{{ _("broadcast.check") }}</button>
 
   <section class="card grid gap-4 p-5" aria-labelledby="s1-h" data-step="text">
-    <h2 id="s1-h" class="card-title">{{ icon("pencil", "size-5") }}{{ _("broadcast.step.text") }}</h2>
+    <h2 id="s1-h" class="card-title">{{ icon("pencil", "size-5") }}1. {{ _("broadcast.step.text") }}</h2>
     {% if kinds|length > 1 %}
     <div>
       {{ field_label("f-message_type", _("broadcast.field.type")) }}
@@ -46,7 +46,7 @@
   </section>
 
   <section class="card grid gap-4 p-5" aria-labelledby="s2-h" data-step="people">
-    <h2 id="s2-h" class="card-title">{{ icon("users", "size-5") }}{{ _("broadcast.step.people") }}</h2>
+    <h2 id="s2-h" class="card-title">{{ icon("users", "size-5") }}2. {{ _("broadcast.step.people") }}</h2>
     <fieldset class="grid gap-3" id="f-selection" tabindex="-1"{{ invalid_attrs(errors, "selection", "f-selection-hint") }}>
       <legend class="sr-only">{{ _("broadcast.step.people") }}</legend>
       <p class="text-sm text-muted" id="f-selection-hint">{{ _("broadcast.people_hint") }}</p>
@@ -111,7 +111,7 @@
   </section>
 
   <section class="card grid gap-4 p-5" aria-labelledby="s3-h" data-step="channels">
-    <h2 id="s3-h" class="card-title">{{ icon("send", "size-5") }}{{ _("broadcast.step.channels") }}</h2>
+    <h2 id="s3-h" class="card-title">{{ icon("send", "size-5") }}3. {{ _("broadcast.step.channels") }}</h2>
     <p class="text-sm text-muted">{{ _("broadcast.channels_hint") }}</p>
     <div class="grid gap-4 sm:grid-cols-3">
       {% for n in (1, 2, 3) %}
@@ -129,7 +129,7 @@
   </section>
 
   <section class="card grid gap-4 p-5" aria-labelledby="s4-h" data-step="time">
-    <h2 id="s4-h" class="card-title">{{ icon("clock", "size-5") }}{{ _("broadcast.step.time") }}</h2>
+    <h2 id="s4-h" class="card-title">{{ icon("clock", "size-5") }}4. {{ _("broadcast.step.time") }}</h2>
     <fieldset class="flex flex-wrap gap-x-6 gap-y-2">
       <legend class="sr-only">{{ _("broadcast.step.time") }}</legend>
       <label class="flex items-center gap-2 text-sm"><input type="radio" name="when" value="now" @change="later = false"{% if not later %} checked{% endif %}>{{ _("broadcast.when.now") }}</label>
