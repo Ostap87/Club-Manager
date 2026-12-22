@@ -15,6 +15,7 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 [data exchange](docs/exchange.md) · [competition teams](docs/teams.md) ·
 [notifications](docs/notifications.md) · [Telegram](docs/telegram.md) ·
 [mail](docs/mail.md) · [contacts](docs/helpers.md) ·
+[phone numbers, messengers, vCard](docs/contact-links.md) ·
 [interface settings](docs/interface.md) · [writing the user manual](docs/manual.md) ·
 [release checklist](docs/release-checklist.md) · [changelog](CHANGELOG.md).
 

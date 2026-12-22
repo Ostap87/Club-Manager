@@ -412,6 +412,14 @@
   .copy-btn-done { @apply text-success-fg; }
   .copy-btn .copy-btn-ok, .copy-btn.copy-btn-done .copy-btn-icon { display: none; }
   .copy-btn.copy-btn-done .copy-btn-ok { display: block; }
+  /* A phone number with its copy button and the messengers (core/partials/_phone.html): the
+     icons stay together and go to the next line when they do not fit. */
+  .phone-value { @apply inline-flex max-w-full min-w-0 flex-wrap items-center align-middle; }
+  .messengers { @apply inline-flex shrink-0 items-center; }
+  .messenger-link {
+    @apply inline-flex size-7 shrink-0 items-center justify-center rounded-md text-icon transition
+      hover:bg-tint hover:text-fg-soft focus-visible:outline-2 focus-visible:outline-focus;
+  }
   /* A value to copy: one click selects all of it (core/partials/_copy.html). */
   .copy-value { @apply select-all; }
   .copyable { @apply inline-flex max-w-full min-w-0 items-center align-middle; }
@@ -983,10 +991,12 @@
     /* Small things that keep their look but get a 44 px target: an invisible layer
        around them (".hit-area" adds it to anything else). A summary gets it only when it
        holds no control of its own, or the layer would swallow taps on that control. */
-    .copy-btn, .contact-link, .breadcrumb a, a.chip, a.badge,
+    /* The messengers stand side by side: a real width, so the targets do not overlap. */
+    .messenger-link { width: 2.75rem; height: 2.25rem; }
+    .copy-btn, .messenger-link, .contact-link, .breadcrumb a, a.chip, a.badge,
     :where(summary:not(:has(a, button, input, select, textarea))),
     .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge), .hit-area { position: relative; }
-    .copy-btn::after, .contact-link::after, .hit-area::after {
+    .copy-btn::after, .messenger-link::after, .contact-link::after, .hit-area::after {
       content: "";
       position: absolute;
       inset-block: min(0px, calc((100% - 2.75rem) / 2));
