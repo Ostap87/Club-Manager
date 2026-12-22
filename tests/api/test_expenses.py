@@ -191,11 +191,28 @@ def test_bad_values_are_refused(
     assert db.scalar(select(Expense.id)) is None
 
 
+def test_a_note_of_many_lines_from_a_browser(admin_client: TestClient, db: Session) -> None:
+    """A browser counts a line break as one character and sends two."""
+    note = "\n".join(["я" * 99] * 10)  # 999 characters
+    data = {
+        "spent_on": "2026-02-10",
+        "amount": "5",
+        "category_id": _categories(admin_client)["rent"],
+        "note": note.replace("\n", "\r\n"),
+        "csrf_token": page_csrf(admin_client, "/expenses/new"),
+    }
+    r = admin_client.post("/expenses/new", data=data, follow_redirects=False)
+    assert r.status_code == 303
+    assert db.scalar(select(Expense.note)) == note
+
+
 def test_month_of_the_address(admin_client: TestClient) -> None:
     for bad in ("2026-13", "26-1", "2026-04", "1999-12", "abc", "²026-02"):
         assert admin_client.get(API, params={"month": bad}).status_code == 422, bad
         page = admin_client.get("/expenses", params={"month": bad, "category": "nope"})
         assert page.status_code == 200 and 'value="2026-03"' in page.text
+    first = admin_client.get("/expenses", params={"month": "2000-01"})
+    assert 'value="2000-01"' in first.text and "month=1999-12" not in first.text
 
 
 def test_currency_changed_later_is_listed_and_not_added(
@@ -644,6 +661,40 @@ def test_a_queued_telegram_letter_is_held_when_the_right_is_taken_away(
     assert set_level(admin_client, seed, "expense", "none") == 204
     db.expire_all()
     assert notify.still_allowed(db, d, {}) is False
+
+
+def test_a_letter_of_an_administrator_who_is_a_coach_now_is_held(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The coach has payments of the coach's own club, so every section is still there; the
+    income of the whole club and the difference are not the coach's to read."""
+    person = athlete(admin_client, "Свій", club(admin_client, "Зал", [seed.coach.id]))
+    m = _membership(admin_client, person, _plan(admin_client), start_date="2026-02-05")
+    r = admin_client.post(
+        f"/api/v1/membership/{m['id']}/payments",
+        json={"amount": "777", "paid_on": "2026-02-05", "method": "cash"},
+    )
+    assert r.status_code == 201, r.text
+    _add(admin_client, "2026-02-10", "4321")
+    r = admin_client.put(
+        "/api/v1/admin/options", json={"key": "summary.recipients", "value": "admins_coaches"}
+    )
+    assert r.status_code == 200, r.text
+    for resource in ("summary", "expense", "membership", "membership.payment", "attendance"):
+        assert set_level(admin_client, seed, resource, "read") == 204
+    db.expire_all()
+    february = date(2026, 2, 1)
+    letters = {
+        x.recipient.user_id: x.text
+        for x in delivery.letters(db, app.state.settings, seed.club.id, february)
+    }
+    link = delivery.page_path(february)
+
+    def allowed(text: str) -> bool:
+        return delivery.still_allowed(db, seed.club.id, seed.coach.id, link, text)
+
+    assert "Оплати" in letters[seed.coach.id] and allowed(letters[seed.coach.id]) is True
+    assert "Різниця" in letters[seed.admin.id] and allowed(letters[seed.admin.id]) is False
 
 
 # ---- schema and seed --------------------------------------------------------------------------

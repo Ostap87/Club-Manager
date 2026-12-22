@@ -606,8 +606,8 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
         # (administrators only, or also coaches; the module on for coaches and not
-        # hidden from this one, the ``summary`` read) and the right to every section the
-        # letter speaks of. Without the module, nobody.
+        # hidden from this one, the ``summary`` read) and the right to every figure the
+        # letter names. Without the module, nobody.
         if "summary" not in registry:
             return False
         from app.modules.summary.delivery import still_allowed as letter_allowed
@@ -680,8 +680,21 @@ def dispatch(
         # The member club first: its reason says more than "access revoked" (a coach's
         # rule for a deleted club fails both checks).
         reason = club_block(session, d, dead_clubs)
-        if reason is None and not still_allowed(session, d, rules_ok):
-            reason = ACCESS_REVOKED
+        try:
+            if reason is None and not still_allowed(session, d, rules_ok):
+                reason = ACCESS_REVOKED
+        except Exception as e:  # another module's bug must neither send nor stop the batch
+            session.rollback()
+            log.error("Delivery %s: the access check failed (%s)", delivery_id, type(e).__name__)
+            d.attempts += 1
+            d.status = DeliveryStatus.FAILED.value
+            d.last_error = f"Internal error ({type(e).__name__})"
+            d.next_attempt_at = (
+                now + backoff(d.attempts) if d.attempts < settings.max_attempts else None
+            )
+            session.commit()
+            stats["failed"] += 1
+            continue
         if reason is not None:
             d.status = DeliveryStatus.CANCELLED.value
             d.last_error = reason

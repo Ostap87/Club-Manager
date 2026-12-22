@@ -17,7 +17,8 @@ backups are the whole installation's) shows:
 - the disk that holds `data/`: total, used, free and the free percentage;
 - what uses the space: the database (with `-wal`/`-shm`), uploaded files, backups and
   everything else under `data/`;
-- the club's files by area (athlete photos, consents, medical, insurance, user photos),
+- the club's files by area (athlete photos, consents, medical, insurance, user photos,
+  receipts of expenses),
   largest first;
 - the connected cloud's quota.
 
@@ -165,6 +166,7 @@ Areas and default encryption:
 |-------------|--------------------------------------------------|----------------------|
 | `medical`   | medical certificate scans                        | **yes** (sensitive)  |
 | `insurance` | insurance policy scans                           | **yes** (sensitive)  |
+| `expenses`  | receipts of the club's expenses                   | **yes** (sensitive)  |
 | `consents`  | signed consents and documents of an athlete      | **yes** (sensitive)  |
 | `athletes`  | athlete photos                                   | no                   |
 | `profiles`  | user photos                                      | no                   |
@@ -189,8 +191,8 @@ On upgrade, `cloud_0002` clears the old scheduler timestamp, which did not prove
 transfer. The widget shows no sync time until the first successful file operation.
 The widget flags outstanding errors without exposing account identifiers or error codes.
 
-- **Badges.** Next to each stored file (medical certificates, insurance scans, athlete
-  consent documents) a small badge shows "У черзі", "Надсилається", "У хмарі" (with a
+- **Badges.** Next to each stored file (medical certificates, insurance scans, receipts,
+  athlete consent documents) a small badge shows "У черзі", "Надсилається", "У хмарі" (with a
   lock when encrypted) or "Помилка хмари". Users who may upload also get a cloud button.
 - **The `cloud.sync` job (every 3 minutes).** It uploads queued files, 50 per run. A
   temporary failure (no Internet, Google 5xx, 429 rate limit) is retried after 1, 5, 30,

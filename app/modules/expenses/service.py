@@ -231,7 +231,7 @@ class ExpenseService:
         values: dict[str, Any] = {}
 
         def text(name: str) -> str:
-            return "" if raw.get(name) is None else str(raw[name]).strip()
+            return "" if raw.get(name) is None else str(raw[name]).replace("\r\n", "\n").strip()
 
         if current is None or "spent_on" in raw:
             day = None

@@ -13,7 +13,7 @@
 {% block content %}
 {% macro receipt_link(e) %}{% if e.receipt_key %}<a class="inline-flex items-center gap-1 text-sm font-medium hover:underline" href="{{ receipt_url(e) }}" title="{{ _('expenses.receipt.open') }}">{{ icon("paperclip", "size-4") }}{{ _("expenses.receipt") }}</a> {% with file_key=e.receipt_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}{% endif %}{% endmacro %}
 <form method="get" action="/expenses" class="mb-5 flex flex-wrap items-end gap-2" data-expenses-month>
-  <a class="btn btn-secondary" href="{{ href(prev) }}" title="{{ _('expenses.prev') }}" aria-label="{{ _('expenses.prev') }}">{{ icon("chevron-left", "size-4") }}</a>
+  {% if prev %}<a class="btn btn-secondary" href="{{ href(prev) }}" title="{{ _('expenses.prev') }}" aria-label="{{ _('expenses.prev') }}">{{ icon("chevron-left", "size-4") }}</a>{% endif %}
   <div>
     <label class="label" for="f-month">{{ _("expenses.month") }}</label>
     <input class="input w-auto" id="f-month" type="month" name="month" value="{{ month }}" max="{{ this_month }}">
@@ -101,7 +101,7 @@
   <p>{{ _("expenses.empty_category") if category else _("expenses.empty") }}</p>
   {% if category %}<a class="btn btn-secondary mt-2" href="{{ href(month, '') }}" data-empty-reset>{{ _("expenses.show_all") }}</a>
   {% elif can_create %}<a class="btn btn-primary mt-2" href="/expenses/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("expenses.new") }}</a>
-  {% else %}<a class="btn btn-secondary mt-2" href="{{ href(prev) }}" data-empty-actions>{{ _("expenses.prev") }}</a>{% endif %}
+  {% elif prev %}<a class="btn btn-secondary mt-2" href="{{ href(prev) }}" data-empty-actions>{{ _("expenses.prev") }}</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

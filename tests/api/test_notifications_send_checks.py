@@ -293,6 +293,30 @@ def test_the_monthly_letter_follows_the_club_choice_of_recipients_at_send_time(
     assert _status(db, later) == ("cancelled", "Access revoked")
 
 
+def test_a_failing_section_of_the_letter_does_not_stop_the_queue(
+    admin_client: TestClient, seed: Seed, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.summary.service import SummaryService
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise ZeroDivisionError
+
+    set_level(admin_client, seed, "athlete.core", "read")
+    _link_telegram(db, seed.coach.id, seed.club.id)
+    d = _queue_for(
+        db, seed, seed.admin.id, Role.ADMIN, "summary_monthly", link="/summary?month=2026-02"
+    )
+    d.body = "Спортсмени\n- Активні: 1"
+    db.commit()
+    later = _queue_for(db, seed, seed.coach.id, Role.COACH, "birthday")
+    monkeypatch.setattr(SummaryService, "build", broken)
+    bot, stats = _send(db)
+    assert len(bot.sent()) == 1 and (stats["sent"], stats["failed"]) == (1, 1)
+    assert _status(db, later) == ("sent", None)
+    assert _status(db, d) == ("failed", "Internal error (ZeroDivisionError)")
+    assert d.attempts == 1 and d.next_attempt_at is not None  # tried again later
+
+
 def test_an_administrators_notice_waits_for_nobody_who_is_no_longer_one(
     admin_client: TestClient, seed: Seed, db: Session
 ) -> None:

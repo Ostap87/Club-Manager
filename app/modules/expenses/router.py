@@ -30,6 +30,7 @@ from app.modules.expenses.schemas import (
 )
 from app.modules.expenses.service import (
     FIELDS,
+    FIRST_DAY,
     NAME_MAX,
     NOTE_MAX,
     RECEIPT,
@@ -92,7 +93,7 @@ def month_page(
         "expenses/list.html",
         m=svc.month(first, category),
         month=month_key(first),
-        prev=month_key(add_months(first, -1)),
+        prev=month_key(add_months(first, -1)) if first > FIRST_DAY else "",
         next=month_key(following) if following <= this else "",
         this_month=month_key(this),
         category=category,
