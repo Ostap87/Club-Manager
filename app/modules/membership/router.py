@@ -21,6 +21,7 @@ from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.training import may_read_visits
 from app.modules.membership import domain, freezes, summary, trainings
 from app.modules.membership.freezes import FreezeRefused, FreezeResult, FreezeService, Period
@@ -338,19 +339,31 @@ def _used_trainings(
     trainings; None for everybody else (they see the numbers only). A coach gets the
     label and the link of the trainings of the coach's member clubs (switched-off ones
     too: their history stays readable) and the date alone of the others; an
-    administrator gets them all."""
-    if usage is None or not usage.counted or not may_read_visits(svc.session, svc.ctx, perms):
+    administrator gets them all. A private training is named to administrators and to
+    the coach who held it; who may read private trainings only gets those of their own."""
+    if usage is None or not usage.counted:
+        return None
+    group = may_read_visits(svc.session, svc.ctx, perms)
+    private = may_read_visits(svc.session, svc.ctx, perms, private=True)
+    if not group and not private:
         return None
     actor = svc.ctx.actor
     own = None if actor.is_admin else svc.member_clubs.coach_clubs(actor.user_id)
+
+    def named(visit: TrainingVisit) -> bool:
+        if visit.private:
+            return private and (own is None or visit.coach_user_id == actor.user_id)
+        return own is None or visit.member_club_id in own
+
     return [
         {
             "on": x.visit.on,
-            "label": x.visit.label if own is None or x.visit.member_club_id in own else "",
-            "href": x.visit.href if own is None or x.visit.member_club_id in own else "",
+            "label": x.visit.label if named(x.visit) else "",
+            "href": x.visit.href if named(x.visit) else "",
             "over": x.over,
         }
         for x in usage.taken
+        if group or named(x.visit)
     ]
 
 
@@ -770,6 +783,7 @@ async def plan_update(
     plan = svc.repo.get(plan_id)
     values = _form(await request.form())
     values["is_active"] = values.get("is_active") == "true"
+    values["counts_private"] = values.get("counts_private") == "true"
     try:
         svc.update(plan, svc.clean(values, settings.currency))
     except ValidationFailed as exc:
@@ -799,6 +813,7 @@ def _plan_out(p: MembershipPlan) -> PlanOut:
         currency=p.currency,
         duration_months=p.duration_months,
         sessions_count=p.sessions_count,
+        counts_private=p.counts_private,
         is_active=p.is_active,
     )
 
