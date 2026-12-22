@@ -9,7 +9,7 @@
 {% block heading %}{{ _("groups.change.title") }}{% endblock %}
 {% block subheading %}
 <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted" data-training>
-  <span class="chip chip-{{ group.color }} max-w-full"><span class="truncate">{{ group.name }}</span></span>
+  <span class="chip chip-{{ group.color }} max-w-full whitespace-normal [overflow-wrap:anywhere]">{{ group.name }}</span>
   <span class="tabular-nums">{{ planned }}, {{ slot.starts_at }}–{{ slot.ends_at }}</span>
   {% if slot.place %}<span>{{ slot.place }}</span>{% endif %}
   {% set who = leader(group, coach) %}{% if who %}<span>{{ who }}</span>{% endif %}

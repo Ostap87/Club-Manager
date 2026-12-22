@@ -815,3 +815,15 @@ def test_marks_of_other_days_are_untouched(admin_client: TestClient, db: Session
     assert len(db.scalars(select(AttendanceMark)).all()) == 1
     states = {c["date"]: c["state"] for c in _week(admin_client, week=MONDAY.isoformat())}
     assert states[TODAY.isoformat()] == "planned"
+
+
+def test_a_cancelled_training_does_not_come_back_to_an_hour_that_is_taken(
+    admin_client: TestClient,
+) -> None:
+    group = _group(admin_client, club(admin_client, "Оболонь"))["id"]
+    first = _slot(admin_client, group)["id"]
+    second = _slot(admin_client, group, start="10:00", end="11:00")["id"]
+    _cancel(admin_client, group, first)
+    _change(admin_client, group, second, kind="moved", new_starts_at="18:00")
+    r = admin_client.post(_path(group, first) + "/withdraw")
+    assert r.status_code == 422 and "groups.error.change_time_taken" in r.text

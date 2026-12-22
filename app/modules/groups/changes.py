@@ -212,7 +212,8 @@ class ChangeService:
         if change is None:
             raise NotFound(f"TrainingSessionChange {target.slot.id} {target.day}")
         planned = (target.day, target.slot.starts_at)
-        if change.kind == MOVED and self._key(target) != planned:
+        if self._key(target) != planned:
+            # Also after a cancellation: another training may have been moved to the hour.
             self._refuse_marked(target, "_")
             if self._taken(target, *planned):
                 raise ValidationFailed({"_": "groups.error.change_time_taken"})

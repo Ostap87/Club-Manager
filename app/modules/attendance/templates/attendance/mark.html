@@ -22,7 +22,7 @@
     <li class="flex min-h-14 items-center gap-3 px-4 py-3" data-training-closed="{{ 'moved' if t.closed.moved else 'cancelled' }}">
       <s class="w-12 shrink-0 font-semibold tabular-nums">{{ t.time }}</s>
       <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <span class="chip chip-{{ t.color }} line-through">{{ t.label }}</span>
+        <span class="chip chip-{{ t.color }} whitespace-normal [overflow-wrap:anywhere] line-through">{{ t.label }}</span>
         {{ closed_text(t.closed) }}
       </div>
     </li>
@@ -31,7 +31,7 @@
       <a class="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-tint/55" href="{{ t.href }}" data-training>
         <span class="w-12 shrink-0 font-semibold tabular-nums">{{ t.time }}</span>
         <span class="min-w-0 flex-1">
-          <span class="chip chip-{{ t.color }}">{{ t.label }}</span>
+          <span class="chip chip-{{ t.color }} whitespace-normal [overflow-wrap:anywhere]">{{ t.label }}</span>
           {% if t.note %}<span class="block truncate pt-0.5 text-xs text-ink-500 dark:text-ink-400">{{ t.note }}</span>{% endif %}
         </span>
         {% if t.present is not none %}<span class="badge badge-success tabular-nums" title="{{ _('attendance.trainings.marked') }}">{{ icon("check", "size-3.5") }}{{ t.present }} / {{ t.total }}</span>{% else %}<span class="badge badge-muted tabular-nums">{{ icon("users", "size-3.5") }}{{ t.total }}</span>{% endif %}
