@@ -76,9 +76,9 @@
         <tr data-expense="{{ e.id }}">
           <td class="hidden whitespace-nowrap tabular-nums sm:table-cell">{{ fmt_date(e.spent_on) }}</td>
           <td>
-            <span class="break-words font-medium">{{ e.category.name }}</span>
+            <span class="font-medium [overflow-wrap:anywhere]">{{ e.category.name }}</span>
             <span class="block text-xs tabular-nums text-muted sm:hidden">{{ fmt_date(e.spent_on) }}</span>
-            {% if e.note %}<span class="block whitespace-pre-line break-words text-xs text-muted [overflow-wrap:anywhere] md:hidden">{{ e.note }}</span>{% endif %}
+            {% if e.note %}<span class="block whitespace-pre-line text-xs text-muted [overflow-wrap:anywhere] md:hidden">{{ e.note }}</span>{% endif %}
             {% if e.receipt_key %}<div class="mt-1 sm:hidden" data-phone-fold>{{ receipt_link(e) }}</div>{% endif %}
           </td>
           <td class="hidden max-w-md whitespace-pre-line text-ink-500 [overflow-wrap:anywhere] md:table-cell dark:text-ink-400">{{ e.note or "" }}</td>
