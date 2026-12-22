@@ -18,9 +18,20 @@ from sqlalchemy.orm import Session
 from app.core.db import utcnow
 from app.core.i18n import get_translator
 from app.core.models import AuditLog
+from app.modules.notifications.models import Delivery
 from app.modules.polls.domain import clean
 from app.modules.polls.models import Poll, PollAnswer, PollMessage
-from tests.api.broadcast_helpers import API, Post, account, at, confirm, draft, person, preview
+from tests.api.broadcast_helpers import (
+    API,
+    Post,
+    account,
+    at,
+    confirm,
+    draft,
+    person,
+    preview,
+    send,
+)
 from tests.api.conftest_b import club, disable_module, set_level
 from tests.api.polls_helpers import (
     OPTIONS,
@@ -291,6 +302,7 @@ def test_text_with_the_question_fits_telegram(
     poll = {"message_type": "poll", "payload": question(question="П" * 250), "text": "Т" * 3500}
     r = admin_client.get(f"{API}/{draft(admin_client, [a], **poll)}/preview")
     assert r.status_code == 422 and r.json()["errors"] == {"text": "polls.error.text_long"}
+    preview(admin_client, draft(admin_client, [a], channels=["email"], **poll))
 
 
 # ---- sending -------------------------------------------------------------------------------------
@@ -713,6 +725,26 @@ def test_broadcast_is_not_repeated_after_its_poll_has_closed(
     assert admin_client.post(f"/api/v1/polls/{poll}/close").status_code == 200
     r = admin_client.post(f"{API}/{b}/retry", json={})
     assert r.status_code == 422 and r.json()["errors"] == {"closes_at": "polls.error.closed"}
+
+
+def test_nobody_is_invited_to_a_poll_closed_while_the_text_waited(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a, _c = _one(app, db, seed)
+    b = send(
+        admin_client, [a], message_type="poll", payload=question(), channels=["telegram", "in_app"]
+    )
+    poll = admin_client.get("/api/v1/polls", params={"broadcast_id": b}).json()["id"]
+    assert admin_client.post(f"/api/v1/polls/{poll}/close").status_code == 200
+    post = Post(db)
+    for _ in range(3):
+        post.run()
+    # Neither the first channel nor the one after it.
+    assert post.chats() == []
+    assert db.scalars(select(Delivery).where(Delivery.status == "sent")).all() == []
+    shown = admin_client.get(f"{API}/{b}").json()
+    assert shown["status"] == "done" and shown["counts"] == {"cancelled": 1}
+    assert shown["payload"]["options"] == question()["options"]
 
 
 def test_the_page_of_the_broadcast_links_the_results(

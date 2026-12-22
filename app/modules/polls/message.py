@@ -54,9 +54,20 @@ def _check(session: Session, ctx: ClubContext, b: Broadcast) -> dict[str, str]:
     loud = quiet_until(opens, zone, s.quiet_from, s.quiet_until) if outside else None
     if loud is not None and closes < loud + MIN_OPEN:
         return {"closes_at": "polls.error.closes_quiet"}
-    if outside and len(b.title) + len(_body(session, b, None, b.text)) > TEXT_MAX:
+    if (
+        Channel.TELEGRAM.value in b.channels
+        and len(b.title) + len(_body(session, b, None, b.text)) > TEXT_MAX
+    ):
         return {"text": "polls.error.text_long"}
     return {}
+
+
+def _expired(session: Session, b: Broadcast) -> bool:
+    """Nobody is invited to answer a poll that takes no answers any more."""
+    poll = of_broadcast(session, b.club_id, b.id)
+    if poll is not None:
+        return not is_open(poll)
+    return PollSpec.from_payload(b.payload).closes_at <= utcnow()
 
 
 def _body(session: Session, b: Broadcast, r: BroadcastRecipient | None, text: str) -> str:
@@ -99,6 +110,7 @@ MESSAGE_TYPES = [
         body=_body,
         link=_link,
         check=_check,
+        expired=_expired,
         result_url=_result_url,
     )
 ]
