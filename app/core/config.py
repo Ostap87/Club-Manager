@@ -39,6 +39,7 @@ DEFAULT_MODULES = [
     "app.modules.messages",
     "app.modules.lessons",
     "app.modules.trials",
+    "app.modules.private_training",
     "app.modules.summary",
     "app.modules.myteam",
     "app.modules.admin_contact",

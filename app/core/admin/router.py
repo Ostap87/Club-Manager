@@ -20,6 +20,7 @@ from app.core.admin.service import (
     ValidationFailed,
 )
 from app.core.auth.deps import AdminActor, AdminArea, DbSession, SettingsDep
+from app.core.auth.reset import EMAIL_CHANNEL, ResetLimitReached
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.invitations.links import stashed_link
@@ -169,19 +170,26 @@ def users_create(
 def user_edit_page(
     user_id: str, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
+    return _user_page(page, UserAdminService(db, actor, settings), user_id)
+
+
+def _user_page(
+    page: Any, svc: UserAdminService, user_id: str, errors: dict[str, str] | None = None
+) -> Response:
     try:
-        svc = UserAdminService(db, actor, settings)
         row = svc.get(user_id)
     except LookupError as e:
         raise HTTPException(404) from e
-    return page.render(
+    return page.render(  # type: ignore[no-any-return]
         "core/admin/user_edit.html",
+        status_code=400 if errors else 200,
         row=row,
         roles=svc.roles(),
-        errors={},
+        errors=errors or {},
         tab="users",
         session_count=svc.session_count(user_id),
-        powers_editable=_powers_editable(actor, row),
+        powers_editable=_powers_editable(svc.actor, row),
+        reset_route=svc.reset_link_route(user_id),
     )
 
 
@@ -222,15 +230,7 @@ def user_update(
         raise HTTPException(404) from e
     except ValidationFailed as e:
         db.rollback()
-        return page.render(
-            "core/admin/user_edit.html",
-            status_code=400,
-            row=svc.get(user_id),
-            roles=svc.roles(),
-            errors=e.errors,
-            tab="users",
-            session_count=svc.session_count(user_id),
-        )
+        return _user_page(page, svc, user_id, e.errors)
     return redirect("/admin/users", flash=("success", "common.saved"))
 
 
@@ -269,16 +269,33 @@ def user_reset_password(
         raise HTTPException(404) from e
     except ValidationFailed as e:
         db.rollback()
-        return page.render(
-            "core/admin/user_edit.html",
-            status_code=400,
-            row=svc.get(user_id),
-            roles=svc.roles(),
-            errors=e.errors,
-            tab="users",
-            session_count=svc.session_count(user_id),
-        )
+        return _user_page(page, svc, user_id, e.errors)
     return redirect(f"/admin/users/{user_id}", flash=("success", "admin.users.password_reset"))
+
+
+@web.post("/users/{user_id}/reset-link")
+def user_send_reset_link(
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> Response:
+    """Send the owner of the account a link to set a new password."""
+    back = f"/admin/users/{user_id}"
+    # One's own page has no temporary password to offer instead.
+    own = "_own" if user_id == actor.user_id else ""
+    try:
+        result = UserAdminService(db, actor, settings).send_reset_link(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        return redirect(back, flash=("error", e.errors["_"]))
+    except ResetLimitReached:
+        return redirect(back, flash=("error", f"admin.users.reset_link.limit{own}"))
+    if not result.sent:
+        return redirect(back, flash=("error", f"admin.users.reset_link.failed{own}"))
+    if EMAIL_CHANNEL in result.failed:
+        return redirect(back, flash=("warning", "admin.users.reset_link.sent_no_mail"))
+    if result.failed:
+        return redirect(back, flash=("warning", "admin.users.reset_link.sent_mail_only"))
+    return redirect(back, flash=("success", "admin.users.reset_link.sent"))
 
 
 @web.post("/users/{user_id}/sessions/revoke")
@@ -471,6 +488,38 @@ def api_user_password(
         db.rollback()
         raise _unprocessable(e) from e
     return Response(status_code=204)
+
+
+class ResetLinkOut(BaseModel):
+    sent: list[str] = Field(description='Where the link went: "email", "telegram"')
+    failed: list[str] = Field(description="Channels that could not send it")
+
+
+@api.post(
+    "/users/{user_id}/reset-link",
+    response_model=ResetLinkOut,
+    responses={
+        422: {"description": "The link cannot reach the account"},
+        429: {"description": "Too many links in the last hour"},
+        502: {"description": "No channel accepted the link"},
+    },
+)
+def api_user_reset_link(
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+) -> ResetLinkOut:
+    """Send the owner of the account a single-use link to set a new password. The link
+    itself is never returned."""
+    try:
+        result = UserAdminService(db, actor, settings).send_reset_link(user_id)
+    except LookupError as e:
+        raise HTTPException(404) from e
+    except ValidationFailed as e:
+        raise _unprocessable(e) from e
+    except ResetLimitReached as e:
+        raise HTTPException(429, detail="admin.users.reset_link.limit") from e
+    if not result.sent:
+        raise HTTPException(502, detail="admin.users.reset_link.failed")
+    return ResetLinkOut(sent=result.sent, failed=result.failed)
 
 
 @api.delete("/users/{user_id}", status_code=204)

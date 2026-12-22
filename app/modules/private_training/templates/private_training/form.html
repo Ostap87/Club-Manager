@@ -1,0 +1,102 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, field_error, field_label, invalid_attrs, error_summary with context %}
+{% macro val(k) %}{{ v.get(k) if v.get(k) is not none else "" }}{% endmacro %}
+{% set home = "/private-trainings/" ~ r.training.id if r else "/private-trainings" %}
+{% set heading = _("private_training.edit_title") if r else _("private_training.new_title") %}
+{% block title %}{{ heading }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ home }}">{{ icon("chevron-left", "size-4") }}{{ _("entity.private_training") if r else _("nav.private_training") }}</a>{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block content %}
+{% if not athletes and not r %}
+<div class="card empty-state" data-private-no-athletes>
+  {{ icon("users") }}
+  <p class="font-medium">{{ _("private_training.no_athletes") }}</p>
+  <p class="text-sm">{{ _("private_training.no_athletes_hint") }}</p>
+  <a class="btn btn-secondary mt-2" href="/athletes">{{ _("private_training.to_athletes") }}</a>
+</div>
+{% else %}
+<form method="post" action="{{ home ~ '/edit' if r else '/private-trainings/new' }}" novalidate class="card max-w-3xl p-0" data-private-form>
+  {{ csrf() }}
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "athlete_ids": _("private_training.field.athletes"),
+      "held_on": _("private_training.field.held_on"),
+      "starts_at": _("private_training.field.starts_at"),
+      "duration_min": _("private_training.field.duration_min"),
+      "coach_user_id": _("private_training.field.coach"),
+      "discipline_id": _("private_training.field.discipline_id"),
+      "place": _("private_training.field.place"),
+      "status": _("private_training.field.status"),
+      "note": _("private_training.field.note"),
+    }, {"athlete_ids": "f-athletes-q"}) }}
+    <fieldset class="grid gap-2" x-data="{ q: '' }">
+      <legend class="label">{{ _("private_training.field.athletes") }} <span class="text-rose-500" aria-hidden="true" data-required-mark>*</span></legend>
+      <div class="input-icon">{{ icon("search") }}<input class="input{% if errors.athlete_ids %} input-invalid{% endif %}" id="f-athletes-q" type="search" x-model="q" autocomplete="off" @keydown.enter.prevent aria-label="{{ _('private_training.search') }}" placeholder="{{ _('private_training.search') }}"{{ invalid_attrs(errors, "athlete_ids") }}></div>
+      <ul class="grid max-h-64 gap-1 overflow-y-auto rounded-xl border border-line-soft p-1 sm:grid-cols-2" role="list" data-private-picker>
+        {% for picked in (true, false) %}
+        {% for a in athletes if (a.id in v.athlete_ids) == picked %}
+        <li data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
+          <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm hover:bg-tint/75">
+            <input class="checkbox" type="checkbox" name="athlete_id" value="{{ a.id }}"{% if picked %} checked{% endif %}>
+            <span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span>
+            {% if a.birth_date %}<span class="text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ a.birth_date.year }}</span>{% endif %}
+          </label>
+        </li>
+        {% endfor %}
+        {% endfor %}
+      </ul>
+      {% if r and r.deleted %}<p class="field-hint" data-private-deleted>{{ ngettext("private_training.deleted", r.deleted)|capitalize }}.</p>{% endif %}
+      {% if r %}<p class="field-hint">{{ _("private_training.chosen_first") }}{% if r.hidden %} {{ ngettext("private_training.hidden", r.hidden) }}.{% endif %}</p>{% endif %}
+      {{ field_error(errors, "athlete_ids") }}
+    </fieldset>
+    <div class="grid gap-4 sm:grid-cols-3">
+      {{ input("held_on", _("private_training.field.held_on"), val("held_on"), type="date", errors=errors, required=True) }}
+      {{ input("starts_at", _("private_training.field.starts_at"), val("starts_at"), type="time", errors=errors, required=True, classes="tabular-nums") }}
+      {{ input("duration_min", _("private_training.field.duration_min"), val("duration_min"), type="number", errors=errors, attrs={"min": limits.min, "max": limits.max, "step": 1, "inputmode": "numeric"}, classes="tabular-nums") }}
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {% if is_admin_form %}
+      <div>
+        {{ field_label("f-coach_user_id", _("private_training.field.coach"), required=True) }}
+        <select class="input{% if errors.coach_user_id %} input-invalid{% endif %}" id="f-coach_user_id" name="coach_user_id"{{ invalid_attrs(errors, "coach_user_id") }}>
+          {# A coach the viewer may not see is not named: the empty choice keeps them. #}
+          <option value=""{% if coach_hidden %} data-kept-coach{% endif %}>{{ _("private_training.keep_coach") if coach_hidden else _("private_training.choose") }}</option>
+          {% for u in coaches %}<option value="{{ u.id }}"{% if v.get("coach_user_id") == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "coach_user_id") }}
+      </div>
+      {% endif %}
+      {% if not r %}
+      <div>
+        {{ field_label("f-status", _("private_training.field.status")) }}
+        <select class="input{% if errors.status %} input-invalid{% endif %}" id="f-status" name="status"{{ invalid_attrs(errors, "status") }}>
+          {% for s in statuses %}<option value="{{ s }}"{% if v.get("status") == s %} selected{% endif %}>{{ _("private_training.status." ~ s) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "status") }}
+      </div>
+      {% endif %}
+      <div>
+        {{ field_label("f-discipline_id", _("private_training.field.discipline_id")) }}
+        <select class="input{% if errors.discipline_id %} input-invalid{% endif %}" id="f-discipline_id" name="discipline_id"{{ invalid_attrs(errors, "discipline_id") }}>
+          <option value="">{{ _("private_training.any_discipline") }}</option>
+          {% for d in disciplines %}<option value="{{ d.id }}"{% if v.get("discipline_id") == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "discipline_id") }}
+      </div>
+      {{ input("place", _("private_training.field.place"), val("place"), errors=errors, maxlength=limits.place) }}
+    </div>
+    <div>
+      {{ field_label("f-note", _("private_training.field.note")) }}
+      <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="3" maxlength="{{ limits.note }}"{{ invalid_attrs(errors, "note", "note-hint") }}>{{ val("note") }}</textarea>
+      <p class="field-hint" id="note-hint">{{ _("private_training.field.note_hint") }}</p>
+      {{ field_error(errors, "note") }}
+    </div>
+  </div>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="{{ home }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

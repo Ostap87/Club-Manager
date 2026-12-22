@@ -288,6 +288,8 @@ class Notice:
     context: dict[str, Any]
     path: str
     rule_id: str | None = None
+    # Nothing when the account was told about the same page after this moment.
+    unless_told_since: datetime | None = None
 
 
 class Queuer:
@@ -328,6 +330,11 @@ class Queuer:
                     self.over_cap += 1  # it stays in the application only
                     continue
                 recipient = d.Recipient(channel, address, user_id=o.user_id, role=Role.ATHLETE)
+                since = notice.unless_told_since
+                if since is not None and d.told_since(
+                    self.session, self.club_id, PREFIX + notice.kind, notice.path, recipient, since
+                ):
+                    continue
                 delivery = d.queue(
                     self.session,
                     club_id=self.club_id,
@@ -543,6 +550,7 @@ def on_club_reply(
             key=(CLUB_REPLY, message.athlete_id, window),
             context={},
             path=f"/my/messages?a={message.athlete_id}",
+            unless_told_since=when - timedelta(minutes=REPLY_WINDOW_MINUTES),
         ),
         owners,
     )
