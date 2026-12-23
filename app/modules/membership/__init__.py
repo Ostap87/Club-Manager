@@ -124,7 +124,8 @@ module = ModuleSpec(
             "membership.pay.title",
             "/admin/payment-details",
             "document",
-            46,  # after the member clubs: each may have an account of its own
+            71,  # after the club's general settings
+            group="system",
             lead_key="membership.pay.lead",
             affects=("cabinet",),
             affects_note_key="membership.pay.affects_note",

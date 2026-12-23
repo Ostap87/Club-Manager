@@ -75,7 +75,6 @@ Order is final. `order` is the value of `AdminTab.order`.
 | | 3 | «Права тренерів» | `/admin/permissions` | core | 20 |
 | | 4 | «Призначення тренерів» | `/admin/coaches` | `profiles` | 25 |
 | **«Довідники»** (`reference`) | 5 | «Клуби» | `/admin/member-clubs` | `athletes` | 45 |
-| | | «Реквізити для оплати» | `/admin/payment-details` | `membership` | 46 |
 | | 6 | «Дисципліни» | `/admin/disciplines` | `athletes` | 50 |
 | | 7 | «Вікові групи» | `/admin/age-groups` | `athletes` | 51 |
 | | 8 | «Тарифи абонементів» | `/admin/membership-plans` | `membership` | 52 |
@@ -87,6 +86,7 @@ Order is final. `order` is the value of `AdminTab.order`.
 | | 13 | «Автоматичні листи» | `/admin/club-mail` | `notifications` | 66 |
 | | 14 | «Telegram» | `/admin/telegram` | `telegram_hub` | 67 |
 | **«Система»** (`system`) | 15 | «Загальні налаштування» | `/admin/options` | core | 70 |
+| | | «Реквізити для оплати» | `/admin/payment-details` | `membership` | 71 |
 | | 16 | «Функції програми» | `/admin/modules` | core | 72 |
 | | 17 | «Що бачать тренери» | `/admin/interface` | core | 74 |
 | | 18 | «Журнал змін» (head administrator) | `/admin/audit` | core | 78 |
