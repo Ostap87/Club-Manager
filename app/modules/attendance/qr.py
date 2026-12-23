@@ -565,6 +565,21 @@ def _decide(
     return ScanOutcome(MARKED, notice=notice, session_id=saved.id, **told)
 
 
+def athlete_of_code(session: Session, ctx: ClubContext, raw: object) -> str | None:
+    """The athlete of the club whose current code this is; None: a code nobody has."""
+    code = clean_code(raw)
+    if code is None:
+        return None
+    found: str | None = session.scalar(
+        select(AttendanceCode.athlete_id).where(
+            AttendanceCode.club_id == ctx.club_id,
+            AttendanceCode.token == code,
+            AttendanceCode.deleted_at.is_(None),
+        )
+    )
+    return found
+
+
 def _overruled(session: Session, ctx: ClubContext, athlete_id: str, session_id: str) -> bool:
     """Was the athlete's mark on the session written by a scan and then changed by a
     person? The mark itself does not remember (a person's change clears its source), the

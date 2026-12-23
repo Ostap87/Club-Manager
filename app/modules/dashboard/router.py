@@ -13,11 +13,9 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
 from app.core.modules.registry import (
-    HOME_PAGE_EXTENSION_POINT,
     DashboardWidget,
     FactItem,
     HomeAction,
-    HomePage,
     ModuleAccess,
     registry,
 )
@@ -25,6 +23,7 @@ from app.core.prefs import get_pref, set_pref
 from app.core.rbac.admin_rights import has_admin_right
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.start_page import home_href, start_page
 from app.core.ui import blocked_path, hidden_ui
 from app.core.web.templating import PageDep, redirect
 from app.modules.dashboard.widgets import ONBOARDING_DISMISSED, _club_rows
@@ -225,25 +224,13 @@ def save_choices(
     set_pref(db, ctx.actor.user_id, ctx.club_id, PREF_KEY, {**kept, **diff} or None)
 
 
-def role_home(db: Session, ctx: ClubContext) -> str | None:
-    """Another home page for the user's role, when an enabled module offers one."""
-    role = ctx.actor.role.value if ctx.actor.role is not None else ""
-    access = ModuleAccess(db, ctx.club_id)
-    for name, item in registry.extensions(HOME_PAGE_EXTENSION_POINT):
-        if (
-            isinstance(item, HomePage)
-            and role in item.roles
-            and access.is_enabled(name, ctx.actor.role)
-        ):
-            return item.href
-    return None
-
-
 @web.get("/")
-def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
-    home = role_home(db, ctx)
-    if home is not None:
-        return redirect(home)
+def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, home: str = "") -> Response:
+    """``?home=1``: the dashboard itself, for the staff who start on another page. An
+    athlete's account has no dashboard, whatever the address says."""
+    start = start_page(db, ctx)
+    if start is not None and not (home and ctx.actor.role != Role.ATHLETE):
+        return redirect(start)
     if ctx.actor.role == Role.ATHLETE:  # the dashboard is the staff's page
         raise PermissionDenied("staff")
     choices = _choices(db, ctx)
@@ -296,7 +283,7 @@ def customize_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> 
         for w in permitted_widgets(db, ctx, perms)
         if w.choice_label_key is not None
     ]
-    return page.render("dashboard/customize.html", rows=rows)
+    return page.render("dashboard/customize.html", rows=rows, home=home_href(db, ctx))
 
 
 @web.post("/dashboard/customize")
@@ -308,7 +295,7 @@ async def customize_save(request: Request, db: DbSession, ctx: ClubCtx, perms: P
     else:
         save_choices(db, ctx, perms, {str(v) for v in form.getlist("widgets")})
     db.commit()
-    return redirect("/", flash=("success", "common.saved"))
+    return redirect(home_href(db, ctx), flash=("success", "common.saved"))
 
 
 class WidgetOut(BaseModel):

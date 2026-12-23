@@ -269,7 +269,7 @@ def test_admin_tabs_are_grouped_and_every_page_marks_its_tab(admin_client: TestC
     assert all(t.group in known for t in tabs), [t.key for t in tabs if t.group not in known]
     groups = group(tabs)
     assert [g.key for g in groups] == [key for key, _l, _i in ADMIN_GROUPS]
-    assert max(len(g.tabs) for g in groups) <= 9  # a section fits in one or two rows
+    assert max(len(g.tabs) for g in groups) <= 10  # one row that scrolls
     for g in groups:
         for tab in g.tabs:
             page = admin_client.get(tab.href)

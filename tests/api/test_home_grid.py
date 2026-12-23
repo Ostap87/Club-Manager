@@ -131,7 +131,7 @@ def test_hints_on_and_off_for_one_user_only(
     assert r.context["hints_on"] is False and "data-hint" not in r.text
     assert "data-hint" not in admin_client.get("/athletes").text
     # Another user of the same club keeps them.
-    assert "data-hint" in coach_client.get("/").text
+    assert "data-hint" in coach_client.get("/?home=1").text
 
     hints.set_enabled(db, admin, True)
     db.commit()

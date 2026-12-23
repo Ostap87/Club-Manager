@@ -72,6 +72,8 @@ HEADER_BADGES = "athlete.header_badges"
 SHEET_SECTION = "athlete.sheet_section"
 PROGRESS = "athlete.progress"
 FLAGS = "athlete.flags"
+TRAINING_ACTION = "training.action"
+DAY_TRAINING = "training.day"
 TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
@@ -170,6 +172,7 @@ class AthleteFlag:
     label: str
     color: str = "amber"
     title: str = ""
+    icon: str = "alert"
 
 
 @dataclass(frozen=True)
@@ -181,6 +184,63 @@ class FlagProvider:
     # Only on the list of one training (the attendance sheet), not in other lists: a
     # warning about the trainings left on a membership means nothing in a team picker.
     training_only: bool = False
+    # Only on the coach's page "Today" (/today), which is about what the coach should know
+    # before the training: no certificate, a debt, a birthday.
+    today_only: bool = False
+
+
+@dataclass(frozen=True)
+class TrainingRef:
+    """One training of a day, as ``training.action`` is told about it."""
+
+    source: str  # the roster source: "group:<id>"
+    member_club_id: str
+    day: date
+    time: str  # "18:00"
+    off: bool = False  # it does not take place: cancelled, or moved to another time
+
+
+@dataclass(frozen=True)
+class TrainingAction:
+    """``training.action``: a quick action of another module on the page of a training
+    ("add a trial"). ``href`` gives its address, or None when it does not apply to this
+    training. Shown while the module is on for the viewer and not hidden from them."""
+
+    key: str
+    label_key: str
+    icon: str
+    permission: str  # what the viewer must be allowed to do ("trial.create")
+    href: Callable[[TrainingRef], str | None]
+    order: int = 100
+
+
+@dataclass(frozen=True)
+class DayTraining:
+    """A training of a day that is not on a group's schedule (a private one), as the
+    coach's page «Сьогодні» lists it. ``athletes``: only those the viewer may see."""
+
+    key: str
+    time: str  # "18:00"
+    end: str
+    label_key: str  # what it is: "private training"
+    href: str
+    status: str  # "planned", ... : the provider's own word, for the API
+    status_key: str = ""  # its label; empty: nothing to say
+    tone: str = "muted"
+    athletes: tuple[Athlete, ...] = ()
+    others: int = 0  # taking part, but not shown to the viewer
+    note: str = ""
+    off: bool = False  # cancelled: shown crossed out
+
+
+@dataclass(frozen=True)
+class DayTrainings:
+    """``training.day``: the viewer's own trainings of a day. The provider applies the
+    viewer's rights and returns nothing to those who may not see them."""
+
+    # Does the viewer have such trainings at all, whatever the day?
+    allowed: Callable[[Session, ClubContext], bool]
+    find: Callable[[Session, ClubContext, date], list[DayTraining]]
 
 
 @dataclass(frozen=True)

@@ -26,10 +26,10 @@ from app.modules.mail.fake import FakeServer
 from app.modules.mail.models import MailboxShare
 from app.modules.mail.service import MailService
 from tests.api.conftest_b import club
-from tests.api.test_admin_rights import RIGHTS, _club_b, _signed_in, _staff
+from tests.api.test_admin_rights import _club_b, _signed_in, _staff
 from tests.api.test_mail_sync import PASSWORD as MAIL_PASSWORD
 from tests.api.test_mail_sync import connect
-from tests.conftest import COACH_PASSWORD, Seed, add_user, page_csrf
+from tests.conftest import COACH_PASSWORD, Seed, add_user, grant_powers, page_csrf
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def server() -> Iterator[FakeServer]:
 def _others(app: FastAPI, admin: TestClient, db: Session, seed: Seed) -> dict[str, TestClient]:
     """An ordinary administrator and a coach with the administrator's powers."""
     _staff(admin, db, "deputy", "admin")
-    r = admin.put(f"{RIGHTS}/people/{seed.coach.id}", json={"enabled": True})
+    r = grant_powers(admin, db, seed.coach.id)
     assert r.status_code == 204, r.text
     return {
         "deputy": _signed_in(app, "deputy"),

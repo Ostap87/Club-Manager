@@ -31,6 +31,11 @@
   var SAME_CODE_MS = 5000; // the camera sees a card many times while it is held up
   var QUEUE_MAX = 10; // codes read while the last one is still on its way
   var NEXT_MS = 1500; // a queued answer waits this long, so the one before it is seen
+  // The coach's phone (app/modules/today/templates/today/scan.html) scans for one training
+  // with the coach's own session: it sends the CSRF token and which training it is.
+  var headers = { "Content-Type": "application/json", Accept: "application/json" };
+  if (root.dataset.scanCsrf) headers["X-CSRF-Token"] = root.dataset.scanCsrf;
+  var extra = JSON.parse(root.dataset.scanBody || "{}");
   var hideTimer = null;
   var busy = false;
   var queue = [];
@@ -68,9 +73,9 @@
     busy = true;
     fetch(root.dataset.scanUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ code: code }),
-      credentials: "omit",
+      headers: headers,
+      body: JSON.stringify(Object.assign({}, extra, { code: code })),
+      credentials: root.dataset.scanCsrf ? "same-origin" : "omit",
       cache: "no-store",
     })
       .then(function (response) {
@@ -161,7 +166,7 @@
 
   function startCamera() {
     navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: { ideal: "user" } }, audio: false })
+      .getUserMedia({ video: { facingMode: { ideal: root.dataset.scanFacing || "user" } }, audio: false })
       .then(function (media) {
         stream = media;
         video.srcObject = media;
@@ -177,6 +182,13 @@
       });
   }
 
+  // No reader of QR codes in this browser: the scanner is enough at the entrance; the
+  // coach's page says what to do instead.
+  function noCamera() {
+    var note = root.querySelector("[data-scan-no-camera]");
+    if (note) note.hidden = false;
+  }
+
   function offerCamera() {
     cameraBox.hidden = false;
     cameraOn.addEventListener("click", startCamera);
@@ -186,9 +198,11 @@
 
   if ("BarcodeDetector" in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     window.BarcodeDetector.getSupportedFormats().then(function (formats) {
-      if (formats.indexOf("qr_code") < 0) return;
+      if (formats.indexOf("qr_code") < 0) return noCamera();
       detector = new window.BarcodeDetector({ formats: ["qr_code"] });
       offerCamera();
-    }, function () { /* no detector after all: the scanner is enough */ });
+    }, noCamera);
+  } else {
+    noCamera();
   }
 })();

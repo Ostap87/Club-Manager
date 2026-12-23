@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.account_lock import hold_account, let_go_on_refusal
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.reset import PasswordResetService, ResetRoute, ResetSent
 from app.core.auth.service import AuthService, normalize_username
@@ -27,7 +28,7 @@ from app.core.models import (
     User,
     UserClub,
 )
-from app.core.rbac.account_scope import require_account_power
+from app.core.rbac.account_scope import is_protected, require_account_power
 from app.core.rbac.admin_rights import (
     ADMIN_RIGHTS,
     BY_KEY,
@@ -81,6 +82,21 @@ class UserRow:
         return self.role == Role.ADMIN or self.admin_powers
 
 
+CONFIRM_ADDRESS = "admin.users.error.confirm_email"
+
+
+def address_unconfirmed(user: User, confirmed: str | None) -> bool:
+    """Before a person gets the administrator's powers, the super-administrator confirms
+    that the account's address is the person's own: links for a new password go there. An
+    account without an address has nothing to confirm (it gets a temporary password)."""
+    from app.core.auth.email import InvalidEmail, normalize_email
+
+    try:
+        return bool(user.email) and normalize_email(confirmed or "") != user.email
+    except InvalidEmail:
+        return True
+
+
 class UserAdminService:
     def __init__(self, db: Session, actor: Actor, settings: Settings) -> None:
         if not actor.is_admin:
@@ -92,6 +108,8 @@ class UserAdminService:
         self.settings = settings
         # Accounts whose address set_email(commit=False) removed: update() decides.
         self._emails_removed: set[str] = set()
+        # update() gave the administrator's powers and ended the old password.
+        self.renewed = False
 
     def roles(self) -> list[str]:
         """The staff roles this administrator may give: an administrator is made only by
@@ -158,6 +176,11 @@ class UserAdminService:
         out = UserRow(row[0], Role(row[1]), ClubRole(row[2]), bool(row[3]))
         self._appointers([out])
         return out
+
+    def _held(self, user_id: str) -> UserRow:
+        """:meth:`get` for a change of the account: held until the commit, read anew."""
+        hold_account(self.db, self.get(user_id).user)
+        return self.get(user_id)
 
     def _validate(self, username: str | None, display_name: str, role: str) -> dict[str, str]:
         errors: dict[str, str] = {}
@@ -246,10 +269,21 @@ class UserAdminService:
         if row.role == Role.ADMIN and self._admin_count() <= 1:
             raise ValidationFailed({"_": "admin.users.error.last_admin"})
 
-    def update(self, user_id: str, *, display_name: str, role: str, is_active: bool) -> User:
+    @let_go_on_refusal
+    def update(
+        self,
+        user_id: str,
+        *,
+        display_name: str,
+        role: str,
+        is_active: bool,
+        confirmed_email: str | None = None,
+    ) -> User:
         """``role``: one of ``STAFF_CLUB_ROLES``. A change between staff roles drops the
-        person's own levels: the new role's defaults apply (``rbac.defaults``)."""
-        row = self.get(user_id)
+        person's own levels: the new role's defaults apply (``rbac.defaults``).
+        ``confirmed_email``: see :func:`address_unconfirmed`; ``renewed`` then says that
+        the person needs a new password."""
+        row = self._held(user_id)
         assert row.club_role is not None
         if row.role not in MANAGEABLE_ROLES:
             # A cabinet account stays what it is: it is given and taken away where the
@@ -271,6 +305,10 @@ class UserAdminService:
             # A new administrator needs an address, and an administrator's address is
             # replaced, not removed (an older administrator without one keeps the hint).
             errors["email"] = "admin.users.error.email_required"
+        promoting = role == Role.ADMIN.value and not row.is_admin_level
+        renewing = promoting and not is_protected(row.user)
+        if renewing and address_unconfirmed(row.user, confirmed_email):
+            errors.setdefault("confirmed_email", CONFIRM_ADDRESS)
         if errors:
             raise ValidationFailed(errors)
         demoting = row.role == Role.ADMIN and role != Role.ADMIN.value
@@ -299,7 +337,9 @@ class UserAdminService:
             clamp_appointees(self.db, self.club_id, row.user.id, self.actor.user_id)
         if demoting:
             drop_admin_levels(self.db, self.club_id, row.user.id)
-        promoting = role == Role.ADMIN.value and not row.is_admin_level
+        if renewing:
+            AuthService(self.db, self.settings).renew_sign_in(row.user)
+            self.renewed = True
         if promoting or not is_active:
             # New powers begin with a new sign-in, as in ``set_admin_powers``.
             AuthService(self.db, self.settings).revoke_all(row.user.id)
@@ -329,8 +369,9 @@ class UserAdminService:
         ):
             inv.revoked_at = utcnow()
 
+    @let_go_on_refusal
     def reset_password(self, user_id: str, password: str) -> None:
-        row = self.get(user_id)
+        row = self._held(user_id)
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
         require_account_power(self.actor, row.user)
@@ -351,12 +392,13 @@ class UserAdminService:
         row = self.get(user_id)
         return PasswordResetService(self.db, self.settings).route_for(row.user, self.club_id)
 
+    @let_go_on_refusal
     def send_reset_link(self, user_id: str) -> ResetSent:
         """Send the owner of the account a link to set a new password (requirement 4.3).
         The password, the sessions and two-step sign-in stay as they are until the owner
         uses it. The same people as for a temporary password, and the administrator's own
         account too: the link goes to the account's address, never to this page."""
-        row = self.get(user_id)
+        row = self._held(user_id)
         require_account_power(self.actor, row.user, own=True)
         assert self.actor.user_id is not None
         svc = PasswordResetService(self.db, self.settings)
@@ -365,6 +407,7 @@ class UserAdminService:
             raise ValidationFailed({"_": route.problem})
         return svc.send_for(row.user, self.actor.user_id, self.club_id)
 
+    @let_go_on_refusal
     def set_email(self, user_id: str, raw: str | None, *, commit: bool = True) -> str | None:
         """Set the account's e-mail address. Returns the previous address when it changed
         (the caller tells it), otherwise None. A super-admin's address is changed only by
@@ -374,7 +417,7 @@ class UserAdminService:
         the address before it saves anything else)."""
         from app.core.auth.email import InvalidEmail, normalize_email
 
-        row = self.get(user_id)
+        row = self._held(user_id)
         try:
             email = normalize_email(raw)
         except InvalidEmail as e:
@@ -416,8 +459,9 @@ class UserAdminService:
         self.db.commit()
         return count
 
+    @let_go_on_refusal
     def soft_delete(self, user_id: str) -> None:
-        row = self.get(user_id)
+        row = self._held(user_id)
         require_account_power(self.actor, row.user)
         self._guard_admin_removal(row)
         was_active = row.user.is_active
@@ -431,8 +475,9 @@ class UserAdminService:
             appointer_gone(self.db, row.user.id, self.actor.user_id, LEFT_DELETED)
         self.db.commit()
 
+    @let_go_on_refusal
     def restore(self, user_id: str) -> None:
-        row = self.get(user_id)
+        row = self._held(user_id)
         require_account_power(self.actor, row.user)
         row.user.deleted_at = None
         row.user.is_active = True
@@ -455,14 +500,13 @@ class AdminRightsService:
     decision Q8). Every change is a ``permission_grant`` or ``user_club`` row, both
     audited."""
 
-    def __init__(self, db: Session, actor: Actor, settings: Settings | None = None) -> None:
+    def __init__(self, db: Session, actor: Actor) -> None:
         if not actor.is_superadmin:
             raise PermissionDenied("admin.rights", SUPERADMIN_ONLY_MESSAGE)
         assert actor.club_id is not None
         self.db = db
         self.actor = actor
         self.club_id: str = actor.club_id
-        self.settings = settings
 
     def _membership(self, user_id: str) -> tuple[User, UserClub]:
         row = self.db.execute(
@@ -554,18 +598,27 @@ class AdminRightsService:
             self.db.commit()
         return right.default
 
-    def set_admin_powers(self, user_id: str, enabled: bool) -> None:
+    @let_go_on_refusal
+    def set_admin_powers(
+        self, settings: Settings, user_id: str, enabled: bool, confirmed_email: str | None = None
+    ) -> bool:
         """Give a coach-tier person (head coach, coach, assistant) the administrator's
         powers in this club, or take them away; the powers come with the default admin
         rights. Their sessions end, so the new tier (and two-step sign-in, when it is
-        required of administrators) applies at the next sign-in."""
+        required of administrators) applies at the next sign-in. True: the old password
+        stopped working too, and the person needs a new one (``renew_sign_in``)."""
+        hold_account(self.db, self._membership(user_id)[0])
         user, membership = self._membership(user_id)
         if user.is_superadmin or user.id == self.actor.user_id:
             raise ValidationFailed({"_": "admin.rights.error.not_coach"})
         if Role(membership.role) != Role.COACH:
             raise ValidationFailed({"_": "admin.rights.error.not_coach"})
         if bool(membership.admin_rights) == enabled:
-            return
+            self.db.rollback()
+            return False
+        renewing = enabled and not is_protected(user)
+        if renewing and address_unconfirmed(user, confirmed_email):
+            raise ValidationFailed({"confirmed_email": CONFIRM_ADDRESS})
         membership.admin_rights = enabled
         if not enabled:
             drop_admin_levels(self.db, self.club_id, user_id)
@@ -583,7 +636,10 @@ class AdminRightsService:
                 )
             ):
                 inv.revoked_at = utcnow()
-        if self.settings is not None:
-            AuthService(self.db, self.settings).revoke_all(user_id)
-            AuthService(self.db, self.settings).cancel_resets(user_id)
+        auth = AuthService(self.db, settings)
+        auth.revoke_all(user_id)
+        auth.cancel_resets(user_id)
+        if renewing:
+            auth.renew_sign_in(user)
         self.db.commit()
+        return renewing

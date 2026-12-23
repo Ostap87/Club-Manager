@@ -205,3 +205,46 @@ def test_api(admin_client: TestClient, coach_client: TestClient, client: TestCli
     one = admin_client.get("/api/v1/help/account").json()
     assert one["markdown"].lstrip().startswith(("У ", "## ")) and "<h2" in one["html"]
     assert "---" not in one["markdown"][:5]
+
+
+CHAPTER_LINK = re.compile(r"""href=["']/help/([a-z0-9-]+)""")
+
+
+@pytest.mark.parametrize("who", ["admin", "coach"])
+def test_chapters_link_only_to_chapters_the_reader_has(
+    who: str, admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """With modules switched off, no chapter leads to a page that is not there; the words
+    of the link stay."""
+    target = {c.slug: c.module for c in all_chapters()}
+    linked = {
+        target[slug]
+        for c in all_chapters()
+        for slug in re.findall(r"\]\(/help/([a-z0-9-]+)", c.body)
+        if slug in target
+    }
+    # Those that may be switched off and that no other module needs.
+    off = [
+        f["name"]
+        for f in admin_client.get("/api/v1/admin/modules").json()
+        if f["name"] in linked and not f["base"] and not f["dependents"]
+    ]
+    assert len(off) > 2
+    client = admin_client if who == "admin" else coach_client
+    before = {c["slug"] for c in client.get("/api/v1/help").json()}
+    for name in off:
+        disable_module(admin_client, name)
+    after = {c["slug"] for c in client.get("/api/v1/help").json()}
+    assert after < before
+
+    kept = lost = 0
+    for slug in sorted(after):
+        body = client.get(f"/api/v1/help/{slug}").json()
+        found = set(CHAPTER_LINK.findall(body["html"]))
+        assert found <= after, (slug, found - after)
+        written = set(re.findall(r"\]\(/help/([a-z0-9-]+)", body["markdown"]))
+        kept += len(found)
+        lost += len(written - after)
+    assert kept and lost  # the check has something to look at on both sides
+    printed = set(CHAPTER_LINK.findall(client.get("/help/print").text)) - {"print"}
+    assert printed <= after, printed - after

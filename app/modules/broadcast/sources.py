@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
+from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import module_hidden
+from app.modules.athletes.extensions import TrainingRef
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.service import CORE, AthleteRepository
 
@@ -75,6 +77,14 @@ def needs(selection: Mapping[str, list[str]]) -> list[str]:
     """The keys of ``SOURCES`` a selection uses."""
     kinds = [k for k in (ATHLETES, GROUPS, TOURNAMENTS) if selection.get(k)]
     return kinds + [s for s in selection.get(SEGMENTS) or [] if s in SEGMENT_KEYS]
+
+
+def training_href(training: TrainingRef) -> str | None:
+    """``training.action``: the window with the group of this training chosen."""
+    key, _, group_id = training.source.partition(":")
+    if key != "group" or not group_id:
+        return None
+    return f"/broadcasts/new?{urlencode({'group': group_id})}"
 
 
 @dataclass

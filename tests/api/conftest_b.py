@@ -52,7 +52,7 @@ def disable_module(client: TestClient, module: str, role: str = "*") -> None:
 
 def nav_hrefs(client: TestClient) -> str:
     """HTML of the dashboard: navigation and widgets of the current user."""
-    r = client.get("/")
+    r = client.get("/?home=1")  # "/" may lead a coach to "Today"
     assert r.status_code == 200, r.text
     return r.text
 

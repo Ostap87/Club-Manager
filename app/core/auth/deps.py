@@ -16,6 +16,7 @@ from app.core.clock import club_context
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import get_session
+from app.core.errors import NotAuthenticated as NotAuthenticated
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.admin_rights import (
@@ -51,10 +52,6 @@ CSRF_EXEMPT_JSON_PATHS = frozenset(
         "/api/v1/auth/password/reset",
     }
 )
-
-
-class NotAuthenticated(Exception):
-    pass
 
 
 class CsrfError(Exception):

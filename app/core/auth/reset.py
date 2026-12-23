@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.audit.service import record
+from app.core.auth.account_lock import hold_account
 from app.core.auth.email import InvalidEmail, looks_like_email, normalize_email
 from app.core.auth.passwords import hash_password
 from app.core.auth.reset_channels import ResetChannel, channel_by_key, channels_for, reaching
@@ -203,6 +204,9 @@ class PasswordResetService:
         notices: list[OutgoingNotice] = []
         made = False
         for user in users:
+            hold_account(self.db, user)
+            if not user.is_active or user.deleted_at is not None:
+                continue
             mail_club = self._mail_club(user) if user.email else None
             others = self.other_channels(user)
             if mail_club is None and not others:
@@ -229,18 +233,12 @@ class PasswordResetService:
         ]
         return out + notices
 
-    def _lock(self, user: User) -> None:
-        """Always the account before its reset rows, or two requests block each other."""
-        self.db.execute(select(User.id).where(User.id == user.id).with_for_update())
-
     def _issue(self, user: User, source: str, now: datetime) -> str:
         """A new token of the account; the links made before stop working. Not committed.
-        The account's row is locked (PostgreSQL), so of two requests at the same moment
-        only the later link works. ``user`` is read again once the database is held for
-        writing: an address changed a moment ago is the one the caller writes to."""
-        self._lock(user)
+        The caller holds the account (``hold_account``), always before its reset rows: of
+        two requests at the same moment only the later link works, and the address and
+        the club that sends are the ones the account has now."""
         AuthService(self.db, self.settings).cancel_resets(user.id)
-        self.db.refresh(user)
         token = secrets.token_urlsafe(32)
         self.db.add(
             PasswordReset(
@@ -282,12 +280,14 @@ class PasswordResetService:
         not per network address, or the club's own network would run out of requests. A
         link no channel took is dropped and does not count for the person; the links made
         before it stay cancelled."""
-        route = self.route_for(user, club_id)
+        hold_account(self.db, user)
+        route = self.route_for(user, club_id)  # again: the page asked before the hold
         source = f"admin:{admin_id}"
         if (
             self._count(user_id=user.id) >= self.settings.password_reset_per_account
             or self._count(ip=source) >= self.settings.password_reset_per_ip
         ):
+            self.db.rollback()
             raise ResetLimitReached()
         now = utcnow()
         token = self._issue(user, source, now)
@@ -437,7 +437,7 @@ class PasswordResetService:
         if errors:
             return errors, []
         now = utcnow()
-        self._lock(user)
+        hold_account(self.db, user)
         claimed = self.db.execute(
             update(PasswordReset)
             .where(

@@ -8,11 +8,14 @@ Usage:
 
 from __future__ import annotations
 
+import http.client
 import os
 import platform
 import stat
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -21,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BIN_DIR = ROOT / "bin"
 INPUT = ROOT / "static" / "src" / "app.css"
 OUTPUT = ROOT / "static" / "css" / "app.css"
+PAUSES = (5, 15, 30)  # seconds before each new try of the download
 
 
 def _asset_name() -> str:
@@ -39,13 +43,28 @@ def binary_path() -> Path:
     return BIN_DIR / ("tailwindcss.exe" if platform.system() == "Windows" else "tailwindcss")
 
 
+def _fetch(url: str) -> bytes:
+    """The file; a fault of the network or of the server is tried again a few times."""
+    for pause in (*PAUSES, None):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as resp:  # noqa: S310 - fixed https address
+                return bytes(resp.read())
+        except (OSError, http.client.HTTPException) as e:
+            wrong_address = isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+            if pause is None or wrong_address:
+                raise
+            print(f"Download failed ({e}), trying again in {pause} s")
+            time.sleep(pause)
+    raise AssertionError("unreachable")
+
+
 def download() -> Path:
     target = binary_path()
     url = f"https://github.com/tailwindlabs/tailwindcss/releases/download/{VERSION}/{_asset_name()}"
     BIN_DIR.mkdir(exist_ok=True)
     print(f"Downloading {url}")
-    with urllib.request.urlopen(url) as resp, open(target, "wb") as fh:
-        fh.write(resp.read())
+    data = _fetch(url)  # whole first: a broken download leaves no broken program behind
+    target.write_bytes(data)
     target.chmod(target.stat().st_mode | stat.S_IEXEC)
     return target
 

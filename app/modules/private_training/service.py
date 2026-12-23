@@ -29,7 +29,7 @@ from app.core.rbac.permissions import Role
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import TenantRepository
 from app.core.ui import module_hidden
-from app.modules.athletes.extensions import TrainingVisit
+from app.modules.athletes.extensions import DayTraining, TrainingVisit
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DisciplineService
@@ -656,6 +656,51 @@ class PrivateTrainingService:
         return [*kept, *wanted]
 
 
+def reads_private(session: Session, ctx: ClubContext) -> bool:
+    """The person may read private trainings and the module is on for them."""
+    return (
+        PermissionService(session, ctx.actor).can_read(PRIVATE)
+        and ModuleAccess(session, ctx.club_id).is_enabled(PRIVATE, ctx.actor.role)
+        and not module_hidden(session, ctx.actor, PRIVATE)
+    )
+
+
+def gives_private(session: Session, ctx: ClubContext) -> bool:
+    """The person reads private trainings and has ever had one of their own. The right
+    alone says little: every coach has it from the start."""
+    if not reads_private(session, ctx) or not ctx.actor.user_id:
+        return False
+    own = (
+        PrivateTrainingRepository(session, ctx)
+        .query(include_deleted=False)
+        .where(PrivateTraining.coach_user_id == ctx.actor.user_id)
+        .with_only_columns(PrivateTraining.id)
+        .limit(1)
+    )
+    return session.scalar(own) is not None
+
+
+def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[DayTraining]:
+    """``training.day``: the signed-in person's own private trainings."""
+    return [
+        DayTraining(
+            key=f"{PRIVATE}:{r.training.id}",
+            time=r.training.starts_at,
+            end=r.ends_at,
+            label_key="entity.private_training",
+            href=f"{PATH}/{r.training.id}",
+            status=r.training.status,
+            status_key=f"private_training.status.{r.training.status}",
+            tone=STATUS_TONE.get(r.training.status, "muted"),
+            athletes=tuple(p.athlete for p in r.participants),
+            others=r.hidden + r.deleted,
+            note=" · ".join(x for x in (r.discipline, r.training.place or "") if x),
+            off=r.training.status == TrainingStatus.CANCELLED.value,
+        )
+        for r in coach_trainings(session, ctx, ctx.actor.user_id or "", day)
+    ]
+
+
 def coach_trainings(
     session: Session, ctx: ClubContext, coach_user_id: str, day: date
 ) -> list[TrainingRow]:
@@ -663,14 +708,9 @@ def coach_trainings(
     ``day``, in the order of the day (the cancelled ones too). Empty when the viewer may
     not read private trainings, asks for another coach without being an administrator, or
     the module is off for the club or the viewer."""
-    perms = PermissionService(session, ctx.actor)
-    access = ModuleAccess(session, ctx.club_id)
-    if (
-        not perms.can_read(PRIVATE)
-        or not access.is_enabled(PRIVATE, ctx.actor.role)
-        or module_hidden(session, ctx.actor, PRIVATE)
-    ):
+    if not reads_private(session, ctx):
         return []
+    perms = PermissionService(session, ctx.actor)
     return PrivateTrainingService(session, ctx, perms).of_day(day, coach_user_id)
 
 

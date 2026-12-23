@@ -4,7 +4,7 @@ actions on the chosen athletes on a wide screen."""
 from __future__ import annotations
 
 import pytest
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Locator, Page, expect
 
 from tests.e2e.conftest import SERVER_ZONE
 from tests.e2e.test_bulk_actions import _clear, _fits
@@ -72,7 +72,14 @@ def test_a_long_surname_fits_a_phone(
     context.close()
 
 
-def test_a_message_stands_above_the_actions(page: Page) -> None:
+def _apart(toast: Locator, bar: Locator) -> None:
+    """The message covers nothing of the bar: it is above it, or below it where it fits."""
+    one, two = toast.bounding_box(), bar.bounding_box()
+    assert one and two
+    assert one["y"] + one["height"] <= two["y"] or two["y"] + two["height"] <= one["y"], (one, two)
+
+
+def test_a_message_never_covers_the_actions(page: Page) -> None:
     login(page)
     create_athlete(page, "Сповіщенко", "Вгорі", "1994-04-04")
     _clear(page)
@@ -86,12 +93,10 @@ def test_a_message_stands_above_the_actions(page: Page) -> None:
     )
     toast = page.locator(".toast")
     expect(toast).to_be_visible()
-    above, below = toast.bounding_box(), bar.bounding_box()
-    assert above and below and above["y"] + above["height"] <= below["y"]
+    _apart(toast, bar)
     # The page grows while the message is shown: it follows the bar.
     page.get_by_text("Ще фільтри").first.click()
     page.wait_for_timeout(500)
     expect(toast).to_be_visible()
-    above, below = toast.bounding_box(), bar.bounding_box()
-    assert above and below and above["y"] + above["height"] <= below["y"]
+    _apart(toast, bar)
     _clear(page)

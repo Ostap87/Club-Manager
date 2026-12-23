@@ -296,7 +296,9 @@ module = ModuleSpec(
   `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `athlete.flags` (a short warning next to
   the athlete's name in lists of other modules; `training_only=True` keeps it to the
-  attendance sheet), `athlete.training_count` (trainings attended since a date, answered
+  attendance sheet, `today_only=True` to the coach's page «Сьогодні»), `training.action`
+  (a quick action on a training of that page), `training.day` (the viewer's own trainings
+  of a day outside the groups, listed there too), `athlete.training_count` (trainings attended since a date, answered
   by attendance), `athlete.training_visits` (the single trainings attended between two
   days, for your own arithmetic: read it with `athletes.training.training_visits` and
   show single visits only when `may_read_visits` allows), `athlete.family_links` (what ties

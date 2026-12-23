@@ -12,12 +12,14 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.passwords import (
     hash_password,
     needs_rehash,
     password_policy_errors,
     verify_password,
 )
+from app.core.auth.reset_channels import forget_channels
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
@@ -125,6 +127,10 @@ class AuthService:
             self.db.commit()
             raise AuthError("auth.login.invalid")
 
+        hold_own_account(self.db, user)
+        if not user.is_active or user.deleted_at is not None:
+            self.db.rollback()
+            raise AuthError("auth.login.invalid")
         if needs_rehash(user.password_hash):
             user.password_hash = hash_password(password)
         self.db.add(LoginAttempt(username=uname, ip=ip, success=True))
@@ -155,6 +161,7 @@ class AuthService:
     ) -> str:
         """Create a session. A pending session (``pending_2fa``) counts as anonymous
         everywhere except the second login step / forced 2FA setup and expires soon."""
+        hold_own_account(self.db, user)
         if pending is None:
             pending = self.second_step_required(user, club_id)
         token = secrets.token_urlsafe(32)
@@ -271,6 +278,22 @@ class AuthService:
             .execution_options(synchronize_session=False)
         )
 
+    def renew_sign_in(self, user: User) -> None:
+        """The account gets the administrator's powers and starts anew: the old password,
+        sessions, reset links and linked channels stop working. The person sets a new
+        password by a link to the confirmed address, or gets a temporary one. Two-step
+        sign-in stays when it is on; a setup that was not finished starts again. The
+        caller holds the account. Not committed."""
+        user.password_hash = hash_password(secrets.token_urlsafe(32))
+        user.must_change_password = True
+        if not user.totp_enabled:
+            user.totp_secret = None
+            user.totp_last_step = None
+        self.revoke_all(user.id)
+        self.cancel_resets(user.id)
+        forget_channels(self.db, user.id)
+        record(self.db, "sign_in_renewed", "user", user.id)
+
     def clear_lockout(self, username: str) -> None:
         """The lockout after wrong passwords ends for this login."""
         self.db.execute(
@@ -326,10 +349,13 @@ class AuthService:
     def change_password(
         self, user: User, current: str, new: str, *, keep_session: str | None
     ) -> list[str]:
+        hold_own_account(self.db, user)
         if not verify_password(user.password_hash, current):
+            let_go(self.db)
             return ["auth.password.current_wrong"]
         errors = self.check_policy(new, user.username)
         if errors:
+            let_go(self.db)
             return errors
         user.password_hash = hash_password(new)
         user.must_change_password = False
