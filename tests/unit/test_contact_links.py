@@ -110,7 +110,7 @@ def test_free_text_wraps_and_a_number_does_not() -> None:
 
 
 def test_every_phone_link_of_the_application_comes_from_the_shared_macro() -> None:
-    allowed = {"_phone.html", "profile.html"}  # profile.html: the button «Зателефонувати»
+    allowed = {"_phone.html"}
     offenders = [
         p.name
         for p in TEMPLATES.rglob("*.html")
