@@ -1,5 +1,5 @@
-"""How to pay the club: entered by an administrator, shown in the cabinet, closed to
-everybody else."""
+"""How to pay the club: entered by an administrator or somebody who was given the right,
+shown in the cabinet, closed to everybody else."""
 
 from __future__ import annotations
 
@@ -11,16 +11,20 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.models import AuditLog, Role
-from app.modules.athletes.models import MemberClub
+from app.core.models import AuditLog, Role, UserClub
+from app.core.rbac.defaults import BUILT_IN
+from app.core.rbac.permissions import Level, resources
+from app.core.rbac.presets import PRESETS, level_for
+from app.modules.athletes.models import MemberClub, member_club_coach
 from app.modules.membership.audit import ENTITIES
 from app.modules.membership.models import Membership, MembershipPlan, PaymentDetails
 from app.modules.membership.payment_details import PaymentDetailsService
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
+from tests.api.test_admin import set_level
 from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join
 from tests.conftest import Seed, add_user
 from tests.unit.test_payment_details import iban
@@ -348,9 +352,135 @@ def test_the_other_administrators_are_told_without_the_values(
     told = db.scalars(select(Delivery).where(Delivery.kind == "payment_details")).all()
     assert [d.recipient_user_id for d in told] == [second.id]
     assert told[0].link == PAGE and CARD not in f"{told[0].title}{told[0].body}"
+    assert "Для всього клубу" in told[0].body
 
 
 def test_the_page_of_the_club_leads_to_the_details(admin_client: TestClient) -> None:
     assert f'href="{PAGE}"' in admin_client.get("/club/edit").text
     disable_module(admin_client, "membership")
     assert "data-payment-link" not in admin_client.get("/club/edit").text
+
+
+STAFF_PAGE = "/membership/payment-details"
+RIGHT = "membership.details"
+
+
+def _coach_of(admin: TestClient, seed: Seed) -> tuple[str, str]:
+    """Two member clubs, the coach works in the first one and has the right."""
+    own, other = club(admin, "Свій", [seed.coach.id]), club(admin, "Сусідній")
+    assert set_level(admin, seed, RIGHT, "write") == 204
+    return own, other
+
+
+def test_the_right_is_given_by_name_to_a_person_and_to_a_role(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    # Nobody has it by default, whatever the role in the club or the ready-made set.
+    resource = resources.get(RIGHT)
+    assert resource is not None
+    for preset in (*BUILT_IN.values(), *PRESETS):
+        assert level_for(preset, resource) == Level.NONE, preset.key
+    assert coach_client.get(API).status_code == 403
+    assert "Змінювати реквізити для оплати" in admin_client.get("/admin/permissions").text
+    for level in ("read", "propose"):  # there is only yes and no
+        assert set_level(admin_client, seed, RIGHT, level) == 422
+    membership = db.get(UserClub, (seed.coach.id, seed.club.id))
+    assert membership is not None
+    membership.inherit_defaults = True  # the coaches of the tests do not follow their role
+    db.commit()
+    assert coach_client.get(API).status_code == 403
+    path = f"/api/v1/admin/roles/coach/permissions/{RIGHT}"
+    r = admin_client.put(
+        "/api/v1/admin/roles/coach/permissions", json={"resource": RIGHT, "level": "write"}
+    )
+    assert r.status_code in (200, 204), r.text
+    assert coach_client.get(API).status_code == 200
+    assert admin_client.delete(path).status_code in (200, 204)
+    assert coach_client.get(API).status_code == 403
+
+
+def test_who_was_given_the_right_changes_the_own_club(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    own, other = _coach_of(admin_client, seed)
+    # The way there: an entry of the menu, and the old address leads to it.
+    assert f'href="{STAFF_PAGE}"' in coach_client.get("/").text
+    r = coach_client.get(PAGE, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == STAFF_PAGE
+    page = coach_client.get(STAFF_PAGE).text
+    assert "data-pay-scope" in page and "Сусідній" not in page
+    assert [x["member_club_id"] for x in coach_client.get(API).json()] == [own]
+    token = {"csrf_token": coach_client.headers["X-CSRF-Token"]}
+    r = coach_client.post(
+        f"{STAFF_PAGE}?club={own}", data={**token, "card_number": CARD}, follow_redirects=False
+    )
+    assert r.status_code == 303 and r.headers["location"] == f"{STAFF_PAGE}?club={own}"
+    aid, parent = _parent(app, admin_client, "Свій", "sviy_c", own)
+    assert _cards(parent, aid)["payment_details"]["card_number"] == CARD
+    # The change log names the author; every administrator is told who and for which club.
+    db.expire_all()
+    entry = db.scalars(
+        select(AuditLog).where(AuditLog.entity_type == "membership_payment_details")
+    ).one()
+    assert entry.actor_id == seed.coach.id and CARD in str(entry.changes)
+    told = db.scalars(select(Delivery).where(Delivery.kind == "payment_details")).one()
+    assert told.recipient_user_id == seed.admin.id
+    assert "Coach" in told.body and "Свій" in told.body and CARD not in told.title + told.body
+    # An administrator has the page among the settings, and only there.
+    r = admin_client.get(f"{STAFF_PAGE}?club={other}", follow_redirects=False)
+    assert r.headers["location"] == f"{PAGE}?club={other}"
+    assert f'href="{STAFF_PAGE}"' not in admin_client.get("/").text
+
+
+def test_not_another_member_club_and_not_the_common_set(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    own, other = _coach_of(admin_client, seed)
+    _put(admin_client, note="Спільні")
+    _put(admin_client, member_club_id=other, note="Чужі")
+    token = {"csrf_token": coach_client.headers["X-CSRF-Token"]}
+    _put(coach_client, 404, member_club_id=other, card_number=CARD)
+    _put(coach_client, 403, card_number=CARD)
+    r = coach_client.post(f"{STAFF_PAGE}?club={other}", data={**token, "note": "x"})
+    assert r.status_code == 404
+    for path in (STAFF_PAGE, PAGE):
+        assert coach_client.post(path, data={**token, "note": "x"}).status_code == 403
+    assert coach_client.get(f"{STAFF_PAGE}?club={other}").status_code == 404
+    shown = coach_client.get(STAFF_PAGE).text
+    assert "Чужі" not in shown and "Спільні" not in shown
+    db.expire_all()
+    assert set(db.scalars(select(PaymentDetails.note))) == {"Спільні", "Чужі"}
+    # Whoever works in no member club has nothing to change, and is told why.
+    db.execute(delete(member_club_coach).where(member_club_coach.c.member_club_id == own))
+    db.commit()
+    assert coach_client.get(API).json() == []
+    assert "data-pay-no-club" in coach_client.get(STAFF_PAGE).text
+
+
+def test_a_club_without_member_clubs_has_one_set_for_everybody_with_the_right(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    assert set_level(admin_client, seed, RIGHT, "write") == 204
+    assert [x["member_club_id"] for x in coach_client.get(API).json()] == [None]
+    _put(coach_client, card_number=CARD)
+    assert admin_client.get(API).json()[0]["card_number"] == CARD
+
+
+def test_a_right_taken_away_while_the_page_is_open(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    own, _other = _coach_of(admin_client, seed)
+    page = coach_client.get(STAFF_PAGE).text
+    version = re.search(r'name="version" value="([^"]*)"', page)
+    assert version is not None
+    form = {
+        "csrf_token": coach_client.headers["X-CSRF-Token"],
+        "version": version[1],
+        "card_number": CARD,
+    }
+    assert set_level(admin_client, seed, RIGHT, "none") == 204
+    assert coach_client.post(f"{STAFF_PAGE}?club={own}", data=form).status_code == 403
+    _put(coach_client, 403, member_club_id=own, card_number=CARD)
+    assert f'href="{STAFF_PAGE}"' not in coach_client.get("/").text
+    db.expire_all()
+    assert db.scalar(select(PaymentDetails)) is None

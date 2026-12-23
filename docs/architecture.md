@@ -881,10 +881,14 @@ needed, a set for a member club, which replaces the club's as a whole
 (`membership/payment_details.py`; two partial unique indexes allow one live row each). An
 IBAN is checked by its form and mod 97, a card number by Luhn, a payment link must be
 `https` without a user name. The purpose is a template with `{name}` and `{month}`, typed in
-the words of the locale. Only administrators read and change the settings (`AdminActor`,
-`/admin/payment-details`, `GET`/`PUT /api/v1/membership/payment-details`); the change log has
-the values before and after; `PaymentDetailsChanged` tells the other administrators in the
-application (`notifications/payment_details_notice.py`), without the values. The cabinet
+the words of the locale. The settings are open by the right `membership.details` (on or off;
+only administrators have it until it is given): `/admin/payment-details` among the settings,
+`/membership/payment-details` for the others, `GET`/`PUT /api/v1/membership/payment-details`.
+Who is not an administrator changes only the sets of the member clubs they work in, and the
+common one only while there are no member clubs. The change log has the values before and
+after; `PaymentDetailsChanged` tells every administrator but the author in the application
+(`notifications/payment_details_notice.py`) who changed them and for which club, without the
+values. The cabinet
 shows the set through a card, so only an account linked to an athlete sees it. The
 application takes no payments.
 

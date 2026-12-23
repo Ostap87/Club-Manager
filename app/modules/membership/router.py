@@ -41,7 +41,7 @@ from app.modules.membership.models import (
     Payment,
     PaymentMethod,
 )
-from app.modules.membership.payment_details import PaymentDetailsService
+from app.modules.membership.payment_details import RIGHT, PaymentDetailsService
 from app.modules.membership.schemas import (
     FreezeIn,
     FreezeOut,
@@ -256,12 +256,13 @@ def list_page(
         methods=METHODS,
         today=today,
         # Parents pay by the details in the cabinet: invite to enter them while there are none.
-        no_pay_details=ctx.actor.is_admin
+        no_pay_details=perms.can(RIGHT)
         and all(
             ModuleAccess(db, ctx.club_id).is_enabled(m, Role.ATHLETE)
             for m in ("portal", "membership")
         )
         and PaymentDetailsService(db, ctx).missing(),
+        pay_details_url=payment_routes.PAGE if ctx.actor.is_admin else payment_routes.STAFF_PAGE,
         **caps,
         **_pay_extras(page, state, shown),
     )

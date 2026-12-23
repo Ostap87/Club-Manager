@@ -1,13 +1,16 @@
-"""How to pay the club: the bank details an administrator enters once and the cabinet shows
-beside the debt.
+"""How to pay the club: the bank details entered once and shown in the cabinet beside the
+debt.
 
 * **One set for the club and, where a member club has an account of its own, a set for that
   club.** A set of a member club replaces the club's as a whole: fields of two accounts
   never mix. A set with nothing in it counts as not filled in.
-* **Money goes there**, so only administrators read and change the settings, the change log
-  keeps every value before and after, and the other administrators are told
-  (``PaymentDetailsChanged``). A page opened before somebody else's change cannot put the
-  old account back: a save names the ``version`` it started from.
+* **Money goes there**, so the settings are open by a right of their own (``DETAILS``),
+  which nobody but administrators has until it is given. Who is not an administrator
+  changes only the sets of the member clubs they work in; the club's own set is theirs only
+  while there are no member clubs. The change log keeps every value before and after, and
+  the administrators are told (``PaymentDetailsChanged``). A page opened before somebody
+  else's change cannot put the old account back: a save names the ``version`` it started
+  from.
 * **The purpose** is a template: ``{name}`` is the athlete, ``{month}`` the month paid for.
   People type the words of their own language (``membership.pay.token.*``).
 
@@ -32,13 +35,16 @@ from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
-from app.core.rbac.service import PermissionDenied
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.service import MemberClubService
 from app.modules.membership.domain import EXPIRING_DAYS
 from app.modules.membership.events import PaymentDetailsChanged
 from app.modules.membership.models import PaymentDetails
+
+DETAILS = "membership.details"  # permission resource: on or off
+RIGHT = f"{DETAILS}.update"
 
 LIMITS = {
     "recipient": 200,
@@ -205,29 +211,41 @@ class DetailsRow:
 
 
 class PaymentDetailsService:
-    """The settings: administrators only."""
+    """The settings, for those who have the right ``DETAILS``."""
 
     def __init__(self, session: Session, ctx: ClubContext) -> None:
-        if not ctx.actor.is_admin:
-            raise PermissionDenied("Only administrators see and change the payment details")
+        PermissionService(session, ctx.actor).require(RIGHT)
         self.session = session
         self.ctx = ctx
         self.repo = PaymentDetailsRepository(session, ctx)
 
+    def _found(self) -> dict[str | None, PaymentDetails]:
+        return {d.member_club_id: d for d in self.repo.list(self.repo.query())}
+
     def rows(self) -> list[DetailsRow]:
-        """The club's set first, then every member club, filled in or not."""
-        found = {d.member_club_id: d for d in self.repo.list(self.repo.query())}
-        clubs: Sequence[MemberClub] = MemberClubService(self.session, self.ctx).list()
-        return [
-            DetailsRow(None, found.get(None)),
-            *(DetailsRow(c, found.get(c.id)) for c in clubs if c.is_active or c.id in found),
-        ]
+        """The sets the person may change, filled in or not. An administrator: the club's
+        first, then every member club. Anybody else: the member clubs they work in, and the
+        club's own set only where there are no member clubs."""
+        found = self._found()
+        svc = MemberClubService(self.session, self.ctx)
+        clubs: Sequence[MemberClub] = svc.list()
+        common = DetailsRow(None, found.get(None))
+        if self.ctx.actor.is_admin or not clubs:
+            shown = [c for c in clubs if c.is_active or c.id in found]
+            return [common, *(DetailsRow(c, found.get(c.id)) for c in shown)]
+        return [DetailsRow(c, found.get(c.id)) for c in svc.visible()]
+
+    def common_filled(self) -> bool:
+        """Is there a set of the whole club, which a member club without its own uses?"""
+        return filled(self._found().get(None))
 
     def row(self, member_club_id: str | None) -> DetailsRow:
         """The set of the club (``None``) or of a member club of this club."""
         for row in self.rows():
             if (row.club.id if row.club else None) == (member_club_id or None):
                 return row
+        if not member_club_id:
+            raise PermissionDenied(RIGHT, "membership.error.pay_common")
         raise NotFound(f"MemberClub {member_club_id}")
 
     def by_id(self, details_id: str) -> DetailsRow | None:
@@ -235,10 +253,13 @@ class PaymentDetailsService:
         return next((r for r in self.rows() if r.details and r.details.id == details_id), None)
 
     def missing(self) -> bool:
-        """Some athletes are not told where to pay: there is no common set, and not every
-        member club has its own."""
-        common, *own = self.rows()
-        return not common.filled and not (own and all(r.filled for r in own))
+        """Some athletes, of the clubs the person answers for, are not told where to pay:
+        there is no common set, and not every member club has its own."""
+        if self.common_filled():
+            return False
+        rows = self.rows()
+        own = [r for r in rows if r.club]
+        return any(not r.filled for r in own) if own else bool(rows)
 
     def clean(self, raw: Mapping[str, Any], t: Translator) -> dict[str, str | None]:
         """Checked values, every field in; spaces and dashes in the numbers do not matter."""
@@ -282,7 +303,7 @@ class PaymentDetailsService:
     ) -> bool:
         """Whether anything changed. ``version`` is the state the values were typed over
         (``version_of``): another one by now, and nothing is saved; None: not asked. The
-        other administrators are told after the commit."""
+        administrators are told after the commit."""
         club = self.row(member_club_id).club
         try:
             with savepoint(self.session):

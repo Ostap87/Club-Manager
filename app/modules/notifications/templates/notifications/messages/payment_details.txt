@@ -1,4 +1,5 @@
 {{ _("notifications.msg.payment_details.title") }}
 {% if author %}{{ _("notifications.msg.payment_details.body", author=author) }}{% endif %}
+{% if club %}{{ _("notifications.msg.payment_details.club", club=club) }}{% else %}{{ _("notifications.msg.payment_details.common") }}{% endif %}
 
 {{ _("notifications.msg.payment_details.where") }}

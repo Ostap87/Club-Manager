@@ -1,9 +1,9 @@
 """The in-app notice "the payment details were changed".
 
-The membership module publishes ``PaymentDetailsChanged`` when an administrator changes where
-people pay the club. Money goes there, so every other administrator of the club is told in
-the application, with who did it and a link to the page. The values are not in the notice:
-the page and the change log have them.
+The membership module publishes ``PaymentDetailsChanged`` when somebody who has the right changes
+where people pay the club. Money goes there, so every administrator of the club but the
+author is told in the application: who did it, for which club, and a link to the page.
+The values are not in the notice: the page and the change log have them.
 
 As the other administrators' notices (:mod:`.trash_notice`): nothing while the module is
 switched off for the club, only to those who receive notifications in the application, an
@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.orm import Session
 
 from app.core.models import Role, User
+from app.modules.athletes.models import MemberClub
 from app.modules.notifications.delivery import Recipient, dedup_key, queue
 from app.modules.notifications.messages import render
 from app.modules.notifications.models import Channel
@@ -34,7 +35,12 @@ def on_payment_details(session: Session, evt: PaymentDetailsChanged) -> int:
     """Queue the in-app notice of ``evt`` for every administrator of its club but the one who
     made the change. Commits; returns the number queued."""
     author = session.get(User, evt.actor_id) if evt.actor_id else None
-    rendered = render(KIND, author=author.display_name if author else "")
+    club = session.get(MemberClub, evt.member_club_id) if evt.member_club_id else None
+    rendered = render(
+        KIND,
+        author=author.display_name if author else "",
+        club=club.name if club is not None and club.club_id == evt.club_id else "",
+    )
     channel = Channel.IN_APP.value
     path = f"{PAGE}?club={evt.member_club_id}" if evt.member_club_id else PAGE
     n = 0

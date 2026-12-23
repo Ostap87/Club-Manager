@@ -19,6 +19,7 @@ N, R, P, W = Level.NONE, Level.READ, Level.PROPOSE, Level.WRITE
 _DELIBERATE: dict[str, Level] = {
     "athlete.identity": N,
     "membership.payment": N,
+    "membership.details": N,  # where the parents send the money: given by name (1.4.0)
     "equipment.issue": N,  # who has the club's things, the deposits and the notes
     "mail": N,
     "cloud": N,
@@ -81,7 +82,7 @@ PRESETS: tuple[Preset, ...] = (
             "staff.appoint": W,
         },
     ),
-    Preset("head", W, {"cloud": R, "exchange": R, "expense": N}),
+    Preset("head", W, {"cloud": R, "exchange": R, "expense": N, "membership.details": N}),
 )
 
 _BY_KEY = {p.key: p for p in PRESETS}

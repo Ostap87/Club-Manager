@@ -35,7 +35,7 @@
   </form>
 </div>
 {% if no_pay_details %}
-<p class="mb-4 text-sm text-muted" data-pay-details-invite>{{ _("membership.pay.invite") }} <a class="text-link hit-area" href="/admin/payment-details">{{ _("membership.pay.invite_link") }}</a></p>
+<p class="mb-4 text-sm text-muted" data-pay-details-invite>{{ _("membership.pay.invite") }} <a class="text-link hit-area" href="{{ pay_details_url }}">{{ _("membership.pay.invite_link") }}</a></p>
 {% endif %}
 
 {% if rows %}

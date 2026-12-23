@@ -38,6 +38,8 @@ from app.modules.membership.handlers import (
 )
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.options import OPTIONS
+from app.modules.membership.payment_details import DETAILS, RIGHT
+from app.modules.membership.payment_routes import STAFF_PAGE
 from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
 from app.modules.membership.profile_summary import summary as block_summary
@@ -71,6 +73,16 @@ module = ModuleSpec(
     resources=[
         Resource(MEMBERSHIP, "perm.membership", "membership"),
         Resource(PAYMENT, "perm.membership.payment", "membership", supports_propose=False),
+        Resource(
+            DETAILS,
+            "perm.membership.details",
+            "membership",
+            on_off=True,
+            level_labels=(
+                ("none", "perm.membership.details.no"),
+                ("write", "perm.membership.details.yes"),
+            ),
+        ),
     ],
     nav=[
         NavItem(
@@ -82,7 +94,20 @@ module = ModuleSpec(
             group="athletes",
             # The administrator looks at payments before attendance.
             role_order=(("admin", 20),),
-        )
+            allow=(r"(/api/v1)?/membership/payment-details",),  # by a right of its own
+        ),
+        # For those who were given the right: an administrator has the page in the settings.
+        NavItem(
+            "membership.pay.title",
+            STAFF_PAGE,
+            "document",
+            permission=RIGHT,
+            order=51,
+            group="athletes",
+            roles=("coach",),
+            hideable=False,
+            section=False,
+        ),
     ],
     widgets=[
         DashboardWidget(

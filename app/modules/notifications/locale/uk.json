@@ -413,5 +413,7 @@
   "notifications.kind.payment_details": "Зміна реквізитів для оплати",
   "notifications.msg.payment_details.title": "Змінено реквізити для оплати",
   "notifications.msg.payment_details.body": "Автор зміни: {author}. За цими реквізитами батьки переказують гроші клубу.",
-  "notifications.msg.payment_details.where": "Перевірте, чи все правильно, на сторінці «Реквізити для оплати»."
+  "notifications.msg.payment_details.where": "Перевірте, чи все правильно, на сторінці «Реквізити для оплати».",
+  "notifications.msg.payment_details.club": "Клуб: {club}.",
+  "notifications.msg.payment_details.common": "Для всього клубу."
 }
