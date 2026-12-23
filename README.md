@@ -731,15 +731,15 @@ tells a person without an address that the password cannot be recovered.
 
 The feature is on only while both are true: `SCM_PUBLIC_URL` is set (links are never
 built from the request's `Host` header) and the club's mail is set up. The mail is
-entered once by an administrator in Settings -> "Зв'язок" -> "Автоматичні листи"
+entered once by the super-administrator in Settings -> "Зв'язок" -> "Автоматичні листи"
 (`/admin/club-mail`): a provider preset (Gmail fills `smtp.gmail.com:587`, STARTTLS),
 the club's address, the app password and a sender name, plus "Надіслати пробний лист"
 to the administrator's own address. The password is write-only and stored encrypted
 with a key derived from the application secret; a change of server, port, encryption or
-login needs it typed again, so it is never sent anywhere else. "Без шифрування (лише
-локальний сервер)" may be saved without a password: then the server is used without a
-login. `SCM_NOTIFY_SMTP_*` on the server, when
-set, wins and the page is read-only. Reminders by e-mail use the same settings
+login needs it typed again, so it is never sent anywhere else. An administrator with the
+`admin.options` right sees these settings and sends the test letter, but does not change
+them. "Без шифрування (лише локальний сервер)" may be saved without a password: then the
+server is used without a login. `SCM_NOTIFY_SMTP_*` on the server, when set, wins and the page is read-only. Reminders by e-mail use the same settings
 ([docs/notifications.md](docs/notifications.md#e-mail-smtp)).
 
 **A link sent by an administrator.** On the user's page an administrator with

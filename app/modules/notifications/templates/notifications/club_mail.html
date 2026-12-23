@@ -22,7 +22,12 @@
     <div class="alert alert-info mt-4" role="status" data-club-mail-env>
       {{ icon("info") }}<p>{{ _("notifications.mail.from_env", host=state.env_host) }}</p>
     </div>
-    {% elif not opts_write %}
+    {% elif not opts_write or not actor.is_superadmin %}
+    {% if opts_write %}
+    <div class="alert alert-info mt-4" role="status" data-club-mail-locked>
+      {{ icon("info") }}<p>{{ _("notifications.mail.server_locked") }}</p>
+    </div>
+    {% endif %}
     <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm" data-club-mail-values>
       <dt class="text-muted">{{ _("notifications.mail.preset") }}</dt>
       <dd>{{ _("notifications.mail.preset." ~ v.preset) if v.preset in presets else "—" }}</dd>
