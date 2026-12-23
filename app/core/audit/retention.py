@@ -202,6 +202,11 @@ class AuditRetention:
     def pending(self, today: date | None = None) -> Pending | None:
         """What goes when the present hold ends; None when nothing waits for it."""
         today = today or self.today()
+        # Mostly nothing is that old yet: one short look, the rest is not asked for.
+        latest = self._before(today + timedelta(days=HOLD_DAYS), self.terms.days)
+        old = select(AuditLog.id).where(self._club(), AuditLog.created_at < latest).limit(1)
+        if self.session.scalar(old) is None:
+            return None
         on = self.hold_until(today)
         if today >= on:
             return None

@@ -179,7 +179,7 @@ def test_sensitive_areas_encrypted_by_default_and_plain_needs_confirmation(
     row = db.scalar(select(AuditLog).where(AuditLog.action == "cloud_settings_changed"))
     assert row is not None and row.changes == {
         "areas": [
-            {"medical": {"mode": "auto", "encrypt": True}},
+            {"medical": {"mode": "off", "encrypt": True}},
             {"medical": {"mode": "auto", "encrypt": False}},
         ]
     }

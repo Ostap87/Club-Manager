@@ -147,6 +147,7 @@ CALLER = "its caller records the change"
 DEMO = "the demo data of an empty installation"
 
 DIRECT_WRITES = {
+    ("cli.py", "_record_as_stored"): LOG,
     ("core/audit/retention.py", "_remove_chunk"): RECORDED,
     ("core/auth/reset.py", "_drop"): CALLER,
     ("core/auth/reset.py", "complete"): RECORDED,
