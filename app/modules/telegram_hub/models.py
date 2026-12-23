@@ -1,8 +1,9 @@
 """Telegram hub tables.
 
-Nothing here is audited automatically (``__audited__ = False``): message texts, chat ids
-and phone numbers must never reach the audit log. The service writes explicit audit
-entries with counts and hashed chat ids instead.
+Message texts, chat ids and phone numbers must never reach the audit log, so the chats,
+the messages and the posts are not audited automatically: the service writes explicit
+entries with counts and hashed chat ids instead. The club's own templates and settings
+hold nothing of the kind and are audited as any table.
 """
 
 from __future__ import annotations
@@ -318,6 +319,7 @@ class TgTemplate(IdMixin, TimestampMixin, TenantMixin, Base):
     """A club's own text of a post template (the default text comes from i18n)."""
 
     __tablename__ = "tg_template"
+    __audited__ = True
     __table_args__ = (Index("ix_tg_template_club_key", "club_id", "key", unique=True),)
 
     key: Mapped[str] = mapped_column(String(32))
@@ -328,6 +330,7 @@ class TgClubSettings(IdMixin, TimestampMixin, TenantMixin, Base):
     """Per-club settings: who besides admins sees conversations with unknown senders."""
 
     __tablename__ = "tg_club_settings"
+    __audited__ = True
     __table_args__ = (Index("ix_tg_club_settings_club", "club_id", unique=True),)
 
     unlinked_user_ids: Mapped[list[str]] = mapped_column(JSON, default=list)

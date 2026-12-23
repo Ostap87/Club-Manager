@@ -767,11 +767,21 @@ class TeamService:
         return values, members, staff
 
     def _bind(self, leg: TeamLeg, members: Sequence[str], staff: Sequence[str]) -> None:
+        """Who goes on the leg. The rows are replaced at once, past the audit hook: the
+        entry names the people before and after."""
+        before = self.leg_people([leg])[leg.id]
         self.session.query(TeamLegPerson).filter(TeamLegPerson.leg_id == leg.id).delete()
         for mid in members:
             self.session.add(TeamLegPerson(leg_id=leg.id, member_id=mid))
         for sid in staff:
             self.session.add(TeamLegPerson(leg_id=leg.id, staff_id=sid))
+        changes: dict[str, Any] = {}
+        if sorted(before[0]) != sorted(members):
+            changes["members"] = [sorted(before[0]), sorted(members)]
+        if sorted(before[1]) != sorted(staff):
+            changes["staff"] = [sorted(before[1]), sorted(staff)]
+        if changes:
+            record(self.session, "update", "team_leg", leg.id, changes=changes)
 
     def add_leg(self, team: Team, raw: Mapping[str, Any]) -> TeamLeg:
         self._require_team_write(team)
@@ -805,13 +815,6 @@ class TeamService:
         self.legs.update(leg, values)
         self._bind(leg, members, staff)
         self.session.flush()
-        record(
-            self.session,
-            "update",
-            "team_leg",
-            leg.id,
-            summary=f"people={len(members) + len(staff)}",
-        )
         return leg
 
     def patch_leg(self, team: Team, leg: TeamLeg, raw: Mapping[str, Any]) -> TeamLeg:

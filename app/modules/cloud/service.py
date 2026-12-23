@@ -286,6 +286,8 @@ class CloudService:
         row = self.settings_row()
         errors: dict[str, str] = {}
         areas = dict(row.areas or {})
+        areas_before: dict[str, Any] = {}
+        areas_after: dict[str, Any] = {}
         changed: dict[str, Any] = {}
         allowed = {a.key for a in available_areas(self.session, self.ctx.club_id)}
         for area, cfg in (raw.get("areas") or {}).items():
@@ -304,11 +306,12 @@ class CloudService:
             before = area_config(row, area)
             areas[area] = {"mode": mode, "encrypt": encrypt}
             if before != (mode, encrypt):
-                changed[area] = {"mode": mode, "encrypt": encrypt}
+                areas_before[area] = {"mode": before[0], "encrypt": before[1]}
+                areas_after[area] = areas[area]
         if "mirror_deletions" in raw:
             value = bool(raw["mirror_deletions"])
             if value != row.mirror_deletions:
-                changed["mirror_deletions"] = value
+                changed["mirror_deletions"] = [row.mirror_deletions, value]
             row.mirror_deletions = value
         if "backups_mode" in raw or "backups_keep" in raw:
             if not self.ctx.actor.is_superadmin:
@@ -325,11 +328,16 @@ class CloudService:
                     errors["backups_keep"] = "cloud.error.keep"
                 else:
                     if (mode, keep) != (row.backups_mode, row.backups_keep):
-                        changed["backups"] = {"mode": mode, "keep": keep}
+                        changed["backups"] = [
+                            {"mode": row.backups_mode, "keep": row.backups_keep},
+                            {"mode": mode, "keep": keep},
+                        ]
                     row.backups_mode, row.backups_keep = mode, keep
         if errors:
             raise ValidationFailed(errors)
         row.areas = areas
+        if areas_after:
+            changed["areas"] = [areas_before, areas_after]
         if changed:
             self._audit("cloud_settings_changed", **changed)
         return row
@@ -368,6 +376,7 @@ class CloudService:
         acc = self.account()
         if acc is not None and acc.status != AccountStatus.CONNECTED:
             self.session.delete(acc)
+            self._audit("cloud_connect_cancelled", summary=acc.provider)
 
     def disconnect(self) -> Tokens | None:
         """Forget the tokens; returns them so the caller can revoke them off-request."""

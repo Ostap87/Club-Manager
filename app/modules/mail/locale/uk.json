@@ -21,6 +21,8 @@
   "audit.action.mail_share_revoked": "Електронна пошта: доступ відкликано",
   "audit.action.mail_send": "Електронна пошта: лист надіслано в чергу",
   "audit.action.mail_deleted": "Електронна пошта: лист у кошик",
+  "audit.action.mail_linked": "Електронна пошта: лист пов'язано з карткою",
+  "audit.action.mail_unlinked": "Електронна пошта: зв'язок листа з карткою знято",
   "audit.action.mail_retry": "Електронна пошта: повтор надсилання листа",
   "audit.action.mail_test": "Електронна пошта: перевірка підключення скриньки",
 

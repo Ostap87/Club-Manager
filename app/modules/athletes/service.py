@@ -1201,21 +1201,12 @@ class AthleteService:
                 self._assign_parents(a, v or [])
                 continue
             if f == "disciplines":
-                old = sorted(d.id for d in a.disciplines if d.is_active)
                 chosen = list(self.disciplines.by_ids(v or []))
                 picked = {d.id for d in chosen}
                 # Forms offer only active disciplines: links to switched-off ones are
                 # kept, so switching a discipline on again restores them.
                 kept = [d for d in a.disciplines if not d.is_active and d.id not in picked]
                 a.disciplines = [*chosen, *kept]
-                if a.id and old != sorted(v or []):
-                    record(
-                        self.session,
-                        "update",
-                        "athlete",
-                        a.id,
-                        changes={"disciplines": [old, sorted(v or [])]},
-                    )
             elif f == "photo":
                 a.photo_key = v["full"] if v else None
                 a.photo_thumb_key = v["thumb"] if v else None

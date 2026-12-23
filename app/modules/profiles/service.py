@@ -10,7 +10,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.audit.service import record
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import STAFF_ROLES, User, UserClub
@@ -435,18 +434,7 @@ class CoachService:
         return values
 
     def _set_disciplines(self, a: CoachAssignment, disciplines: list[Discipline]) -> None:
-        before = sorted(d.name for d in a.disciplines)
-        after = sorted(d.name for d in disciplines)
-        a.disciplines = disciplines
-        if before != after:
-            self.session.flush()
-            record(
-                self.session,
-                "update",
-                "coach_assignment",
-                a.id,
-                changes={"disciplines": [before, after]},
-            )
+        a.disciplines = disciplines  # the audit hook records the list before and after
 
     def create(self, raw: dict[str, Any]) -> CoachAssignment:
         self._require_admin("create")

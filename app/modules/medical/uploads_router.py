@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData, UploadFile
 
+from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -151,11 +152,17 @@ def upload_page(
 
 @web.get("/medical/uploads/{upload_id}/file")
 def upload_file(
-    upload_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    upload_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
     key = StaffUploads(db, ctx, perms, storage).get(upload_id).upload.file_key
     name = None if domain.is_image(key) else f"medical-{upload_id}.pdf"
-    return file_response(storage, key, download_name=name)
+    response = file_response(storage, key, download_name=name)
+    return record_download(db, request, response, "medical_certificate_upload", upload_id)
 
 
 @web.post("/medical/uploads/{upload_id}/{verdict}")

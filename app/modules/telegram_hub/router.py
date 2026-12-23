@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.config import Settings
 from app.core.context import ClubContext
@@ -250,7 +251,12 @@ async def link_code_page(
 
 @web.get("/telegram/messages/{message_id}/file")
 def message_file(
-    message_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, storage: StorageDep
+    message_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    storage: StorageDep,
 ) -> Response:
     svc = _svc(db, ctx, settings)
     msg = svc.message(message_id)
@@ -259,7 +265,10 @@ def message_file(
     data = storage.get(msg.media_key)
     if data is None:
         raise NotFound(f"File of {message_id}")
-    return _file_response(data, msg.media_name or "file")
+    response = _file_response(data, msg.media_name or "file")
+    if msg.conversation_id is not None:
+        return record_download(db, request, response, "tg_conversation", msg.conversation_id)
+    return record_download(db, request, response, "tg_chat", msg.chat_ref_id)
 
 
 @web.post("/telegram/messages/{message_id}/retry")

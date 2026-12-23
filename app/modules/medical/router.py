@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from starlette.datastructures import FormData, UploadFile
 
+from app.core.audit.service import record_download
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -224,19 +225,30 @@ async def detail_save(
 
 @web.get("/medical/{cert_id}/file")
 def cert_file(
-    cert_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    cert_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
     perms.require(f"{MEDICAL}.read")
     c = _svc(db, ctx, perms, storage).get(cert_id, include_deleted=ctx.actor.is_admin)
     download = None
     if not domain.is_image(c.file_key) and c.file_key:
         download = f"medical-{c.id}.{c.file_key.rsplit('.', 1)[-1]}"
-    return file_response(storage, c.file_key, download_name=download)
+    response = file_response(storage, c.file_key, download_name=download)
+    return record_download(db, request, response, "medical_certificate", c.id)
 
 
 @web.get("/medical/changes/{change_id}/file")
 def proposal_file(
-    change_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCtx, storage: StorageDep
+    change_id: str,
+    request: Request,
+    _admin: AdminActor,
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
 ) -> Response:
     """The scan attached to a pending proposal, for the reviewing admin."""
     cr = db.scalar(
@@ -247,7 +259,8 @@ def proposal_file(
         )
     )
     key = cr.payload.get("file_key") if cr is not None else None
-    return file_response(storage, str(key) if key else None)
+    response = file_response(storage, str(key) if key else None)
+    return record_download(db, request, response, "change_request", change_id)
 
 
 @web.post("/medical/{cert_id}/delete")

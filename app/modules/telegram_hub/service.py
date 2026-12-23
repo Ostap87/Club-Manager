@@ -86,6 +86,17 @@ PHOTO_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 MEDALS = {1: "\U0001f947", 2: "\U0001f948", 3: "\U0001f949"}
 
 
+# What an administrator sets for a chat: recorded before and after.
+CHAT_SETTINGS = (
+    "team_id",
+    "post_user_ids",
+    "post_roles",
+    "store_messages",
+    "schedule_mode",
+    "allow_requests",
+)
+
+
 def chat_hash(chat_id: str | int) -> str:
     """Short hash of a chat id for the audit log (ids themselves are not recorded)."""
     return hashlib.sha256(str(chat_id).encode()).hexdigest()[:12]
@@ -371,6 +382,7 @@ class HubService:
         if team_id and team_id not in {t.id for t in self.teams()}:
             raise ValidationFailed({"team_id": "telegram_hub.error.team"})
         users = {u.id for u in self.club_users()}
+        before = {k: getattr(chat, k) for k in CHAT_SETTINGS}
         chat.team_id = team_id
         hidden = kept_hidden(self.session, self.ctx.actor, chat.post_user_ids or [])
         chat.post_user_ids = [u for u in _ids(raw.get("post_user_ids")) if u in users] + hidden
@@ -382,6 +394,11 @@ class HubService:
             raise ValidationFailed({"schedule_mode": "telegram_hub.error.schedule_mode"})
         chat.schedule_mode = mode if group else ScheduleMode.OFF.value
         chat.allow_requests = _bool(raw.get("allow_requests")) and group
+        changes = {
+            k: [old, getattr(chat, k)] for k, old in before.items() if old != getattr(chat, k)
+        }
+        if changes:
+            self._audit("telegram_chat_updated", "tg_chat", chat.id, changes=changes)
         return chat
 
     # ---- requests of group members (/ask) ---------------------------------------------
@@ -413,6 +430,7 @@ class HubService:
             req.status = RequestStatus.CLOSED.value
             req.answered_by = self.me
             req.answered_at = utcnow()
+            self._audit("telegram_request_closed", "tg_chat", chat.id)
 
     def open_requests(self) -> dict[str, int]:
         """Open requests per chat, for the chats this user sees."""
@@ -440,6 +458,27 @@ class HubService:
         if chat.kind == ChatKind.CHANNEL.value and not self.is_admin:
             raise PermissionDenied(f"{RESOURCE}.admin")
         chat.invite_requested = True
+        self._audit("telegram_invite_requested", "tg_chat", chat.id)
+
+    def _audit(
+        self,
+        action: str,
+        entity_type: str,
+        entity_id: str,
+        *,
+        changes: dict[str, Any] | None = None,
+        summary: str | None = None,
+    ) -> None:
+        """An entry of the change log: no text of a message, no chat id, no phone."""
+        record(
+            self.session,
+            action,
+            entity_type,
+            entity_id,
+            changes=changes,
+            summary=summary,
+            club_id=self.club_id,
+        )
 
     def _audit_chat(self, action: str, chat: TgChat) -> None:
         record(
@@ -863,6 +902,7 @@ class HubService:
             post.status = PostStatus.QUEUED.value
             post.attempts = 0
             post.next_attempt_at = utcnow()
+            self._audit("telegram_post_retried", "tg_post", post.id)
 
     # ---- conversations ----------------------------------------------------------------
 
@@ -945,6 +985,9 @@ class HubService:
         conv.last_text = plain(text)[:200]
         conv.unread = 0
         self.session.flush()
+        self._audit(
+            "telegram_reply_sent", "tg_conversation", conv.id, summary=f"chars={len(plain(text))}"
+        )
         return msg
 
     def retry_message(self, msg: TgMessage) -> None:
@@ -956,6 +999,7 @@ class HubService:
             msg.status = PostStatus.QUEUED.value
             msg.attempts = 0
             msg.next_attempt_at = utcnow()
+            self._audit("telegram_reply_retried", "tg_conversation", msg.conversation_id)
 
     def message(self, message_id: str) -> TgMessage:
         msg = self.session.scalar(
@@ -1091,6 +1135,8 @@ class HubService:
         )
         self.session.add(row)
         self.session.flush()
+        about = "helper" if entity_type == EntityType.HELPER.value else "athlete"
+        self._audit("telegram_link_code_created", about, entity_id)
         return row
 
     def conversations_for_athlete(self, athlete_id: str) -> list[TgConversation]:
@@ -1347,6 +1393,7 @@ class HubService:
             r.status = RecipientStatus.CANCELLED.value
         b.status = BroadcastStatus.CANCELLED.value
         b.finished_at = utcnow()
+        self._audit("telegram_broadcast_cancelled", "tg_broadcast", b.id)
 
     # ---- settings -----------------------------------------------------------------------
 
