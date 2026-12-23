@@ -4,6 +4,7 @@
    that hide the list where the table is shown. #}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% set person = subject.user %}
 <div class="matrix-list {{ cls }}" data-coach-list="{{ subject.key }}">
   <form method="get" action="/admin/permissions" class="mb-4 flex flex-wrap items-end gap-x-4 gap-y-2" data-coach-pick>
@@ -46,9 +47,12 @@
   </section>
   {% endif %}
 
-  {% for label_key, items in groups %}
-  <section class="card mb-4 p-0" data-coach-group>
-    <div class="card-header"><h2 class="card-title">{{ _(label_key) }}</h2></div>
+  <div class="card fold-list mb-4 p-0">
+  {% for area_key, parts in areas %}
+  {% set names %}{% for label_key, _items in parts %}{{ _(label_key) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}
+  {% call fold(_(area_key), lead=names if parts|length > 1 else "", heading=True, attrs="data-coach-group"|safe) %}
+    {% for label_key, items in parts %}
+    {% if items|length > 1 or parts|length > 1 %}<h3 class="mt-4 text-xs font-semibold text-fg-muted first:mt-0">{{ _(label_key) }}</h3>{% endif %}
     <ul class="divide-y divide-tint">
       {% for r in items %}
       {% set cell = subject.levels[r.resource.key] %}
@@ -60,8 +64,10 @@
       </li>
       {% endfor %}
     </ul>
-  </section>
+    {% endfor %}
+  {% endcall %}
   {% endfor %}
+  </div>
 
   <section class="card p-0" data-delete-row>
     <div class="matrix-list-row">

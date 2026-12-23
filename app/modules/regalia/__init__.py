@@ -22,6 +22,7 @@ from app.modules.regalia.grading_routes import web as grading_web
 from app.modules.regalia.portal import CARD as PORTAL
 from app.modules.regalia.progress import PROGRESS_BLOCK
 from app.modules.regalia.reports import EXTENSION
+from app.modules.regalia.reports import KINDS as REPORT_KINDS
 from app.modules.regalia.router import (
     api,
     header_badges,
@@ -103,6 +104,7 @@ module = ModuleSpec(
             ),
         ],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         "exchange.field_handler": [EXCHANGE_HANDLER],
         "athlete.profile_section": [
             ProfileSection(

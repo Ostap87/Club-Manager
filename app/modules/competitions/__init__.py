@@ -20,6 +20,7 @@ from app.modules.competitions.cabinet_router import web as cabinet_web
 from app.modules.competitions.portal import CARDS as PORTAL
 from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
+from app.modules.competitions.reports import KINDS as REPORT_KINDS
 from app.modules.competitions.requests_router import api as requests_api
 from app.modules.competitions.requests_router import web as requests_web
 from app.modules.competitions.router import (
@@ -165,6 +166,7 @@ module = ModuleSpec(
             ),
         ],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         "athlete.profile_section": [
             # Registrations first: the two blocks share one profile context (summary.py).
             ProfileSection(

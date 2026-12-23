@@ -89,6 +89,21 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 
+  // ---- <details class="fold">: the row the address names opens by itself -----------------
+  // (/admin/options#logo, /admin/modules#fn-shop), whether the name is the row's own or of
+  // something inside it, however deep.
+  function openFold() {
+    var id = "";
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (err) { return; }
+    var target = id && document.getElementById(id);
+    var fold = target && target.closest("details.fold-item");
+    if (!fold) return;
+    for (; fold; fold = fold.parentElement && fold.parentElement.closest("details.fold-item")) fold.open = true;
+    target.scrollIntoView();
+  }
+  document.addEventListener("DOMContentLoaded", openFold);
+  window.addEventListener("hashchange", openFold);
+
   // ---- Print: <button data-print> (the theme toggle lives in static/js/theme.js) -------
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-print]")) window.print();

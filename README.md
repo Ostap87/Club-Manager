@@ -34,7 +34,7 @@ what of it exists already, what is missing and in which order it is being built.
 - **Permissions:** admin-controlled matrix per coach and resource with four levels:
   none / read / propose / write. "Propose" creates a change request with a before/after
   diff for admin approval. Only admins can delete (soft delete, restore, purge).
-  Ready-made sets ("Помічник тренера", "Тренер", "Старший тренер"...) fill the matrix for
+  Ready-made sets ("Помічник тренера", "Адміністратор залу", "Тренер", "Старший тренер"...) fill the matrix for
   a coach in one step.
 - **Trash:** every delete is a soft delete, and the administrator finds the deleted
   records of all sections in one list ("Налаштування → Система → Кошик") with a
@@ -606,7 +606,7 @@ at most once per club (recorded in the audit log as `summary_auto` before it goe
 
 ## Club expenses
 
-`/expenses` ("Витрати клубу", menu "Звіти й обмін"; module `expenses`, switchable) records
+`/expenses` ("Витрати клубу", menu "Клуб"; module `expenses`, switchable) records
 what the club paid: the day (not in the future), a category, the amount in the
 installation's currency (`SCM_CURRENCY`), a note and a scan of the receipt (JPEG, PNG,
 WebP or PDF within the upload limit, stored under `uploads/<club>/expenses/`, so it is in

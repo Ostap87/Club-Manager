@@ -17,6 +17,7 @@ def requests(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=PENDING,
             title=q.t.gettext("competitions.attention.request", name=w.tournament.name),
             subject=f"{w.athlete.last_name} {w.athlete.first_name}",
+            athlete_id=w.athlete.id,
             since=q.day(w.request.created_at),
             tone=WARNING,
             href=f"/tournaments/{w.tournament.id}#request-{w.request.id}",

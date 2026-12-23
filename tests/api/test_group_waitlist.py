@@ -526,6 +526,9 @@ def test_coach_levels(admin_client: TestClient, coach_client: TestClient, seed: 
     refused(403)
     # Read: sees the queue, changes nothing.
     assert set_level(admin_client, seed, "training.group", "read") == 204
+    # The schedule alone does not say who is in the group; the athletes or attendance do.
+    assert coach_client.get(base).status_code == 403
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
     assert _queue(coach_client, gid) == [waits]
     refused(403)
     page = coach_client.get(f"/schedule/groups/{gid}").text

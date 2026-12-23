@@ -255,6 +255,8 @@
   "competitions.summary.no_results": "Виступів ще не записано",
   "competitions.results.reset_filters": "Скинути фільтри",
   "competitions.weight.stale_badge": "давно",
+  "competitions.report.kind.medals": "Медалі та виступи",
+  "competitions.report.kind.medals.about": "Хто виступав, скільки медалей, перемог і поразок.",
   "competitions.status_of": "Статус: {name}",
   "entity.tournament_request": "Заявка на турнір із кабінету",
   "tournament_request.field.note": "Коментар родини",

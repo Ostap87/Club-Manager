@@ -6,6 +6,7 @@
    from 768 px, cards with labelled rows below (static/src/functions.css). A switch is a
    small form posting one level; the page reloads after it (one switch can change several
    rows) and the switch named by ?focus= gets the focus back. #}
+{% from "core/partials/_fold.html" import fold with context %}
 {% block settings_content %}
 {% with right="admin.modules" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set writable = admin_can("admin.modules", "write") %}
@@ -17,8 +18,11 @@
 {% if not groups %}
 <div class="card empty-state">{{ _("admin.modules.empty") }}</div>
 {% else %}
-<div class="card fn-card p-0">
-  <table class="table table-sticky fn-table" data-functions>
+{% set focused = focus.split(":")[0] %}
+<div class="card fold-list fn-card p-0" data-functions>
+  {% for g in groups %}
+  {% call fold(_(g.label_key), lead=g.names, heading=True, key="fn-" ~ g.area, open=focused in g.functions|map(attribute="name")|list) %}
+  <table class="table fn-table">
     <thead>
       <tr>
         <th scope="col" class="w-auto">{{ _("admin.modules.module") }}</th>
@@ -32,9 +36,7 @@
         {% endfor %}
       </tr>
     </thead>
-    {% for g in groups %}
     <tbody class="fn-group">
-      <tr class="matrix-group"><th colspan="4" scope="rowgroup" class="text-left"><h2 class="fn-group-title">{{ _(g.label_key) }}</h2></th></tr>
       {% for f in g.functions %}
       {% set name = labels[f.name] %}
       {% set club_on = f.base or f.roles["*"] %}
@@ -108,8 +110,9 @@
       </tr>
       {% endfor %}
     </tbody>
-    {% endfor %}
   </table>
+  {% endcall %}
+  {% endfor %}
 </div>
 {% endif %}
 {% endblock %}

@@ -20,6 +20,7 @@ from app.modules.insurance.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.insurance.files import FILES
 from app.modules.insurance.portal import CARD as PORTAL
 from app.modules.insurance.reports import EXTENSION
+from app.modules.insurance.reports import KINDS as REPORT_KINDS
 from app.modules.insurance.router import api, expiry_widget, web
 from app.modules.insurance.seed import seed
 from app.modules.insurance.service import (
@@ -86,6 +87,7 @@ module = ModuleSpec(
             )
         ],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         "exchange.field_handler": [EXCHANGE_HANDLER],
         "athlete.profile_section": [
             ProfileSection(

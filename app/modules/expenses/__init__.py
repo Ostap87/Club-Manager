@@ -32,8 +32,8 @@ module = ModuleSpec(
             "/expenses",
             "wallet",
             permission=f"{EXPENSE}.read",
-            order=46,
-            group="data",
+            order=62,
+            group="club",
             roles=STAFF_ROLES,
         )
     ],

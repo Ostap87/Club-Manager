@@ -16,6 +16,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
 from app.core.modules.registry import FactItem
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.groups.change_routes import change_out
@@ -225,7 +226,8 @@ def _group_page(
     picked: list[str] | None = None,
 ) -> Response:
     can_write = svc.can_write()
-    waiting = svc.waiting(group)
+    sees_people = svc.sees_people()
+    waiting = svc.waiting(group) if sees_people else []
     in_queue = {w.athlete.id for w in waiting}
     plans = PlanService(svc.session, svc.ctx, svc.perms)
     today = svc.ctx.today()
@@ -248,7 +250,8 @@ def _group_page(
         # The responsible person's contacts: for the staff, on this page only.
         contacts=svc.contacts(responsible) if responsible and svc.sees_contacts() else None,
         today=today,
-        members=svc.members(group),
+        sees_people=sees_people,
+        members=svc.members(group) if sees_people else [],
         # Whoever waits already is not offered again.
         candidates=[a for a in svc.candidates(group) if a.id not in in_queue] if can_write else [],
         places=svc.places([group])[group.id],
@@ -489,6 +492,7 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
     counts = svc.member_counts([g.id for g in groups])
     places = svc.places(groups)
     slots = svc.slots(groups, svc.ctx.today())
+    sees_note = svc.sees_people()  # the coach's own words, not a part of the schedule
     return [
         GroupOut(
             id=g.id,
@@ -499,7 +503,7 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
             responsible_user_id=g.responsible_user_id,
             unattended=g.unattended,
             color=g.color,
-            note=g.note,
+            note=g.note if sees_note else None,
             is_active=g.is_active,
             members=counts.get(g.id, 0),
             capacity=g.capacity,
@@ -511,6 +515,14 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
         )
         for g in groups
     ]
+
+
+def _people_service(db: Session, ctx: ClubContext, perms: PermissionService) -> GroupService:
+    perms.require(f"{GROUP}.read")
+    svc = GroupService(db, ctx, perms)
+    if not svc.sees_people():
+        raise PermissionDenied("athlete.core.read")
+    return svc
 
 
 def _members_out(svc: GroupService, group: TrainingGroup) -> list[MemberOut]:
@@ -563,8 +575,8 @@ def api_group_update(
 
 @api.get("/groups/{group_id}/members", response_model=list[MemberOut])
 def api_members(group_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> list[MemberOut]:
-    perms.require(f"{GROUP}.read")
-    svc = GroupService(db, ctx, perms)
+    """Who is in the group. Reading the schedule is not enough (``sees_people``)."""
+    svc = _people_service(db, ctx, perms)
     return _members_out(svc, svc.get(group_id))
 
 
@@ -619,9 +631,9 @@ def _waitlist_out(svc: GroupService, group: TrainingGroup) -> list[WaitlistEntry
 def api_waitlist(
     group_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> list[WaitlistEntryOut]:
-    """The queue of the group: who waits for a place, the first to move in first."""
-    perms.require(f"{GROUP}.read")
-    svc = GroupService(db, ctx, perms)
+    """The queue of the group: who waits for a place, the first to move in first. Reading
+    the schedule is not enough (``sees_people``)."""
+    svc = _people_service(db, ctx, perms)
     return _waitlist_out(svc, svc.get(group_id))
 
 

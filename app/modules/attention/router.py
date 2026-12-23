@@ -32,15 +32,18 @@ from app.modules.attention.service import (
     STATES,
     AttentionService,
     Entry,
+    Group,
     Overview,
 )
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["attention"])
 
-GROUP_LIMIT = 10  # items of one group before «Показати всі»
-PAGE_SIZE = 50  # items of the page of one group
-WIDGET_LIMIT = 5
+# Up to so many items the page shows them at once; more, and it starts with the list of
+# kinds, each with its number.
+ALL_AT_ONCE = 10
+PAGE_SIZE = 15  # items of the page of one kind
+WIDGET_LIMIT = 3
 SNOOZE_DEFAULT_DAYS = 7
 
 
@@ -68,8 +71,16 @@ def attention_page(
     state = state if state in STATES else OPEN
     overview = AttentionService(db, ctx, perms, page.t).overview()
     groups = overview.groups(state)
+    total = sum(len(g.entries) for g in groups)
     chosen = next((s for s in overview.sources if s.key == source), None)
-    shown, pages, current = groups, 1, 1
+    kinds: list[Group] = []
+    if chosen is None and total > ALL_AT_ONCE:
+        if len(groups) == 1:  # a list of one kind would only be one more tap
+            chosen = groups[0].source
+        else:
+            # What is broken or overdue first; inside, the order of the sections.
+            kinds = sorted(groups, key=lambda g: g.urgent == 0)
+    shown, pages, current = ([] if kinds else groups), 1, 1
     if chosen is not None:
         shown = [g for g in groups if g.source.key == chosen.key]
         total = sum(len(g.entries) for g in shown)
@@ -81,8 +92,10 @@ def attention_page(
     today = ctx.today()
     return page.render(
         "attention/list.html",
-        groups=[(g, len(g.entries) if chosen else GROUP_LIMIT) for g in shown],
-        choices=[(g.source, len(g.entries)) for g in overview.groups(state)],
+        groups=shown,
+        kinds=kinds,
+        several=len(groups) > 1,
+        also=overview.also,
         counts=overview.counts(),
         failed=overview.failed,
         failed_names=overview.failed_names(page.t),
@@ -182,6 +195,7 @@ def _out(e: Entry, t: Translator) -> AttentionOut:
         tone=i.tone,
         href=e.href,
         action=t.gettext(i.action_key),
+        athlete_id=i.athlete_id or None,
     )
 
 

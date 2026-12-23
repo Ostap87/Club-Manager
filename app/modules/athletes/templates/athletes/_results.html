@@ -7,13 +7,12 @@
 {% from "athletes/_athlete_card.html" import athlete_card, athlete_status, discipline_chips, flag_badges with context %}
 {% from "athletes/_minor_badge.html" import minor_badge with context %}
 {% macro avatar(v, cls="size-10", text="text-sm") -%}
-<span class="relative inline-flex shrink-0">
+<span class="inline-flex shrink-0">
 {% if v.thumb_url %}
 <img src="{{ v.thumb_url }}" alt="" loading="lazy" class="{{ cls }} shrink-0 rounded-full object-cover ring-2 ring-white dark:ring-surface-800">
 {% else %}
 <span class="avatar {{ cls }} {{ text }}" aria-hidden="true">{{ v.a.initials }}</span>
 {% endif %}
-{{ minor_badge(v, "sm") }}
 </span>
 {%- endmacro %}
 {% macro sort_head(column, label, key) -%}
@@ -40,8 +39,13 @@
 {% macro athlete_box(v) -%}
 <input type="checkbox" class="checkbox" form="csv-select-form" name="a" value="{{ v.id }}" data-select-athlete aria-label="{{ _('athletes.select.one', name=v.a.full_name) }}"{% if v.id in selected %} checked{% endif %}>
 {%- endmacro %}
+{% if f.left %}<input type="hidden" name="left" value="1" form="athlete-filters">{% endif %}
 <div class="results-head">
-  <p id="results-count" class="results-count" role="status" data-results-count tabindex="-1">{{ ngettext("athletes.list.count", total) }}</p>
+  <div class="flex min-w-0 flex-wrap items-center gap-x-3">
+    <p id="results-count" class="results-count" role="status" data-results-count tabindex="-1">{{ ngettext("athletes.list.count", total) }}</p>
+    {% if left_count %}<a class="block-link" href="{{ left_url }}" data-left-toggle="show">{{ _("athletes.list.left_show", n=left_count) }}</a>
+    {% elif f.left and not f.statuses and not f.deleted %}<a class="block-link" href="{{ left_url }}" data-left-toggle="hide">{{ _("athletes.list.left_hide") }}</a>{% endif %}
+  </div>
   {% if selecting and athletes and view != "table" %}
   <div class="flex items-center gap-1 print:hidden"><label class="select-page">{{ page_box() }}<span aria-hidden="true">{{ _("athletes.select.page") }}</span></label>{{ hint("athletes.hints.selection", about=_("athletes.select.column")) }}</div>
   {% endif %}
@@ -53,6 +57,12 @@
   {{ icon("trash") }}
   <p>{{ _("athletes.list.trash_empty") }}</p>
   <div class="mt-2 flex flex-wrap justify-center gap-2"><a class="btn btn-secondary" href="/athletes">{{ _("athletes.list.show_active") }}</a></div>
+</div>
+{% elif left_count %}
+<div class="card empty-state" data-empty="left">
+  {{ icon("users") }}
+  <p>{{ _("athletes.list.empty_left") }}</p>
+  <div class="mt-2 flex flex-wrap justify-center gap-2"><a class="btn btn-secondary" href="{{ left_url }}">{{ _("athletes.list.left_show", n=left_count) }}</a></div>
 </div>
 {% elif f.narrowed %}
 <div class="card empty-state" data-empty="filtered">
@@ -119,7 +129,7 @@
         </td>
         <td class="whitespace-nowrap tabular-nums">
           {{ v.age }}
-          {% if v.minor %}<span class="badge badge-accent ml-1" aria-label="{{ _('athletes.minor') }}" title="{{ _('athletes.minor') }}">{{ _("athletes.minor_short") }}</span>{% endif %}
+          {{ minor_badge(v, "ml-1") }}
         </td>
         {% if clubs %}<td class="col-club whitespace-nowrap">{% if v.club %}<span class="inline-flex items-center gap-1.5 text-sm"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>{% endif %}
         <td><div class="flex flex-nowrap gap-1">{{ discipline_chips(v, max_disciplines) }}</div></td>
@@ -135,7 +145,7 @@
 {% else %}
 <ul class="athlete-grid" role="list">
   {% for v in athletes %}
-  <li{% if selecting %} class="athlete-pick"{% endif %}>{% if selecting %}<label class="athlete-pick-box">{{ athlete_box(v) }}</label>{% endif %}{{ athlete_card(v, flags.get(v.id, []), can_weight, max_disciplines, max_flags) }}</li>
+  <li{% if selecting %} class="athlete-pick"{% endif %}>{% if selecting %}<label class="athlete-pick-box">{{ athlete_box(v) }}</label>{% endif %}{{ athlete_card(v, flags.get(v.id, []), can_weight, max_disciplines, max_flags, f.clubs|length != 1) }}</li>
   {% endfor %}
 </ul>
 {% endif %}

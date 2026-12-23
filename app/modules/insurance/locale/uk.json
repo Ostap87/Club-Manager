@@ -81,6 +81,8 @@
   "insurance.files.label": "страхові поліси: {count}",
   "insurance.page.empty_none": "Ще немає активних спортсменів",
   "insurance.page.show_all": "Показати всіх ({count})",
+  "insurance.report.kind.insurance": "Страховки",
+  "insurance.report.kind.insurance.about": "Хто застрахований, до якого дня, а хто ні.",
   "insurance.page.add_athlete": "Додати спортсмена",
   "insurance.portal.for_event": "Є поліс на змагання, діє до {date}",
   "entity.insurance_policy_upload": "Фото поліса з кабінету",

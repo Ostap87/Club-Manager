@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro plan_fields(p, prefix) -%}
 <div class="grid grid-cols-2 gap-3">
@@ -38,14 +39,12 @@
 <form id="plan-del-{{ p.id }}" method="post" action="/admin/membership-plans/{{ p.id }}/delete" class="hidden" data-confirm="{{ _('membership.plans.delete_confirm', name=p.name) }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}</form>
 {% endfor %}
 
-<div class="grid gap-4 lg:grid-cols-2">
+<div class="card fold-list p-0">
   {% for p in plans %}
-  <form method="post" action="/admin/membership-plans/{{ p.id }}" class="card grid gap-4 p-5{% if not p.is_active %} opacity-70{% endif %}">
+  {% set price %}{% if not p.is_active %}<span class="badge badge-muted shrink-0">{{ _("common.off") }}</span>{% endif %}<span class="chip chip-emerald shrink-0 tabular-nums">{{ money(p.price, p.currency) }}</span>{% endset %}
+  {% call fold(p.name, after=price, muted=not p.is_active, heading=True, key="plan-" ~ p.id) %}
+  <form method="post" action="/admin/membership-plans/{{ p.id }}" class="grid max-w-2xl gap-4">
     {{ csrf() }}
-    <div class="flex items-center justify-between gap-3">
-      <h2 class="card-title min-w-0"><span class="truncate">{{ p.name }}</span></h2>
-      <span class="chip chip-emerald tabular-nums">{{ money(p.price, p.currency) }}</span>
-    </div>
     {{ plan_fields(p, "p-" ~ p.id) }}
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-tint pt-4">
       <label class="flex items-center gap-2 text-sm">
@@ -54,22 +53,24 @@
       </label>
       <div class="flex gap-2">
         <button class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" type="submit" form="plan-del-{{ p.id }}">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
-        <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        <button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
       </div>
     </div>
   </form>
+  {% endcall %}
   {% else %}
-  <div class="card empty-state lg:col-span-2">{{ icon("wallet") }}<p>{{ _("membership.plans.empty") }}</p></div>
+  <div class="empty-state">{{ icon("wallet") }}<p>{{ _("membership.plans.empty") }}</p></div>
   {% endfor %}
 </div>
 
-<section class="card mt-6 p-5" aria-labelledby="new-plan">
-  <h2 id="new-plan" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("membership.plans.add") }}</h2>
+<div class="mt-6">
+{% call fold(_("membership.plans.add"), id="new-plan", card=True, heading=True, open=(errors or not plans), before=icon("plus", "size-5")) %}
   <form method="post" action="/admin/membership-plans" class="grid gap-4">
     {{ csrf() }}
     {{ plan_fields(none, "new") }}
     <div>{% for k in ["name", "price", "duration_months", "sessions_count"] %}{{ field_error(errors, k) }}{% endfor %}</div>
     <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
   </form>
-</section>
+{% endcall %}
+</div>
 {% endblock %}

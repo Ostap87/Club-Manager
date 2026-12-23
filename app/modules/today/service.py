@@ -381,6 +381,12 @@ class TodayService:
             athlete_id = qr.athlete_of_code(self.session, self.ctx, code)
             outcome = qr.ScanOutcome(told, start=time, athlete_id=athlete_id)
             qr.remember_scan(self.session, self.ctx.club_id, outcome)
+        if result == SCAN_MARKED:  # the scanners at the entrance respect a later correction
+            _training, roster = self._training(source, time)
+            sheet = self._existing(roster, source, time)
+            if sheet is not None:
+                counted = replace(outcome, session_id=sheet.id)
+                qr.record_by_person(self.session, self.ctx, roster.member_club_id, counted)
         return result, name
 
 

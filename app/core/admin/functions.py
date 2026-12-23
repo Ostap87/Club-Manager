@@ -34,7 +34,7 @@ CLUB = "*"
 # The level of a switch in the texts of the page: admin.modules.{for,flash,confirm}.<level>.
 LEVELS = {CLUB: "club", Role.COACH.value: "coaches", Role.ATHLETE.value: "cabinet"}
 # Groups of the page, in this order: base functions first, the service ones last.
-AREAS = ("base", "athletes", "competitions", "comms", "data", "club", "service")
+AREAS = ("base", "athletes", "training", "competitions", "comms", "data", "club", "service")
 
 
 def area_label_key(area: str) -> str:
@@ -170,6 +170,8 @@ def modules_page(
         }
         for area in AREAS
     ]
+    for g in groups:
+        g["names"] = ", ".join(label[f["name"]] for f in g["functions"])
     extra: dict[str, Any] = {}
     # The toast after a switch names the function (the flash cookie carries a key only).
     module = focus.split(":", 1)[0]

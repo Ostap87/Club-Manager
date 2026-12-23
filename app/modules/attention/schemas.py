@@ -22,6 +22,9 @@ class AttentionOut(BaseModel):
     tone: str = Field(description="danger | warning")
     href: str = Field(description="The page to act on; empty when the caller cannot open it")
     action: str = Field(description="The words of the button")
+    athlete_id: str | None = Field(
+        default=None, description="The athlete the item is about, when it is about one"
+    )
 
 
 class AttentionListOut(BaseModel):

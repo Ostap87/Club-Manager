@@ -1,53 +1,54 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro row_fields(g, prefix) -%}
 <div class="min-w-0">
-  <label class="label xl:sr-only" for="{{ prefix }}-name">{{ _("athletes.age_groups.name") }}</label>
+  <label class="label" for="{{ prefix }}-name">{{ _("athletes.age_groups.name") }}</label>
   <input class="input" id="{{ prefix }}-name" name="name" maxlength="60"
          value="{{ (g.name or '') if g else (v.get('name') or '') }}"
          placeholder="{{ _(('athletes.age_group.' ~ g.code)) if g and g.code else _('athletes.age_groups.name') }}"{% if not (g and g.code) %} required{% endif %}>
 </div>
 <div>
-  <label class="label xl:sr-only" for="{{ prefix }}-min">{{ _("athletes.age_groups.min_age") }}</label>
+  <label class="label" for="{{ prefix }}-min">{{ _("athletes.age_groups.min_age") }}</label>
   <input class="input tabular-nums" id="{{ prefix }}-min" name="min_age" type="number" min="0" max="120" required
          value="{{ g.min_age if g else (v.get('min_age') or '') }}" title="{{ _('athletes.age_groups.min_age') }}">
 </div>
 <div>
-  <label class="label xl:sr-only" for="{{ prefix }}-max">{{ _("athletes.age_groups.max_age") }}</label>
+  <label class="label" for="{{ prefix }}-max">{{ _("athletes.age_groups.max_age") }}</label>
   <input class="input tabular-nums" id="{{ prefix }}-max" name="max_age" type="number" min="0" max="120"
          value="{{ (g.max_age if g.max_age is not none else '') if g else (v.get('max_age') or '') }}"
          placeholder="{{ _('athletes.age_groups.no_limit') }}" title="{{ _('athletes.age_groups.max_age') }}">
 </div>
 <div>
-  <label class="label xl:sr-only" for="{{ prefix }}-order">{{ _("athletes.disciplines.order") }}</label>
+  <label class="label" for="{{ prefix }}-order">{{ _("athletes.disciplines.order") }}</label>
   <input class="input tabular-nums" id="{{ prefix }}-order" name="sort_order" type="number" min="0" max="9999"
          value="{{ g.sort_order if g else (v.get('sort_order') or 100) }}" title="{{ _('athletes.disciplines.order') }}">
 </div>
 {%- endmacro %}
+{% macro off(on) %}{% if not on %}<span class="badge badge-muted shrink-0">{{ _("common.off") }}</span>{% endif %}{% endmacro %}
 {% block settings_content %}
-<div class="card divide-y divide-tint p-0">
-  <div class="hidden grid-cols-[minmax(0,2fr)_7rem_7rem_5.5rem_7rem_auto] gap-3 px-5 py-3 text-xs font-medium uppercase tracking-wide text-ink-500 xl:grid">
-    <span>{{ _("athletes.age_groups.name") }}</span><span>{{ _("athletes.age_groups.min_age") }}</span>
-    <span>{{ _("athletes.age_groups.max_age") }}</span><span>{{ _("athletes.disciplines.order") }}</span>
-    <span>{{ _("athletes.disciplines.active") }}</span><span class="sr-only">{{ _("common.actions") }}</span>
-  </div>
+<div class="card fold-list p-0">
   {% for g in items %}
+  {% set years %}{{ g.min_age }}{% if g.max_age is none %}+{% else %}–{{ g.max_age }}{% endif %}{% endset %}
+  {% set span %}<span class="chip chip-muted shrink-0 tabular-nums">{{ years }}</span>{% endset %}
+  {% call fold(g.name or _("athletes.age_group." ~ g.code), before=span, after=off(g.is_active), muted=not g.is_active, key="age-" ~ g.id) %}
   <form method="post" action="/admin/age-groups/{{ g.id }}" data-age-group="{{ g.code or g.id }}"
-        class="grid items-center gap-3 px-5 py-3 xl:grid-cols-[minmax(0,2fr)_7rem_7rem_5.5rem_7rem_auto]{% if not g.is_active %} opacity-60{% endif %}">
+        class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_7rem_9rem_5.5rem_auto_auto]">
     {{ csrf() }}
     {{ row_fields(g, "g-" ~ g.id) }}
-    <label class="flex items-center gap-2 text-sm">
+    <label class="flex min-h-11 items-center gap-2 text-sm">
       <span class="switch"><input type="checkbox" class="sr-only" name="is_active" value="true"{% if g.is_active %} checked{% endif %}><span class="switch-track"></span></span>
-      <span class="xl:sr-only">{{ _("athletes.disciplines.active") }}</span>
+      {{ _("athletes.disciplines.active") }}
     </label>
-    <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
   </form>
+  {% endcall %}
   {% endfor %}
 </div>
 
-<section class="card mt-6 p-5" aria-labelledby="new-g">
-  <h2 id="new-g" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("athletes.age_groups.add") }}</h2>
+<div class="mt-6">
+{% call fold(_("athletes.age_groups.add"), id="new-g", card=True, heading=True, open=(errors or not items), before=icon("plus", "size-5")) %}
   <form method="post" action="/admin/age-groups" class="grid items-start gap-3 xl:grid-cols-[minmax(0,2fr)_7rem_7rem_5.5rem_auto]">
     {{ csrf() }}
     {{ row_fields(none, "new") }}
@@ -56,5 +57,6 @@
       {% for k in ["name", "min_age", "max_age", "sort_order"] %}{{ field_error(errors, k) }}{% endfor %}
     </div>
   </form>
-</section>
+{% endcall %}
+</div>
 {% endblock %}

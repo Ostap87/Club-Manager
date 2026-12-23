@@ -22,6 +22,10 @@ who is in it, ``Training.end`` when it is over. The mark is written by
 mark, with ``AttendanceMark.source = "qr"``; nothing else counts the trainings of a
 membership, so nothing else is written.
 
+**The person at the reception.** Whoever has the right ``attendance.scan`` scans with a
+phone of their own, signed in (``scan_by_person``): the same decision, for a member club
+they work in. The mark, the audit log and the event name the person.
+
 The device is nobody's account. A scan reads the schedule and writes its mark as a
 reader of the device's club that no person can become: ``_device_actor`` (no user id; the
 audit log names the device). Everything it is shown is ``ScanOutcome``: a first name with
@@ -36,9 +40,10 @@ import secrets
 import threading
 import time as monotonic_clock
 from collections import deque
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import segno
@@ -81,6 +86,7 @@ from app.modules.attendance.service import AttendanceService, parse_time
 
 MODULE = "attendance"
 CODE_ENTITY = "attendance_code"
+SCAN = "attendance.scan"  # the right to scan the visitors with one's own phone
 DEVICE_ENTITY = "attendance_device"
 
 CODE_DIGITS = 40  # 10^40 values: about 133 bits
@@ -365,7 +371,7 @@ limiter = RateLimiter(RATE_LIMIT, RATE_WINDOW)
 
 @dataclass(frozen=True)
 class Slot:
-    """A training of the athlete at the device's club today."""
+    """A training of the athlete at the member club today."""
 
     source: str  # "group:<id>": whose roster it is
     label: str  # the name of the group
@@ -510,8 +516,15 @@ def _local_hhmm(session: Session, club_id: str, moment: datetime | None) -> str:
 
 
 def _decide(
-    session: Session, ctx: ClubContext, device: AttendanceDevice, raw: object
+    session: Session,
+    ctx: ClubContext,
+    member_club_id: str,
+    raw: object,
+    name_of: Callable[[Athlete], str],
 ) -> ScanOutcome:
+    """What the code comes to at ``member_club_id`` now; the mark is written when there is
+    one to write. ``ctx`` reads the whole club, whoever scans: the code may be anybody's.
+    ``name_of``: how much of a name whoever scans is shown."""
     club_id = ctx.club_id
     code = clean_code(raw)
     if code is None:
@@ -542,7 +555,7 @@ def _decide(
         return ScanOutcome(INACTIVE, athlete_id=athlete.id)
     now = ctx.local_now()
     day = now.date()
-    slots = trainings_of(session, ctx, athlete.id, device.member_club_id, day)
+    slots = trainings_of(session, ctx, athlete.id, member_club_id, day)
     slot = fitting([s for s in slots if s.closed is None], now.time())
     if slot is None:
         off = fitting([s for s in slots if s.closed is not None], now.time())
@@ -551,17 +564,17 @@ def _decide(
             # public screen.
             return ScanOutcome(
                 MOVED if off.closed.moved else CANCELLED,
-                name=public_name(athlete),
+                name=name_of(athlete),
                 training=off.label,
                 start=off.start.strftime("%H:%M"),
                 moved_to=(off.closed.day, off.closed.time) if off.closed.day else None,
                 athlete_id=athlete.id,
             )
-        if athlete.member_club_id != device.member_club_id:
+        if athlete.member_club_id != member_club_id:
             return ScanOutcome(OTHER_CLUB, athlete_id=athlete.id)
-        return ScanOutcome(NO_TRAINING, name=public_name(athlete), athlete_id=athlete.id)
-    told = {
-        "name": public_name(athlete),
+        return ScanOutcome(NO_TRAINING, name=name_of(athlete), athlete_id=athlete.id)
+    told: dict[str, Any] = {
+        "name": name_of(athlete),
         "training": slot.label,
         "start": slot.start.strftime("%H:%M"),
         "athlete_id": athlete.id,
@@ -597,7 +610,7 @@ def _decide(
             source=slot.source,
             note=None,
         )
-    saved = svc.apply(data, existing, mark_source=MARK_SOURCE_QR)
+    saved = svc.apply(data, existing, mark_source=MARK_SOURCE_QR, led=False)
     return ScanOutcome(MARKED, notice=notice, session_id=saved.id, **told)
 
 
@@ -625,7 +638,7 @@ def _overruled(session: Session, ctx: ClubContext, athlete_id: str, session_id: 
         select(AuditLog.changes).where(
             AuditLog.club_id == ctx.club_id,
             AuditLog.created_at >= utcnow() - timedelta(days=1),
-            AuditLog.entity_type == DEVICE_ENTITY,
+            AuditLog.entity_type.in_((DEVICE_ENTITY, CODE_ENTITY)),
             AuditLog.action == "scan",
             AuditLog.summary == MARKED,
         )
@@ -651,6 +664,10 @@ def public_name(athlete: Athlete) -> str:
     return f"{athlete.first_name.strip()} {initial}." if initial else athlete.first_name.strip()
 
 
+def _lock(session: Session, member_club_id: str) -> None:
+    session.scalar(select(MemberClub.id).where(MemberClub.id == member_club_id).with_for_update())
+
+
 def scan(
     session: Session, device: AttendanceDevice, raw: object, *, ip: str | None = None
 ) -> ScanOutcome:
@@ -667,11 +684,9 @@ def scan(
     actor = _device_actor(device, ip)
     bind_actor(session, actor)
     with savepoint(session):
-        session.scalar(
-            select(MemberClub.id).where(MemberClub.id == device.member_club_id).with_for_update()
-        )
+        _lock(session, device.member_club_id)
         ctx = club_context(session, device.club_id, actor)
-        outcome = _decide(session, ctx, device, raw)
+        outcome = _decide(session, ctx, device.member_club_id, raw, public_name)
         remember_scan(session, device.club_id, outcome)
         device.last_used_at = utcnow()
         record(
@@ -716,3 +731,96 @@ def record_conflict(session: Session, device: AttendanceDevice, *, ip: str | Non
         changes={"result": [None, CONFLICT]},
         club_id=device.club_id,
     )
+
+
+# ---- a scan by a person --------------------------------------------------------------------
+
+
+def may_scan(perms: PermissionService) -> bool:
+    return perms.can(f"{SCAN}.create")
+
+
+def scan_clubs(session: Session, ctx: ClubContext) -> Sequence[MemberClub]:
+    """The member clubs the person may scan at: those they are assigned to, every one for
+    an administrator."""
+    return MemberClubService(session, ctx).visible()
+
+
+def _scan_club(session: Session, ctx: ClubContext, member_club_id: str | None) -> str:
+    """The club of the scan: the one asked for, or the only one there is."""
+    clubs = [c.id for c in scan_clubs(session, ctx)]
+    if not member_club_id and len(clubs) == 1:
+        return clubs[0]
+    if member_club_id not in clubs:
+        raise ValidationFailed({"member_club_id": "attendance.error.club"})
+    return str(member_club_id)
+
+
+def scan_by_person(
+    session: Session,
+    ctx: ClubContext,
+    perms: PermissionService,
+    member_club_id: str | None,
+    raw: object,
+) -> ScanOutcome:
+    """One scan with the phone of a signed-in person who may scan (``SCAN``): the decision,
+    the lock and what is left behind are those of ``scan``. The caller commits and asks
+    the rate limiter first.
+
+    The person at the reception scans everybody who comes to their member club, and has
+    no right to read the athletes, the groups or the attendance. So the decision reads
+    with the reach of an administrator's query, as the device's does, through a context
+    that never leaves this function; what comes back is ``ScanOutcome``. Everything
+    written (the mark, the audit rows) is in the person's own name: the session is bound
+    to them by the request."""
+    perms.require(f"{SCAN}.create")
+    club = _scan_club(session, ctx, member_club_id)
+    with savepoint(session):
+        _lock(session, club)
+        reader = replace(ctx, actor=replace(ctx.actor, role=Role.ADMIN))
+        outcome = _decide(session, reader, club, raw, lambda athlete: athlete.short_name)
+        remember_scan(session, ctx.club_id, outcome)
+        record_by_person(session, ctx, club, outcome)
+        bus.publish(
+            session,
+            AttendanceScanned(
+                club_id=ctx.club_id,
+                actor_id=ctx.actor.user_id,
+                member_club_id=club,
+                result=outcome.result,
+                athlete_id=outcome.athlete_id,
+                session_id=outcome.session_id,
+                notice=outcome.notice,
+            ),
+        )
+    return outcome
+
+
+def record_by_person(
+    session: Session, ctx: ClubContext, member_club_id: str, outcome: ScanOutcome
+) -> None:
+    """The audit row: about the code that was read (none for a code nobody has). The
+    scanner of one training (the today module) leaves one too, for ``_overruled``."""
+    code = code_of(session, ctx.club_id, outcome.athlete_id) if outcome.athlete_id else None
+    changes: dict[str, object] = {
+        "result": [None, outcome.result],
+        "member_club_id": [None, member_club_id],
+    }
+    if outcome.result != CONFLICT:
+        changes["athlete_id"] = [None, outcome.athlete_id]
+        changes["session_id"] = [None, outcome.session_id]
+    record(
+        session,
+        "scan",
+        CODE_ENTITY,
+        code.id if code is not None else None,
+        summary=outcome.result,
+        changes=changes,
+        club_id=ctx.club_id,
+    )
+
+
+def record_person_conflict(session: Session, ctx: ClubContext, member_club_id: str | None) -> None:
+    """``record_conflict`` of a person's scan. The caller commits."""
+    club = _scan_club(session, ctx, member_club_id)
+    record_by_person(session, ctx, club, ScanOutcome(CONFLICT))

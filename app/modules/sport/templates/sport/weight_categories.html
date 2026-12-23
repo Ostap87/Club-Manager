@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% block settings_content %}
 {% if report %}
@@ -77,8 +78,8 @@
   </table>
 </div>
 
-<section class="card mt-6 p-5" aria-labelledby="new-w">
-  <h2 id="new-w" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("sport.weights.add") }}</h2>
+<div class="mt-6">
+{% call fold(_("sport.weights.add"), id="new-w", card=True, heading=True, open=(errors or not items), before=icon("plus", "size-5")) %}
   <form method="post" action="/admin/weight-categories" class="grid items-end gap-3 md:grid-cols-4 lg:grid-cols-[repeat(5,minmax(0,1fr))_6rem_6rem_8rem]">
     {{ csrf() }}
     <div>
@@ -128,7 +129,8 @@
     <button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
     <div class="md:col-span-4 lg:col-span-4">{% for k in ["discipline", "federation", "sex", "age_group", "attire", "name", "min_kg", "max_kg"] %}{{ field_error(errors, k) }}{% endfor %}</div>
   </form>
-</section>
+{% endcall %}
+</div>
 
 <details class="card mt-6 p-5">
   <summary class="card-title cursor-pointer">{{ icon("info", "size-5") }}{{ _("sport.weights.format_title") }}</summary>

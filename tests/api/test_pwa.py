@@ -188,6 +188,12 @@ def test_bottom_nav_takes_the_first_entries_without_repeats() -> None:
     # "/b" is pinned: once, at the place of the pin.
     assert [x.href for x in bottom_nav(nav)] == ["/", "/b", "/a", "/c"]
     assert bottom_nav([]) == []
+    # The groups share the places by the order of what they hold.
+    people, plans, trials, today = e("/people"), e("/plans"), e("/trials"), e("/plan-of-day")
+    people.order, today.order, plans.order, trials.order = 10, 20, 30, 40
+    nav = [e("/"), e("", people, plans, trials), e("", today, e("/b"))]
+    nav[2].children[1].order = 50
+    assert [x.href for x in bottom_nav(nav)] == ["/", "/people", "/plan-of-day", "/plans"]
     assert [x.href for x in bottom_nav([e("/only")])] == ["/only"]
 
 
