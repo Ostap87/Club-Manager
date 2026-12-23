@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "groups/_macros.html" import leader with context %}
 {% from "groups/_change.html" import change_badge, change_details, training_url with context %}
 {% block title %}{{ _("nav.schedule") }}{% endblock %}
@@ -23,11 +24,16 @@
 {% else %}
 <ol class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7" data-schedule data-guide="schedule-week">
   {% for d in days %}
-  <li class="card p-3{% if d.day == today %} ring-2 ring-accent-500/60{% endif %}" data-day="{{ d.day.isoformat() }}"{% if d.day == today %} aria-current="date"{% endif %}>
-    <h2 class="mb-2 flex items-baseline justify-between gap-2 px-1">
+  <li id="day-{{ d.day.isoformat() }}" class="phone-fold card scroll-mt-20 p-3 max-sm:py-1.5{% if d.day == today %} ring-2 ring-accent-500/60{% endif %}" data-day="{{ d.day.isoformat() }}"{% if d.day == today %} aria-current="date"{% endif %}>
+    {# On a phone a day is a line, and one day is open (router.schedule_page). #}
+    <div class="phone-fold-head">
+    <h2 class="flex items-baseline justify-between gap-2 px-1 sm:mb-2">
       <span class="font-semibold">{{ _("groups.weekday." ~ d.day.isoweekday()) }}</span>
-      <span class="text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ d.day.strftime("%d.%m") }}{% if d.day == today %} · {{ _("groups.schedule.today") }}{% endif %}</span>
+      <span class="text-xs tabular-nums text-ink-500 dark:text-ink-400">{{ d.day.strftime("%d.%m") }}{% if d.day == today %} · {{ _("groups.schedule.today") }}{% endif %}<span class="sm:hidden" data-day-count> · {{ ngettext("groups.schedule.trainings", d.cells|length) if d.cells else _("groups.schedule.free") }}</span></span>
     </h2>
+    {{ row_toggle(_("groups.weekday." ~ d.day.isoweekday()), open=d.day == open_day) }}
+    </div>
+    <div class="phone-fold-body max-sm:pb-1.5">
     {% if d.cells %}
     <ul class="grid gap-2">
       {% for c in d.cells %}
@@ -51,6 +57,7 @@
     {% else %}
     <p class="empty-state empty-state-inline" data-day-free>{{ _("groups.schedule.free") }}</p>
     {% endif %}
+    </div>
   </li>
   {% endfor %}
 </ol>

@@ -39,6 +39,7 @@ from app.modules.groups.service import (
     DEFAULT_LENGTH,
     GROUP,
     WEEKDAYS,
+    Day,
     GroupService,
     group_service,
     in_range,
@@ -78,6 +79,15 @@ def _club(svc: GroupService, raw: str) -> str:
 # ---- schedule -------------------------------------------------------------------------
 
 
+def _open_day(days: list[Day], asked: date | None, today: date) -> date | None:
+    shown = {d.day for d in days}
+    if asked in shown:
+        return asked
+    if today in shown:
+        return today
+    return next((d.day for d in days if d.cells), None)
+
+
 @web.get("/schedule")
 def schedule_page(
     page: PageDep,
@@ -87,11 +97,15 @@ def schedule_page(
     week: str = "",
     club: str = "",
     mine: str = "",
+    day: str = "",
 ) -> Response:
+    """``day``: the week of this day, and the day itself open on a phone (a link to one
+    training). Without it today is open, in another week the first day with trainings."""
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
     today = ctx.today()
-    monday = week_or_today(_day(week), today)
+    asked = _day(day)
+    monday = week_or_today(asked or _day(week), today)
     club_id = _club(svc, club)
     leads = svc.leads_any() or svc.substitutes_any(monday, monday + timedelta(days=6))
     only_mine = leads and mine == "1"
@@ -102,6 +116,7 @@ def schedule_page(
     return page.render(
         "groups/schedule.html",
         days=days,
+        open_day=_open_day(days, asked, today),
         monday=monday,
         sunday=monday + timedelta(days=6),
         prev=(monday - timedelta(days=7)).isoformat(),
@@ -464,7 +479,7 @@ def home_today(session: Session, ctx: ClubContext) -> list[FactItem]:
         FactItem(
             f"{c.starts_at} {c.group.name}"
             + (f" ({clubs[c.group.member_club_id]})" if c.group.member_club_id in clubs else ""),
-            c.href or "/schedule",
+            c.href or f"/schedule?day={c.day.isoformat()}",
             off=off_note(t, c.training),
         )
         for c in cells

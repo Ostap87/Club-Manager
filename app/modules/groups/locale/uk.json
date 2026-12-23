@@ -361,5 +361,8 @@
   "groups.portal.this_week": "Цього тижня відпрацьовуємо",
   "groups.filter.reset": "Скинути фільтри",
   "groups.schedule.to_groups": "Перейти до груп",
-  "groups.plan.none_found": "За цими умовами груп немає."
+  "groups.plan.none_found": "За цими умовами груп немає.",
+  "groups.schedule.trainings.one": "{n} тренування",
+  "groups.schedule.trainings.few": "{n} тренування",
+  "groups.schedule.trainings.many": "{n} тренувань"
 }
