@@ -42,7 +42,8 @@ rendered. Printed pages have no icons.
 
 A user's profile, an athlete and a parent keep up to three ways in the person's order
 (`contact_ways`, a JSON list: `phone`, `viber`, `whatsapp`, `telegram`, `email`, `in_app`;
-`app/core/contact_ways.py`). A way whose number or address is empty drops out when the record
+`app/core/contact_ways.py`). A messenger needs a mobile number (`is_mobile`; the forms ask `static/js/phone-kinds.js`,
+  made by `scripts/phone_kinds.py` from the same library). A way whose number or address is empty drops out when the record
 is saved and again when it is shown, so the rest move up.
 
 - **Asking.** `ways_field` of `core/partials/_contact_ways.html`: three selects
@@ -66,10 +67,14 @@ phone and the ways of a coach, at the next training and on «Тренуванн�
    An update sets it for nobody. Taking the phone away takes the agreement away;
 2. the coach is the coach of a group the athlete is in today, or of a planned private training
    from today on (`family_contacts` gets the ids from the athlete's own rows);
-3. the coach's account works and may lead trainings of this club, and the profiles are on for
+3. the cabinet is a parent's or an adult athlete's. An athlete under 18 with an account of
+   their own (allowed from 15) sees the name alone; the parent of the same athlete sees the
+   number (`sees_coach_contacts` of the portal);
+4. the coach's account works and may lead trainings of this club, and the profiles are on for
    coaches; the athlete is neither archived nor deleted.
 
-The card holds the name, the phone and the ways; the e-mail or the Telegram name only as the
+The modules name the coach (`PortalCard.coaches`, `PortalTraining.contact_of`); only the portal,
+which knows whose cabinet it is, turns that into a contact. The card holds the name, the phone and the ways; the e-mail or the Telegram name only as the
 address of a way the coach chose. A substitute's number is not shown. The person **responsible**
 for a group is another matter: those contacts stay for the staff (`GroupService.sees_contacts`).
 The coach is reminded on `/me` and in «Потребує уваги»; the administrator sees on `/admin/coaches`

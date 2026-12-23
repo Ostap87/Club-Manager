@@ -26,6 +26,7 @@ from app.core.contact_ways import (
     FORM_FIELD,
     WAYS_ERROR,
     clean_ways,
+    left_out,
     usable_ways,
     ways_from_form,
 )
@@ -446,6 +447,15 @@ def form_parents(values: Mapping[str, Any]) -> dict[str, Any]:
         for key in PARENT_KEYS:
             out[f"parent_{n}_{key}"] = entry.get(key)
     return out
+
+
+def messenger_left_out(raw: Mapping[str, Any]) -> bool:
+    """The submitted form chose a messenger for a number that is not a mobile one: the way is
+    not kept, and the answer has to say so."""
+    return left_out(raw.get(WAYS_FIELD), phone=raw.get("phone")) or any(
+        left_out(p.get(WAYS_FIELD), phone=p.get("phone"), telegram=p.get("telegram"))
+        for p in raw.get("parents") or ()
+    )
 
 
 def settle_ways(values: dict[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:

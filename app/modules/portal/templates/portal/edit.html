@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf, input, error_summary with context %}
 {% from "core/partials/_contact_ways.html" import ways_field with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
-{% block head %}<script src="{{ static('js/contact-ways.js') }}" defer></script>{% endblock %}
+{% block head %}<script src="{{ static('js/phone-kinds.js') }}" defer></script><script src="{{ static('js/contact-ways.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("portal.edit") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/profile?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.profile") }}</a>{% endblock %}
 {% block heading %}{{ _("portal.edit") }}{% endblock %}

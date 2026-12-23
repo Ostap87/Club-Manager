@@ -13,7 +13,14 @@ from starlette.datastructures import UploadFile as StarletteUpload
 
 from app.core.audit.service import record
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
-from app.core.contact_ways import FORM_FIELD, WayLink, way_links, ways_from_form
+from app.core.contact_ways import (
+    FORM_FIELD,
+    MOBILE_NEEDED,
+    WayLink,
+    left_out,
+    way_links,
+    ways_from_form,
+)
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import User
@@ -186,7 +193,13 @@ async def me_save(
         db.rollback()
         return _me_page(page, db, ctx, svc.mine(), values, exc.errors, 422)
     db.commit()
-    return redirect("/me", flash=("success", "profiles.flash.saved"))
+    lost = left_out(
+        values.get("contact_ways"),
+        phone=values.get("phone"),
+        telegram=values.get("telegram_username"),
+    )
+    flash = ("warning", MOBILE_NEEDED) if lost else ("success", "profiles.flash.saved")
+    return redirect("/me", flash=flash)
 
 
 @web.get("/profiles/{user_id}/photo")

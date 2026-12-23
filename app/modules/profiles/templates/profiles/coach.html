@@ -40,7 +40,7 @@
       <h2 id="contacts-h" class="card-title mb-3">{{ icon("phone", "size-5") }}{{ _("profiles.section.contacts") }}</h2>
       <dl class="space-y-2 text-sm">
         {% if p.phone %}<div><dt class="stat-label">{{ _("profiles.field.phone") }}</dt><dd>{{ phone_value(p.phone, _("profiles.field.phone"), text=phone, ways=ways, who=card.user.display_name) }}<span class="mt-1 block">{{ save_contact("/coaches/" ~ card.user.id ~ "/contact") }}</span></dd></div>{% endif %}
-        {% if p.public_email %}<div><dt class="stat-label">{{ _("profiles.field.public_email") }}</dt><dd class="flex min-w-0 items-center"><a class="copy-value truncate hover:underline" href="mailto:{{ p.public_email }}">{{ p.public_email }}</a>{{ copy_btn(p.public_email, _("profiles.field.public_email")) }}</dd></div>{% endif %}
+        {% if p.public_email %}<div><dt class="stat-label">{{ _("profiles.field.public_email") }}</dt><dd class="flex min-w-0 items-center"><a class="copy-value truncate hover:underline" href="{{ p.public_email|mailto }}">{{ p.public_email }}</a>{{ copy_btn(p.public_email, _("profiles.field.public_email")) }}</dd></div>{% endif %}
         {% if p.telegram_username %}<div><dt class="stat-label">{{ _("common.way.telegram") }}</dt><dd class="flex items-center"><span class="copy-value">@{{ p.telegram_username }}</span>{{ copy_btn("@" ~ p.telegram_username, _("common.way.telegram")) }}</dd></div>{% endif %}
         {% if ways and not p.phone %}<div><dt class="stat-label">{{ _("profiles.field.contact_ways") }}</dt><dd>{{ contact_ways(ways, card.user.display_name) }}</dd></div>{% endif %}
       </dl>

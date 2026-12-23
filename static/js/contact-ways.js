@@ -1,7 +1,8 @@
 // The question «how is it convenient to reach you?» (core/partials/_contact_ways.html): the
 // three selects become buttons. A tap gives the next number, a second tap takes the way off
 // and the rest move up. The selects stay the fields that are sent. A way that needs a number
-// or an address is offered once the field of the form has it.
+// or an address is offered once the field of the form has it; a messenger, for a mobile number
+// (phone-kinds.js, loaded before: the rule of the server).
 (function () {
   "use strict";
 
@@ -21,10 +22,12 @@
     }
 
     function offered(way) {
-      var digits = filled(box.dataset.phone).replace(/\D/g, "").length;
-      if (way === "phone") return digits > 0;
-      if (way === "viber" || way === "whatsapp") return digits >= 9;
-      if (way === "telegram") return digits >= 9 || filled(box.dataset.telegram) !== "";
+      var phone = filled(box.dataset.phone);
+      if (way === "phone") return phone !== "";
+      if (way === "viber" || way === "whatsapp") return window.scmMayBeMobile(phone);
+      if (way === "telegram") {
+        return window.scmMayBeMobile(phone) || filled(box.dataset.telegram) !== "";
+      }
       if (way === "email") return filled(box.dataset.email) !== "";
       return true;
     }
@@ -33,6 +36,12 @@
     // person is still typing: a number being corrected does not lose the choice.
     function usable() {
       return chosen.filter(offered);
+    }
+
+    // A whole number that is not a mobile one: said why the messengers are not offered.
+    function landline() {
+      var phone = filled(box.dataset.phone);
+      return phone.replace(/\D/g, "").length >= 9 && !window.scmMayBeMobile(phone);
     }
 
     function say(text, name, n) {
@@ -44,6 +53,8 @@
       selects.forEach(function (s, i) {
         s.value = ways[i] || "";
       });
+      var note = box.querySelector("[data-ways-mobile]");
+      if (note.hidden === landline()) note.hidden = !note.hidden;
       buttons.forEach(function (b) {
         var at = ways.indexOf(b.dataset.wayPick);
         var number = b.querySelector("[data-way-n]");

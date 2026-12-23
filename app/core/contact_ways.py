@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
+from urllib.parse import quote
 
 from app.core.phones import compact_phone, is_mobile, messenger_links
 
@@ -35,6 +36,8 @@ class ContactWay(StrEnum):
 WAYS: tuple[str, ...] = tuple(w.value for w in ContactWay)
 WAY_LABELS = "common.way."
 WAYS_ERROR = "common.ways.error"  # the message of a refused choice
+MOBILE_NEEDED = "common.ways.flash_mobile"  # said after saving when ``left_out``
+_MESSENGERS = frozenset({ContactWay.VIBER, ContactWay.WHATSAPP, ContactWay.TELEGRAM})
 _ICONS = {ContactWay.EMAIL.value: "mail", ContactWay.IN_APP.value: "message"}
 
 
@@ -96,6 +99,18 @@ def ways_from_form(get: Callable[[str], Any], prefix: str = "") -> list[str]:
     return [str(get(f"{prefix}{FORM_FIELD}{n}") or "") for n in range(1, MAX_WAYS + 1)]
 
 
+def mail_href(email: str) -> str:
+    """The link that opens a letter to this address and to no other: in ``a?bcc=b@…`` the
+    question mark would begin the letter's fields. The filter ``mailto`` of the templates."""
+    return f"mailto:{quote(email, safe='@')}"
+
+
+def left_out(ways: Iterable[str] | None, *, phone: str | None, telegram: str | None = None) -> bool:
+    """A messenger among the ways the person sent cannot be kept: it needs a mobile number."""
+    allowed = available_ways(phone=phone, email=None, telegram=telegram)
+    return any(w in _MESSENGERS and w not in allowed for w in ways or ())
+
+
 def way_links(
     ways: Sequence[str] | None,
     *,
@@ -115,7 +130,7 @@ def way_links(
     if telegram:  # the name finds the person also when the number is hidden there
         hrefs[ContactWay.TELEGRAM.value] = (f"https://t.me/{telegram}", True)
     if email:
-        hrefs[ContactWay.EMAIL.value] = (f"mailto:{email}", False)
+        hrefs[ContactWay.EMAIL.value] = (mail_href(email), False)
     if in_app is not None:
         hrefs[ContactWay.IN_APP.value] = (in_app, False)
     shown = [w for w in ways or () if w in hrefs]

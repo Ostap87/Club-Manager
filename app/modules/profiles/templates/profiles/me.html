@@ -3,7 +3,7 @@
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "core/partials/_contact_ways.html" import ways_field with context %}
 {% block title %}{{ _("profiles.me.title") }}{% endblock %}
-{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script><script src="{{ static('js/contact-ways.js') }}" defer></script>{% endblock %}
+{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script><script src="{{ static('js/phone-kinds.js') }}" defer></script><script src="{{ static('js/contact-ways.js') }}" defer></script>{% endblock %}
 {% block heading %}{{ _("profiles.me.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ user.display_name }}{% set role = role_label(actor) %}{% if role %} · {{ role }}{% endif %}</p>{% endblock %}
 {% block actions %}

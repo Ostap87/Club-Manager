@@ -200,3 +200,85 @@ def test_new_people_begin_with_their_contacts(app: FastAPI, admin_client: TestCl
         page = c.get("/me?first=1").text
         assert "data-first-step" in page and "data-families" in page
         assert "Пізніше" in page  # nobody is held there
+
+
+def test_the_change_log_keeps_no_values_of_the_profile(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    values = {
+        "phone": PHONE,
+        "public_email": "secret.coach@example.test",
+        "birth_date": "1987-06-05",
+        "telegram_username": "secret_coach",
+        "bio": "Таємна розповідь",
+        "hobbies": "Таємне хобі",
+    }
+    me = "/api/v1/profiles/me"
+    assert admin_client.patch(me, json={**values, "contact_ways": ["viber"]}).status_code == 200
+    entry = db.scalar(select(AuditLog).where(AuditLog.entity_type == "user_profile"))
+    assert entry is not None and entry.changes is not None
+    assert set(entry.changes["_private"]) == set(values)
+    for value in values.values():
+        assert value not in str(entry.changes)
+    assert entry.changes["contact_ways"] == [None, ["viber"]]  # a kind, not an address
+    # An entry from before the update still holds the values; no page or API shows them.
+    db.add(
+        AuditLog(
+            club_id=seed.club.id,
+            actor_id=seed.admin.id,
+            actor_name="old",
+            action="update",
+            entity_type="user_profile",
+            entity_id=entry.entity_id,
+            changes={k: [None, v] for k, v in values.items()},
+        )
+    )
+    db.commit()
+    log = admin_client.get("/admin/audit", params={"entity_type": "user_profile"})
+    assert log.status_code == 200 and "data-audit-badge" in log.text
+    api = admin_client.get("/api/v1/admin/audit", params={"entity_type": "user_profile"})
+    assert api.status_code == 200, api.text
+    for value in [*values.values(), "05.06.1987"]:
+        assert value not in log.text and value not in api.text
+
+
+def test_a_messenger_for_a_landline_is_said_to_be_left_out(
+    app: FastAPI, admin_client: TestClient
+) -> None:
+    landline = "+380442345678"
+    note = "потрібен мобільний номер"
+    form = {
+        "csrf_token": page_csrf(admin_client, "/me"),
+        "phone": landline,
+        "contact_way_1": "viber",
+        "contact_way_2": "phone",
+        "contact_way_3": "",
+    }
+    page = admin_client.post("/me", data=form).text
+    assert note in page
+    assert admin_client.get("/api/v1/profiles/me").json()["contact_ways"] == ["phone"]
+    page = admin_client.post("/me", data={**form, "phone": PHONE}).text
+    assert note not in page
+
+    aid = _athlete(admin_client, "Стаціонарний", _born(10))
+    parent = {
+        "parent_0_name": "Олена",
+        "parent_0_phone": landline,
+        "parent_0_contact_way_1": "whatsapp",
+        "parent_0_contact_way_2": "",
+        "parent_0_contact_way_3": "",
+    }
+    staff = {
+        **parent,
+        "csrf_token": page_csrf(admin_client, f"/athletes/{aid}/edit"),
+        "last_name": "Стаціонарний",
+        "first_name": "Тест",
+        "birth_date": _born(10).isoformat(),
+        "emergency_name": "Олена",
+        "emergency_phone": PHONE,
+        "confirm_duplicate": "true",
+    }
+    mama = _join(app, _invite(admin_client, aid, "parent")["url"], "mama")
+    mine = {**parent, "csrf_token": page_csrf(mama, f"/my/edit?a={aid}")}
+    assert note in mama.post(f"/my/edit?a={aid}", data=mine).text
+    assert note in admin_client.post(f"/athletes/{aid}/edit", data=staff).text

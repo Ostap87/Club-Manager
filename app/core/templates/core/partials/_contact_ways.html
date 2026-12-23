@@ -39,6 +39,7 @@
     {% endfor %}
   </div>
   <p class="field-hint" id="{{ name }}-hint"><span data-ways-plain>{{ _("common.ways.hint_plain") }}</span><span data-ways-tap hidden>{{ _("common.ways.hint_tap") }}</span></p>
+  <p class="field-hint" role="status" data-ways-mobile hidden>{{ _("common.ways.need_mobile") }}</p>
   <p class="sr-only" aria-live="polite" data-ways-live></p>
   {% if invalid %}<p class="field-error" id="{{ name }}-error">{{ _(errors[name]) }}</p>{% endif %}
 </fieldset>

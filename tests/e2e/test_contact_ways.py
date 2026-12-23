@@ -3,9 +3,11 @@ keyboard; without scripts the three selects do the same."""
 
 from __future__ import annotations
 
+import phonenumbers
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
+from app.core.phones import is_mobile
 from tests.e2e.test_smoke import login
 
 pytestmark = pytest.mark.e2e
@@ -61,6 +63,36 @@ def test_the_order_is_tapped(page: Page) -> None:
     me = page.request.get("/api/v1/profiles/me").json()
     assert me["contact_ways"] == ["phone", "email", "telegram"]
     assert _numbers(page) == {"phone": "1", "email": "2", "telegram": "3"}
+
+
+def test_the_messengers_are_offered_by_the_rule_of_the_server(page: Page) -> None:
+    login(page)
+    page.goto("/me")
+    box = page.locator("[data-ways-field]")
+    note = box.locator("[data-ways-mobile]")
+    page.fill("#telegram_username", "")
+    page.fill("#phone", "044 234 56 78")
+    expect(note).to_be_visible()
+    for way in ("viber", "whatsapp", "telegram"):
+        expect(box.locator(f"[data-way-pick={way}]")).to_be_hidden()
+    expect(box.locator("[data-way-pick=phone]")).to_be_visible()
+    page.fill("#telegram_username", "someone")  # the name needs no number
+    expect(box.locator("[data-way-pick=telegram]")).to_be_visible()
+    page.fill("#phone", "067 111 22 33")
+    expect(note).to_be_hidden()
+    expect(box.locator("[data-way-pick=viber]")).to_be_visible()
+
+    # An example number of every kind of every country, and the ways people write one.
+    numbers = ["", "067 111 22 33", "0671112233", "380671112233", "+380 (0) 67 111 22 33"]
+    numbers += ["00380671112233", "044 234-56-78", "+380800123456", "+38067111223", "67 111 22 33"]
+    for region in sorted(phonenumbers.SUPPORTED_REGIONS):
+        for kind in phonenumbers.PhoneNumberType.values():
+            if example := phonenumbers.example_number_for_type(region, kind):
+                e164 = phonenumbers.PhoneNumberFormat.E164
+                numbers.append(phonenumbers.format_number(example, e164))
+    offered = page.evaluate("numbers => numbers.map(n => window.scmMayBeMobile(n))", numbers)
+    different = [n for n, seen in zip(numbers, offered, strict=True) if seen != is_mobile(n)]
+    assert different == [] and len(numbers) > 1000
 
 
 def test_the_question_without_scripts(browser: Browser, page: Page, base_url: str) -> None:

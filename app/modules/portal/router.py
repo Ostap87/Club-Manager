@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.contact_ways import FIELD as WAYS_FIELD
-from app.core.contact_ways import FORM_FIELD, ways_from_form
+from app.core.contact_ways import FORM_FIELD, MOBILE_NEEDED, ways_from_form
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
@@ -35,7 +35,12 @@ from app.modules.athletes.extensions import (
 )
 from app.modules.athletes.models import MAX_PARENTS, Athlete
 from app.modules.athletes.selfedit import SELF_FIELDS
-from app.modules.athletes.service import RELATIONS, form_parents, parents_from_form
+from app.modules.athletes.service import (
+    RELATIONS,
+    form_parents,
+    messenger_left_out,
+    parents_from_form,
+)
 from app.modules.portal import entry_code, pages
 from app.modules.portal.schemas import (
     AccountOut,
@@ -240,6 +245,8 @@ async def cabinet_edit_save(
         flash = ("info", "portal.flash.same")
     else:
         flash = ("info", "portal.flash.nothing")
+    if messenger_left_out(raw):
+        flash = ("warning", MOBILE_NEEDED)
     return redirect(f"{pages.PROFILE}?a={current.athlete.id}", flash=flash)
 
 
@@ -461,7 +468,10 @@ def api_my_summary(athlete_id: str, db: DbSession, ctx: ClubCtx) -> CabinetSumma
     first = pages.first_page(db, ctx, athlete, get_translator("uk"))
     return CabinetSummaryOut(
         trainings=[
-            NextTrainingOut(**{**asdict(x), "contact": contact_out(x.contact)})
+            NextTrainingOut(
+                **{k: v for k, v in asdict(x).items() if k not in ("contact", "contact_of")},
+                contact=contact_out(x.contact),
+            )
             for x in first.trainings
         ],
         lines=[BriefOut(**asdict(b)) for b in first.briefs],

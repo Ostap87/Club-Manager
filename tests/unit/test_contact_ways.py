@@ -106,3 +106,23 @@ def test_the_icons_are_there() -> None:
     icons = (Path("app/core/templates/core/partials/_icons.html")).read_text(encoding="utf-8")
     for name in ("phone", "viber", "whatsapp", "telegram", "mail", "message"):
         assert f'"{name}":' in icons
+
+
+def test_an_address_cannot_add_a_recipient_to_the_letter() -> None:
+    for email, href in (
+        ("coach@example.com", "mailto:coach@example.com"),
+        ("a?bcc=b@example.com", "mailto:a%3Fbcc%3Db@example.com"),
+        ("a&cc=b%40x@example.com", "mailto:a%26cc%3Db%2540x@example.com"),
+    ):
+        assert [w.href for w in way_links(["email"], email=email)] == [href]
+        assert templates().env.from_string("{{ e|mailto }}").render(e=email) == href
+
+
+def test_no_template_writes_a_letter_address_by_itself() -> None:
+    root = Path(__file__).resolve().parents[2] / "app"
+    found = [
+        str(p.relative_to(root))
+        for p in root.rglob("*.html")
+        if re.search(r"""mailto:(\{\{|["'])""", p.read_text(encoding="utf-8"))
+    ]
+    assert found == []
