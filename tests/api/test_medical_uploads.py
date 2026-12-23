@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,13 +13,18 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import delete, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
-from app.core.models import AuditLog
-from app.core.storage import current_storage
+from app.core.context import Actor, ClubContext
+from app.core.models import AuditLog, Role
+from app.core.rbac.service import PermissionService
+from app.core.storage import current_storage, key_area
+from app.core.tenancy import NotFound
 from app.modules.athletes.models import member_club_coach
+from app.modules.cloud.areas import BY_KEY
 from app.modules.medical.models import CertificateUpload, MedicalCertificate
-from app.modules.medical.uploads import DAILY_LIMIT
+from app.modules.medical.uploads import DAILY_LIMIT, CabinetUploads, StaffUploads
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
@@ -94,8 +100,18 @@ def test_a_photo_becomes_a_certificate_only_when_confirmed(
     accept = f"/api/v1/medical/uploads/{sent['id']}/accept"
     bad = {**DATES, "valid_until": (TODAY - timedelta(days=9)).isoformat()}
     assert admin_client.post(accept, json=bad).status_code == 422
+    over = {
+        "issued_on": (TODAY - timedelta(days=99)).isoformat(),
+        "valid_until": (TODAY - timedelta(days=1)).isoformat(),
+    }
+    r = admin_client.post(accept, json=over)
+    assert r.status_code == 422 and "medical.upload.error.expired" in r.text
     r = admin_client.post(accept, json=DATES)
     assert r.status_code == 201, r.text
+    # Only now the file is among the certificates; before, no copy went to the cloud.
+    assert key_area(key) not in BY_KEY and current_storage().get(key) is None
+    db.expire_all()
+    assert key_area(str(db.scalars(select(MedicalCertificate.file_key)).one())) == "medical"
     assert r.json()["has_file"] and r.json()["status"] == "valid"
     assert admin_client.get(r.json()["file_url"]).content == stored
     assert admin_client.post(accept, json=DATES).status_code == 404  # decided once
@@ -196,8 +212,41 @@ def test_staff_without_the_right_or_the_club(
     db.commit()
     assert coach_client.get(uploads).json() == []
     assert coach_client.get(f"{page}/file").status_code == 404
+    assert coach_client.post(f"{uploads}/{sent['id']}/accept", json=DATES).status_code == 404
     decline = f"{uploads}/{sent['id']}/decline"
     assert coach_client.post(decline, json={"note": "Чужа"}).status_code == 404
+
+
+def test_two_photos_at_the_same_moment(
+    family: Family, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = family.send()
+    # The second request did not see the first one yet (PostgreSQL): the index decides.
+    monkeypatch.setattr(CabinetUploads, "_pending", lambda _self, _athlete: None)
+    assert "medical.upload.error.again" in str(family.send(expect=422))
+    key = str(_key(db, first["id"]))
+    folder = Path(current_storage().inner.root) / Path(key).parent  # type: ignore[attr-defined]
+    assert [p.name for p in folder.iterdir()] == [Path(key).name]  # no file without a row
+
+
+def test_a_decision_holds_the_row(seed: Seed, db: Session) -> None:
+    ctx = ClubContext(seed.club.id, Actor(seed.admin.id, None, seed.club.id, Role.ADMIN))
+    seen: list[str] = []
+
+    class Spy:
+        def execute(self, stmt: Any) -> Any:
+            seen.append(str(stmt.compile(dialect=postgresql.dialect())))
+            return db.execute(stmt)
+
+        def scalars(self, stmt: Any) -> Any:
+            seen.append(str(stmt.compile(dialect=postgresql.dialect())))
+            return db.scalars(stmt)
+
+    spy: Any = Spy()
+    with pytest.raises(NotFound):
+        StaffUploads(spy, ctx, PermissionService(db, ctx.actor), None).get("x", hold=True)
+    CabinetUploads(spy, ctx, current_storage())._pending("x")
+    assert "FOR UPDATE OF medical_certificate_upload" in seen[0] and "FOR UPDATE" in seen[1]
 
 
 def test_switched_off(family: Family, admin_client: TestClient) -> None:

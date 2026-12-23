@@ -13,10 +13,11 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import begin_write, utcnow
+from app.core.db import begin_write, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.rbac.permissions import Decision
@@ -36,6 +37,9 @@ from app.modules.medical.models import (
 )
 from app.modules.medical.service import MEDICAL, MedicalService, visible_athletes
 
+# The folder of the photos nobody has checked yet. The cloud copies do not know it, so
+# such a photo stays on this server; confirmed, it moves to the certificates' own one.
+AREA = "medical_uploads"
 NOTE_MAX = 300
 DAILY_LIMIT = 10  # photos one account may send in a day
 SHOWN_DAYS = 30  # how long the cabinet shows why a photo was declined
@@ -77,10 +81,12 @@ class CabinetUploads:
         self.repo = UploadRepository(session, ctx)
 
     def _pending(self, athlete_id: str) -> CertificateUpload | None:
+        """The waiting photo as it is now, held until the end of the transaction."""
         return self.session.scalars(
-            self.repo.query().where(
-                CertificateUpload.athlete_id == athlete_id, CertificateUpload.status == PENDING
-            )
+            self.repo.query()
+            .where(CertificateUpload.athlete_id == athlete_id, CertificateUpload.status == PENDING)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).first()
 
     def _drop(self, row: CertificateUpload) -> None:
@@ -107,17 +113,20 @@ class CabinetUploads:
         old = self._pending(athlete.id)
         if old is not None:
             self._drop(old)
-        key = new_key(self.ctx.club_id, "medical", ext)
-        put_for_row(self.session, self.storage, key, content)
-        row = self.repo.add(
-            CertificateUpload(
-                athlete_id=athlete.id,
-                file_key=key,
-                status=PENDING,
-                author_name=(self.ctx.actor.display_name or "")[:200],
-            )
+        key = new_key(self.ctx.club_id, AREA, ext)
+        row = CertificateUpload(
+            athlete_id=athlete.id,
+            file_key=key,
+            status=PENDING,
+            author_name=(self.ctx.actor.display_name or "")[:200],
         )
-        self.session.flush()
+        try:
+            with savepoint(self.session):
+                put_for_row(self.session, self.storage, key, content)
+                self.repo.add(row)
+                self.session.flush()
+        except IntegrityError as exc:  # the other parent sent one at the same moment
+            raise ValidationFailed({"file": "medical.upload.error.again"}) from exc
         return row
 
     def withdraw(self, athlete: Athlete) -> None:
@@ -174,10 +183,16 @@ class StaffUploads:
         )
         return [Waiting(u, a) for u, a in rows]
 
-    def get(self, upload_id: str) -> Waiting:
-        """A photo that still waits; one that was decided or taken back is gone."""
+    def get(self, upload_id: str, *, hold: bool = False) -> Waiting:
+        """A photo that still waits; one that was decided or taken back is gone. ``hold``
+        keeps it from being decided or taken back by somebody else meanwhile."""
         self.require()
-        row = self.session.execute(self._query().where(CertificateUpload.id == upload_id)).first()
+        stmt = self._query().where(CertificateUpload.id == upload_id)
+        if hold:
+            stmt = stmt.with_for_update(of=CertificateUpload).execution_options(
+                populate_existing=True
+            )
+        row = self.session.execute(stmt).first()
         if row is None:
             raise NotFound(f"CertificateUpload {upload_id}")
         return Waiting(row[0], row[1])
@@ -197,17 +212,30 @@ class StaffUploads:
         """Enter the certificate with the dates the staff read on the photo; the file
         becomes its scan."""
         begin_write(self.session)
-        row = self.get(upload_id).upload
+        row = self.get(upload_id, hold=True).upload
         svc = MedicalService(self.session, self.ctx, self.perms, self.storage)
         data = svc.clean({**raw, "athlete_id": row.athlete_id}, None, self.ctx.today())
-        cert = svc.apply({**data, "file_key": row.file_key}, None)
+        if str(data["valid_until"]) < self.ctx.today().isoformat():
+            raise ValidationFailed({"valid_until": "medical.upload.error.expired"})
+        cert = svc.apply({**data, "file_key": self._to_certificates(row)}, None)
         self._decided(row, status=ACCEPTED, certificate_id=cert.id)
         return cert
+
+    def _to_certificates(self, row: CertificateUpload) -> str | None:
+        """Move the file to the folder of the certificates; its new key."""
+        old = row.file_key
+        content = self.storage.get(old) if self.storage is not None and old else None
+        if self.storage is None or old is None or content is None:
+            return None
+        key = new_key(self.ctx.club_id, "medical", old.rsplit(".", 1)[-1])
+        put_for_row(self.session, self.storage, key, content)
+        delete_after_commit(self.session, self.storage, [old])
+        return key
 
     def decline(self, upload_id: str, note: Any) -> CertificateUpload:
         """Say why the photo does not do; its file is removed."""
         begin_write(self.session)
-        row = self.get(upload_id).upload
+        row = self.get(upload_id, hold=True).upload
         text = " ".join(str(note or "").split())
         if not text or len(text) > NOTE_MAX:
             key = "medical.error.too_long" if text else "medical.upload.error.note"

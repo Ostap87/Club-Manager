@@ -110,6 +110,8 @@
   "medical.upload.decline_hint": "Це прочитає родина. Наприклад: не видно дати, потрібне чіткіше фото.",
   "medical.upload.decline": "Відхилити фото",
   "medical.upload.error.limit": "Забагато фото за добу. Спробуйте завтра.",
+  "medical.upload.error.again": "Щойно вже надіслали інше фото. Оновіть сторінку.",
+  "medical.upload.error.expired": "Строк цієї довідки вже минув. Якщо так і є, відхиліть фото й напишіть причину.",
   "medical.upload.error.note": "Напишіть, що не так, щоб родина знала, що надіслати.",
   "medical.upload.flash.sent": "Надіслано. Клуб перевірить довідку й повідомить вас.",
   "medical.upload.flash.withdrawn": "Фото відкликано.",
