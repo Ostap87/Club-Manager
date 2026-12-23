@@ -397,7 +397,11 @@ def test_app_password_is_nowhere_readable(
     assert secret not in row.password_sealed and row.address == "club@example.com"
     audit = json.dumps([a.changes for a in db.scalars(select(AuditLog))], default=str)
     assert "club_mail" in json.dumps(list(db.scalars(select(AuditLog.entity_type))), default=str)
-    assert secret not in audit and "password_sealed" not in audit
+    assert secret not in audit and row.password_sealed not in audit
+    # The log says that the password was set, by the name of the field alone.
+    [saved] = db.scalars(select(AuditLog.changes).where(AuditLog.entity_type == "club_mail"))
+    assert saved is not None and saved["_private"] == ["password_sealed"]
+    assert "password_sealed" not in saved
     assert secret not in caplog.text
     # Saving again with an empty password field keeps the stored one.
     _mail_on(admin_client, password="", sender_name="Клуб")
