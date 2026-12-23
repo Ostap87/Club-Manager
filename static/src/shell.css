@@ -14,6 +14,39 @@
       focus-visible:outline-focus md:flex-none;
   }
   .topbar-name { @apply min-w-0 truncate text-sm font-semibold md:max-w-64; }
+  /* The code for the entrance (the cabinet): right beside the club's mark, so the mark takes
+     only the room it needs. On a phone the code opens on the whole screen. */
+  .topbar-brand:has(+ .entry-code-btn) { @apply flex-initial; }
+  .entry-code-btn {
+    @apply inline-grid size-11 shrink-0 cursor-pointer place-items-center border border-line-soft bg-topbar-field text-link
+      transition hover:bg-topbar-field-hover focus-visible:outline-2 focus-visible:outline-focus;
+    border-radius: var(--radius-button);
+  }
+  .entry-code-btn svg { @apply size-6; }
+  .entry-code {
+    @apply m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto bg-white p-0 text-fg dark:bg-ink-900
+      sm:m-auto sm:h-fit sm:max-h-[95dvh] sm:w-[28rem] sm:rounded-[var(--radius-dialog)] sm:shadow-[var(--shadow-dialog)];
+  }
+  .entry-code::backdrop { @apply bg-overlay; }
+  .entry-code-box { @apply flex min-h-full flex-col items-center justify-center gap-3 p-4 text-center sm:p-6; }
+  .entry-code-pic {
+    @apply w-full cursor-zoom-out rounded-xl p-2 focus-visible:outline-2 focus-visible:outline-focus;
+    max-width: min(100%, 24rem, 50dvh);
+  }
+  .entry-code-pic svg { @apply block h-auto w-full; }
+  .entry-code-told { @apply grid min-h-20 w-full place-items-center; }
+  .entry-code-result { @apply w-full rounded-xl bg-tint px-4 py-3 [overflow-wrap:anywhere]; }
+  .entry-code[data-tone="success"] .entry-code-result { @apply bg-success-badge text-success-on-badge; }
+  .entry-code[data-tone="info"] .entry-code-result { @apply bg-info-soft text-info-fg; }
+  .entry-code[data-tone="warning"] .entry-code-result { @apply bg-warning-badge text-warning-on-badge; }
+  .entry-code[data-tone="error"] .entry-code-result { @apply bg-danger-badge text-danger-on-badge; }
+  /* A phone on its side: the code on the left, as tall as the screen, the rest beside it. */
+  @media (orientation: landscape) and (max-height: 32rem) {
+    .entry-code { @apply m-0 h-dvh max-h-none w-screen rounded-none; }
+    .entry-code-box { @apply grid content-center items-center gap-x-6 gap-y-2 p-3; grid-template-columns: auto minmax(0, 1fr); }
+    .entry-code-box > * { grid-column: 2; justify-self: center; }
+    .entry-code-pic { grid-column: 1; grid-row: 1 / span 5; width: calc(100dvh - 1.5rem); max-width: 55vw; }
+  }
   /* The search field is narrower until there is room for it. */
   .topbar .quick-search-btn { @apply w-56 xl:w-72; }
 

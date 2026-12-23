@@ -726,29 +726,22 @@ def test_cabinet_code_is_folded_into_a_button(app: FastAPI, admin_client: TestCl
     page = cabinet.get("/my").text
     block = _between(page, 'data-portal-card="attendance_code"', "</section>")
 
-    # Folded: a real button that says what it opens and that it is closed now.
-    toggle = re.search(r"<button[^>]*data-attendance-qr-toggle[^>]*>", block)
+    # The card is a real button that opens the dialog of the top bar at this athlete.
+    toggle = re.search(r"<button[^>]*data-entry-code-open[^>]*>", block)
     assert toggle is not None
     tag = toggle.group(0)
-    assert 'type="button"' in tag and 'aria-expanded="false"' in tag
-    assert ':aria-expanded="open.toString()"' in tag and 'aria-haspopup="dialog"' in tag
-    controls = re.search(r'aria-controls="([^"]+)"', tag)
-    assert controls is not None
+    assert 'type="button"' in tag and 'aria-haspopup="dialog"' in tag
+    assert f'data-entry-code-open="{aid}"' in tag and 'aria-controls="entry-code"' in tag
     assert "Показати QR-код" in block
 
-    # The large code is in a dialog that starts hidden and folds back on Escape, on a tap
-    # on the code and on "Close".
-    dialog = re.search(rf'<div id="{controls.group(1)}"[^>]*>', block)
-    assert dialog is not None
-    assert 'role="dialog"' in dialog.group(0) and 'aria-modal="true"' in dialog.group(0)
-    assert 'x-show="open"' in block and "x-cloak" in block and "x-teleport" in block
-    assert '@keydown.escape.window="hide()"' in block
-    # (``[&>svg]`` classes hold a ``>``: the tag runs up to the code itself.)
-    code_button = re.search(r'<button[^<]*data-attendance-code="\d+">', block)
+    # The large code is in a dialog that starts closed; a tap on the code or "Close" folds it.
+    dialog = _between(page, '<dialog id="entry-code"', "</dialog>")
+    assert " open" not in dialog[: dialog.index(">")]
+    code_button = re.search(r'<button[^>]*data-attendance-code="\d+"[^>]*>', dialog)
     assert code_button is not None
     assert 'aria-label="Згорнути QR-код"' in code_button.group(0)
-    assert '@click="hide()"' in code_button.group(0)
-    assert "data-attendance-qr-close" in block and "Закрити" in block
+    assert "data-entry-code-close" in code_button.group(0)
+    assert dialog.count("data-entry-code-close") == 2 and "Закрити" in dialog
 
 
 def test_cabinet_code_is_gone_for_one_who_left_and_stays_on_a_pause(
@@ -772,7 +765,7 @@ def test_cabinet_code_is_gone_for_one_who_left_and_stays_on_a_pause(
     page = cabinet.get("/my")
     assert page.status_code == 200
     assert card not in page.text and "data-attendance-code" not in page.text
-    assert "data-attendance-qr-toggle" not in page.text
+    assert "data-entry-code" not in page.text
 
     status("active")  # back: the same code again
     assert card in cabinet.get("/my").text

@@ -330,6 +330,23 @@ class PortalCard:
     order: int = 100
 
 
+# The code an athlete shows at the entrance, for the button of the personal cabinet.
+ENTRY_CODE = "athlete.entry_code"
+
+
+@dataclass(frozen=True)
+class EntryCode:
+    """The module that has the codes for the entrance. The portal says whose cabinet it is
+    and asks for those athletes only."""
+
+    # (session, club id, athlete, make it when there is none yet) -> the code drawn as
+    # ``{"code", "svg"}``; None: this athlete has none
+    code: Callable[[Session, str, Athlete, bool], dict[str, Any] | None]
+    # (session, club id, athlete ids, translator) -> by athlete: the last scan as
+    # ``{"at": aware datetime, "result", "tone", "message", "training", "notice"}``
+    scans: Callable[[Session, str, Sequence[str], Translator], dict[str, dict[str, Any]]]
+
+
 @dataclass(frozen=True)
 class AthleteDocuments:
     """What one module keeps for an athlete, as the warning of a deletion for good names

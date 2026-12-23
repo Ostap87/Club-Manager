@@ -315,6 +315,7 @@ module = ModuleSpec(
   `change.handler`, `tournament.registration_check`, `tournament.section` (a card on the
   tournament page), `scheduler.job` (background jobs on
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
+  `topbar.panel` (a template beside the club's mark on every page),
   `invitation.option` (a choice made when a person is invited, applied when they create
   the account; with `usable` it can declare a waiting invitation void), `club.option` (a
   setting of the whole club, see "A setting of the club" below), `attention.source` (what

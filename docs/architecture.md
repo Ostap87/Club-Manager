@@ -177,6 +177,8 @@ non-admin users in *Settings → Система → Що бачать трене
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
 | `home.page` | core registry | `HomePage` (roles, href, optional `when(session, ctx)`) | the personal cabinet is the home page of an athlete's account; «Сьогодні» is the start page of a coach while the setting says so. The dashboard stays at `/?home=1` for the staff (`app/core/start_page.py`) |
+| `topbar.panel` | core web | `TopbarPanel` (template + `context(session, ctx)`, which only reads) | the portal's button with the QR code for the entrance, beside the club's mark on every page of the cabinet |
+| `athlete.entry_code` | athletes | `EntryCode` (`code` by club and athlete, `scans` by club and athletes; no viewer) | attendance gives the portal the codes and what their last scan came to; the portal says whose cabinet it is |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | athletes, clubs, groups, coaches and tournaments in the search of the top bar (core adds users and the manual) |
 | `user.avatar` | core user menu | `UserAvatar` (`url(db, ctx)`; `app/core/usermenu.py`) | the profiles module gives the photo for the avatar of the user menu |
@@ -562,9 +564,16 @@ access rules.
 * **The code** of an athlete is 40 random decimal digits (about 133 bits) in
   `attendance_code`, one row per athlete, shown as a QR code on the printable card
   (`/attendance/codes/<athlete>`: the right to read attendance and contacts) and in the
-  personal cabinet (a `PortalCard`, only while the club has a device switched on). Digits,
+  personal cabinet (the dialog of the top bar, `topbar.panel`, opened from every page and
+  from a card). Digits,
   because a scanner types what it reads and digits survive any keyboard layout. A new code
   (the write right on attendance) replaces the old one in place.
+* **The phone hears of the scan.** Every decided scan (the device's, and a "present" by the
+  coach's camera on «Сьогодні») leaves its result by the code (`attendance_code.last_scan`,
+  `last_scan_at`, not audited). While the code is open the cabinet asks
+  `GET /my/entry-code/scans` every 1.5 seconds, for five minutes at most; the answer has
+  the age of the scan in seconds, not its time, since a phone's clock may be wrong. A
+  mark folds the code; a refusal or "see the coach" stays until closed.
 * **The device** (`attendance_device`, administrators only, `/admin/attendance-devices`) is
   a link with a 256-bit token for one member club; only the SHA-256 of the token is stored,
   and the link is shown once. Switched off, deleted or given a new link, the old address

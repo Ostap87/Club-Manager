@@ -1,0 +1,29 @@
+{% from "core/partials/_icons.html" import icon %}
+{# The code for the entrance, beside the club's mark on every page of the cabinet
+   (app/modules/portal/entry_code.py, static/js/entry-code.js). White under the code in
+   both themes: a scanner needs the contrast. #}
+{% set codes = panel.codes %}
+<button type="button" class="entry-code-btn" aria-haspopup="dialog" aria-controls="entry-code" aria-label="{{ _('portal.entry.open') }}" title="{{ _('portal.entry.open') }}" data-entry-code-open>{{ icon("qr") }}</button>
+<dialog id="entry-code" class="entry-code" aria-labelledby="entry-code-h" data-entry-code data-scans="/my/entry-code/scans">
+  <div class="entry-code-box">
+    <h2 id="entry-code-h" class="card-title">{{ icon("qr", "size-5") }}{{ _("portal.entry.title") }}</h2>
+    {% if codes|length > 1 %}
+    <div class="tabs max-w-full" role="group" aria-label="{{ _('portal.switch') }}">
+      {% for c in codes %}<button type="button" class="tab{% if loop.first %} tab-active{% endif %}" aria-pressed="{{ 'true' if loop.first else 'false' }}" data-entry-code-tab="{{ c.athlete.id }}">{{ c.athlete.first_name }}</button>{% endfor %}
+    </div>
+    {% endif %}
+    {% for c in codes %}
+    <button type="button" class="entry-code-pic bg-white" aria-label="{{ _('portal.entry.fold') }}"{% if not loop.first %} hidden{% endif %} data-entry-code-pane="{{ c.athlete.id }}" data-name="{{ c.athlete.first_name }}" data-attendance-code="{{ c.code }}" data-entry-code-close>{{ c.svg }}</button>
+    {% endfor %}
+    <div class="entry-code-told" role="status" data-entry-code-told>
+      <p class="text-sm text-muted" data-entry-code-hint>{{ _("portal.entry.hint") }}</p>
+      <div class="entry-code-result" hidden data-entry-code-result>
+        <p class="text-xl font-semibold" data-entry-code-message></p>
+        <p class="text-sm" data-entry-code-training></p>
+        <p class="font-medium" data-entry-code-notice></p>
+      </div>
+    </div>
+    <button type="button" class="btn btn-secondary" autofocus data-entry-code-close>{{ icon("x", "size-4") }}{{ _("common.close") }}</button>
+  </div>
+</dialog>
+<script src="{{ static('js/entry-code.js') }}" defer></script>

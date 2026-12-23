@@ -165,6 +165,42 @@ def code_of(session: Session, club_id: str, athlete_id: str) -> AttendanceCode |
     return found
 
 
+def remember_scan(session: Session, club_id: str, outcome: ScanOutcome) -> None:
+    """Leave the result by the athlete's code, for the phone that shows it. The caller
+    commits. A code nobody has leaves nothing: there is no phone to tell."""
+    if outcome.athlete_id is None:
+        return
+    row = code_of(session, club_id, outcome.athlete_id)
+    if row is None:
+        return
+    moved = outcome.moved_to
+    row.last_scan_at = utcnow()
+    row.last_scan = {
+        "result": outcome.result,
+        "training": outcome.training,
+        "start": outcome.start,
+        "marked_at": outcome.marked_at,
+        "notice": outcome.notice,
+        "moved_to": [moved[0].isoformat(), moved[1]] if moved else None,
+    }
+
+
+def last_outcome(row: AttendanceCode) -> ScanOutcome | None:
+    """What ``remember_scan`` left."""
+    kept = row.last_scan
+    if not isinstance(kept, dict) or kept.get("result") not in RESULTS:
+        return None
+    moved = kept.get("moved_to")
+    return ScanOutcome(
+        str(kept["result"]),
+        training=str(kept.get("training") or ""),
+        start=str(kept.get("start") or ""),
+        marked_at=str(kept.get("marked_at") or ""),
+        notice=bool(kept.get("notice")),
+        moved_to=(date.fromisoformat(moved[0]), str(moved[1])) if moved else None,
+    )
+
+
 def ensure_code(session: Session, club_id: str, athlete_id: str) -> str:
     """The athlete's code; the first time it is asked for, it is made. Asking happens on
     pages that only read (the card, the cabinet), so a new code is stored through a
@@ -636,6 +672,7 @@ def scan(
         )
         ctx = club_context(session, device.club_id, actor)
         outcome = _decide(session, ctx, device, raw)
+        remember_scan(session, device.club_id, outcome)
         device.last_used_at = utcnow()
         record(
             session,

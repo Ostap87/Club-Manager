@@ -40,9 +40,11 @@ from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
 from app.core.modules.registry import (
     TOPBAR_EXTENSION_POINT,
+    TOPBAR_PANEL_EXTENSION_POINT,
     ModuleAccess,
     NavItem,
     TopbarItem,
+    TopbarPanel,
     actor_role_label,
     registry,
 )
@@ -402,6 +404,30 @@ def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[Na
     return entries
 
 
+def build_topbar_panels(db: Session, actor: Actor) -> list[dict[str, Any]]:
+    """The modules' panels beside the club's mark: ``{"template", "panel"}`` of each."""
+    assert actor.club_id is not None
+    access = ModuleAccess(db, actor.club_id)
+    ctx = clock.club_context(db, actor.club_id, actor)
+    items: list[TopbarPanel] = [
+        item
+        for name, item in registry.extensions(TOPBAR_PANEL_EXTENSION_POINT)
+        if isinstance(item, TopbarPanel)
+        and (not item.roles or (actor.role is not None and actor.role.value in item.roles))
+        and access.is_enabled(name, actor.role)
+    ]
+    panels = []
+    for i in sorted(items, key=lambda i: i.order):
+        try:
+            data = i.context(db, ctx)
+        except Exception:  # a broken panel must not break every page
+            log.exception("Top bar panel %s failed", i.key)
+            continue
+        if data is not None:
+            panels.append({"template": i.template, "panel": data})
+    return panels
+
+
 class Page:
     """Per-request rendering helper (inject with ``PageDep``)."""
 
@@ -562,6 +588,7 @@ class Page:
             "nav": [],
             "bottom_nav": [],
             "topbar": [],
+            "topbar_panels": [],
             "club": None,
             "Role": Role,
             "has_t": self.t.has,
@@ -643,6 +670,8 @@ class Page:
             if not self.auth.user.must_change_password:
                 path = self.request.url.path
                 ctx["topbar"] = build_topbar(self.db, actor, self.t, path)
+                if not self.is_htmx:
+                    ctx["topbar_panels"] = build_topbar_panels(self.db, actor)
                 ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
                 ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
                 ctx["club_switch"] = club_switch.choices(self.db, actor)

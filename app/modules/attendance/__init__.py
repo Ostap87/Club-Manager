@@ -15,6 +15,7 @@ from app.core.modules.registry import (
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
+    ENTRY_CODE,
     PORTAL_CARD,
     PROFILE_SECTION,
     TRAINING_COUNT,
@@ -25,6 +26,7 @@ from app.modules.athletes.extensions import (
 )
 from app.modules.attendance import widgets
 from app.modules.attendance.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.portal import CARD as PORTAL
@@ -105,6 +107,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL, PORTAL_CODE],
+        ENTRY_CODE: [ENTRY],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
         TRAINING_COUNT: [TrainingCounter(ATTENDANCE, trainings_since)],

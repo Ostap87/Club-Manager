@@ -376,6 +376,11 @@ class TodayService:
             return {athlete_id: MarkStatus.PRESENT.value}
 
         self._write(source, time, day, scanned, mark_source=MARK_SOURCE_QR)
+        if result in (SCAN_MARKED, SCAN_ALREADY):  # the phone that shows the code folds it
+            told = qr.MARKED if result == SCAN_MARKED else qr.ALREADY
+            athlete_id = qr.athlete_of_code(self.session, self.ctx, code)
+            outcome = qr.ScanOutcome(told, start=time, athlete_id=athlete_id)
+            qr.remember_scan(self.session, self.ctx.club_id, outcome)
         return result, name
 
 

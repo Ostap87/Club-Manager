@@ -228,6 +228,7 @@ class HomePage:
 
 
 TOPBAR_EXTENSION_POINT = "topbar.item"
+TOPBAR_PANEL_EXTENSION_POINT = "topbar.panel"
 
 ACTOR_ROLE_LABEL_EXTENSION_POINT = "core.actor_role_label"
 
@@ -268,6 +269,25 @@ class TopbarItem:
     count: Callable[[Session, ClubContext], int] | None = None
     order: int = 100
     # Roles the button is for; empty: every role.
+    roles: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class TopbarPanel:
+    """A template of a module right beside the club's mark in the top bar, on every page
+    (e.g. the QR code for the entrance in the personal cabinet).
+
+    Contributed through ``extensions={TOPBAR_PANEL_EXTENSION_POINT: [...]}``; shown only
+    while the module is enabled for the user's role. ``context`` runs on every page, error
+    pages too: it must only read. What it returns is ``panel`` in the template; None: the
+    panel is not shown.
+    """
+
+    key: str
+    template: str
+    context: Callable[[Session, ClubContext], dict[str, Any] | None]
+    order: int = 100
+    # Roles the panel is for; empty: every role.
     roles: tuple[str, ...] = ()
 
 
