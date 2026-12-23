@@ -67,7 +67,7 @@ def test_a_poll_from_the_window_to_the_results(page: Page, browser: Browser, bas
     page.fill("#f-subject", "Кубок міста")
     page.fill("#f-closes_at", f"{server_day() + timedelta(days=3)}T18:00")
     page.locator("[data-pick=athletes] summary").click()
-    page.locator("[name=athletes]").first.check()
+    page.get_by_label("Опитувальний").check()
     _no_sideways_scroll(page)
     page.locator("[data-check]").click()
     page.locator("[data-confirm-broadcast]").click()
