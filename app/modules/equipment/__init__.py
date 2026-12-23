@@ -3,6 +3,7 @@ and with what deposit, and their return."""
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
@@ -13,6 +14,7 @@ from app.modules.athletes.extensions import (
     PROFILE_SECTION,
     ProfileSection,
 )
+from app.modules.equipment.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.equipment.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.equipment.files import FILES
 from app.modules.equipment.portal import CARD as PORTAL
@@ -38,6 +40,7 @@ module = ModuleSpec(
     depends_on=["athletes"],
     seed=seed,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],

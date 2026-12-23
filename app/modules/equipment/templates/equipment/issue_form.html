@@ -27,7 +27,7 @@
       "note": _("equipment.field.note"),
     }) }}
     {% if row %}
-    <p class="text-sm [overflow-wrap:anywhere]"><span class="font-medium">{{ row.item.name }}</span> <span class="text-muted">{{ about(row.item) }}</span><br>{{ row.athlete.full_name }}</p>
+    <p class="text-sm [overflow-wrap:anywhere]"><span class="font-medium">{{ row.item.name }}</span> <span class="text-muted">{{ about(row.item) }}</span><br>{{ row.athlete.full_name }}{% if row.athlete.deleted_at %} <span class="text-muted">{{ _("equipment.athlete_deleted") }}</span>{% endif %}</p>
     {% else %}
     <div>
       {{ field_label("f-item_id", _("equipment.field.item_id"), True) }}

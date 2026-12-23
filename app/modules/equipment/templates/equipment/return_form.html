@@ -14,7 +14,7 @@
     {{ error_summary(errors, {"returned_on": _("equipment.field.returned_on"), "condition": _("equipment.field.condition")}) }}
     <div class="text-sm [overflow-wrap:anywhere]">
       <p><span class="font-medium">{{ row.item.name }}</span> <span class="text-muted">{{ about(row.item) }}</span></p>
-      <p>{{ row.athlete.full_name }}</p>
+      <p>{{ row.athlete.full_name }}{% if row.athlete.deleted_at %} <span class="text-muted">{{ _("equipment.athlete_deleted") }}</span>{% endif %}</p>
       <p class="tabular-nums text-muted">{{ period(row.issue) }}</p>
       {% if row.issue.deposit %}<p class="mt-2 font-medium" data-return-deposit>{{ _("equipment.return.deposit", amount=money(row.issue.deposit, row.issue.currency)) }}</p>{% endif %}
     </div>
