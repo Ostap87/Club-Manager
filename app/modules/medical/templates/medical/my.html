@@ -1,0 +1,16 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("medical.portal.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
+{% block heading %}{{ _("medical.portal.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ athlete.full_name }}</p>{% endblock %}
+{% block content %}
+{% if mine|length > 1 %}
+<nav class="tabs mb-4" aria-label="{{ _('portal.switch') }}">
+  {% for m in mine %}
+  <a class="tab{% if m.athlete.id == athlete.id %} tab-active{% endif %}" href="/my/medical?a={{ m.athlete.id }}"{% if m.athlete.id == athlete.id %} aria-current="page"{% endif %}>{{ m.athlete.short_name }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+<section class="card max-w-xl p-5" aria-label="{{ _('medical.portal.title') }}">{% include "medical/_portal.html" %}</section>
+{% endblock %}

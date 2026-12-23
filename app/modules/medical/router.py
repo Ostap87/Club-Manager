@@ -25,6 +25,7 @@ from app.modules.medical import domain
 from app.modules.medical.models import MedicalCertificate
 from app.modules.medical.schemas import AthleteMedicalOut, CertificateOut, ProposalOut
 from app.modules.medical.service import ENTITY, FIELDS, MEDICAL, TABS, MedicalService, SaveResult
+from app.modules.medical.uploads import StaffUploads
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/medical", tags=["medical"])
@@ -89,6 +90,7 @@ def list_page(
         tabs=TABS,
         club_id=club_id,
         clubs=svc.clubs(),
+        uploads=StaffUploads(db, ctx, perms, storage).waiting(),
         badge=domain.STATUS_BADGE,
         today=today,
         can_add_athlete=perms.decision(f"{CORE}.create") != Decision.DENY,

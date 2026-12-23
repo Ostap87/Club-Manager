@@ -88,7 +88,13 @@ def _medical(session: Session, ctx: ClubContext, key: str) -> bool:
             MedicalCertificate.file_key == key,
         )
     )
-    return session.scalar(scoped(stmt, ctx)) is not None
+    if session.scalar(scoped(stmt, ctx)) is not None:
+        return True
+    # A photo from a cabinet that waits for a check: whoever may confirm it.
+    from app.modules.medical.uploads import StaffUploads
+
+    waiting = StaffUploads(session, ctx, PermissionService(session, ctx.actor), None).waiting()
+    return any(w.upload.file_key == key for w in waiting)
 
 
 def _insurance(session: Session, ctx: ClubContext, key: str) -> bool:
