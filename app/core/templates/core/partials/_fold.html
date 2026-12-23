@@ -1,0 +1,28 @@
+{# A row that opens: what it is about in one line, the form or the list behind a tap.
+
+   Use: {% from "core/partials/_fold.html" import fold with context %}
+        {% call fold(title, lead="", id="", open=False, before="", after="", muted=False) %}…{% endcall %}
+
+   For a list of records that are read often and changed seldom (belts, plans, clubs) and
+   for the groups of a long settings page: the page stays short and the names are seen at
+   once. Put several rows into ``<div class="card fold-list p-0">``; one alone is
+   ``card=True``. ``lead``: one line that says what is inside. ``before`` / ``after``:
+   ready markup beside the title (a belt, a price). A row the address names
+   (``/admin/options#logo``), or whose content it names, opens by itself (app.js).
+   ``attrs``: more attributes, ready markup.
+   ``open``: after a refused form, so that the reason is seen. #}
+{% from "core/partials/_icons.html" import icon as fold_icon %}
+{% macro fold(title, lead="", id="", open=False, before="", after="", muted=False, card=False, heading=False, key="", attrs="") -%}
+<details{% if id %} id="{{ id }}"{% endif %} class="fold fold-item scroll-mt-20{% if card %} card p-0{% endif %}"{% if open %} open{% endif %} data-fold="{{ key or id }}"{% if attrs %} {{ attrs }}{% endif %}>
+  <summary class="fold-summary">
+    {{ before }}
+    <span class="min-w-0 flex-1{% if muted %} opacity-60{% endif %}">
+      {% if heading %}<h2 class="fold-title">{{ title }}</h2>{% else %}<span class="fold-title">{{ title }}</span>{% endif %}
+      {% if lead %}<span class="fold-lead">{{ lead }}</span>{% endif %}
+    </span>
+    {{ after }}
+    <span class="fold-chevron" aria-hidden="true">{{ fold_icon("chevron-right", "size-4") }}</span>
+  </summary>
+  <div class="fold-body">{{ caller() }}</div>
+</details>
+{%- endmacro %}

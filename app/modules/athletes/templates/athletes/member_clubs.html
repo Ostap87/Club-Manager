@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro club_fields(c, prefix) -%}
 <div class="grid gap-3 sm:grid-cols-2">
@@ -52,20 +53,20 @@
   {% endif %}
 </fieldset>
 {%- endmacro %}
+{% macro off(on) %}{% if not on %}<span class="badge badge-muted shrink-0">{{ _("common.off") }}</span>{% endif %}{% endmacro %}
 {% block settings_content %}
 {% for c, _sel, n in items %}
 <form id="club-del-{{ c.id }}" method="post" action="/admin/member-clubs/{{ c.id }}/delete" class="hidden"
       data-confirm="{{ _('athletes.clubs.delete_confirm', name=c.name) }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}</form>
 {% endfor %}
 
-<div class="grid gap-4 lg:grid-cols-2">
+<div class="card fold-list p-0">
   {% for c, selected, n in items %}
-  <form method="post" action="/admin/member-clubs/{{ c.id }}" class="card grid gap-4 p-5{% if not c.is_active %} opacity-70{% endif %}">
+  {% set dot %}<span class="dot dot-{{ c.color }} size-3 shrink-0" aria-hidden="true"></span>{% endset %}
+  {% call fold(c.label, lead=ngettext("athletes.clubs.athletes_count", n), before=dot, after=off(c.is_active), muted=not c.is_active, heading=True, key="club-" ~ c.id) %}
+  <form method="post" action="/admin/member-clubs/{{ c.id }}" class="grid gap-4">
     {{ csrf() }}
-    <div class="flex items-center justify-between gap-3">
-      <h2 class="card-title min-w-0"><span class="dot dot-{{ c.color }} size-3 shrink-0"></span><span class="truncate">{{ c.label }}</span></h2>
-      <a class="chip chip-muted hover:opacity-80" href="/athletes?club={{ c.id }}">{{ icon("user", "size-3.5") }}{{ ngettext("athletes.clubs.athletes_count", n) }}</a>
-    </div>
+    <p><a class="block-link" href="/athletes?club={{ c.id }}&left=1">{{ _("athletes.clubs.open_list") }}</a></p>
     {{ club_fields(c, "c-" ~ c.id) }}
     {{ coach_boxes(selected, "c-" ~ c.id) }}
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-tint pt-4">
@@ -75,23 +76,24 @@
       </label>
       <div class="flex gap-2">
         <button class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" type="submit" form="club-del-{{ c.id }}">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
-        <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        <button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
       </div>
     </div>
   </form>
+  {% endcall %}
   {% else %}
-  <div class="card empty-state lg:col-span-2">{{ icon("shield") }}<p>{{ _("athletes.clubs.empty") }}</p></div>
+  <div class="empty-state">{{ icon("shield") }}<p>{{ _("athletes.clubs.empty") }}</p></div>
   {% endfor %}
 </div>
 
 {% if unassigned %}
 <p class="mt-4 text-sm text-muted">
-  <a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="/athletes?club=none">{{ ngettext("athletes.clubs.unassigned", unassigned) }}</a>
+  <a class="font-medium text-accent-600 hover:underline dark:text-accent-400" href="/athletes?club=none&left=1">{{ ngettext("athletes.clubs.unassigned", unassigned) }}</a>
 </p>
 {% endif %}
 
-<section class="card mt-6 p-5" aria-labelledby="new-club">
-  <h2 id="new-club" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("athletes.clubs.add") }}</h2>
+<div class="mt-6">
+{% call fold(_("athletes.clubs.add"), id="new-club", card=True, heading=True, open=(errors or not items), before=icon("plus", "size-5")) %}
   <form method="post" action="/admin/member-clubs" class="grid gap-4">
     {{ csrf() }}
     {{ club_fields(none, "new") }}
@@ -99,5 +101,6 @@
     <div>{% for k in ["name", "short_name", "city", "color", "sort_order", "notes"] %}{{ field_error(errors, k) }}{% endfor %}</div>
     <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
   </form>
-</section>
+{% endcall %}
+</div>
 {% endblock %}

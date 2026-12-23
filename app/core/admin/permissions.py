@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.admin.common import _cell_error, _unprocessable
+from app.core.admin.functions import AREAS, area_label_key
 from app.core.audit.service import record
 from app.core.auth.deps import AdminActor, DbSession
 from app.core.context import Actor
@@ -234,6 +235,18 @@ def _groups(rows: list[MatrixRow]) -> list[tuple[str, list[MatrixRow]]]:
     return out
 
 
+def _areas(
+    groups: list[tuple[str, list[MatrixRow]]],
+) -> list[tuple[str, list[tuple[str, list[MatrixRow]]]]]:
+    """The groups of the matrix under the parts of the menu, for the list of one coach."""
+    areas = {spec.label_key: spec.function_area for spec in registry.all()}
+    found: dict[str, list[tuple[str, list[MatrixRow]]]] = {}
+    for label_key, rows in groups:
+        found.setdefault(areas.get(label_key, AREAS[0]), []).append((label_key, rows))
+    order = [*AREAS, *(a for a in found if a not in AREAS)]
+    return [(area_label_key(a), found[a]) for a in order if a in found]
+
+
 def _subject(
     key: str,
     coaches: list[User],
@@ -280,6 +293,7 @@ def permissions_page(
         "core/admin/permissions.html",
         rows=rows,
         groups=_groups(rows),
+        areas=_areas(_groups(rows)),
         roles=list(COACH_CLUB_ROLES),
         role_levels=role_levels,
         coaches=coaches,

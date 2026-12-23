@@ -10,7 +10,8 @@ club.
 
 ## Settings → Що бачать тренери
 
-The page lists every part that can be hidden, grouped by section of the program. Each row
+The page lists every part that can be hidden, grouped by section of the program: a section
+is a row that opens, with «Приховано n з m» on it when something is hidden. Each element
 names its kind («меню», «блок», «частина сторінки»). A section switched off for coaches on
 **Розділи програми** shows «Розділ вимкнено для тренерів…» instead of its switches.
 
@@ -285,5 +286,17 @@ only `{% block settings_content %}`.
     from the `{% call %}` body.
   - `empty(text, icon_name="inbox", action=none)`: the empty state of a list, with an
     optional button (`action.href`, `action.label`).
+- **A row that opens** (`core/partials/_fold.html`, `{% call fold(title, lead=…) %}`). A
+  page over about three phone screens is cut into rows: a list of records (belts, plans,
+  member clubs) shows names, a tap opens the form of one; the groups of a long page
+  (`/admin/options`, `/admin/modules`, `/admin/interface`, the rights of one coach) show
+  the title and one line that says what is inside. It is a native `<details>`: it works
+  without scripts and with a keyboard. The rules:
+  - the form that adds a record is folded under the list, and open while the list is empty
+    or the form came back with errors (`open=(errors or not items)`);
+  - a page that names one element in its address opens that row: by `?focus=` on the server,
+    by `#fragment` in `app.js`, whether the fragment is the row or anything inside it;
+  - what would change a decision (switched off, a price, how many are hidden) stays on the
+    closed row, in `before` or `after`.
 - One setting on «Загальні налаштування» is drawn by `core/admin/_option.html` from its
   `ClubOption` (label, hint, its own "Діє на" line from `affects`).

@@ -1,5 +1,6 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% macro fed_fields(f, prefix) -%}
 <div class="grid gap-3 md:grid-cols-[8rem_minmax(0,1fr)_10rem_6rem]">
@@ -91,13 +92,14 @@
   {% endfor %}
 </div>
 
-<section class="card mt-6 p-5" aria-labelledby="new-f">
-  <h2 id="new-f" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("sport.federations.add") }}</h2>
+<div class="mt-6">
+{% call fold(_("sport.federations.add"), id="new-f", card=True, heading=True, open=(errors or not items), before=icon("plus", "size-5")) %}
   <form method="post" action="/admin/federations">
     {{ csrf() }}
     {{ fed_fields(none, "new") }}
     <div class="mt-2">{% for k in ["short_name", "name", "scope", "url", "sort_order", "notes"] %}{{ field_error(errors, k) }}{% endfor %}</div>
     <button class="btn btn-primary mt-4" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button>
   </form>
-</section>
+{% endcall %}
+</div>
 {% endblock %}
