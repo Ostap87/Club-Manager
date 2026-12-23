@@ -70,6 +70,7 @@
           <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
           {% if o.paid %}<span class="badge badge-success">{{ _("shop.orders.paid") }}</span>{% endif %}
           {% endif %}
+          {% if r.item_open %}<a class="btn btn-ghost btn-sm mt-1 sm:hidden" href="/shop/items/{{ o.item_id }}" data-open-row>{{ icon("package", "size-4") }}{{ _("shop.orders.open_item") }}</a>{% endif %}
         </td>
       </tr>
       {% endfor %}

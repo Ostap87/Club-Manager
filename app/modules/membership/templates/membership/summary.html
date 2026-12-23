@@ -101,6 +101,7 @@
           <td class="text-right tabular-nums" data-label="{{ _('membership.field.price') }}">{{ money(r.membership.price, r.membership.currency) }}</td>
           <td class="text-right tabular-nums" data-label="{{ _('membership.field.paid') }}">{{ money(r.paid, r.membership.currency) }}</td>
           <td class="text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400" data-label="{{ _('membership.field.debt') }}">{{ money(r.debt, r.membership.currency) }}</td>
+          <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/membership/{{ r.membership.id }}" data-open-row>{{ icon("wallet", "size-4") }}{{ _("membership.open_row") }}</a></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -137,6 +138,7 @@
           <td data-label="{{ _('membership.payment.method') }}">{{ _("membership.method." ~ l.payment.method) }}</td>
           <td class="text-right font-medium tabular-nums" data-label="{{ _('membership.payment.amount') }}">{{ money(l.payment.amount, l.membership.currency) }}</td>
           <td class="text-ink-500 dark:text-ink-400{% if not l.payment.note %} cell-empty{% endif %}" data-label="{{ _('membership.field.note') }}">{{ l.payment.note or "" }}</td>
+          <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/membership/{{ l.membership.id }}" data-open-row>{{ icon("wallet", "size-4") }}{{ _("membership.open_row") }}</a></td>
         </tr>
         {% endfor %}
       </tbody>

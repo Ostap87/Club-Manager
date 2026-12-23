@@ -70,6 +70,8 @@
           {% else %}{{ cell.label }}{% endif %}
         </td>
         {% endfor %}
+        {# On a phone the name opens the row, so the way to the person is in it. #}
+        {% if row and row[0].kind == "link" %}<td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="{{ row[0].href }}" data-open-row>{{ icon("user", "size-4") }}{{ _("reports.open_row") }}</a></td>{% endif %}
       </tr>
       {% endfor %}
     </tbody>

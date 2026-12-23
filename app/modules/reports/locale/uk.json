@@ -49,5 +49,6 @@
   "entity.report_template": "Шаблон звіту",
   "reports.reset_filters": "Скинути фільтри",
   "reports.sort": "Сортування",
+  "reports.open_row": "Відкрити картку",
   "reports.row": "рядок звіту"
 }
