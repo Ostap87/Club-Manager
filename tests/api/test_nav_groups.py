@@ -195,3 +195,12 @@ def test_comms_holds_the_chats_the_mail_and_telegram(
     home = coach_client.get("/").text
     bar = home[home.index("data-bottom-nav") : home.index("data-bottom-menu")]
     assert ">Чати</span>" in bar and 'title="Чати зі спортсменами й батьками"' in bar
+
+
+def test_expenses_are_in_the_club_group(admin_client: TestClient) -> None:
+    assert "/expenses" in _hrefs(_group(admin_client, "club"))
+    assert "/expenses" not in _hrefs(_group(admin_client, "data"))
+    # The page of the sections follows the menu: the same fold as the shop.
+    html = admin_client.get("/admin/modules").text
+    folds = [html.rindex("<details", 0, html.index(f'id="fn-{m}"')) for m in ("expenses", "shop")]
+    assert folds[0] == folds[1]
