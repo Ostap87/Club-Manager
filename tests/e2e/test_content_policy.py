@@ -7,8 +7,10 @@ import io
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Page
+from playwright.sync_api import Browser, Page
 
+from tests.e2e.test_attendance import _api
+from tests.e2e.test_attendance_scanner import CAMERA, _join
 from tests.e2e.test_smoke import create_athlete, login
 
 pytestmark = pytest.mark.e2e
@@ -34,6 +36,41 @@ def test_no_page_is_refused_anything(page: Page) -> None:
     for address in dict.fromkeys(addresses):
         page.goto(address)
     assert len(set(addresses)) > 25  # the menu was read
+    assert page.evaluate("JSON.parse(sessionStorage.getItem('csp') || '[]')") == []
+
+
+def test_the_cabinet_and_the_scanner_are_refused_nothing(
+    page: Page, browser: Browser, live_server: str
+) -> None:
+    """The pages the menu of an administrator does not lead to: the family's cabinet with
+    its forms for photos and the code for the entrance; the camera of the scanner."""
+    login(page)
+    card = {"last_name": "Кабінетна", "first_name": "Політика", "birth_date": "1995-05-05"}
+    athlete = _api(page, "POST", "/api/v1/athletes?confirm_duplicate=true", card)["id"]
+    accounts = f"/api/v1/athletes/{athlete}/account/invitations"
+    invite = _api(page, "POST", accounts, {"relation": "self", "display_name": "Політика"})
+    phone = _join(browser, live_server, str(invite["url"]), "e2e.policy", is_mobile=True)
+    phone.add_init_script(LISTEN)
+    addresses = ["/my"]
+    for start in ("/my", "/my/documents", "/my/profile"):
+        phone.goto(start)
+        addresses += [a for a in phone.evaluate(LINKS) if a.startswith(("/my", "/account"))]
+    for address in dict.fromkeys(addresses):
+        phone.goto(address)
+    assert len(set(addresses)) > 6
+    phone.goto("/my")
+    phone.locator(".topbar [data-entry-code-open]").click()
+    phone.locator("dialog[data-entry-code]").wait_for()
+    assert phone.evaluate("JSON.parse(sessionStorage.getItem('csp') || '[]')") == []
+    phone.context.close()
+
+    page.add_init_script(LISTEN)
+    page.add_init_script(CAMERA)
+    for address in ("/me", "/coaches", "/admin/coaches"):
+        page.goto(address)
+    answer = page.goto("/attendance/scan")
+    assert answer is not None and "camera=(self)" in answer.headers["permissions-policy"]
+    page.wait_for_function("(document.querySelector('video') || {}).videoWidth > 0")
     assert page.evaluate("JSON.parse(sessionStorage.getItem('csp') || '[]')") == []
 
 
