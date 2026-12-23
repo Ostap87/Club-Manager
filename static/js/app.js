@@ -96,8 +96,13 @@ document.addEventListener("DOMContentLoaded", function () {
     var id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch (err) { return; }
     var target = id && document.getElementById(id);
-    var fold = target && target.closest("details.fold-item");
-    if (!fold) return;
+    if (!target) return;
+    // What is folded on a phone only (core/partials/_rows.html): its handle stands beside it.
+    var part = target.closest(".row-list > tbody > tr, .phone-fold");
+    var handle = part && part.querySelector(".row-toggle");
+    if (handle) handle.open = true;
+    var fold = target.closest("details.fold-item");
+    if (!fold && !handle) return;
     for (; fold; fold = fold.parentElement && fold.parentElement.closest("details.fold-item")) fold.open = true;
     target.scrollIntoView();
   }

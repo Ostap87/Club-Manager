@@ -1,0 +1,27 @@
+{# What is folded on a phone (under 640 px) and simply shown on a wider screen. One markup
+   for every width, no scripts; the styles are in static/src/rows.css.
+
+   A table whose rows open by a tap:
+
+       {% from "core/partials/_rows.html" import row_toggle with context %}
+       <table class="table row-list">
+         … <tr>
+             <td class="row-head">Name <span class="sm:hidden">the state that matters</span>
+               {{ row_toggle(name) }}</td>
+             <td data-label="Plan">…</td>
+             <td class="row-wide">the actions</td>
+           </tr>
+
+   The other cells show when the row is open, each under its ``data-label``; ``row-wide``
+   goes across the row; a cell with nothing to say gets ``cell-empty`` and is left out.
+   A part of a page (a day of the schedule, the filters):
+
+       <section class="phone-fold"><div class="phone-fold-head"><h2>…</h2>{{ row_toggle(title) }}</div>
+         <div class="phone-fold-body">…</div></section>
+
+   ``open=True``: what needs attention, a form that came back with errors. An address with
+   the fragment of something inside opens it (app.js). #}
+{% from "core/partials/_icons.html" import icon as rows_icon %}
+{% macro row_toggle(label, open=False) -%}
+<details class="row-toggle"{% if open %} open{% endif %}><summary><span class="sr-only">{{ _("common.more_about", name=label) }}</span>{{ rows_icon("chevron-right", "size-4") }}</summary></details>
+{%- endmacro %}
