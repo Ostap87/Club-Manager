@@ -78,6 +78,7 @@ Order is final. `order` is the value of `AdminTab.order`.
 | | 6 | «Дисципліни» | `/admin/disciplines` | `athletes` | 50 |
 | | 7 | «Вікові групи» | `/admin/age-groups` | `athletes` | 51 |
 | | 8 | «Тарифи абонементів» | `/admin/membership-plans` | `membership` | 52 |
+| | | «Знижки на абонементи» (1.3.0) | `/admin/membership-discounts` | `membership` | 53 |
 | | 9 | «Федерації» | `/admin/federations` | `sport` | 55 |
 | | 10 | «Пояси та розряди» | `/admin/ranks` | `sport` | 56 |
 | | 11 | «Вагові категорії» | `/admin/weight-categories` | `sport` | 57 |

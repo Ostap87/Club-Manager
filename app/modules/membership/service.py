@@ -25,7 +25,7 @@ from app.modules.athletes.extensions import AthleteFlag
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import MemberClubService
-from app.modules.membership import domain, trainings
+from app.modules.membership import discounts, domain, trainings
 from app.modules.membership.domain import Status
 from app.modules.membership.events import PaymentRecorded
 from app.modules.membership.models import Membership, MembershipPlan, Payment, PaymentMethod
@@ -107,6 +107,7 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
         "start_date": m.start_date.isoformat(),
         "end_date": m.end_date.isoformat(),
         "price": str(m.price),
+        **discounts.stored(m),
         "sessions_total": m.sessions_total,
         "sessions_before": m.sessions_before,
         "note": m.note,
@@ -220,6 +221,7 @@ class MembershipService:
         self.payments = PaymentRepository(session, ctx)
         self.plans = PlanService(session, ctx)
         self.member_clubs = MemberClubService(session, ctx)
+        self.discounts = discounts.DiscountService(session, ctx, perms)
 
     # ---- lookups ------------------------------------------------------------------------
 
@@ -344,7 +346,14 @@ class MembershipService:
             ),
         }
 
-    def clean(self, raw: Mapping[str, Any], existing: Membership | None) -> dict[str, Any]:
+    def clean(
+        self,
+        raw: Mapping[str, Any],
+        existing: Membership | None,
+        proposed: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """``proposed``: the price and discount of an approved request, as the
+        administrator saw them; the discount is not looked for again."""
         errors: dict[str, str] = {}
         athlete_id = existing.athlete_id if existing else str(raw.get("athlete_id") or "")
         try:
@@ -377,18 +386,16 @@ class MembershipService:
             # The term moved: every freeze period must still start inside it.
             moved = "start_date" if start != existing.start_date else "end_date"
             errors[moved] = "membership.error.freeze_dates"
-        if "price" in raw and raw.get("price") not in (None, ""):
-            price = domain.parse_money(raw.get("price"))
+        if proposed is not None:
+            money = discounts.from_request(proposed, existing)
         elif existing is not None:
-            price = existing.price
+            money = discounts.edited(raw, existing, errors)
         else:
-            price = plan.price if plan else None
-        if price is None or price < 0 or price > Decimal("1000000"):
-            errors["price"] = "membership.error.price"
+            money = self.discounts.issued(raw, athlete_id, plan, start, errors)
         total, before = self._clean_sessions(raw, existing, plan, errors)
         if errors:
             raise ValidationFailed(errors)
-        assert start and end and price is not None and plan is not None
+        assert start and end and money is not None and plan is not None
         note = (
             existing.note
             if existing is not None and "note" not in raw
@@ -399,7 +406,7 @@ class MembershipService:
             "plan_id": plan.id,
             "start_date": start.isoformat(),
             "end_date": end.isoformat(),
-            "price": str(price),
+            **money.data(),
             "sessions_total": total,
             "sessions_before": before,
             "note": note,
@@ -468,6 +475,7 @@ class MembershipService:
         if decision == Decision.PROPOSE:
             before = snapshot(existing)
             payload = {k: v for k, v in data.items() if before.get(k) != v} if existing else data
+            payload = discounts.for_request(payload, data, existing)
             if not payload:
                 return SaveResult(membership=existing)
             cr = ChangeRequestService(self.session, self.ctx).propose(
@@ -487,7 +495,7 @@ class MembershipService:
             "plan_id": plan.id,
             "start_date": date.fromisoformat(data["start_date"]),
             "end_date": date.fromisoformat(data["end_date"]),
-            "price": Decimal(str(data["price"])),
+            **discounts.columns(data),
             "sessions_total": data.get("sessions_total"),
             "sessions_before": int(data.get("sessions_before") or 0),
             "note": data.get("note"),

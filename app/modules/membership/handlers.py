@@ -16,7 +16,7 @@ from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete
-from app.modules.membership import freezes
+from app.modules.membership import discounts, freezes
 from app.modules.membership.domain import fmt_money
 from app.modules.membership.freezes import FreezeService
 from app.modules.membership.models import Membership, MembershipFreeze, MembershipPlan
@@ -69,8 +69,10 @@ class MembershipChangeHandler(ChangeHandler):
         if field == "athlete_id":
             a = session.get(Athlete, str(value))
             return a.full_name if a else "?"
-        if field == "price":
+        if field in ("price", "base_price", "discount_amount"):
             return fmt_money(Decimal(str(value)))
+        if field == "discount_percent":
+            return discounts.fmt_percent(Decimal(str(value)))
         return super().format_value(session, ctx, field, value, t)
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
@@ -101,7 +103,9 @@ class MembershipChangeHandler(ChangeHandler):
                 raise ValidationFailed({"_": "membership.error.freeze_old_request"})
         elif flag and not fsvc.enabled():
             raise ValidationFailed({"_": freezes.OFF})
-        m = svc.apply(svc.clean(payload, existing), existing)
+        # The price and the discount as they were proposed and shown for approval.
+        money = {k: payload.pop(k) for k in discounts.FIELDS if k in payload}
+        m = svc.apply(svc.clean(payload, existing, proposed=money), existing)
         today = ctx.today()
         if existing is None and flag:
             first = max(today, m.start_date)
