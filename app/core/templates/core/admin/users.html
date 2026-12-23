@@ -70,7 +70,7 @@
         <div class="mt-3 flex justify-end">
           {% if u.deleted_at and u.id not in locked_accounts %}
           {% if admin_can("admin.users", "write") %}
-          <form method="post" action="/admin/users/{{ u.id }}/restore">
+          <form method="post" action="/admin/users/{{ u.id }}/restore" data-confirm-again>
             {{ csrf() }}
             <button class="btn btn-secondary btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
           </form>
@@ -116,7 +116,7 @@
           </td>
           <td class="text-right">
             {% if (inv.role != "admin" or actor.is_superadmin) and admin_can("admin.users", "write") %}
-            <form method="post" action="/admin/invitations/{{ inv.id }}/renew" class="inline">
+            <form method="post" action="/admin/invitations/{{ inv.id }}/renew"{% if inv.role != "athlete" %} data-confirm-again{% endif %} class="inline">
               {{ csrf() }}
               <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
             </form>
@@ -141,7 +141,7 @@
 <div x-data="{ open: {{ 'true' if open_invite else 'false' }}, role: '{{ invite_form.role if invite_form.role in roles else 'coach' }}' }" @open-invite.window="open = true" @keydown.escape.window="open = false">
   <div class="modal-backdrop" x-show="open" x-transition.opacity x-cloak @click="open = false"></div>
   <div class="modal" x-show="open" x-transition x-cloak role="dialog" aria-modal="true" aria-labelledby="invite-title">
-    <form method="post" action="/admin/invitations" class="space-y-4" novalidate>
+    <form method="post" action="/admin/invitations" data-confirm-again data-confirm-again-unless="role:parent,athlete" class="space-y-4" novalidate>
       {{ csrf() }}
       <h2 id="invite-title" class="text-lg font-semibold">{{ _("invite.admin.title") }}</h2>
       <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("invite.admin.lead", hours=invite_hours) }}</p>
@@ -175,7 +175,7 @@
 <div x-data="{ open: {{ 'true' if open_create else 'false' }} }" @open-create-user.window="open = true" @keydown.escape.window="open = false">
   <div class="modal-backdrop" x-show="open" x-transition.opacity x-cloak @click="open = false"></div>
   <div class="modal" x-show="open" x-transition x-cloak role="dialog" aria-modal="true" aria-labelledby="create-user-title">
-    <form method="post" action="/admin/users" class="space-y-4" novalidate>
+    <form method="post" action="/admin/users" data-confirm-again class="space-y-4" novalidate>
       {{ csrf() }}
       <h2 id="create-user-title" class="text-lg font-semibold">{{ _("admin.users.create") }}</h2>
       {{ input("display_name", _("admin.users.name"), form.display_name, errors=errors, required=True, maxlength=200) }}

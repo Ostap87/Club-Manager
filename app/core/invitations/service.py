@@ -28,6 +28,7 @@ from app.core.audit.service import bind_actor, record
 from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.service import AuthService, hash_token, normalize_username
+from app.core.auth.weak_passwords import guessable_names
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import utcnow
@@ -443,7 +444,10 @@ class InvitationService:
         elif len(display_name) > 200:
             errors["display_name"] = "validation.too_long"
         for key in password_policy_errors(
-            password, min_length=self.settings.password_min_length, username=uname
+            password,
+            min_length=self.settings.password_min_length,
+            username=uname,
+            names=guessable_names(self.db, self.settings, None, display_name),
         ):
             errors.setdefault("password", key)
         return errors

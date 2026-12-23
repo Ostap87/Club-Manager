@@ -1,0 +1,33 @@
+{# Notices about the sign-in (app/core/auth/page_notices.py); included by core/layout.html
+   with its context. #}
+{% from "core/partials/_icons.html" import icon %}
+{% set notes = sign_in_notices() %}
+{% for d in notes.devices %}
+<div class="alert alert-warning mb-4 block" role="status" data-new-device="{{ d.id }}" data-no-print>
+  <p class="font-semibold">{{ _("auth.device.notice.title") }}</p>
+  <p class="text-sm">{{ _("auth.device.notice.text", at=fmt_dt(d.created_at), device=d.kind or _("auth.sessions.unknown_device")) }}</p>
+  <div class="mt-3 flex flex-wrap gap-2">
+    <form method="post" action="/account/devices/{{ d.id }}/mine"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-secondary">{{ _("auth.device.mine") }}</button></form>
+    <form method="post" action="/account/devices/{{ d.id }}/not-mine" data-confirm="{{ _('auth.device.not_mine_confirm') }}" data-confirm-title="{{ _('auth.device.not_mine') }}" data-confirm-label="{{ _('auth.device.not_mine') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger">{{ _("auth.device.not_mine") }}</button></form>
+  </div>
+</div>
+{% endfor %}
+{% with step = notes.second_step %}
+{% if step %}
+<div class="alert {{ 'alert-warning' if step.kind == 'due' else 'alert-info' }} mb-4 block" role="status" data-second-step="{{ step.kind }}" data-no-print>
+  {% if step.kind == "due" %}
+  <p class="font-semibold">{{ _("auth.2fa.due.title", date=fmt_date(step.due_at)) }}</p>
+  <p class="text-sm">{{ ngettext("auth.2fa.due.days", step.days) }} {{ _("auth.2fa.due.text") }}</p>
+  {% else %}
+  <p class="font-semibold">{{ _("auth.2fa.invite.title") }}</p>
+  <p class="text-sm">{{ _("auth.2fa.invite.text") }}</p>
+  {% endif %}
+  <div class="mt-3 flex flex-wrap gap-2">
+    <a href="/account/2fa" class="btn btn-primary">{{ icon("shield") }}<span>{{ _("auth.2fa.due.set_up") }}</span></a>
+    {% if step.kind == "invite" or step.later %}
+    <form method="post" action="/account/2fa/later"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-ghost">{{ _("auth.2fa.invite.never") if step.kind == "invite" else _("auth.2fa.due.later") }}</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endwith %}

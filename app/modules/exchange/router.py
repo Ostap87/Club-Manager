@@ -10,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
@@ -166,6 +167,7 @@ async def export_submit(
     perms: Perms,
     storage: StorageDep,
     settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> Response:
     form = await request.form()
     return await _off_the_loop(
@@ -598,6 +600,7 @@ def api_export(
     perms: Perms,
     storage: StorageDep,
     settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> Response:
     svc = _api_svc(db, ctx, perms, storage, settings)
     try:

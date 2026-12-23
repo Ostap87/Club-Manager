@@ -13,6 +13,7 @@ from fastapi.responses import Response
 from sqlalchemy import Select
 
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.modules.registry import ModuleAccess, registry
@@ -436,7 +437,12 @@ def athletes_list(
 
 @web.get("/athletes/export.csv")
 def athletes_export(
-    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    _confirmed: Confirmed,
 ) -> Response:
     """CSV of the current list filter; the full column choice lives in the report builder."""
     perms.require(f"{CORE}.export")

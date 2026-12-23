@@ -35,12 +35,13 @@
     <ul class="grid grid-cols-2 gap-2 rounded-xl bg-tint/70 p-4 font-mono text-sm tracking-wider sm:grid-cols-2" data-recovery-codes>
       {% for c in codes %}<li class="copy-value">{{ c }}</li>{% endfor %}
     </ul>
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap gap-2" data-no-print>
       <button type="button" class="btn btn-secondary" data-filename="{{ _('auth.2fa.codes_filename') }}"
               @click="const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([codes.join('\r\n') + '\r\n'], {type: 'text/plain'})); a.download = $el.dataset.filename; a.click(); URL.revokeObjectURL(a.href)">
         {{ icon("download") }}<span>{{ _("auth.2fa.codes_download") }}</span>
       </button>
       <button type="button" class="btn btn-secondary" data-copy="{{ codes|join('\n') }}" data-copy-codes>{{ icon("copy") }}<span>{{ _("common.copy_all") }}</span></button>
+      <button type="button" class="btn btn-secondary" data-print>{{ icon("printer") }}<span>{{ _("auth.2fa.print") }}</span></button>
       {% if continue_url %}<a href="{{ continue_url }}" class="btn btn-primary">{{ _("auth.2fa.continue") }}</a>
       {% else %}<a href="/account/2fa" class="btn btn-primary">{{ _("auth.2fa.codes_saved") }}</a>{% endif %}
     </div>
@@ -92,6 +93,22 @@
       <button type="submit" class="btn btn-secondary">{{ _("auth.2fa.regenerate") }}</button>
     </div>
   </form>
+  <form method="post" action="/account/2fa/replace" class="card space-y-3 p-6" data-2fa-replace>
+    {{ csrf() }}
+    <h2 class="font-semibold">{{ _("auth.2fa.replace_title") }}</h2>
+    <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.replace_hint") }}</p>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label class="label" for="f-rep-pw">{{ _("auth.password.current") }}</label>
+        <input class="input" id="f-rep-pw" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+      </div>
+      <div>
+        <label class="label" for="f-rep-code">{{ _("auth.2fa.code_or_recovery") }}</label>
+        <input class="input font-mono" id="f-rep-code" name="code" type="text" autocomplete="one-time-code" maxlength="32" required>
+      </div>
+    </div>
+    <div class="flex justify-end"><button type="submit" class="btn btn-secondary">{{ _("auth.2fa.replace") }}</button></div>
+  </form>
   {% if not status.required %}
   <form method="post" action="/account/2fa/disable" class="card space-y-3 p-6" data-confirm="{{ _('auth.2fa.disable_confirm') }}" data-confirm-title="{{ _('auth.2fa.disable_title') }}" data-confirm-label="{{ _('auth.2fa.disable') }}">
     {{ csrf() }}
@@ -124,6 +141,13 @@
   </section>
   {% endif %}
 
+  {% if forced and not codes %}
+  {# Whoever has no phone at hand now may leave and come back. #}
+  <form method="post" action="{{ '/login/2fa/cancel' if pending else '/logout' }}" class="text-center">
+    {{ csrf() }}
+    <button type="submit" class="btn btn-ghost text-muted">{{ icon("logout") }}<span>{{ _("auth.2fa.sign_out") }}</span></button>
+  </form>
+  {% endif %}
   {% if actor and actor.is_admin and not forced %}
   <p class="text-sm"><a href="/admin/2fa" class="text-accent-700 underline-offset-4 hover:underline dark:text-accent-300">{{ _("auth.2fa.admin_link") }}</a></p>
   {% endif %}

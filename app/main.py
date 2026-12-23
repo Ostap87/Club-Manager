@@ -21,6 +21,8 @@ from app.core.admin import router as admin_router
 from app.core.audit.service import install_audit_hooks
 from app.core.auth import club_switch_router
 from app.core.auth import router as auth_router
+from app.core.auth.confirm import ConfirmationRequired
+from app.core.auth.confirm_router import confirmation_response
 from app.core.auth.deps import (
     PRE_SESSION_COOKIE,
     CsrfError,
@@ -31,6 +33,7 @@ from app.core.auth.deps import (
     require_module_area,
     verify_csrf,
 )
+from app.core.auth.second_step import SETUP_PATH, SecondStepRequired
 from app.core.backup import configure_backups, start_backup_scheduler, stop_backup_scheduler
 from app.core.backup import mirror as backup_mirror
 from app.core.changes import router as changes_router
@@ -273,6 +276,18 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
         if request.headers.get("HX-Request") == "true":
             return Response(status_code=204, headers={"HX-Redirect": "/account/password"})
         return RedirectResponse("/account/password", status_code=303)
+
+    @app.exception_handler(SecondStepRequired)
+    async def _second_step(request: Request, _exc: SecondStepRequired) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "two_factor_setup_required"}, status_code=403)
+        if request.headers.get("HX-Request") == "true":
+            return Response(status_code=204, headers={"HX-Redirect": SETUP_PATH})
+        return RedirectResponse(SETUP_PATH, status_code=303)
+
+    @app.exception_handler(ConfirmationRequired)
+    async def _confirm(request: Request, exc: ConfirmationRequired) -> Response:
+        return await confirmation_response(request, settings, exc)
 
     @app.exception_handler(PermissionDenied)
     async def _denied(request: Request, exc: PermissionDenied) -> Response:

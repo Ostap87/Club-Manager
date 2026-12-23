@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.config import get_settings
 from app.core.context import ClubContext
@@ -607,6 +608,7 @@ def team_csv(
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
+    _confirmed: Confirmed,
 ) -> Response:
     perms.require(f"{TEAM}.read")
     svc = _svc(db, ctx, perms, page.t)
@@ -995,6 +997,7 @@ def api_team_csv(
     ctx: ClubCtx,
     perms: Perms,
     settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> Response:
     perms.require(f"{TEAM}.read")
     svc = _api_svc(db, ctx, perms, settings)

@@ -69,11 +69,9 @@ def _next_code(secret: str, offset: int = 1) -> str:
 
 
 def test_setup_confirm_and_status(admin_client: TestClient, db: Session) -> None:
-    assert admin_client.get("/api/v1/auth/2fa").json() == {
-        "enabled": False,
-        "recovery_codes_left": 0,
-        "required": False,
-    }
+    status = admin_client.get("/api/v1/auth/2fa").json()
+    assert status.pop("due_at")  # obligatory for an administrator, with days to set it up
+    assert status == {"enabled": False, "recovery_codes_left": 0, "required": True}
     page = admin_client.get("/account/2fa")
     assert page.status_code == 200
     secret, codes = _enable(admin_client)

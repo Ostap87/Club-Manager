@@ -23,7 +23,7 @@
 {% block heading %}{{ _("membership.summary.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("membership.summary.hint") }}</p>{% endblock %}
 {% block actions %}
-{% if can_export and s.lines %}<a class="btn btn-secondary" href="/membership/summary.csv?month={{ month }}" data-summary-csv>{{ icon("download", "size-4") }}{{ _("membership.summary.csv") }}</a>{% endif %}
+{% if can_export and s.lines %}<a class="btn btn-secondary" href="/membership/summary.csv?month={{ month }}" data-summary-csv data-confirm-again>{{ icon("download", "size-4") }}{{ _("membership.summary.csv") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 <form method="get" action="/membership/summary" class="mb-5 flex flex-wrap items-end gap-2" data-summary-month>

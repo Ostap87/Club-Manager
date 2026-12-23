@@ -270,7 +270,7 @@ touched:
 | `SCM_PUBLIC_URL` | unset | the address other people open the application at: used in invitation links, required for the password reset by e-mail |
 | `SCM_TIMEZONE` | `Europe/Kyiv` | the zone of the schedule of the background jobs (backups, daily checks) and of a club that did not choose its own in "Загальні налаштування" |
 | `SCM_BACKUP_ENABLED`, `SCM_BACKUP_CRON_HOUR`, `SCM_BACKUP_RETENTION_COUNT` | `true`, `3`, `14` | the nightly backup and how many of them are kept |
-| `SCM_REQUIRE_2FA_FOR_ADMINS` | `false` | administrators must set up two-factor authentication after signing in |
+| `SCM_REQUIRE_2FA_FOR_ADMINS` | `false` | two-factor authentication is always obligatory for administrators, 14 days after the upgrade; `true`: at once, without these days |
 | `SCM_MODULES` | every shipped module | the installed modules; one left out has no routes, menu or API at all |
 | `SCM_NOTIFY_TELEGRAM_BOT_TOKEN`, `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` | unset | the Telegram bot of the reminders and of the "Telegram" section |
 | `SCM_NOTIFY_SMTP_*` | unset | the club's outgoing mail; usually entered on Settings -> Зв'язок -> "Автоматичні листи" instead |
@@ -738,17 +738,28 @@ code (generated locally, no internet needed) with an authenticator app, confirm 
 6-digit code and save the 10 one-time recovery codes (shown once, "download as .txt").
 After the password the login asks for the app code (one time step of tolerance, a code
 works once) or a recovery code; failed codes count towards the normal login lockout and
-a half-finished login expires after 5 minutes (15 minutes when the user is setting 2FA
-up for the first time during sign-in). Disabling needs the password and a code;
-new recovery codes need a current app code. `SCM_REQUIRE_2FA_FOR_ADMINS=true` makes
-admins set it up right after signing in. Resets: the super-admin for anyone, a club
+a half-finished login expires after 5 minutes (30 minutes when the user is setting 2FA
+up for the first time during sign-in). Disabling needs the password and a code, and so
+does moving to another phone; new recovery codes need a current app code. Administrators
+must use it: they have 14 days after the upgrade, with a reminder on every page, then the
+setup comes right after the password. `SCM_REQUIRE_2FA_FOR_ADMINS=true` skips these days.
+The club option «Обов'язковий другий крок для працівників» asks the same of the coaches.
+Resets: the super-admin for anyone, a club
 admin for users of the club without administrator rights (`/admin/2fa`; who may change
 an account's sign-in data is decided in `app/core/rbac/account_scope.py`), and
-`python -m app.cli reset-2fa --username NAME` for a locked-out super-admin (and
+`python -m app.cli reset-2fa --username NAME` on the server itself (on Windows
+`deploy/windows/reset-2fa.cmd NAME`) for a locked-out super-admin (and
 `reset-password --username NAME` for a lost password, see [Password reset](#password-reset)). Secrets are
 stored encrypted with a key derived from the app secret key: keep `data/.secret_key`
 when moving (see [backup-restore.md](docs/backup-restore.md#what-is-in-a-backup)). API:
-`/api/v1/auth/2fa` (status, setup, confirm, verify, recovery-codes, disable, users).
+`/api/v1/auth/2fa` (status, setup, confirm, verify, recovery-codes, replace, disable, users).
+
+A sign-in from a new device is told to the person in the program, by mail and in
+Telegram, with the button «Це не я» (`app/core/auth/devices.py`). Changes of rights and
+accounts, bulk downloads of personal data and backups ask for the password or a code once
+more when the session has not confirmed it for 10 minutes; an API client gets 403
+`{"detail": "confirmation_required"}`, sends `{"secret": "..."}` to
+`POST /api/v1/auth/confirm` and repeats the request (`app/core/auth/confirm.py`).
 
 ## Password reset
 

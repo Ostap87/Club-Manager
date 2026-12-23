@@ -19,6 +19,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -271,7 +272,12 @@ def csv_page(
 
 @web.post("/athletes/csv")
 async def csv_download(
-    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    _confirmed: Confirmed,
 ) -> Response:
     form = await request.form()
     athlete_id = str(form.get("a") or "")
@@ -433,6 +439,7 @@ def api_selection_csv(
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
+    _confirmed: Confirmed,
     columns: Annotated[list[str] | None, Query()] = None,
     athlete_id: Annotated[str, Query()] = "",
 ) -> Response:

@@ -86,7 +86,7 @@
           <a href="/admin/permissions?coach={{ c.id }}" class="matrix-name" title="{{ c.display_name }}" aria-label="{{ _('admin.permissions.open_coach', name=c.display_name) }}">{{ c.display_name }}</a>
           <span class="block text-xs font-normal normal-case tracking-normal">{{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</span>
           {% if (rc.own or not rc.inherit) and writable %}
-          <form method="post" action="/admin/permissions/reset" class="inline"
+          <form method="post" action="/admin/permissions/reset" data-confirm-again class="inline"
                 data-confirm="{{ _('admin.permissions.reset_confirm') }}" data-confirm-title="{{ _('admin.permissions.reset') }}" data-confirm-label="{{ _('admin.permissions.reset') }}">
             {{ csrf() }}<input type="hidden" name="user_id" value="{{ c.id }}">
             <button type="submit" class="matrix-reset">{{ _("admin.permissions.reset") }}</button>

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
-from app.core.auth import totp
-from app.core.auth.account_lock import hold_account, hold_own_account, let_go_on_refusal
+from app.core.auth import second_step, totp
+from app.core.auth.account_lock import hold_account, hold_own_account, let_go, let_go_on_refusal
 from app.core.auth.passwords import verify_password
 from app.core.auth.service import AuthError, AuthService
 from app.core.config import Settings
@@ -41,6 +42,8 @@ class Status:
     enabled: bool
     recovery_codes_left: int
     required: bool
+    # When nothing else opens without it; None: it is on, not required, or due already.
+    due_at: datetime | None = None
 
 
 class TwoFactorService:
@@ -71,10 +74,12 @@ class TwoFactorService:
         )
 
     def status(self, user: User, club_id: str) -> Status:
+        duty = second_step.duty(self.db, self.settings, user, club_id)
         return Status(
             enabled=user.totp_enabled,
             recovery_codes_left=self.recovery_codes_left(user) if user.totp_enabled else 0,
-            required=AuthService(self.db, self.settings).must_use_2fa(user, club_id),
+            required=duty.required,
+            due_at=None if user.totp_enabled or duty.overdue else duty.due_at,
         )
 
     def _check_totp(self, user: User, code: str) -> bool:
@@ -155,30 +160,57 @@ class TwoFactorService:
         self.db.commit()
         return codes
 
-    def regenerate_codes(self, user: User, code: str) -> list[str]:
+    def regenerate_codes(self, user: User, code: str, ip: str = "") -> list[str]:
+        auth = AuthService(self.db, self.settings)
         if not user.totp_enabled:
             raise TwoFactorError("auth.2fa.not_enabled")
+        if auth.too_many_tries(user, ip):
+            raise TwoFactorError("auth.login.locked")
         if not self._check_totp(user, code):
             self.db.commit()
+            if ip:
+                auth.record_failure(user, ip, "confirm_failed")
             raise TwoFactorError("auth.2fa.code_invalid")
         codes = self._new_recovery_codes(user)
         record(self.db, "2fa_recovery_regenerated", "user", user.id)
         self.db.commit()
         return codes
 
-    @let_go_on_refusal
-    def disable(self, user: User, password: str, code: str) -> None:
-        hold_own_account(self.db, user)
-        if not user.totp_enabled:
-            raise TwoFactorError("auth.2fa.not_enabled")
-        if not verify_password(user.password_hash, password):
-            raise TwoFactorError("auth.password.current_wrong")
-        if not self.check_second_factor(user, code):
-            self.db.commit()
-            raise TwoFactorError("auth.2fa.code_invalid")
+    def disable(self, user: User, password: str, code: str, ip: str) -> None:
+        self._prove(user, password, code, ip)
         self._clear(user)
         record(self.db, "2fa_disabled", "user", user.id)
         self.db.commit()
+
+    def replace(self, user: User, password: str, code: str, ip: str) -> SetupInfo:
+        """Another phone: the old key and codes stop working and setting up begins at once.
+        For those who may not switch two-step sign-in off. Whoever stops half-way still
+        signs in with the password and is led back here when it is obligatory."""
+        self._prove(user, password, code, ip)
+        self._clear(user)
+        record(self.db, "2fa_replaced", "user", user.id)
+        self.db.commit()
+        return self.setup_info(user, fresh=True)
+
+    def _prove(self, user: User, password: str, code: str, ip: str) -> None:
+        """The password and a code (or a recovery code), counted like a sign-in. Leaves
+        the account held."""
+        auth = AuthService(self.db, self.settings)
+        if auth.too_many_tries(user, ip):
+            raise TwoFactorError("auth.login.locked")
+        hold_own_account(self.db, user)
+        problem = None
+        if not user.totp_enabled:
+            let_go(self.db)
+            raise TwoFactorError("auth.2fa.not_enabled")
+        if not verify_password(user.password_hash, password):
+            problem = "auth.password.current_wrong"
+        elif not self.check_second_factor(user, code):
+            problem = "auth.2fa.code_invalid"
+        if problem:
+            let_go(self.db)
+            auth.record_failure(user, ip, "confirm_failed")
+            raise TwoFactorError(problem)
 
     def _clear(self, user: User) -> None:
         user.totp_enabled = False
@@ -246,6 +278,15 @@ class TwoFactorService:
         self.db.commit()
 
     def reset_by_cli(self, target: User) -> None:
+        """The way back for whoever lost the phone and the recovery codes, also for the
+        only administrator: runs on the computer itself (``app.cli reset-2fa``). The lost
+        phone may still be signed in, so every session ends; a lockout after wrong codes
+        ends too."""
+        hold_account(self.db, target)
         self._clear(target)
-        record(self.db, "2fa_reset", "user", target.id, summary="cli")
+        auth = AuthService(self.db, self.settings)
+        auth.revoke_all(target.id)
+        auth.clear_lockout(target.username)
+        club_id = target.memberships[0].club_id if target.memberships else None
+        record(self.db, "2fa_reset", "user", target.id, summary="cli", club_id=club_id)
         self.db.commit()

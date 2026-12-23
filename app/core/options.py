@@ -262,7 +262,20 @@ TRASH_DAYS_DEFAULT = 90
 TRASH_DAYS_MIN = 30
 TRASH_DAYS_MAX = 365
 
+# Two-step sign-in obligatory for the staff too (``app.core.auth.second_step``).
+STAFF_SECOND_STEP = "core.staff_second_step"
+
 CORE_OPTIONS: list[ClubOption] = [
+    ClubOption(
+        key=STAFF_SECOND_STEP,
+        kind=OptionKind.BOOL,
+        default=False,
+        label_key="auth.option.staff_second_step.label",
+        hint_key="auth.option.staff_second_step.hint",
+        affects=("coaches",),
+        group="auth.option.group",
+        order=80,
+    ),
     ClubOption(
         key=TIMEZONE,
         kind=OptionKind.CHOICE,

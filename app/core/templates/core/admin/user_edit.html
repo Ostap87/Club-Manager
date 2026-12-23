@@ -40,7 +40,7 @@
     </dl>
   </section>
   {% else %}
-  <form method="post" action="/admin/users/{{ u.id }}" class="group/profile card space-y-4 p-6">
+  <form method="post" action="/admin/users/{{ u.id }}" data-confirm-again class="group/profile card space-y-4 p-6">
     {{ csrf() }}
     <h2 class="card-title">{{ _("admin.users.profile") }}</h2>
     <div>
@@ -91,7 +91,7 @@
 
   <div class="space-y-6">
     {% if powers_editable|default(false) %}
-    <form method="post" action="/admin/admin-rights/people/{{ u.id }}" class="card space-y-3 p-6" data-admin-powers>
+    <form method="post" action="/admin/admin-rights/people/{{ u.id }}" data-confirm-again class="card space-y-3 p-6" data-admin-powers>
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.rights.powers.title") }}</h2>
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.powers.hint") }}</p>
@@ -144,7 +144,7 @@
     {% if account_locked and not protected %}
     <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.locked_hint" if role_locked else "admin.users.error.protected") }}</div>
     {% elif not protected and not is_self and writable %}
-    <form method="post" action="/admin/users/{{ u.id }}/password" class="card space-y-4 p-6">
+    <form method="post" action="/admin/users/{{ u.id }}/password" data-confirm-again class="card space-y-4 p-6">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.reset_password") }}</h2>
       <p class="text-sm text-muted">{{ _("admin.users.reset_password_hint") }}</p>
@@ -154,7 +154,7 @@
       </div>
     </form>
 
-    <form method="post" action="/admin/users/{{ u.id }}/sessions/revoke" class="card space-y-3 p-6"
+    <form method="post" action="/admin/users/{{ u.id }}/sessions/revoke" data-confirm-again class="card space-y-3 p-6"
           data-confirm="{{ _('admin.users.sessions_confirm', name=u.display_name) }}" data-confirm-label="{{ _('admin.users.sessions_revoke') }}">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.sessions") }}</h2>
@@ -164,7 +164,7 @@
       </div>
     </form>
 
-    <form method="post" action="/admin/users/{{ u.id }}/delete" class="card space-y-3 border-rose-200 p-6 dark:border-rose-900/50"
+    <form method="post" action="/admin/users/{{ u.id }}/delete" data-confirm-again class="card space-y-3 border-rose-200 p-6 dark:border-rose-900/50"
           data-confirm="{{ _('admin.users.delete_confirm', name=u.display_name) }}" data-confirm-title="{{ _('admin.users.delete') }}" data-confirm-label="{{ _('ui.confirm.move_to_deleted') }}">
       {{ csrf() }}
       <h2 class="card-title">{{ _("admin.users.delete") }}</h2>

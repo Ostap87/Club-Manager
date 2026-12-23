@@ -1,0 +1,17 @@
+{# The dialog «Підтвердьте, що це ви» (app/core/auth/confirm.py), driven by
+   static/js/confirm-again.js; included by core/base.html for whoever is signed in. #}
+<dialog id="confirm-again" class="dialog" aria-labelledby="confirm-again-title" aria-describedby="confirm-again-text">
+  <form class="space-y-4" data-confirm-again-form data-allow-resubmit>
+    <h2 id="confirm-again-title" class="text-base font-semibold">{{ _("auth.confirm.title") }}</h2>
+    <p id="confirm-again-text" class="text-sm text-muted">{{ _("auth.confirm.text", minutes=10) }}</p>
+    <div class="alert alert-error" role="alert" id="confirm-again-error" hidden data-confirm-again-error></div>
+    <div>
+      <label class="label" for="confirm-again-secret">{{ _("auth.confirm.secret_or_code") if user.totp_enabled else _("auth.confirm.secret") }}</label>
+      <input class="input" id="confirm-again-secret" type="password" autocomplete="current-password" maxlength="1024" required>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-confirm-again-cancel>{{ _("common.cancel") }}</button>
+      <button type="submit" class="btn btn-primary">{{ _("auth.confirm.submit") }}</button>
+    </div>
+  </form>
+</dialog>

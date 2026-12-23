@@ -17,7 +17,7 @@
         <td>{% if u.totp_enabled %}<span class="badge badge-success">{{ _("auth.2fa.enabled_badge") }}</span>{% else %}<span class="badge badge-muted">{{ _("auth.2fa.disabled_badge") }}</span>{% endif %}</td>
         <td class="text-right">
           {% if u.totp_enabled and can_reset and admin_can("admin.users", "write") %}
-          <form method="post" action="/admin/2fa/{{ u.id }}/reset" data-confirm="{{ _('auth.2fa.reset_confirm', name=u.display_name) }}" data-confirm-label="{{ _('auth.2fa.reset') }}">
+          <form method="post" action="/admin/2fa/{{ u.id }}/reset" data-confirm-again data-confirm="{{ _('auth.2fa.reset_confirm', name=u.display_name) }}" data-confirm-label="{{ _('auth.2fa.reset') }}">
             {{ csrf() }}
             <button type="submit" class="btn btn-ghost text-sm">{{ icon("restore", "size-4") }}<span>{{ _("auth.2fa.reset") }}</span></button>
           </form>

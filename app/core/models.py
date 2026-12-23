@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -287,11 +288,54 @@ class UserSession(Base):
     # Where the session was opened from, for the user's own "active sessions" list.
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # When the person last proved who they are in this session, by signing in or by the
+    # password or a code once more (``app.core.auth.confirm``). NULL: a session from
+    # before core_0019, asked at the first action that needs it.
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The browser that signed in (``KnownDevice.id``; no FK: a device may be forgotten).
+    device_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
     @property
     def public_id(self) -> str:
         """What the UI and the API show instead of the full hash."""
         return self.id[:16]
+
+
+class KnownDevice(IdMixin, Base):
+    """A browser this account has signed in from (see ``app.core.auth.devices``): the
+    SHA-256 of a random cookie bound to the account, nothing that describes the browser
+    but its kind in words ("Chrome, Windows"). ``alarm_hash`` is the SHA-256 of the
+    single-use token of the link «Це не я» in the message about the first sign-in."""
+
+    __tablename__ = "known_device"
+    __table_args__ = (UniqueConstraint("user_id", "token_hash"),)
+
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Times it signed in: one that never came back is forgotten first.
+    sign_ins: Mapped[int] = mapped_column(Integer, default=1)
+    # The other devices show the notice while it is set and ``answered_at`` is not.
+    noticed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    alarm_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    alarm_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class InstallationMark(Base):
+    """A moment of the whole installation, by name: ``second_step`` is when the program
+    began to ask administrators for two-step sign-in (``app.core.auth.second_step``)."""
+
+    __tablename__ = "installation_mark"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class LoginAttempt(IdMixin, Base):

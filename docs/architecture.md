@@ -75,6 +75,30 @@ flowchart LR
 Web routes and the JSON API call the same services, so everything the UI does is also
 available through `/api/v1` (OpenAPI at `/api/docs`).
 
+### The protection of the sign-in
+
+All in `app/core/auth/`; the tables come with `core_0019`.
+
+- `second_step.py`: who must use two-step sign-in (administrators always, the staff when
+  the club option `core.staff_second_step` is on) and from when: 14 days after the row
+  `second_step` of `installation_mark`, or after the option was switched on. `get_actor`
+  raises `SecondStepRequired` when the days are over: the pages lead to `/account/2fa`,
+  the API answers 403 `two_factor_setup_required`. Without the row the days begin anew.
+- `confirm.py`: `Confirmed` as the last parameter of a route asks for the password or a
+  code once more unless the session confirmed it in the last 10 minutes
+  (`user_session.confirmed_at`). Put it on whatever changes rights or sign-in data of
+  others, downloads personal data of many people or touches backups and payment details.
+  Mark the form or the link with `data-confirm-again`, and the dialog asks before
+  anything is sent (`static/js/confirm-again.js`); HTMX requests need no mark. Without
+  scripts the refused form comes back inside a page that asks and sends it again, so a
+  form that carries files needs the mark. In a test sign in first, or set `confirmed_at`.
+- `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
+  remembers the browser by a hash of a random cookie and tells the person about a new
+  one. The link «Це не я» acts by POST only, once, and never shows the link for the new
+  password.
+- `weak_passwords.py` with `common_passwords.txt`: passwords made of common words and of
+  the names of the club and the person are refused; nothing leaves the computer.
+
 ### The user manual
 
 `app/core/help/`: `chapters.py` finds the chapters (Markdown files of core in

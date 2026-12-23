@@ -6,7 +6,7 @@
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("helpers.subtitle") }}</p>{% endblock %}
 {% block actions %}
 <a class="btn btn-secondary" href="/helpers/access">{{ icon("key", "size-4") }}{{ _("helpers.access.button") }}{% if share_count %} <span class="badge badge-accent">{{ share_count }}</span>{% endif %}</a>
-<a class="btn btn-secondary" href="/helpers/export.csv">{{ icon("download", "size-4") }}{{ _("helpers.export") }}</a>
+<a class="btn btn-secondary" href="/helpers/export.csv" data-confirm-again>{{ icon("download", "size-4") }}{{ _("helpers.export") }}</a>
 <a class="btn btn-primary" href="/helpers/new">{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>
 {% endblock %}
 {% block content %}

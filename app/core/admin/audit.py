@@ -25,6 +25,7 @@ from app.core.audit.describe import AuditDescriber, Described
 from app.core.audit.labels import module_of
 from app.core.audit.privacy import AuditEntry, Gettext, default_gettext, visible_entry
 from app.core.audit.visibility import visible_to
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, DbSession
 from app.core.context import Actor
 from app.core.i18n import Translator
@@ -498,6 +499,7 @@ def audit_page(
 def audit_export_csv(
     db: DbSession,
     actor: AuditReader,
+    _confirmed: Confirmed,
     entity_type: str | None = None,
     entity_id: str | None = None,
     action: str | None = None,

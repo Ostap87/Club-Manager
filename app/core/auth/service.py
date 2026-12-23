@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth import second_step
 from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.passwords import (
     hash_password,
@@ -20,6 +21,7 @@ from app.core.auth.passwords import (
     verify_password,
 )
 from app.core.auth.reset_channels import forget_channels
+from app.core.auth.weak_passwords import guessable_names
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
@@ -27,8 +29,9 @@ from app.core.models import ClubRole, LoginAttempt, PasswordReset, Role, User, U
 
 # A session waiting for the TOTP code expires after this many minutes.
 PENDING_MINUTES = 5
-# A session of an admin who must set up 2FA first (SCM_REQUIRE_2FA_FOR_ADMINS).
-SETUP_PENDING_MINUTES = 15
+# A session of a person who must set two-step sign-in up first (``second_step``): long
+# enough to install the app on the phone.
+SETUP_PENDING_MINUTES = 30
 
 
 class AuthError(Exception):
@@ -137,18 +140,19 @@ class AuthService:
         return user
 
     def second_step_required(self, user: User, club_id: str) -> bool:
-        """After the password: a code is due (2FA on), or setup is due (admins must use 2FA)."""
+        """After the password: a code is due (2FA on), or setting it up is (``second_step``)."""
         return user.totp_enabled or self.setup_required(user, club_id)
 
     def must_use_2fa(self, user: User, club_id: str) -> bool:
-        """SCM_REQUIRE_2FA_FOR_ADMINS: admins (and super-admins) must use 2FA."""
-        if not self.settings.require_2fa_for_admins:
-            return False
-        actor = Actor(user.id, None, club_id, user.role_in(club_id), user.is_superadmin)
-        return actor.is_admin or actor.is_superadmin
+        """Two-step sign-in is obligatory for this account in the club, also while the
+        days to set it up still run (``app.core.auth.second_step``)."""
+        return second_step.duty(self.db, self.settings, user, club_id).required
 
     def setup_required(self, user: User, club_id: str) -> bool:
-        return not user.totp_enabled and self.must_use_2fa(user, club_id)
+        return (
+            not user.totp_enabled
+            and second_step.duty(self.db, self.settings, user, club_id).overdue
+        )
 
     def create_session(
         self,
@@ -181,6 +185,8 @@ class AuthService:
                 expires_at=expires,
                 last_seen_at=now,
                 pending_2fa=pending,
+                # Whoever has just signed in has just shown who they are (``confirm``).
+                confirmed_at=None if pending else now,
                 ip=ip[:64] or None,
                 user_agent=user_agent[:300] or None,
             )
@@ -243,6 +249,10 @@ class AuthService:
         with acting_as(Actor(user.id, user.display_name, None, None, ip=ip)):
             record(self.db, action, "user", user.id)
         self.db.commit()
+
+    def too_many_tries(self, user: User, ip: str) -> bool:
+        """The limit of the sign-in also holds for a password asked inside a session."""
+        return bool(ip) and self.is_locked(user.username, ip)
 
     def drop_session(self, session_id: str) -> None:
         self.db.execute(delete(UserSession).where(UserSession.id == session_id))
@@ -341,19 +351,27 @@ class AuthService:
         return count
 
     # ---- passwords --------------------------------------------------------------------
-    def check_policy(self, password: str, username: str) -> list[str]:
+    def check_policy(self, password: str, user: User) -> list[str]:
         return password_policy_errors(
-            password, min_length=self.settings.password_min_length, username=username
+            password,
+            min_length=self.settings.password_min_length,
+            username=user.username,
+            names=guessable_names(self.db, self.settings, user),
         )
 
     def change_password(
-        self, user: User, current: str, new: str, *, keep_session: str | None
+        self, user: User, current: str, new: str, *, keep_session: str | None, ip: str = ""
     ) -> list[str]:
+        """``ip``: a wrong current password counts as a failed sign-in from there."""
+        if self.too_many_tries(user, ip):
+            return ["auth.login.locked"]
         hold_own_account(self.db, user)
         if not verify_password(user.password_hash, current):
             let_go(self.db)
+            if ip:
+                self.record_failure(user, ip, "confirm_failed")
             return ["auth.password.current_wrong"]
-        errors = self.check_policy(new, user.username)
+        errors = self.check_policy(new, user)
         if errors:
             let_go(self.db)
             return errors

@@ -118,13 +118,17 @@ def reset_submit(
 
 
 def change_email(
-    db: Session, settings: Settings, user: User, club_id: str, current: str, raw: str
+    db: Session, settings: Settings, user: User, club_id: str, current: str, raw: str, ip: str
 ) -> tuple[dict[str, str], OutgoingMail | None]:
     """Set the account's address after checking the current password. Returns field
     errors and, when mail is set up, a letter to the old address."""
+    service = AuthService(db, settings)
+    if service.too_many_tries(user, ip):
+        return {"current_password": "auth.login.locked"}, None
     hold_own_account(db, user)
     if not verify_password(user.password_hash, current):
         let_go(db)
+        service.record_failure(user, ip, "confirm_failed")
         return {"current_password": "auth.password.current_wrong"}, None
     try:
         email = normalize_email(raw)
@@ -141,7 +145,7 @@ def change_email(
         let_go(db)
         return {"email": "auth.email.required_admin"}, None
     user.email = email
-    AuthService(db, settings).cancel_resets(user.id)
+    service.cancel_resets(user.id)
     db.commit()
     letter = None
     if old and PasswordResetService(db, settings).available():
@@ -151,6 +155,7 @@ def change_email(
 
 @web.post("/account/email")
 def email_submit(
+    request: Request,
     page: PageDep,
     db: DbSession,
     settings: SettingsDep,
@@ -161,7 +166,9 @@ def email_submit(
     current_password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     assert actor.club_id is not None
-    errors, letter = change_email(db, settings, auth.user, actor.club_id, current_password, email)
+    errors, letter = change_email(
+        db, settings, auth.user, actor.club_id, current_password, email, client_ip(request)
+    )
     if errors:
         from app.core.auth.router import password_page_response
 
@@ -225,6 +232,7 @@ def api_reset(
 
 @api.put("/email", responses={400: {}})
 def api_email(
+    request: Request,
     body: EmailIn,
     db: DbSession,
     settings: SettingsDep,
@@ -234,7 +242,13 @@ def api_email(
 ) -> Response:
     assert actor.club_id is not None
     errors, letter = change_email(
-        db, settings, auth.user, actor.club_id, body.current_password, body.email
+        db,
+        settings,
+        auth.user,
+        actor.club_id,
+        body.current_password,
+        body.email,
+        client_ip(request),
     )
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)

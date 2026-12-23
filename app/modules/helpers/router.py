@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.config import get_settings
 from app.core.context import ClubContext
@@ -108,7 +109,9 @@ def helpers_page(
 
 
 @web.get("/helpers/export.csv")
-def helpers_export(db: DbSession, ctx: ClubCtx, settings: SettingsDep, page: PageDep) -> Response:
+def helpers_export(
+    db: DbSession, ctx: ClubCtx, settings: SettingsDep, page: PageDep, _confirmed: Confirmed
+) -> Response:
     svc = _svc(db, ctx, settings)
     data, _rows = svc.export_csv(page.t)
     db.commit()

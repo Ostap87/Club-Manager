@@ -26,6 +26,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -161,6 +162,27 @@ class PasswordResetService:
     def link(self, token: str) -> str:
         assert self.settings.public_url
         return f"{self.settings.public_url.rstrip('/')}{RESET_PATH}{token}"
+
+    def messages(
+        self, user: User, subject_key: str, text: Callable[[str], str]
+    ) -> list[OutgoingMail | OutgoingNotice]:
+        """One message to the account by every way that reaches it: a letter to its
+        address and a notice through each other channel. ``text`` gets the club it goes
+        from (its name and its clock). To send after the commit."""
+        out: list[OutgoingMail | OutgoingNotice] = []
+        mail_club = self._mail_club(user) if user.email else None
+        if mail_club is not None and user.email:
+            subject = self.t.gettext(subject_key, club=self._club_name(mail_club))
+            out.append(OutgoingMail(mail_club, user.email, subject, text(mail_club)))
+        for key, (club_id, _channel) in self.other_channels(user).items():
+            out.append(OutgoingNotice(club_id, user.id, key, text(club_id)))
+        return out
+
+    def club_name(self, club_id: str) -> str:
+        return self._club_name(club_id)
+
+    def local_time(self, when: datetime, club_id: str) -> str:
+        return self._local_time(when, club_id)
 
     # ---- asking for a link --------------------------------------------------------------
 
@@ -325,6 +347,52 @@ class PasswordResetService:
             self._drop(token, user.id, club_id)
         return result
 
+    def send_after_alarm(self, user: User, ip: str) -> bool:
+        """«Це не я» (``app.core.auth.devices``): a link for a new password goes to the
+        account by its own ways, never to the page that asked. True when some channel took
+        it: only then the old password stops working too, so that nobody is left without
+        a way in. No limit is counted against the person: the alarm works once. Commits."""
+        if not self.settings.public_url:
+            return False
+        hold_account(self.db, user)
+        now = utcnow()
+        token = self._issue(user, ip[:64], now)
+        club_id = self._mail_club(user) or self._clubs(user)[0]
+        record(self.db, "password_reset_link", "user", user.id, club_id=club_id)
+        self.db.commit()
+        t = self.t
+
+        def text(club: str) -> str:
+            return "\n".join(
+                [
+                    t.gettext("auth.reset.mail.greeting"),
+                    "",
+                    t.gettext(
+                        "auth.device.alarm_mail.body",
+                        club=self._club_name(club),
+                        at=self._local_time(now, club),
+                    ),
+                    "",
+                    t.gettext("auth.reset.mail.account", username=user.username),
+                    self.link(token),
+                    "",
+                    t.gettext(
+                        "auth.reset.mail.valid", minutes=self.settings.password_reset_minutes
+                    ),
+                ]
+            )
+
+        letters = self.messages(user, "auth.reset.mail.subject", text)
+        sent = [deliver(self.db, self.settings, [letter]) for letter in letters]
+        if not any(sent):
+            self._drop(token, user.id, club_id)
+            return False
+        hold_account(self.db, user)
+        user.password_hash = hash_password(secrets.token_urlsafe(32))
+        AuthService(self.db, self.settings).revoke_all(user.id)
+        self.db.commit()
+        return True
+
     def _drop(self, token: str, user_id: str, club_id: str) -> None:
         """A link that could not be sent: it stops working, and only the administrator's
         limit still counts it (a row without an account, as for a request nobody matched)."""
@@ -433,7 +501,7 @@ class PasswordResetService:
         row, user = found
         if new != confirm:
             return ["auth.password.mismatch"], []
-        errors = AuthService(self.db, self.settings).check_policy(new, user.username)
+        errors = AuthService(self.db, self.settings).check_policy(new, user)
         if errors:
             return errors, []
         now = utcnow()

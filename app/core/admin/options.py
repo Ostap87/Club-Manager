@@ -5,15 +5,17 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.core import styles, timezones
-from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.auth.confirm import check_confirmed, ensure_confirmed
+from app.core.auth.deps import AdminActor, Auth, DbSession, SettingsDep
 from app.core.i18n import Translator, get_translator
 from app.core.options import (
     OTHER_CHOICE,
+    STAFF_SECOND_STEP,
     TIMEZONE,
     ClubOptions,
     OptionInvalid,
@@ -212,7 +214,19 @@ def options_zones(page: PageDep, actor: AdminActor, area: str = "") -> Response:
     return page.render("core/admin/_zone_cities.html", cities=cities)
 
 
-@web.post("")
+async def _confirm_option(
+    request: Request,
+    db: DbSession,
+    settings: SettingsDep,
+    auth: Auth,
+    key: Annotated[str, Form(max_length=64)],
+) -> None:
+    """How the staff signs in is changed only by somebody who confirmed who they are."""
+    if key == STAFF_SECOND_STEP:
+        await check_confirmed(request, db, settings, auth)
+
+
+@web.post("", dependencies=[Depends(_confirm_option)])
 def options_set(
     page: PageDep,
     db: DbSession,
@@ -243,7 +257,7 @@ def options_set(
     return _answer(page, svc, key)
 
 
-@web.post("/reset")
+@web.post("/reset", dependencies=[Depends(_confirm_option)])
 def options_reset(
     page: PageDep, db: DbSession, actor: AdminActor, key: Annotated[str, Form(max_length=64)]
 ) -> Response:
@@ -317,12 +331,14 @@ def api_options(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list
 
 @api.put("", response_model=OptionOut)
 def api_option_set(
-    body: OptionIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+    body: OptionIn, db: DbSession, settings: SettingsDep, actor: AdminActor, auth: Auth
 ) -> OptionOut:
     """Set one option. 404: no such option, or its module is off for the club; 422: the
     value is refused (``errors.value`` has the reason's key, ``message`` its text) or
     is missing: ``value`` is required and ``null`` is not a value. For the time zone a
     choice equal to the installation's zone is kept: it pins the zone of the club."""
+    if body.key == STAFF_SECOND_STEP:
+        ensure_confirmed(auth)
     svc = _service(db, actor)
     t = get_translator(settings.default_locale)
     try:
@@ -338,8 +354,10 @@ def api_option_set(
 
 
 @api.delete("/{key}", status_code=204)
-def api_option_reset(key: str, db: DbSession, actor: AdminActor) -> Response:
+def api_option_reset(key: str, db: DbSession, actor: AdminActor, auth: Auth) -> Response:
     """Back to the default."""
+    if key == STAFF_SECOND_STEP:
+        ensure_confirmed(auth)
     try:
         _service(db, actor).reset(key, actor)
     except UnknownOption as e:

@@ -87,8 +87,9 @@ manager to it instead of creating a second club.
 
 After the registration the code file is deleted and `/setup` answers "page not found"
 for good. The browser goes to the sign-in page with «Клуб зареєстровано. Увійдіть як
-менеджер.». Sign in as the manager. With `SCM_REQUIRE_2FA_FOR_ADMINS=true` the
-two-step sign-in has to be set up first.
+менеджер.». Sign in as the manager. The
+two-step sign-in has to be set up within 14 days (at once with
+`SCM_REQUIRE_2FA_FOR_ADMINS=true`).
 
 **The wizard, screen 2: «Де зберігаються дані»** (`/setup/storage`, opened right after the
 first sign-in). It shows the main storage (the data directory and its free space) and
@@ -487,7 +488,9 @@ settings).
 2. Copy the scripts from [`deploy/windows/`](../deploy/windows/) to
    `%USERPROFILE%\club-manager-ops` (outside the checkout, so `git pull` never replaces
    a script while it runs). `run.cmd` applies migrations and serves on
-   `127.0.0.1:8100`; `stop.cmd` stops it; `update.cmd` updates. The paths and the port
+   `127.0.0.1:8100`; `stop.cmd` stops it; `update.cmd` updates;
+   `reset-2fa.cmd LOGIN` switches two-step sign-in off for an account whose phone and
+   recovery codes are lost. The paths and the port
    can be changed with the `SCM_APP`, `SCM_OPS` and `SCM_PORT` variables in the scripts.
 
    ```powershell

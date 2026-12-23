@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
@@ -223,7 +224,7 @@ def sharing_view(
 
 @web.get("/sharing/{share_id}/csv")
 def sharing_csv(
-    share_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+    share_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, _confirmed: Confirmed
 ) -> Response:
     svc = _svc(db, ctx, perms, page.t)
     share = svc.get(share_id)

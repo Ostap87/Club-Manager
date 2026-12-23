@@ -39,7 +39,7 @@ def test_policy_accepts_good_password() -> None:
 
 
 def test_policy_counts_cyrillic_letters() -> None:
-    assert password_policy_errors("Мій-пароль-2026", min_length=12) == []
+    assert password_policy_errors("Мій-чайник-2026", min_length=12) == []
     assert "auth.password.no_upper" in password_policy_errors("мій-пароль-2026", min_length=12)
 
 

@@ -38,7 +38,7 @@
   <section class="card mb-4 flex flex-wrap items-center justify-between gap-3" data-coach-role>
     <p class="text-sm"><span class="font-medium">{{ person.display_name }}</span> &middot; {{ _("role." ~ rc.role.value) }}{% if not rc.inherit %} &middot; {{ _("admin.permissions.own_only") }}{% endif %}</p>
     {% if (rc.own or not rc.inherit) and writable %}
-    <form method="post" action="/admin/permissions/reset"
+    <form method="post" action="/admin/permissions/reset" data-confirm-again
           data-confirm="{{ _('admin.permissions.reset_confirm') }}" data-confirm-title="{{ _('admin.permissions.reset') }}" data-confirm-label="{{ _('admin.permissions.reset') }}">
       {{ csrf() }}<input type="hidden" name="user_id" value="{{ person.id }}"><input type="hidden" name="at" value="l">
       <button type="submit" class="btn btn-secondary btn-sm">{{ _("admin.permissions.reset") }}</button>

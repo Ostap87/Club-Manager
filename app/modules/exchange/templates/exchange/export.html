@@ -41,7 +41,7 @@
   {% if params.q or params.club or params.discipline %}<a class="btn btn-ghost" href="/exchange/export{% if v.preset %}?preset={{ v.preset }}{% endif %}" data-filters-reset>{{ icon("x", "size-4") }}{{ _("exchange.export.reset") }}</a>{% endif %}
 </form>
 
-<form method="post" action="/exchange/export" class="grid gap-6" x-data="{ all: false }" data-allow-resubmit>
+<form method="post" action="/exchange/export" data-confirm-again class="grid gap-6" x-data="{ all: false }" data-allow-resubmit>
   {{ csrf() }}
   {% for k in ("q", "club", "discipline") %}<input type="hidden" name="{{ k }}" value="{{ params[k] }}">{% endfor %}
 
