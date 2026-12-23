@@ -1,7 +1,6 @@
 """Settings -> "Автоматичні листи" (`/admin/club-mail`): the club's outgoing mail,
-entered once by the super-administrator. Password reset links go through this server, so
-nobody else changes where it is and who signs in there; an administrator with the right
-"admin.options" sees the settings and sends a test letter.
+entered once by the super-administrator: the settings serve the whole sign-in process. An
+administrator with the right "admin.options" sees them and sends a test letter.
 
 The password is write-only: the page and the API say only whether one is saved and how
 long it is. With ``SCM_NOTIFY_SMTP_*`` set on the server the page is read-only.

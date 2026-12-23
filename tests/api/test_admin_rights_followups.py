@@ -273,6 +273,9 @@ def test_only_the_super_administrator_changes_the_club_mail(
     assert deputy.post(f"{api}/test").status_code == 200
     page = admin_client.get("/admin/club-mail").text
     assert "data-club-mail-locked" not in page and "data-club-mail-save" in page
+    _give(admin_client, deputy_id, "admin.options", "read")
+    page = deputy.get("/admin/club-mail").text
+    assert "data-club-mail-locked" in page and "data-club-mail-test" not in page
 
 
 # ---- the super-administrator in the modules' counts and pickers ---------------------
