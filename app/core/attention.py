@@ -138,6 +138,9 @@ class AttentionSource:
     order: int = 100
     # Resources the viewer must all be able to read ("membership", "membership.payment").
     permissions: tuple[str, ...] = ()
+    # Actions the viewer must all be allowed without a proposal ("tournament.update"): for
+    # items that only wait for an answer, which a reader could not give.
+    actions: tuple[str, ...] = ()
     # The administrator's right (``app.core.rbac.admin_rights``) it needs, at "read".
     admin_right: str | None = None
     # The installation's own matters: the super-administrator's alone.

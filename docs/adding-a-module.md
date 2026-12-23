@@ -681,7 +681,8 @@ and in the module spec `extensions={ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES
 add `attention` to `depends_on`: the contract is in core.
 
 * `permissions` are resources the viewer must *all* be able to read; name the money's
-  resource too when the item shows money. `admin_right="admin.options"` is for matters of
+  resource too when the item shows money. `actions=("loan.update",)` is for items that only
+  wait for an answer: who could not give it does not see them. `admin_right="admin.options"` is for matters of
   the club's settings, `superadmin_only=True` for those of the installation. Module
   switches and hidden sections are checked for you; which *records* a coach sees is up to
   `items`, as on your own pages.
