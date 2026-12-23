@@ -27,6 +27,7 @@ from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
 from app.core.modules.registry import registry
+from app.core.purge import PurgeKept
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
@@ -1374,9 +1375,14 @@ class AthleteService:
 
     def purge(self, a: Athlete) -> None:
         """Hard delete (admin, explicit confirmation in the UI). The athlete's own files
-        and those of the documents other modules keep for them go after commit."""
+        and those of the documents other modules keep for them go after commit. Refused
+        while a module says the athlete still holds something (``refusal_key``)."""
+        kept = self.documents(a)
+        for docs in kept:
+            if docs.refusal_key is not None:
+                raise PurgeKept({"_": docs.refusal_key})
         files = [a.photo_key, a.photo_thumb_key, a.consent_doc_key]
-        for docs in self.documents(a):
+        for docs in kept:
             files.extend(docs.keys)
         for w in self.session.scalars(select(WeightEntry).where(WeightEntry.athlete_id == a.id)):
             self.session.delete(w)

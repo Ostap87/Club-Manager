@@ -13,6 +13,7 @@ from app.core.purge import purge_kind
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage
 from app.core.trash import TrashKind, day, join, restore_row
+from app.modules.athletes.extensions import AthleteDocuments
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.service import AthleteRestored, AthleteService
 
@@ -47,9 +48,27 @@ def _purge_athlete(session: Session, ctx: ClubContext, a: Athlete) -> None:
 
 def _athlete_note(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str:
     """What goes with the athlete, in the words of the profile's confirm dialog."""
-    docs = _service(session, ctx).documents(a)
+    return documents_note(_service(session, ctx).documents(a), t)
+
+
+def documents_note(docs: list[AthleteDocuments], t: Any) -> str:
+    """The sentence of the deletion for good that names the documents other modules keep
+    for the athlete ("medical certificates: 2, insurance policies: 1"); empty when none."""
     items = [t.gettext(d.label_key, count=d.count) for d in docs]
     return t.gettext("athletes.purge_documents", items=", ".join(items)) if items else ""
+
+
+def purge_refusal(docs: list[AthleteDocuments], t: Any) -> str:
+    """Why the athlete cannot be deleted for good yet and what it is about."""
+    return " ".join(
+        t.gettext("athletes.purge_kept", reason=t.gettext(d.refusal_key), items=", ".join(d.names))
+        for d in docs
+        if d.refusal_key is not None
+    )
+
+
+def _athlete_refusal(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str:
+    return purge_refusal(_service(session, ctx).documents(a), t)
 
 
 def _club(session: Session, c: MemberClub) -> str:
@@ -65,6 +84,7 @@ KINDS = [
         restore=_restore_athlete,
         purge=_purge_athlete,
         purge_note=_athlete_note,
+        purge_refusal=_athlete_refusal,
         order=10,
     ),
     # Refused while anything of the club is still in use (its trainings, coaches, shares).

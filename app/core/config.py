@@ -45,6 +45,7 @@ DEFAULT_MODULES = [
     "app.modules.expenses",
     "app.modules.myteam",
     "app.modules.admin_contact",
+    "app.modules.equipment",
     "app.modules.attention",
 ]
 

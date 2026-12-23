@@ -1,0 +1,33 @@
+{# Shared pieces of the equipment pages. Import WITH CONTEXT (`_`, `money`, `tones`). #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "athletes/_status.html" import status_badge with context %}
+{% macro tabs(current) -%}
+{% if can_see_issues %}
+<nav class="tabs mb-4" aria-label="{{ _('equipment.tabs') }}">
+  <a class="tab{% if current == 'items' %} tab-active{% endif %}" href="/equipment"{% if current == "items" %} aria-current="page"{% endif %}>{{ _("equipment.tab.items") }}</a>
+  <a class="tab{% if current == 'issues' %} tab-active{% endif %}" href="/equipment/issues"{% if current == "issues" %} aria-current="page"{% endif %}>{{ _("equipment.tab.issues") }}</a>
+</nav>
+{% endif %}
+{%- endmacro %}
+{% macro badge(status) -%}
+{{ status_badge(tones[status], _("equipment.status." ~ status)) }}
+{%- endmacro %}
+{% macro about(item, number_first=false) -%}
+{{ [_("equipment.number", number=item.inventory_number) if number_first and item.inventory_number else none, _("equipment.kind." ~ item.kind), _("equipment.size", size=item.size) if item.size else none, _("equipment.number", number=item.inventory_number) if item.inventory_number and not number_first else none]|select|join(" · ") }}
+{%- endmacro %}
+{% macro period(issue) -%}
+{{ _("equipment.issued_due", start=fmt_date(issue.issued_on), end=fmt_date(issue.due_on)) }}{% if issue.returned_on %} · {% if issue.returned_condition == "lost" %}{{ _("equipment.closed_lost", date=fmt_date(issue.returned_on)) }}{% else %}{{ _("equipment.returned_on", date=fmt_date(issue.returned_on), condition=_("equipment.condition." ~ issue.returned_condition)|lower) }}{% endif %}{% endif %}
+{%- endmacro %}
+{% macro terms(row) -%}
+{{ [_("equipment.deposit", amount=money(row.issue.deposit, row.issue.currency)) if row.issue.deposit else none, _("equipment.issued_by", name=row.issued_by) if row.issued_by else none]|select|join(" · ") }}
+{%- endmacro %}
+{% macro who(athlete, link) -%}
+{% if link and not athlete.deleted_at %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% else %}{{ athlete.full_name }}{% endif %}
+{%- endmacro %}
+{% macro actions(row, back="") -%}
+{% set q = "?back=" ~ back if back else "" %}
+{% if row.issue.is_open and can_update_issues %}
+<a class="btn btn-secondary btn-sm" href="/equipment/issues/{{ row.issue.id }}/return{{ q }}">{{ icon("check", "size-4") }}{{ _("equipment.return") }}</a>
+<a class="btn btn-ghost btn-sm" href="/equipment/issues/{{ row.issue.id }}/edit{{ q }}">{{ icon("pencil", "size-4") }}{{ _("equipment.issue.edit_short") }}</a>
+{% endif %}
+{%- endmacro %}

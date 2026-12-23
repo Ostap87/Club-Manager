@@ -123,6 +123,7 @@ Telegram post), the writer and the reviewer keep to the table.
 | Membership (paid pass) | «Абонемент» | «членство», «підписка» | «Членство у федерації» and «членство в клубі» are different things and keep their names; «підписка на канал» is a subscription in Telegram. |
 | Membership plan | «Тариф» («Тариф абонемента») | «план», «тарифний план» | «План» is what a group trains («План тижня») or the route of a team's trip. |
 | Club expense | «Витрата» (one record), «Витрати» (the section) | «видаток», «розхід» | What the club paid. «Доходи» in the summary are the payments received; «Різниця» is income minus expenses, not «прибуток»: the program does not see every income of the club. |
+| Equipment | «Спорядження»: the club's own things given to athletes; one of them is «річ», giving it is «видача», the way back «повернення» | «інвентар», «екіпірування» for the section | «Інвентарний номер» is the number written on the thing. What the club sells is «товар» of the shop. |
 | Discount on a membership | «Знижка», «правило знижки»; the price before it is «Вартість до знижки» | «акція», «бонус» for it | Athletes joined by hand for a discount are an «об'єднання»: «Родина» or «Група». This «група» is not a training group. |
 | Notice | «сповіщення»: what the bell shows and what goes to Telegram or by mail | «нотифікація», «оповіщення» | Written by the application, not by a person: «Тестове сповіщення». |
 | Reminder | «нагадування»: a notice a rule sends on a schedule | | «Правила нагадувань», «Власне нагадування». |

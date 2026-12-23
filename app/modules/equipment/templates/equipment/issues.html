@@ -1,0 +1,40 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "equipment/_parts.html" import tabs as page_tabs, badge, about, period, terms, who, actions with context %}
+{% block title %}{{ _("equipment.issues.title") }}{% endblock %}
+{% block heading %}{{ _("equipment.issues.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("equipment.issues.lead") }}</p>{% endblock %}
+{% block actions %}
+{% if can_issue %}<a href="/equipment/issues/new" class="btn btn-primary">{{ icon("plus", "size-4") }}{{ _("equipment.issue.new") }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+{{ page_tabs("issues") }}
+<nav class="subtabs mb-4" aria-label="{{ _('equipment.issues.filter') }}">
+  {% for t in tabs %}
+  <a class="subtab{% if t == status %} subtab-active{% endif %}" href="/equipment/issues?status={{ t }}"{% if t == status %} aria-current="page"{% endif %}>{{ _("equipment.issues.tab." ~ t) }}</a>
+  {% endfor %}
+</nav>
+{% if rows %}
+<ul class="card divide-y divide-tint p-0" data-equipment-issues>
+  {% for r in rows %}
+  <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3" data-equipment-issue="{{ r.issue.id }}">
+    <div class="min-w-0 flex-1 basis-64 text-sm">
+      <p class="font-medium [overflow-wrap:anywhere]">{{ who(r.athlete, can_open_athlete) }}</p>
+      <p class="[overflow-wrap:anywhere]">{% if r.item.deleted_at %}{{ r.item.name }}{% else %}<a class="hover:underline" href="/equipment/items/{{ r.item.id }}">{{ r.item.name }}</a>{% endif %} <span class="text-xs text-muted">{{ about(r.item) }}</span></p>
+      <p class="tabular-nums text-muted">{{ period(r.issue) }}</p>
+      {% if terms(r)|trim %}<p class="text-xs text-muted">{{ terms(r) }}</p>{% endif %}
+      {% if r.issue.note %}<p class="whitespace-pre-line text-xs [overflow-wrap:anywhere]">{{ r.issue.note }}</p>{% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">{{ badge("lost" if r.issue.returned_condition == "lost" else r.status) }}{{ actions(r) }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% if more %}<p class="mt-3 text-sm text-muted">{{ _("equipment.issues.more", n=page_size) }}</p>{% endif %}
+{% else %}
+<div class="card empty-state">{{ icon("archive") }}
+  <p>{{ _("equipment.issues.empty." ~ status) }}</p>
+  {% if status == "overdue" %}<a class="btn btn-secondary mt-2" href="/equipment/issues" data-empty-reset>{{ _("equipment.issues.show_open") }}</a>
+  {% elif can_issue %}<a class="btn btn-primary mt-2" href="/equipment/issues/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("equipment.issue.new") }}</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

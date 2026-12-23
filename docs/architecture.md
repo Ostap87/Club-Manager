@@ -162,7 +162,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
-| `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them |
+| `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
 | `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
@@ -885,7 +885,7 @@ choice of kinds and channels. Three sources feed it:
 
 | Source | What the cabinets are told |
 | --- | --- |
-| a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, tournaments the athlete is entered for, custom dates |
+| a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, equipment to return, tournaments the athlete is entered for, custom dates |
 | `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
 | `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
 

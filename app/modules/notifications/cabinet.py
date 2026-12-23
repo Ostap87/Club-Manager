@@ -72,6 +72,7 @@ RULE_KINDS: tuple[str, ...] = (
     RuleKind.MEMBERSHIP_DEBT.value,
     RuleKind.MEDICAL_EXPIRING.value,
     RuleKind.INSURANCE_EXPIRING.value,
+    RuleKind.EQUIPMENT_RETURN.value,
     RuleKind.TOURNAMENT_UPCOMING.value,
     RuleKind.CUSTOM.value,
 )
@@ -452,6 +453,7 @@ def rule_items(
 _CONTEXT_KEYS = (
     *("until", "days", "plan", "debt", "provider", "event", "on", "location", "text"),
     "left",  # trainings left on a membership
+    *("item", "overdue"),  # a thing of the club to return
     "frozen_until",  # the last frozen day of a membership that is frozen now
 )
 

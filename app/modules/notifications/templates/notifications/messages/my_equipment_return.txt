@@ -1,0 +1,3 @@
+{% if who %}{{ who }}: {% endif %}{{ _("notifications.my.equipment.overdue") if overdue else _("notifications.my.equipment.title", date=until|d) }}
+{{ item }}: {{ _("notifications.msg.equipment.until", date=until|d) }}{% if not overdue %} ({% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %}){% endif %}
+

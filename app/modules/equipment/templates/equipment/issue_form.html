@@ -1,0 +1,78 @@
+{# A new issue (row is none: items, athletes) or a correction of an open one. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, field_label, field_error, error_summary, invalid_attrs with context %}
+{% from "equipment/_parts.html" import about with context %}
+{% block title %}{{ _("equipment.issue.edit") if row else _("equipment.issue.new") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ cancel }}">{{ icon("chevron-left", "size-4") }}{{ _("equipment.back_to_athlete") if "/athletes/" in cancel else (_("equipment.field.item_id") if "/items/" in cancel else (_("nav.equipment") if cancel == "/equipment" else _("equipment.issues.title"))) }}</a>{% endblock %}
+{% block heading %}{{ _("equipment.issue.edit") if row else _("equipment.issue.new") }}{% endblock %}
+{% block content %}
+{% if not row and not items %}
+<div class="card empty-state">{{ icon("archive") }}<p>{{ _("equipment.issue.no_free") }}</p>
+  {{ field_error(errors, "item_id") }}
+  <a class="btn btn-secondary mt-2" href="/equipment">{{ _("equipment.tab.items") }}</a>
+</div>
+{% else %}
+<form method="post" action="{{ '/equipment/issues/' ~ row.issue.id ~ '/edit' if row else '/equipment/issues/new' }}" novalidate class="card max-w-3xl p-0" data-equipment-issue-form>
+  {{ csrf() }}
+  <input type="hidden" name="back" value="{{ back }}">
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "item_id": _("equipment.field.item_id"),
+      "athlete_id": _("equipment.field.athlete_id"),
+      "issued_on": _("equipment.field.issued_on"),
+      "due_on": _("equipment.field.due_on"),
+      "deposit": _("equipment.field.deposit"),
+      "currency": _("equipment.field.currency"),
+      "note": _("equipment.field.note"),
+    }) }}
+    {% if row %}
+    <p class="text-sm [overflow-wrap:anywhere]"><span class="font-medium">{{ row.item.name }}</span> <span class="text-muted">{{ about(row.item) }}</span><br>{{ row.athlete.full_name }}</p>
+    {% else %}
+    <div>
+      {{ field_label("f-item_id", _("equipment.field.item_id"), True) }}
+      <select class="input{% if errors.item_id %} input-invalid{% endif %}" id="f-item_id" name="item_id" required{{ invalid_attrs(errors, "item_id") }}>
+        <option value="">{{ _("equipment.choose_item") }}</option>
+        {% for i in items %}<option value="{{ i.id }}"{% if v.get("item_id") == i.id %} selected{% endif %}>{{ i.name }} · {{ about(i, true) }}</option>{% endfor %}
+      </select>
+      {{ field_error(errors, "item_id") }}
+    </div>
+    <div>
+      {{ field_label("f-athlete_id", _("equipment.field.athlete_id"), True) }}
+      <select class="input{% if errors.athlete_id %} input-invalid{% endif %}" id="f-athlete_id" name="athlete_id" required{{ invalid_attrs(errors, "athlete_id") }}>
+        <option value="">{{ _("equipment.choose_athlete") }}</option>
+        {% for a in athletes %}<option value="{{ a.id }}"{% if v.get("athlete_id") == a.id %} selected{% endif %}>{{ a.full_name }}</option>{% endfor %}
+      </select>
+      {{ field_error(errors, "athlete_id") }}
+    </div>
+    {% endif %}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ input("issued_on", _("equipment.field.issued_on"), v.get("issued_on"), type="date", errors=errors, required=True) }}
+      {{ input("due_on", _("equipment.field.due_on"), v.get("due_on"), type="date", errors=errors, required=True) }}
+      <div>
+        {{ field_label("f-deposit", _("equipment.field.deposit")) }}
+        <div class="flex gap-2">
+          <input class="input tabular-nums{% if errors.deposit %} input-invalid{% endif %}" id="f-deposit" name="deposit" inputmode="decimal" maxlength="14" value="{{ v.get('deposit') or '' }}"{{ invalid_attrs(errors, "deposit", "f-deposit-hint") }}>
+          <label class="sr-only" for="f-currency">{{ _("equipment.field.currency") }}</label>
+          <select class="input w-24 shrink-0" id="f-currency" name="currency">
+            {% for c in currencies %}<option value="{{ c }}"{% if v.get("currency") == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+          </select>
+        </div>
+        <p class="field-hint" id="f-deposit-hint">{{ _("equipment.field.deposit_hint") }}</p>
+        {{ field_error(errors, "deposit") }}
+      </div>
+    </div>
+    <div>
+      {{ field_label("f-note", _("equipment.field.note")) }}
+      <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="3" maxlength="500"{{ invalid_attrs(errors, "note", "f-note-hint") }}>{{ v.get("note") or "" }}</textarea>
+      <p class="field-hint" id="f-note-hint">{{ _("equipment.field.note_hint") }}</p>
+      {{ field_error(errors, "note") }}
+    </div>
+  </div>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("check", "size-4") }}{{ _("common.save") if row else _("equipment.issue.give") }}</button>
+    <a class="btn btn-ghost" href="{{ cancel }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
