@@ -1,0 +1,44 @@
+{# A bulk action, step 1: what to do. The fields come from the action (``action.template``
+   with ctx, values, errors); below them, with whom. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, error_summary with context %}
+{% block title %}{{ _(action.label_key) }}{% endblock %}
+{% block breadcrumbs %}
+<nav class="breadcrumb" aria-label="{{ _('common.breadcrumbs') }}">
+  <a href="/athletes">{{ _("nav.athletes.list") }}</a>{{ icon("chevron-right") }}
+</nav>
+{% endblock %}
+{% block heading %}{{ _(action.label_key) }}{% endblock %}
+{% block content %}
+{% if not athletes %}
+<div class="card empty-state" data-empty="selection">
+  {{ icon("users") }}
+  <p>{{ _("athletes.bulk.empty") }}</p>
+  <p class="text-sm">{{ _("athletes.bulk.empty_hint") }}</p>
+  <div class="mt-2"><a class="btn btn-primary" href="/athletes">{{ _("athletes.bulk.back_to_list") }}</a></div>
+</div>
+{% else %}
+{% set other = {} %}
+{% for name, key in errors.items() %}{% if name in ("form", "athlete_ids") %}{% set _x = other.update({name: key}) %}{% endif %}{% endfor %}
+{% if other %}
+<div class="alert alert-error mb-4" role="alert">{{ icon("alert") }}<div>{% for key in other.values() %}<p>{{ _(key) }}</p>{% endfor %}</div></div>
+{% endif %}
+<div class="grid max-w-3xl gap-4">
+  <form method="post" action="/athletes/bulk/{{ action.key }}/preview" class="card grid gap-4 p-5" data-bulk-form>
+    {{ csrf() }}
+    {% include action.template %}
+    <div class="flex flex-wrap justify-end gap-2">
+      <a class="btn btn-ghost" href="/athletes">{{ _("common.cancel") }}</a>
+      <button class="btn btn-primary" type="submit">{{ _("athletes.bulk.next") }}{{ icon("chevron-right", "size-4") }}</button>
+    </div>
+  </form>
+  <details class="card fold p-0"{% if athletes|length <= 10 %} open{% endif %}>
+    <summary class="fold-summary">{{ icon("chevron-right", "size-4 fold-chevron") }}{{ _("athletes.bulk.selected", count=athletes|length) }}</summary>
+    <ul class="grid gap-1 px-4 pb-4 text-sm sm:grid-cols-2">
+      {% for a in athletes %}<li class="min-w-0 break-words">{{ a.full_name }}</li>{% endfor %}
+    </ul>
+  </details>
+</div>
+{% endif %}
+{% endblock %}

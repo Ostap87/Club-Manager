@@ -37,6 +37,7 @@ GROUPS: tuple[ActionGroup, ...] = (
         (
             "create",
             "update",
+            "bulk_update",
             "delete",
             "restore",
             "purge",
@@ -92,7 +93,7 @@ GROUPS: tuple[ActionGroup, ...] = (
 BY_KEY = {g.key: g for g in GROUPS}
 
 _SUCCESS = frozenset({"create", "restore"})
-_ACCENT = frozenset({"update", "approve", "propose"})
+_ACCENT = frozenset({"update", "bulk_update", "approve", "propose"})
 _DANGER = frozenset({"delete", "purge", "reject"})
 _WARNING = frozenset(
     {"session_revoked", "permission_preset", "permission_reset", "appointees_released"}

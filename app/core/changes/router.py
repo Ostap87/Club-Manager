@@ -11,7 +11,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession
-from app.core.changes.service import ChangeRequestService
+from app.core.changes.service import AlreadyDecided, ChangeRequestService
 from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.models import ChangeRequest, ChangeStatus
 from app.core.web.templating import PageDep, redirect
@@ -98,6 +98,12 @@ def _back(ctx: Any) -> str:
     return "/admin/changes" if ctx.actor.is_admin else "/changes"
 
 
+def _decided(change_id: str) -> Response:
+    """Somebody was first (another tab, another administrator): the page of the request
+    shows what was decided."""
+    return redirect(f"/changes/{change_id}", flash=("error", "changes.already_decided"))
+
+
 @web.post("/changes/{change_id}/approve")
 def change_approve(
     change_id: str,
@@ -117,6 +123,8 @@ def change_approve(
         return page.render(
             "core/changes/detail.html", status_code=409, **detail, errors={}, note=note
         )
+    except AlreadyDecided:
+        return _decided(change_id)
     except ValidationFailed as e:
         db.rollback()
         detail = _detail(svc, svc.get(change_id), page.t)
@@ -131,13 +139,19 @@ def change_reject(
     ctx: ClubCtx,
     note: Annotated[str, Form(max_length=2000)] = "",
 ) -> Response:
-    ChangeRequestService(db, ctx).reject(change_id, note)
+    try:
+        ChangeRequestService(db, ctx).reject(change_id, note)
+    except AlreadyDecided:
+        return _decided(change_id)
     return redirect(_back(ctx), flash=("success", "changes.rejected"))
 
 
 @web.post("/changes/{change_id}/withdraw")
 def change_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
-    ChangeRequestService(db, ctx).withdraw(change_id)
+    try:
+        ChangeRequestService(db, ctx).withdraw(change_id)
+    except AlreadyDecided:
+        return _decided(change_id)
     db.commit()
     return redirect(_back(ctx), flash=("success", "changes.withdrawn"))
 

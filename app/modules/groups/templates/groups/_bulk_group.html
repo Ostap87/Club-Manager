@@ -1,0 +1,33 @@
+{# The fields of the bulk action «Змінити групу». ctx.groups: (group, member club) pairs,
+   ctx.places: group id -> Places, ctx.many_clubs. #}
+{% from "core/partials/_form.html" import select, field_error with context %}
+{% if ctx.groups %}
+{% set options = [("", _("groups.bulk.choose"))] %}
+{% for g, club in ctx.groups %}
+{% set p = ctx.places[g.id] %}
+{% set text = g.name ~ (" · " ~ club.label if ctx.many_clubs and club else "") %}
+{% if p.free is not none %}{% set text = text ~ " · " ~ (_("groups.bulk.full") if p.full else _("groups.bulk.free", n=p.free)) %}{% endif %}
+{% set _x = options.append((g.id, text)) %}
+{% endfor %}
+{{ select("group_id", _("groups.bulk.group"), options, selected=values.get("group_id"), errors=errors, required=True, hint=_("groups.bulk.group_hint")) }}
+{% macro choice(name, value, text, hint, default) -%}
+<label class="flex items-start gap-3 text-sm">
+  <input type="radio" class="mt-0.5 shrink-0 accent-accent-600" name="{{ name }}" value="{{ value }}"{% if (values.get(name) or default) == value %} checked{% endif %}>
+  <span class="min-w-0"><span class="font-medium">{{ text }}</span><span class="field-hint mt-0 block">{{ hint }}</span></span>
+</label>
+{%- endmacro %}
+<fieldset class="grid gap-2">
+  <legend class="label">{{ _("groups.bulk.mode") }}</legend>
+  {{ choice("mode", "move", _("groups.bulk.mode.move"), _("groups.bulk.mode.move_hint"), "move") }}
+  {{ choice("mode", "add", _("groups.bulk.mode.add"), _("groups.bulk.mode.add_hint"), "move") }}
+  {{ field_error(errors, "mode") }}
+</fieldset>
+<fieldset class="grid gap-2">
+  <legend class="label">{{ _("groups.bulk.overflow") }}</legend>
+  {{ choice("overflow", "skip", _("groups.bulk.overflow.skip"), _("groups.bulk.overflow.skip_hint"), "skip") }}
+  {{ choice("overflow", "queue", _("groups.bulk.overflow.queue"), _("groups.bulk.overflow.queue_hint"), "skip") }}
+  {{ field_error(errors, "overflow") }}
+</fieldset>
+{% else %}
+<p class="text-sm text-muted">{{ _("groups.bulk.no_groups") }} <a class="link" href="/schedule/groups">{{ _("groups.bulk.open_groups") }}</a></p>
+{% endif %}

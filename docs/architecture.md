@@ -163,6 +163,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
+| `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
 | `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
@@ -221,6 +222,27 @@ mark, and `app/core/web/branding.py` serves and changes the logo. One rule goes 
 a page or a file reached without a session shows a club only when the installation has
 exactly one (`branding.only_club`); `GET /branding/logo` never takes a club from the
 address, so one club's logo is never served for another.
+
+### Actions over many athletes
+
+The list keeps a personal selection (`athletes/basket.py`); what can be done with it are
+the `athlete.bulk_action` contributions plus the CSV file. `athletes/bulk.py` runs them:
+
+- **Confirmation.** `BulkService.preview` answers who changes how, who is left out and
+  why, and how many chosen athletes are out of the person's reach (a number, never a
+  name). Its `fingerprint` stands for all of it.
+- **Execution.** `execute` takes the write lock, makes the plan again and compares the
+  fingerprint: a difference changes nothing (`BulkStale`, 409) and shows the new plan. An
+  error in the middle rolls the savepoint back.
+- **Journal.** One `bulk_update` entry of `athlete_batch` and one entry per athlete with
+  the values before and after. Inside `audit_batch` (`app/core/audit/service.py`) every
+  entry is marked with the package and leads to it; `described_by_hand` replaces the
+  automatic entries of link tables (the membership of a group) of the chosen athletes
+  with that one; a row of anybody else keeps its own entry.
+- **Level "propose".** One change request about all the athletes (`BulkChangeHandler`,
+  a row per athlete through `ChangeHandler.rows`). The approval plans again with the state
+  of that moment: a deleted athlete, a full group or any other obstacle refuses the whole
+  request, which goes on waiting.
 
 ### What needs attention
 

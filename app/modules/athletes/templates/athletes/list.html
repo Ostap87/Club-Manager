@@ -157,13 +157,14 @@
   {% endif %}
 </form>
 
-{% if can_export and not f.deleted %}
+{% if can_select and not f.deleted %}
 <form id="csv-select-form" method="post" action="/athletes/csv/select" class="hidden" data-select-form>{{ csrf() }}</form>
 {% endif %}
 
 <div id="results" data-guide="athletes-results" class="results transition-opacity [&.htmx-request]:opacity-50">
   {% include "athletes/_results.html" %}
 </div>
+{% if can_select and not f.deleted %}{% include "athletes/_bulk_bar.html" %}{% endif %}
 
 <template id="results-error">
   <div class="alert alert-error mb-4" role="alert" data-results-error>

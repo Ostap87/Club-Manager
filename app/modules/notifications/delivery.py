@@ -1141,7 +1141,8 @@ def on_change_proposed(session: Session, club_id: str, change_id: str) -> int:
         CHANGE_KIND,
         title=handler.title(session, whole_club, cr),
         what=t.gettext(handler.label_key),
-        fields=", ".join(t.gettext(handler.field_label_key(f)) for f in cr.payload),
+        fields=handler.caption(cr, t)
+        or ", ".join(t.gettext(handler.field_label_key(f)) for f in cr.payload),
         name=cr.requested_by_name or "",
     )
     n = 0

@@ -11,9 +11,15 @@ from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
-from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    BULK_ACTIONS,
+    PORTAL_CARD,
+    PROFILE_SECTION,
+    ProfileSection,
+)
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
 from app.modules.groups.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.groups.bulk import GroupAction
 from app.modules.groups.plan_routes import api as plan_api
 from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
@@ -39,7 +45,9 @@ module = ModuleSpec(
     label_key="module.groups",
     package_dir=Path(__file__).parent,
     resources=[
-        Resource(GROUP, "perm.training.group", "groups", supports_propose=False),
+        # "propose": the group of athletes changes after an approval (the bulk action);
+        # the pages of the groups themselves need "write".
+        Resource(GROUP, "perm.training.group", "groups"),
         Resource(PLAN, "perm.training.plan", "groups", supports_propose=False),
     ],
     nav=[
@@ -74,6 +82,7 @@ module = ModuleSpec(
     on_startup=on_startup,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        BULK_ACTIONS: [GroupAction()],
         PORTAL_CARD: [PORTAL],
         ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster, trainings=day_trainings)],
         SEARCH_EXTENSION_POINT: SEARCH,
