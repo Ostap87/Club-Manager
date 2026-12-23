@@ -24,7 +24,9 @@ from app.modules.medical.models import MedicalCertificate
 from app.modules.membership.models import Membership, MembershipPlan
 from app.modules.shop.models import ShopOrder
 from app.modules.trials.models import Trial
+from tests.api.test_admin import set_level
 from tests.api.test_backup_api import club_admin_client  # noqa: F401 - a fixture
+from tests.api.test_member_clubs import _club
 from tests.conftest import Seed, club_day, page_csrf
 
 API = "/api/v1/admin/personal-data"
@@ -142,20 +144,36 @@ def test_a_failed_count_never_breaks_an_export(
     assert db.scalars(select(AuditLog).where(AuditLog.action == "export")).one()
 
 
-def test_full_cards_from_the_api_are_counted_and_the_web_list_is_not(
+def test_an_ordinary_use_of_the_list_by_a_coach_is_not_counted(
     admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    people = [person(db, seed.club, f"N{i}") for i in range(3)]
-    for _again in range(3):  # what a coach has open all day
+    home = _club(admin_client, "Home", [seed.coach.id])
+    for i in range(3):
+        person(db, seed.club, f"N{i}").member_club_id = home
+    db.commit()
+    set_level(admin_client, seed, "athlete.core", "read")
+    for _again in range(3):
         assert "N0" in coach_client.get("/athletes").text
+    assert len(coach_client.get("/api/v1/athletes").json()["items"]) == 3
+    assert tally(db) == []  # no contacts in the answer: the same as the web list
+    set_level(admin_client, seed, "athlete.contacts", "read")
+    assert "N0" in coach_client.get("/athletes").text
     assert tally(db) == []
-    assert len(admin_client.get("/api/v1/athletes").json()["items"]) == 3
-    assert sum(c for c, _r in tally(db)) == 3
-    if utcnow().minute < 59:  # within one hour the same cards add nothing
-        assert admin_client.get(f"/athletes/{people[0].id}/edit").status_code == 200
-        body = {"dataset": "athletes", "columns": ["name", "phone"]}
-        assert len(admin_client.post("/api/v1/reports/run", json=body).json()["rows"]) == 3
-        assert sum(c for c, _r in tally(db)) == 3
+    assert len(coach_client.get("/api/v1/athletes").json()["items"]) == 3
+    assert tally(db) == [(3, 0)]  # three full cards in one answer
+    assert admin_client.get(API).json()["alerts"] == []
+
+
+def test_the_whole_list_through_the_api_is_told(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    for i in range(22):
+        person(db, seed.club, f"N{i}")
+    admin_client.put(f"{API}/settings", json={"limits": {"cards": 20}})
+    for page in (1, 2):
+        assert admin_client.get(f"/api/v1/athletes?size=11&page={page}").status_code == 200
+    if utcnow().minute:  # both pages within one hour
+        assert [a["count"] for a in admin_client.get(API).json()["alerts"]] == [22]
 
 
 @pytest.mark.parametrize(("columns", "counted"), [(["name"], 0), (["name", "phone"], 2)])

@@ -376,7 +376,7 @@ def api_list(
     )
     out = [_out(r, perms) for r in TrialService(db, ctx, perms).rows(f)]
     # What a person typed into the form is their contacts.
-    count_cards(db, [t.athlete_id for t in out if t.request_data])
+    count_cards(db, [t.athlete_id for t in out if set(t.request_data or {}) - {SIMILAR_KEY}])
     return out
 
 

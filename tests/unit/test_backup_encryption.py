@@ -198,7 +198,7 @@ def test_encrypted_backup_shows_nothing_and_holds_no_key(data: Settings) -> None
     status = json.dumps(backup.read_status(data))
     assert keys.recovery_text(key) not in status and info.name in status
     out = data.data_dir / "opened.zip"
-    backup.decrypt_backup(info.path, out, key)
+    backup.decrypt_backup(info.path, out, key, settings=data)
     with zipfile.ZipFile(out) as zf:
         assert zf.testzip() is None
         assert set(zf.namelist()) == {"scm.db", "uploads/club1/a.txt", "manifest.json"}
