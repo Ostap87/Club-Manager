@@ -38,6 +38,43 @@ rendered. Printed pages have no icons.
   whose record, the click came from. It does learn the number: that is the link.
 - The icons are drawn in `core/partials/_icons.html`; nothing is loaded from outside.
 
+## The ways a person likes to be reached
+
+A user's profile, an athlete and a parent keep up to three ways in the person's order
+(`contact_ways`, a JSON list: `phone`, `viber`, `whatsapp`, `telegram`, `email`, `in_app`;
+`app/core/contact_ways.py`). A way whose number or address is empty drops out when the record
+is saved and again when it is shown, so the rest move up.
+
+- **Asking.** `ways_field` of `core/partials/_contact_ways.html`: three selects
+  (`<prefix>contact_way_1..3`), which `static/js/contact-ways.js` turns into buttons. Load the
+  script on the page. The server reads them with `ways_from_form` and checks with `clean_ways`.
+- **Showing.** `phone_value(..., ways=way_links(...), who=name)`: the chosen ways instead of
+  the messenger icons; without a choice the icons are as before. `way_links` takes the address of the
+  chat of the program as `in_app` (`staff_chat` and `cabinet_chat` of
+  `app/modules/athletes/coach_contacts.py`): `""` names the way without a link, None drops it.
+- The ways of athletes and parents are contacts (`athlete.contacts`). A family's change waits
+  for approval, like a phone.
+- `preferred_channel` of the API of the own profile is the first way; it is kept for programs
+  that know no other.
+
+## The coach's number in the cabinet
+
+Until 23.12.2026 the cabinets showed the names of the coaches alone. Now a family also sees the
+phone and the ways of a coach, at the next training and on «Тренування», when **all** of this holds:
+
+1. the coach read on `/me` what families will see and ticked it (`user_profile.shown_to_families_at`).
+   An update sets it for nobody. Taking the phone away takes the agreement away;
+2. the coach is the coach of a group the athlete is in today, or of a planned private training
+   from today on (`family_contacts` gets the ids from the athlete's own rows);
+3. the coach's account works and may lead trainings of this club, and the profiles are on for
+   coaches; the athlete is neither archived nor deleted.
+
+The card holds the name, the phone and the ways; the e-mail or the Telegram name only as the
+address of a way the coach chose. A substitute's number is not shown. The person **responsible**
+for a group is another matter: those contacts stay for the staff (`GroupService.sees_contacts`).
+The coach is reminded on `/me` and in «Потребує уваги»; the administrator sees on `/admin/coaches`
+(`GET /api/v1/coach-contacts`) who has agreed, without the numbers.
+
 ## "Save to the phone"
 
 A contact of an athlete, of a parent, of a coach and of the private list («Контакти») has a
