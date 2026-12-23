@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from time import sleep
 from typing import Any, cast
 
 import pytest
@@ -897,6 +898,18 @@ def test_a_code_the_owner_did_not_use_keeps_nothing_of_the_stranger(
 # ---- the limit of tries, for requests at the same moment ---------------------------------
 
 
+@pytest.fixture
+def slow_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A wrong try is written a moment later, so a gap before it would be seen."""
+    real = AuthService.record_failure
+
+    def late(self: AuthService, *a: Any, **kw: Any) -> None:
+        sleep(0.1)
+        real(self, *a, **kw)
+
+    monkeypatch.setattr(AuthService, "record_failure", late)
+
+
 def _at_once(send: Callable[[], Any], limit: int) -> None:
     """More requests than the limit, all at once: no more tries than the limit."""
     with ThreadPoolExecutor(limit + 4) as pool:
@@ -910,6 +923,7 @@ def _at_once(send: Callable[[], Any], limit: int) -> None:
     "route", ["confirm", "password", "email", "telegram", "not-mine", "disable", "replace", "codes"]
 )
 def test_requests_at_once_get_no_more_tries_than_the_limit(
+    slow_count: None,
     bot: None,
     coach_client: TestClient,
     stranger: TestClient,
@@ -945,7 +959,7 @@ def test_requests_at_once_get_no_more_tries_than_the_limit(
 
 
 def test_sign_ins_at_once_get_no_more_tries_than_the_limit(
-    app: FastAPI, coach_client: TestClient, db: Session, settings: Settings
+    slow_count: None, app: FastAPI, coach_client: TestClient, db: Session, settings: Settings
 ) -> None:
     _set_up(coach_client)
     limit = settings.login_max_attempts
