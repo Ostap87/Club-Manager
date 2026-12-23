@@ -7,14 +7,6 @@
   }
   /* Tone backgrounds are see-through: on a photo the label keeps its tone colour on a solid backing. */
   .profile-photo .badge { @apply absolute bottom-1.5 left-1.5 bg-white/90 shadow-sm xl:bottom-2.5 xl:left-2.5 dark:bg-ink-900/90; }
-  /* The "<18" mark of a minor, top-right on the photo: solid amber, dark bold text (contrast
-     well above 4.5:1), a crisp ring that separates it from any picture. Also used on the list. */
-  .minor-badge {
-    @apply pointer-events-none absolute z-10 inline-flex items-center rounded-full bg-amber-500 font-bold leading-none
-      tracking-tight text-ink-900 tabular-nums ring-2 ring-white dark:ring-surface-800;
-  }
-  .minor-badge-lg { @apply top-1.5 right-1.5 px-1.5 py-1 text-[0.6875rem] sm:text-xs xl:top-2.5 xl:right-2.5 xl:px-2 xl:text-sm; }
-  .minor-badge-sm { @apply -top-1.5 -right-2 px-1 py-0.5 text-[0.625rem]; }
   /* "Age" and "Weight": two figures side by side. */
   .profile-facts { @apply grid grid-cols-2 gap-2; }
   .profile-fact { @apply rounded-xl bg-black/[0.025] px-3 py-2 dark:bg-white/[0.04]; }

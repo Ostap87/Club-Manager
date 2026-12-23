@@ -62,7 +62,7 @@
       <p class="sheet-club">{{ v.club.label if v.club else (club.name if club else "") }}</p>
       <h1 class="sheet-name">{{ a.last_name }} {{ a.first_name }}{% if a.patronymic %} {{ a.patronymic }}{% endif %}</h1>
       <p class="sheet-sub">
-        {{ fmt_date(a.birth_date) }} · {{ _("athletes.sheet.age", age=v.age) }}{% if a.sex %} · {{ _("athletes.sex." ~ a.sex) }}{% endif %}{% if v.minor %} · {{ _("athletes.minor") }}{% endif %}{% if a.nickname %} · «{{ a.nickname }}»{% endif %}
+        {{ fmt_date(a.birth_date) }} · {{ _("athletes.sheet.age", age=v.age) }}{% if a.sex %} · {{ _("athletes.sex." ~ a.sex) }}{% endif %}{% if v.minor %} ({{ _("athletes.minor_short") }}){% endif %}{% if a.nickname %} · «{{ a.nickname }}»{% endif %}
       </p>
       {% if v.chips %}<div class="sheet-chips">{% for c in v.chips %}<span class="sheet-chip">{{ c.label }}</span>{% endfor %}</div>{% endif %}
     </div>

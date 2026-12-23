@@ -41,6 +41,11 @@ class AthleteFilter:
     weight_max: Decimal | None = None
     consent_missing: bool = False
     deleted: bool = False  # admin: show the recycle bin instead
+    # The page leaves out those who left until they are asked for (``left``) or a status
+    # is chosen. The API and the reports ask with their own status filter: ``by_page``
+    # stays False there and nothing is left out.
+    left: bool = False
+    by_page: bool = False
     sort: str = "name"
     # Filters of other modules (``ReportFilter.list_filter``), in the report builder's
     # format: key -> list of values (multi), [min, max] (range) or one value.
@@ -67,8 +72,13 @@ class AthleteFilter:
             weight_max=_dec(one("wmax")),
             consent_missing=one("consent") == "missing",
             deleted=one("deleted") == "1",
+            left=one("left") == "1",
             sort=one("sort") if one("sort") in SORTS else "name",
         )
+
+    @property
+    def hides_left(self) -> bool:
+        return self.by_page and not (self.left or self.statuses or self.deleted)
 
     @property
     def primary_count(self) -> int:
@@ -120,6 +130,8 @@ class AthleteFilter:
         out += extra_params(self.extra)
         if self.deleted:
             out.append(("deleted", "1"))
+        if override.get("left", self.left):
+            out.append(("left", "1"))
         sort = override.get("sort", self.sort)
         if sort != "name":
             out.append(("sort", sort))
@@ -350,6 +362,8 @@ def apply_filter(
         stmt = stmt.where(~minor_cond(today))
     if f.statuses:
         stmt = stmt.where(Athlete.status.in_(f.statuses))
+    elif f.hides_left:
+        stmt = stmt.where(Athlete.status != AthleteStatus.LEFT.value)
     if f.weight_min is not None:
         stmt = stmt.where(Athlete.current_weight_kg >= f.weight_min)
     if f.weight_max is not None:
