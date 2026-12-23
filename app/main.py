@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -320,7 +321,9 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> Response:
         if _is_api(request):
-            return JSONResponse({"detail": "validation_error", "errors": exc.errors()}, 422)
+            # The errors quote what was sent, and that may be a file where a text belongs.
+            errors = json.loads(json.dumps(exc.errors(), default=str))
+            return JSONResponse({"detail": "validation_error", "errors": errors}, 422)
         # Web forms validate user input themselves; reaching here means a tampered request.
         return _error_page(request, settings, 400, "error.bad_request")
 

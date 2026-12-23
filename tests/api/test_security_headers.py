@@ -49,3 +49,10 @@ def test_the_description_of_the_api(
         assert "/api/v1/athletes" in app.openapi()["paths"]
     finally:
         get_db().engine.dispose()
+
+
+def test_a_file_where_a_text_belongs_is_a_mistake_not_a_failure(admin_client: TestClient) -> None:
+    r = admin_client.post(
+        "/api/v1/medical/certificates", files={"athlete_id": ("a.txt", b"x", "text/plain")}
+    )
+    assert r.status_code == 422 and r.json()["detail"] == "validation_error"

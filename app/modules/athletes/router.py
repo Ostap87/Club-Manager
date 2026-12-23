@@ -373,6 +373,8 @@ async def athlete_update(
 ) -> Response:
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     a = svc.repo.get(athlete_id)
+    if not svc.can_edit():
+        raise PermissionDenied(f"{CORE}.update")
     form = await request.form()
     raw = _form_values(form, svc.editable_fields(create=False))
     uploads = await _uploads(form, ctx, settings)

@@ -1,9 +1,11 @@
 """Every route of the application against the people who must not get everywhere.
 
-Each route is asked by five people, with an empty body when it changes something, and the
-answers are compared with ``tests/support/rights.txt``, a list that a person has read. So a
-new route, or one that suddenly answers somebody else, fails here until its line is
-reviewed. The rules under the list hold whatever the list says.
+Each route is asked by five people, with an empty body when it changes something (or the
+smallest body the description of the API allows, when an empty one does not get as far as
+the question of rights). The answers are compared with ``tests/support/rights.txt``, a
+list that a person has read. So a new route, or one that suddenly answers somebody else,
+fails here until its line is reviewed. The rules in ``_refused_by_rule`` hold whatever the
+list says.
 
 After a change that is meant::
 
@@ -13,7 +15,7 @@ After a change that is meant::
 What a line says about each person:
 
 * ``login`` sent to sign in; ``no`` refused; ``none`` "not found" (hidden, or not there);
-* ``yes``   the route answered: a page, or a complaint about the empty form.
+* ``yes``   the route answered; ``form`` it only complained about what was sent.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -37,24 +40,75 @@ from tests.conftest import Seed, add_user, club_day, page_csrf, web_login
 LISTED = Path(__file__).resolve().parents[1] / "support" / "rights.txt"
 UPDATE = "SCM_RIGHTS_UPDATE"
 PASSWORD = "Rights-Matrix-2026!"
+NOT_OBJECTS = {"day", "fmt"}  # parts of an address that nobody owns
 WHO = ("nobody", "cabinet", "assistant", "other_club", "reader")
 READING, WRITING = {"GET"}, {"POST", "PUT", "PATCH", "DELETE"}
 
 # They end the session the other questions are asked with.
-SIGN_OUT = {"/logout", "/api/v1/auth/logout"}
+SIGN_OUT = {"/logout", "/api/v1/auth/logout", "/login/2fa/cancel"}
 
 # What a person who only reads may still send: their own account, their own view of the
-# application, a message to the administrator. Nothing here changes the club's records.
+# application, a letter to the administrator. Nothing here changes the club's records.
 OWN_THINGS = re.compile(
-    r"/(login|setup|password)(/|$)|/api/v1/(auth|account)/|/account/|/api/v1/invitations/accept$"
-    r"|/invite/|/trial/|/api/v1/trials/public/"
+    r"/(account|me|login|nav|tours)(/|$)|/api/v1/(auth|account|profiles/me)(/|$)"
+    r"|/(api/v1/)?notifications/(read-all|telegram/link|preferences)$"
+    r"|/dashboard/customize$|/api/v1/dashboard/widgets$|/api/v1/invitations/accept$"
 )
+# Without anything to save these answer before they look at the right to save. The last
+# test of the file asks them again with something.
+NOTHING_SENT = {
+    "PATCH /api/v1/athletes/{athlete_id}",
+    "POST /tournaments/{tournament_id}/register",
+    "POST /tournaments/{tournament_id}/results",
+}
+# Taking an athlete out of one's own selection, whoever that is: nothing is told.
+OWN_SELECTION = {
+    "DELETE /api/v1/athletes/selection/{athlete_id}",
+    "POST /athletes/{athlete_id}/csv-selection/remove",
+}
 
 
 def _verdict(status: int, location: str) -> str:
     if status == 401 or (status == 303 and location.startswith("/login")):
         return "login"
-    return {403: "no", 404: "none"}.get(status, "yes")
+    return {403: "no", 404: "none", 400: "form", 422: "form"}.get(status, "yes")
+
+
+def _resolved(schema: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    if "$ref" not in schema:
+        return schema
+    found: dict[str, Any] = spec["components"]["schemas"][schema["$ref"].rsplit("/", 1)[-1]]
+    return found
+
+
+def _is_file(field: dict[str, Any]) -> bool:
+    return field.get("format") == "binary" or "contentMediaType" in field
+
+
+def _smallest(schema: dict[str, Any], spec: dict[str, Any]) -> Any:
+    """The least a JSON schema of the API accepts: required fields only."""
+    schema = _resolved(schema, spec)
+    for key in ("anyOf", "oneOf", "allOf"):
+        if key in schema:
+            return _smallest(schema[key][0], spec)
+    if "enum" in schema:
+        return schema["enum"][0]
+    if "const" in schema:
+        return schema["const"]
+    kind = schema.get("type")
+    if kind == "object" or "properties" in schema:
+        fields = schema.get("properties", {})
+        return {f: _smallest(fields[f], spec) for f in schema.get("required", [])}
+    if kind == "array":
+        least = 1 if schema.get("minItems") else 0
+        return [_smallest(schema["items"], spec)] * least
+    if kind in {"integer", "number"}:
+        return schema.get("minimum", 1)
+    if kind == "boolean":
+        return False
+    if schema.get("format") == "date":
+        return club_day().isoformat()
+    return "x" * max(1, schema.get("minLength", 1))
 
 
 class People:
@@ -62,6 +116,7 @@ class People:
 
     def __init__(self, app: FastAPI, admin: TestClient, db: Session, seed: Seed) -> None:
         self.app = app
+        self.spec = app.openapi()
         # The readers' own training place, so that a refusal is about the right and not
         # about somebody else's athletes.
         reader = add_user(db, seed.club, "reader", PASSWORD, Role.COACH)
@@ -112,6 +167,7 @@ class People:
             "tournament_id": made("tournaments", {"name": "Кубок", "starts_on": today}),
             "tag_id": made("tags", {"name": "Мітка"}),
             "day": today,
+            "fmt": "vcf",
         }
         self.browsers = {
             "nobody": self._browser(),
@@ -120,6 +176,8 @@ class People:
             "other_club": self._browser("stranger"),
             "reader": self._browser("reader"),
         }
+        for c in self.browsers.values():
+            c.portal = admin.portal  # one event loop for all: a third of the time saved
 
     def _browser(self, username: str = "") -> TestClient:
         c = TestClient(self.app)
@@ -137,9 +195,28 @@ class People:
             pattern = re.sub(rf"\{{{name}[^}}]*\}}", self.ids.get(name, "x"), pattern, count=1)
         return pattern, bool(names) and all(n in self.ids for n in names)
 
-    def ask(self, who: str, method: str, path: str) -> str:
+    def _body(self, method: str, pattern: str) -> dict[str, Any] | None:
+        """What to send where nothing is not enough, as arguments of the request."""
+        path = re.sub(r":\w+\}", "}", pattern)
+        route = self.spec["paths"].get(path, {}).get(method.lower(), {})
+        for kind, content in route.get("requestBody", {}).get("content", {}).items():
+            least = _smallest(content["schema"], self.spec)
+            if kind == "application/json":
+                return {"json": least}
+            if kind == "multipart/form-data":
+                fields = _resolved(content["schema"], self.spec)["properties"]
+                files = [n for n in least if _is_file(fields[n])]
+                return {
+                    "files": {n: ("a.txt", b"x") for n in files},
+                    "data": {n: v for n, v in least.items() if n not in files},
+                }
+        return None
+
+    def ask(self, who: str, method: str, pattern: str, path: str) -> str:
         c = self.browsers[who]
         r = c.request(method, path, follow_redirects=False)
+        if r.status_code == 422 and (body := self._body(method, pattern)) is not None:
+            r = c.request(method, path, follow_redirects=False, **body)
         assert r.status_code < 500, f"{who}: {method} {path}: {r.status_code}"
         return _verdict(r.status_code, r.headers.get("location", ""))
 
@@ -178,6 +255,23 @@ def _order(item: tuple[str, str]) -> tuple[str, str]:
     return path, method
 
 
+def _refused_by_rule(who: str, method: str, pattern: str, ours: bool) -> bool:
+    """Whether this person must get no answer here, whatever the list says."""
+    route = f"{method} {pattern}"
+    if PUBLIC.match(pattern):
+        return False
+    if who == "nobody":
+        return True
+    if who == "cabinet":
+        return not OPEN_TO_ATHLETES.match(pattern)
+    if who == "other_club":  # an object of the first club
+        names = set(re.findall(r"\{(\w+)", pattern))
+        return ours and bool(names - NOT_OBJECTS) and route not in OWN_SELECTION
+    if who == "reader" and method != "GET":
+        return not OWN_THINGS.match(pattern) and route not in NOTHING_SENT
+    return False
+
+
 def _check(app: FastAPI, people: People, methods: set[str]) -> None:
     answers: dict[str, str] = {}
     broken: list[str] = []
@@ -186,19 +280,10 @@ def _check(app: FastAPI, people: People, methods: set[str]) -> None:
             if pattern in SIGN_OUT or "/sample" in pattern:  # the module of the tests
                 continue
             path, ours = people.address(pattern)
-            said = people.ask(who, method, path)
+            said = people.ask(who, method, pattern, path)
             route = f"{method} {pattern}"
             answers[route] = f"{answers.get(route, '')} {said}".strip()
-            if said != "yes" or PUBLIC.match(pattern):
-                continue
-            if (
-                who == "nobody"
-                or (who == "cabinet" and not OPEN_TO_ATHLETES.match(pattern))
-                or (
-                    who == "other_club" and ours and set(re.findall(r"\{(\w+)", pattern)) != {"day"}
-                )
-                or (who == "reader" and method != "GET" and not OWN_THINGS.match(pattern))
-            ):
+            if said == "yes" and _refused_by_rule(who, method, pattern, ours):
                 broken.append(f"{who}: {route}")
         if who != "nobody":  # nobody was signed out on the way: the answers are theirs
             assert people.browsers[who].get("/api/v1/auth/me").status_code == 200, who
@@ -225,3 +310,17 @@ def test_pages_and_reading(app: FastAPI, people: People) -> None:
 
 def test_changes_with_an_empty_body(app: FastAPI, people: People) -> None:
     _check(app, people, WRITING)
+
+
+def test_a_reader_with_something_to_save(people: People) -> None:
+    c, known = people.browsers["reader"], people.ids["athlete_id"]
+    before = c.get(f"/api/v1/athletes/{known}").json()
+    cup = f"/tournaments/{people.ids['tournament_id']}"
+    answers = [
+        c.patch(f"/api/v1/athletes/{known}", json={"last_name": "Інший"}),
+        c.post(f"{cup}/register", data={"athlete_ids": known}),
+        c.post(f"{cup}/results", data={"athlete_id": known, "placement": "1"}),
+    ]
+    assert len(answers) == len(NOTHING_SENT)
+    assert [r.status_code for r in answers] == [403] * 3
+    assert c.get(f"/api/v1/athletes/{known}").json() == before
