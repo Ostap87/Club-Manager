@@ -325,7 +325,9 @@ only `{% block settings_content %}`.
   The tables of the reports do it in one place (`reports/_preview.html`).
 - **What is ticked** (`data-ticks` in `app.js`): a count (`data-ticks-count`) or a list of names
   (`data-ticks-names`) follows the boxes themselves, also after the browser's Back; words that
-  scripts would have to keep true are in `data-ticks-shown` and stay hidden without them.
+  scripts would have to keep true are in `data-ticks-shown` and stay hidden without them. A
+  button with `data-ticks-need` waits until something is ticked. Never keep such a number in
+  Alpine: Back ticks the boxes again without a `change`.
 - A field the browser refuses opens the closed rows around it (`invalid` in `app.js`).
 - **The pages of a long list** (`app.core.web.paging.paginate`, `core/partials/_pager.html`):
   twenty rows, the filters kept in the links, «Показати всі (N)» (`?page=all`) to print or
