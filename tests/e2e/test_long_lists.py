@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Browser, Page, expect
 
 from tests.conftest import club_day
-from tests.e2e.test_smaller_pages import OVERFLOW, SCREENS
+from tests.e2e.test_smaller_pages import OVERFLOW, PHONE, SCREENS
 from tests.e2e.test_smaller_pages import phone as phone
 from tests.e2e.test_smoke import login
 
@@ -170,3 +170,101 @@ def test_no_page_scrolls_sideways(phone: Page, width: int) -> None:
         )
         assert inside == 0, path
         assert phone.evaluate(OVERFLOW) <= 0, path
+
+
+def test_the_export_says_what_really_goes(phone: Page) -> None:
+    _athletes(phone, "Слово", 3)
+    phone.goto("/exchange/export")
+    said = phone.locator("[data-fields-chosen]")
+    chosen = phone.locator("[data-chosen]")
+    expect(chosen).to_have_text("Вибрано: 0")
+    expect(phone.get_by_text("Спочатку вибрано:")).to_be_hidden()
+    # Every change of the fields and of the files is in the line at once.
+    phone.locator("#x-columns > summary").tap()
+    names = phone.locator("[name=columns]").evaluate_all(
+        "els => { els.forEach(e => { if (!e.checked) e.click() });"
+        " return els.map(e => e.dataset.name) }"
+    )
+    files = phone.locator("[name=files]").evaluate_all(
+        "els => { els.slice(0, 1).forEach(e => e.click());"
+        " return els.slice(0, 1).map(e => e.dataset.name) }"
+    )
+    assert names and files
+    expect(said.locator("[data-ticks-names]")).to_have_text(", ".join([*names, *files]))
+    phone.locator("[name=columns], [name=files]").evaluate_all(
+        "els => els.forEach(e => { if (e.checked) e.click() })"
+    )
+    expect(said.locator("[data-ticks-names]")).to_have_text("Поки нічого не вибрано.")
+
+    # Back from another page: the browser ticks the boxes again, the number follows them.
+    phone.locator("[data-athlete]").nth(0).check()
+    phone.locator("[data-athlete]").nth(1).check()
+    expect(chosen).to_have_text("Вибрано: 2")
+    phone.goto("/insurance")
+    phone.go_back()
+    count = phone.locator("[data-athlete]:checked").count()
+    expect(chosen).to_have_text(f"Вибрано: {count}")
+    ticked = phone.locator("[name=columns]:checked, [name=files]:checked").evaluate_all(
+        "els => els.map(e => e.dataset.name).join(', ')"
+    )
+    expect(said.locator("[data-ticks-names]")).to_have_text(ticked or "Поки нічого не вибрано.")
+
+
+def test_a_refused_field_of_a_closed_row_opens_it(phone: Page) -> None:
+    _athletes(phone, "Пароль", 1)
+    phone.goto("/exchange/export")
+    phone.locator("[data-athlete]").first.check()
+    fold = phone.locator("#x-pass")
+    fold.locator("> summary").tap()
+    phone.locator("#x-passphrase").press_sequentially("short")
+    fold.locator("> summary").tap()
+    expect(phone.locator("#x-passphrase")).to_be_hidden()
+    phone.locator("button[value=export]").last.tap()
+    expect(phone.locator("#x-passphrase")).to_be_visible()
+    expect(phone.locator("#x-passphrase")).to_be_focused()
+    # The same for a row of a list and a part of a page that fold on a phone only.
+    phone.goto("/results")
+    opened = phone.evaluate(
+        "() => { const part = document.createElement('div'); part.className = 'phone-fold';"
+        " part.innerHTML = '<details class=row-toggle></details><form><input required></form>';"
+        " document.body.append(part); part.querySelector('form').reportValidity();"
+        " return part.querySelector('details').open }"
+    )
+    assert opened
+
+
+def test_the_export_without_scripts_says_nothing_false(browser: Browser, base_url: str) -> None:
+    context = browser.new_context(
+        base_url=base_url, viewport=PHONE, locale="uk-UA", java_script_enabled=False
+    )
+    page = context.new_page()
+    login(page)
+    page.goto("/exchange/export")
+    expect(page.get_by_text("Спочатку вибрано:")).to_be_visible()
+    # A number that nobody would update is not shown.
+    expect(page.locator("[data-chosen]")).to_be_hidden()
+    context.close()
+
+
+def test_the_name_of_a_row_is_a_tap_away(phone: Page) -> None:
+    _debts(phone, "Назва", 1)
+    phone.goto("/membership/summary")
+    row = phone.locator("[data-summary-debtors] tbody tr", has_text="Назва00")
+    link = row.locator("[data-open-row]")
+    expect(link).to_be_hidden()
+    row.locator(".row-toggle > summary").tap()
+    link.tap()
+    expect(phone).to_have_url(re.compile(r"/membership/[0-9A-Z]{26}$"))
+    # Whatever link the closed head of a row covers is repeated inside the opened row.
+    for path in PAGES:
+        phone.goto(path)
+        lost = phone.evaluate(
+            "() => { document.querySelectorAll('.row-toggle').forEach(d => { d.open = true });"
+            " return [...document.querySelectorAll('.row-list tbody tr')].filter(tr => {"
+            " const head = tr.querySelector('td:has(> .row-toggle)');"
+            " const inside = [...tr.querySelectorAll('td:not(:has(> .row-toggle)) a')]"
+            ".filter(a => a.offsetParent).map(a => a.getAttribute('href').split('#')[0]);"
+            " return [...head.querySelectorAll('a')].some(a =>"
+            " !inside.includes(a.getAttribute('href').split('#')[0])) }).length }"
+        )
+        assert lost == 0, path
