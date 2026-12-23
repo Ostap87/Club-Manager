@@ -1,16 +1,17 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("shop.orders.title") }}{% endblock %}
 {% block heading %}{{ _("shop.orders.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.orders.lead") }}</p>{% endblock %}
 {% block content %}
-{# On a phone the date, the customer and the sum fold into the item cell; the copy has no test hook. #}
-{% macro who_cell(r, hook=True) %}{% set o = r.order %}
+{% macro who_cell(r) %}{% set o = r.order %}
           {% if r.athlete %}{% if can_open_athlete %}<a class="hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>{% else %}{{ r.athlete.full_name }}{% endif %}{% endif %}
           {% if o.customer %}<span class="{% if r.athlete %}block text-xs text-muted{% endif %}">{{ o.customer }}</span>{% endif %}
           {% if not r.athlete and not o.customer %}<span class="text-ink-400">—</span>{% endif %}
-          {% if r.from_cabinet %}<span class="block text-xs text-muted"{% if hook %} data-from-cabinet{% endif %}>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{% endif %}
+          {% if r.from_cabinet %}<span class="block text-xs text-muted" data-from-cabinet>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{% endif %}
 {% endmacro %}
 {% macro sum_cell(o) %}{% if o.total is not none %}{{ money(o.total, o.currency) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{% endmacro %}
 {% include "shop/_tabs.html" %}
@@ -23,13 +24,13 @@
 {% if rows %}
 <div class="card p-0">
   <div class="table-scroll">
-  <table class="table" data-shop-orders>
+  <table class="table row-list" data-shop-orders>
     <thead>
       <tr>
-        <th scope="col" class="hidden sm:table-cell">{{ _("shop.orders.col.date") }}</th>
+        <th scope="col">{{ _("shop.orders.col.date") }}</th>
         <th scope="col">{{ _("shop.orders.col.item") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("shop.orders.col.who") }}</th>
-        <th scope="col" class="hidden text-right sm:table-cell">{{ _("shop.orders.col.sum") }}</th>
+        <th scope="col">{{ _("shop.orders.col.who") }}</th>
+        <th scope="col" class="text-right">{{ _("shop.orders.col.sum") }}</th>
         <th scope="col">{{ _("shop.orders.col.status") }}</th>
       </tr>
     </thead>
@@ -37,23 +38,27 @@
       {% for r in rows %}
       {% set o = r.order %}
       <tr data-shop-order="{{ o.id }}">
-        <td class="hidden whitespace-nowrap tabular-nums text-ink-500 sm:table-cell dark:text-ink-400">{{ fmt_dt(o.created_at) }}</td>
-        <td>
+        <td class="whitespace-nowrap tabular-nums text-ink-500 dark:text-ink-400" data-label="{{ _('shop.orders.col.date') }}">{{ fmt_dt(o.created_at) }}</td>
+        <td class="row-head">
           {% if r.item_open %}<a class="font-medium hover:underline" href="/shop/items/{{ o.item_id }}">{{ o.item_name }}</a>{% else %}<span class="font-medium">{{ o.item_name }}</span>{% endif %}
           <span class="block text-xs text-muted">{{ [o.size, _("shop.orders.qty", n=o.quantity) if o.quantity > 1 else none]|select|join(" · ") }}</span>
           {% if o.note %}<span class="block text-xs">{{ o.note }}</span>{% endif %}
-          <div class="mt-1.5 text-sm sm:hidden" data-phone-fold>
-            {{ who_cell(r, False) }}
-            <span class="block text-xs tabular-nums text-muted">{{ fmt_dt(o.created_at) }} · {{ sum_cell(o) }}</span>
+          {# On a phone: for whom and the state; the date, the sum and the form open by a tap. #}
+          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:hidden" data-phone-fold>
+            <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
+            {% if o.paid %}<span class="badge badge-success">{{ _("shop.orders.paid") }}</span>{% endif %}
+            <span class="text-fg-soft">{{ r.athlete.full_name if r.athlete else (o.customer or "") }}</span>
           </div>
+          {{ row_toggle(o.item_name) }}
         </td>
-        <td class="hidden sm:table-cell">{{ who_cell(r) }}</td>
-        <td class="hidden whitespace-nowrap text-right tabular-nums sm:table-cell">{{ sum_cell(o) }}</td>
-        <td>
+        <td class="max-sm:order-1 max-sm:col-span-2" data-label="{{ _('shop.orders.col.who') }}">{{ who_cell(r) }}</td>
+        <td class="whitespace-nowrap text-right tabular-nums" data-label="{{ _('shop.orders.col.sum') }}">{{ sum_cell(o) }}</td>
+        <td class="row-wide max-sm:order-2">
           {% if can_update %}
           <form method="post" action="/shop/orders/{{ o.id }}" class="flex flex-wrap items-center gap-2">
             {{ csrf() }}
             <input type="hidden" name="tab" value="{{ status }}">
+            {% if pager.everything or pager.page > 1 %}<input type="hidden" name="page" value="{{ "all" if pager.everything else pager.page }}">{% endif %}
             <label class="sr-only" for="st-{{ o.id }}">{{ _("shop.orders.col.status") }}</label>
             <select class="input input-sm w-auto" id="st-{{ o.id }}" name="status">
               {% for s in statuses %}<option value="{{ s }}"{% if s == o.status %} selected{% endif %}>{{ _("shop.status." ~ s) }}</option>{% endfor %}
@@ -72,7 +77,8 @@
   </table>
   </div>
 </div>
-{% if more > 0 %}<p class="mt-3 text-sm text-muted" data-orders-more>{{ _("shop.orders.more", shown=rows|length, total=counts[status]) }}</p>{% endif %}
+{{ pager_nav(pager) }}
+{% if more > 0 %}<p class="mt-3 text-sm text-muted" data-orders-more>{{ _("shop.orders.more", shown=loaded, total=counts[status]) }}</p>{% endif %}
 {% else %}
 <div class="card empty-state">
   {{ icon("clipboard") }}

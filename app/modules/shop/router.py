@@ -13,6 +13,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.money import CURRENCIES, fmt_money
 from app.core.storage import StorageDep, file_response
+from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.models import ShopItem
 from app.modules.shop.schemas import ItemIn, ItemOut, OrderIn, OrderOut, OrderPatch
@@ -30,6 +31,7 @@ from app.modules.shop.service import (
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["shop"])
 
+PageNumber = Annotated[str, Query(alias="page")]  # of a list; "all": every row
 ITEM_FIELDS = (
     "code",
     "name",
@@ -97,15 +99,28 @@ def _common(svc: ShopService) -> dict[str, Any]:
 
 @web.get("/shop")
 def catalogue(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, category: str = "", show: str = ""
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    category: str = "",
+    show: str = "",
+    number: PageNumber = "",
 ) -> Response:
     perms.require(f"{ITEM}.read")
     svc = _svc(db, ctx, perms)
     show_all = show == "all" and svc.can_manage()
     category = category if category in CATEGORIES else ""  # the page forgives a bad link
+    pager = paginate(
+        svc.items(category=category, include_inactive=show_all),
+        number,
+        "/shop",
+        {"category": category, "show": "all" if show_all else ""},
+    )
     return page.render(
         "shop/catalogue.html",
-        items=svc.items(category=category, include_inactive=show_all),
+        items=pager.rows,
+        pager=pager,
         categories=svc.categories(include_inactive=show_all),
         category=category,
         show_all=show_all,
@@ -270,16 +285,24 @@ async def order_create(
 
 @web.get("/shop/orders")
 def orders_page(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, status: str = "open"
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    status: str = "open",
+    number: PageNumber = "",
 ) -> Response:
     _orders_access(perms)
     svc = _svc(db, ctx, perms)
     status = status if status in ORDER_TABS else "open"
     counts = svc.counts()
     rows = svc.orders(status="" if status == "all" else status)
+    pager = paginate(rows, number, "/shop/orders", {"status": status})
     return page.render(
         "shop/orders.html",
-        rows=rows,
+        rows=pager.rows,
+        pager=pager,
+        loaded=len(rows),
         more=counts[status] - len(rows),
         counts=counts,
         status=status,
@@ -302,6 +325,9 @@ async def order_update(
     form = await request.form()
     back = str(form.get("tab") or "open")
     back = f"/shop/orders?status={back if back in ORDER_TABS else 'open'}"
+    number = str(form.get("page") or "")
+    if number == "all" or (number.isascii() and number.isdigit() and len(number) < 10):
+        back += f"&page={number}"
     raw = {"status": form.get("status"), "paid": bool(form.get("paid")), "note": form.get("note")}
     try:
         svc.update_order(order, raw)
