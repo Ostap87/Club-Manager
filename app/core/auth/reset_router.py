@@ -24,7 +24,7 @@ from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.reset import (
     OutgoingMail,
     PasswordResetService,
-    email_changed_letter,
+    email_letters,
     send_letters,
 )
 from app.core.auth.service import AuthService
@@ -126,34 +126,31 @@ def change_email(
     raw: str,
     ip: str,
     session: UserSession | None = None,
-) -> tuple[dict[str, str], OutgoingMail | None]:
+) -> tuple[dict[str, str], list[OutgoingMail]]:
     """Set the account's address after checking the current password. Returns field
-    errors and, when mail is set up, a letter to the old address."""
+    errors and, when mail is set up, the letters to the old and the new address."""
     service = AuthService(db, settings)
     if problem := service.ask_password(user, current, ip, session):
-        return {"current_password": problem}, None
+        return {"current_password": problem}, []
     try:
         email = normalize_email(raw)
     except InvalidEmail:
         let_go(db)
-        return {"email": "auth.email.invalid"}, None
+        return {"email": "auth.email.invalid"}, []
     old = user.email
     if email == old:
         let_go(db)
-        return {}, None
+        return {}, []
     if email is None and (
         user.is_superadmin or any(m.role == Role.ADMIN.value for m in user.memberships)
     ):
         let_go(db)
-        return {"email": "auth.email.required_admin"}, None
+        return {"email": "auth.email.required_admin"}, []
     user.email = email
     note(db, user, EMAIL, old, email)
     service.cancel_resets(user.id)
     db.commit()
-    letter = None
-    if old and PasswordResetService(db, settings).available():
-        letter = email_changed_letter(db, settings, user, old, club_id)
-    return {}, letter
+    return {}, email_letters(db, settings, user, old, club_id)
 
 
 @web.post("/account/email")
@@ -169,7 +166,7 @@ def email_submit(
     current_password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     assert actor.club_id is not None
-    errors, letter = change_email(
+    errors, letters = change_email(
         db,
         settings,
         auth.user,
@@ -185,8 +182,8 @@ def email_submit(
         return password_page_response(
             page, db, settings, auth, [], email_errors=errors, email_value=email
         )
-    if letter is not None:
-        tasks.add_task(send_letters, [letter], settings)
+    if letters:
+        tasks.add_task(send_letters, letters, settings)
     return redirect("/account/password", flash=("success", "auth.email.saved"))
 
 
@@ -251,7 +248,7 @@ def api_email(
     tasks: BackgroundTasks,
 ) -> Response:
     assert actor.club_id is not None
-    errors, letter = change_email(
+    errors, letters = change_email(
         db,
         settings,
         auth.user,
@@ -263,6 +260,6 @@ def api_email(
     )
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
-    if letter is not None:
-        tasks.add_task(send_letters, [letter], settings)
+    if letters:
+        tasks.add_task(send_letters, letters, settings)
     return JSONResponse({"email": auth.user.email})

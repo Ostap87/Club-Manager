@@ -261,7 +261,7 @@ def user_update(
             is_active=is_active,
             confirmed_email=email if email_confirmed else None,
         )
-        _tell_old_address(db, settings, tasks, svc, user_id, old)
+        _tell_addresses(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
@@ -273,7 +273,7 @@ def user_update(
     return redirect("/admin/users", flash=("success", "common.saved"))
 
 
-def _tell_old_address(
+def _tell_addresses(
     db: Session,
     settings: Settings,
     tasks: BackgroundTasks,
@@ -281,15 +281,14 @@ def _tell_old_address(
     user_id: str,
     old: str | None,
 ) -> None:
-    """The account's address changed: tell the previous one, when mail is set up."""
-    if not old:
+    """The account's address changed: tell the previous one and the new one."""
+    if not svc.address_changed:
         return
-    from app.core.auth.reset import PasswordResetService, email_changed_letter, send_letters
+    from app.core.auth.reset import email_letters, send_letters
 
-    if PasswordResetService(db, settings).available():
-        user = svc.get(user_id).user
-        letter = email_changed_letter(db, settings, user, old, svc.club_id)
-        tasks.add_task(send_letters, [letter], settings)
+    letters = email_letters(db, settings, svc.get(user_id).user, old, svc.club_id)
+    if letters:
+        tasks.add_task(send_letters, letters, settings)
 
 
 @web.post("/users/{user_id}/password")
@@ -533,7 +532,7 @@ def api_user_update(
             is_active=body.is_active,
             confirmed_email=body.confirmed_email,
         )
-        _tell_old_address(db, settings, tasks, svc, user_id, old)
+        _tell_addresses(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:

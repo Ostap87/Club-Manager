@@ -26,7 +26,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -388,9 +388,10 @@ class PasswordResetService:
         if not any(sent):
             self._drop(token, user.id, club_id)
             return False
+        nobody_knows = hash_password(secrets.token_urlsafe(32))
         hold_account(self.db, user)
         if user.password_hash == before:
-            user.password_hash = hash_password(secrets.token_urlsafe(32))
+            user.password_hash = nobody_knows
             AuthService(self.db, self.settings).revoke_all(user.id)
         # Otherwise the person was quicker: the new password is set already.
         self.db.commit()
@@ -507,6 +508,7 @@ class PasswordResetService:
         errors = AuthService(self.db, self.settings).check_policy(new, user)
         if errors:
             return errors, []
+        hashed = hash_password(new)  # slow: before the account is held
         now = utcnow()
         hold_account(self.db, user)
         claimed = self.db.execute(
@@ -524,7 +526,7 @@ class PasswordResetService:
             return ["auth.reset.invalid"], []
         club_id = self._mail_club(user) or self._clubs(user)[0]
         with acting_as(Actor(user.id, user.display_name, club_id, None, ip=ip)):
-            user.password_hash = hash_password(new)
+            user.password_hash = hashed
             user.must_change_password = False
             auth = AuthService(self.db, self.settings)
             auth.revoke_all(user.id)
@@ -558,26 +560,42 @@ class PasswordResetService:
         return [], out
 
 
-def email_changed_letter(
-    db: Session, settings: Settings, user: User, old: str, club_id: str
-) -> OutgoingMail:
-    """Told to the old address when the account's address changes. The letter goes from
-    the club of the account whose mail is set up (as the reset letters do), which need
-    not be the club ``club_id`` the change was made in."""
-    t = get_translator(settings.default_locale)
-    club_id = PasswordResetService(db, settings)._mail_club(user) or club_id
-    club = db.get(Club, club_id)
-    name = club.name if club else t.gettext("app.name")
-    text = "\n".join(
-        [
-            t.gettext("auth.reset.mail.greeting"),
-            "",
-            t.gettext("auth.email.changed_mail.body", club=name, username=user.username),
-            "",
-            t.gettext("auth.email.changed_mail.not_you"),
-        ]
-    )
-    return OutgoingMail(club_id, old, t.gettext("auth.email.changed_mail.subject", club=name), text)
+def email_letters(
+    db: Session,
+    settings: Settings,
+    user: User,
+    old: str | None,
+    club_id: str,
+    *,
+    returned: bool = False,
+) -> list[OutgoingMail]:
+    """Told to both addresses when the account's address changes, or goes back after
+    «Це не я» (``returned``): to ``old``, which lost the account, and to the one it has now.
+    Neither letter has a link. They go from the club of the account whose mail is set up
+    (as the reset letters do), which need not be ``club_id``, where the change was made."""
+    svc = PasswordResetService(db, settings)
+    t = svc.t
+    club_id = svc._mail_club(user) or club_id
+    if mailer_for(db, settings, club_id) is None:
+        return []
+    name = svc._club_name(club_id)
+    kind = "returned_mail" if returned else "changed_mail"
+    out = []
+    for to, body in ((old, "body"), (user.email, "body_new")):
+        if not to:
+            continue
+        text = "\n".join(
+            [
+                t.gettext("auth.reset.mail.greeting"),
+                "",
+                t.gettext(f"auth.email.{kind}.{body}", club=name, username=user.username),
+                "",
+                t.gettext("auth.email.changed_mail.not_you"),
+            ]
+        )
+        subject = t.gettext(f"auth.email.{kind}.subject", club=name)
+        out.append(OutgoingMail(club_id, to, subject, text))
+    return out
 
 
 def channel_linked_letter(
@@ -629,7 +647,7 @@ def _send_notice(session: Session, settings: Settings, notice: OutgoingNotice) -
 
 
 def deliver(
-    session: Session, settings: Settings, letters: list[OutgoingMail | OutgoingNotice]
+    session: Session, settings: Settings, letters: Sequence[OutgoingMail | OutgoingNotice]
 ) -> bool:
     """Send prepared letters and notices now, in the caller's session; whether all of them
     were sent. Never raises."""
@@ -655,7 +673,7 @@ def deliver(
     return all_sent
 
 
-def send_letters(letters: list[OutgoingMail | OutgoingNotice], settings: Settings) -> None:
+def send_letters(letters: Sequence[OutgoingMail | OutgoingNotice], settings: Settings) -> None:
     """Send prepared letters and notices with a session of their own (runs after the
     response)."""
     if not letters:
@@ -677,6 +695,6 @@ __all__ = [
     "ResetSent",
     "channel_linked_letter",
     "deliver",
-    "email_changed_letter",
+    "email_letters",
     "send_letters",
 ]
