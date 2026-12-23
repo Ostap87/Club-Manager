@@ -288,6 +288,17 @@ def test_a_message_leaves_out_whoever_left_and_says_so(
     assert admin_client.get("/api/v1/broadcasts").json()["total"] == drafts
 
 
+def test_the_help_has_no_dead_links_when_functions_are_off(admin_client: TestClient) -> None:
+    for module in ("broadcast", "tags"):
+        disable_module(admin_client, module)
+    page = admin_client.get("/help/athletes-bulk").text
+    article = page[page.index("<article") : page.index("</article>")]
+    links = set(re.findall(r'href="(/help/[\w-]+)', article))
+    assert links  # the walk sees the links of the text
+    for link in links:
+        assert admin_client.get(link).status_code == 200, link
+
+
 def test_the_help_about_bulk_actions_opens_the_list(admin_client: TestClient) -> None:
     assert 'href="/athletes/bulk"' in admin_client.get("/help/athletes-bulk").text
     r = admin_client.get("/athletes/bulk")
