@@ -1095,8 +1095,11 @@ the change is. A many-to-many list (`secondary=`) is part of its record's entry,
 sorted ids before and after. A person's own settings (`user_pref`: theme, hints, home
 blocks) are recorded too; a mark the program keeps by itself is stored with
 `set_pref(..., mark=True)` and is not. A stored document that somebody opens is a
-`download` entry (`record_download`; an image drawn as a part of a page is not). The one
-list of what stays out, with the reasons, is `tests/unit/test_audit_coverage.py`:
+`download` entry (`record_download`), served with `Cache-Control: no-store`. The routes whose
+own page shows the whole picture (medical scans, policies under review) pass `drawn=True`:
+drawn there it is a `view` entry, one a day for a person and a document. This entry is the
+one exception to "exactly when": it is written in a savepoint, and when that fails the
+document is served all the same and the server log says so. The one list of what stays out, with the reasons, is `tests/unit/test_audit_coverage.py`:
 `UNAUDITED` (tables and associations), `EXCLUDED` (columns) and `DIRECT_WRITES` (Core
 statements, which the hook does not see: they call `record` themselves). The test fails for
 a new table, association or statement that is neither recorded nor listed.
@@ -1117,6 +1120,11 @@ entry is written, so a later change of the rule does not touch old entries.
   writes a mark (`retention` on `audit_log`) and removes nothing for `HOLD_DAYS` = 7 days.
   Meanwhile `pending_text` tells the count and the day on «Журнал змін», in the row of the
   option (`ClubOption.note`, also in the API) and in «Потребує уваги».
+- *When a hold counts anew.* `audit_retention_run` keeps the day of the job's last run for
+  each club. No run yet, a run more than `MAX_GAP_DAYS` = 7 days ago or in the future, or a
+  restore of the database newer than the mark: nobody could read the notice, so a new hold
+  begins. Marks dated after today are not looked at. The terms and the hold are read again
+  under the write lock before each chunk.
 - *One way out.* The delete guard of the table lets an entry go only while its id is in
   `audit_removal` and the entry is older than 88 days (`core_0018`). Only the retention
   module writes that table (guard test); no page and no API runs the removal. A migration
