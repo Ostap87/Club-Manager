@@ -65,6 +65,7 @@ from app.modules.attendance.events import AttendanceScanned
 from app.modules.attendance.extensions import (
     ROSTER_SOURCE,
     SCAN_NOTICE,
+    Closed,
     Roster,
     RosterSource,
     ScanNotice,
@@ -107,7 +108,19 @@ UNKNOWN = "unknown"
 # The coach has changed or removed this athlete's QR mark of this training: the card does
 # not undo the correction.
 BY_COACH = "by_coach"
-RESULTS = (MARKED, ALREADY, NO_TRAINING, OTHER_CLUB, INACTIVE, UNKNOWN, BY_COACH)
+CANCELLED = "cancelled"  # the training of this hour is cancelled
+MOVED = "moved"  # ... or takes place at another time
+RESULTS = (
+    MARKED,
+    ALREADY,
+    NO_TRAINING,
+    OTHER_CLUB,
+    INACTIVE,
+    UNKNOWN,
+    BY_COACH,
+    CANCELLED,
+    MOVED,
+)
 # Answers that are not a decision about the code; never an ``AttendanceScanned`` event.
 # Over the rate limit nothing is looked up or written, not even the audit log (a flood
 # of scans would fill it). A conflict with a coach's save at the same moment is rolled
@@ -324,6 +337,7 @@ class Slot:
     discipline_id: str | None
     start: time
     end: time
+    closed: Closed | None = None  # cancelled or moved: a scan never counts for it
 
 
 @dataclass(frozen=True)
@@ -337,6 +351,7 @@ class ScanOutcome:
     start: str = ""  # "18:00"
     marked_at: str = ""  # "18:02": when the mark that is already there was written
     notice: bool = False  # "see the coach"
+    moved_to: tuple[date, str] | None = None  # when a moved training takes place
     athlete_id: str | None = None
     session_id: str | None = None
 
@@ -408,6 +423,7 @@ def trainings_of(
                     discipline_id=roster.discipline_id,
                     start=start,
                     end=_end(start, training.end),
+                    closed=training.closed,
                 )
             )
     return found
@@ -490,8 +506,21 @@ def _decide(
         return ScanOutcome(INACTIVE, athlete_id=athlete.id)
     now = ctx.local_now()
     day = now.date()
-    slot = fitting(trainings_of(session, ctx, athlete.id, device.member_club_id, day), now.time())
+    slots = trainings_of(session, ctx, athlete.id, device.member_club_id, day)
+    slot = fitting([s for s in slots if s.closed is None], now.time())
     if slot is None:
+        off = fitting([s for s in slots if s.closed is not None], now.time())
+        if off is not None and off.closed is not None:
+            # The device says that it is off, or when it is; the reason is not for a
+            # public screen.
+            return ScanOutcome(
+                MOVED if off.closed.moved else CANCELLED,
+                name=public_name(athlete),
+                training=off.label,
+                start=off.start.strftime("%H:%M"),
+                moved_to=(off.closed.day, off.closed.time) if off.closed.day else None,
+                athlete_id=athlete.id,
+            )
         if athlete.member_club_id != device.member_club_id:
             return ScanOutcome(OTHER_CLUB, athlete_id=athlete.id)
         return ScanOutcome(NO_TRAINING, name=public_name(athlete), athlete_id=athlete.id)
@@ -534,6 +563,21 @@ def _decide(
         )
     saved = svc.apply(data, existing, mark_source=MARK_SOURCE_QR)
     return ScanOutcome(MARKED, notice=notice, session_id=saved.id, **told)
+
+
+def athlete_of_code(session: Session, ctx: ClubContext, raw: object) -> str | None:
+    """The athlete of the club whose current code this is; None: a code nobody has."""
+    code = clean_code(raw)
+    if code is None:
+        return None
+    found: str | None = session.scalar(
+        select(AttendanceCode.athlete_id).where(
+            AttendanceCode.club_id == ctx.club_id,
+            AttendanceCode.token == code,
+            AttendanceCode.deleted_at.is_(None),
+        )
+    )
+    return found
 
 
 def _overruled(session: Session, ctx: ClubContext, athlete_id: str, session_id: str) -> bool:

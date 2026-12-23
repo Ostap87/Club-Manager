@@ -1,7 +1,8 @@
 # Notifications: Telegram and e-mail setup
 
 The notifications module sends reminders (birthdays, tournaments, expiring medical
-certificates, insurance and memberships, membership debts, team departures, custom dates,
+certificates, insurance and memberships, membership debts, team departures, equipment to
+return, custom dates,
 medal congratulations) to:
 
 - **in-app**: the `/notifications` page of each user. It always works and needs no setup.
@@ -290,13 +291,26 @@ and e-mail messages then end with an "Open in the app" link to the athlete, tour
 coach page. Without it, messages are sent without links. In-app notifications always
 link inside the app.
 
+## Equipment to return
+
+The kind `equipment_return` reports the open issues of the module `equipment`: on the
+rule's day before the day of return, and once more when that day has passed and the thing
+is not back. The overdue notice does not wait for the rule's day; it is told once per issue
+and day of return, by whichever rule of the kind is checked first, and again if the return
+is put off and missed again. An athlete who left the club is reported too.
+
+People who saved their settings before the module existed get the kind with the upgrade
+(`equipment_0002`) if they had every kind ticked; a partial choice stays as it is. The
+settings pages and the form of a rule do not offer the kinds of a module that is off; what
+the person had chosen about them is kept.
+
 ## Personal cabinets
 
 Athletes and parents with a personal cabinet (`/my`) get reminders about their own
 athletes only, on the page **Сповіщення** (`/my/notifications`) and, if they switch it
 on themselves, in Telegram and by e-mail.
 
-- **Rules.** A rule about memberships (expiring, debt), medical certificates, insurance,
+- **Rules.** A rule about memberships (expiring, debt), medical certificates, insurance, equipment to return,
   tournaments (the athletes entered; a withdrawn entry does not count) or a custom date
   has the switch **Також нагадувати спортсменові та батькам**. The form offers it only
   for these kinds and only while the cabinets are on; saving a rule while they are off
@@ -309,7 +323,9 @@ on themselves, in Telegram and by e-mail.
   deleted club count as athletes without a club and are still reported).
 - **Events.** The club answers in the cabinet's messages (one notice per thread in a
   ten-minute window, without the text), a new announcement for the athlete's club, group
-  or everybody, a decision on the account's own change request. Who an announcement is
+  or everybody, a decision on the account's own change request, a changed training of the
+  athlete's group (only after the coach confirmed the text; the notice is cancelled when
+  the change was edited or withdrawn before it was sent). Who an announcement is
   for is decided by the condition the cabinet itself uses to show it; an athlete of a
   deleted member club gets no announcement addressed to that club. An announcement
   addressed to a switched-off member club stays on the pages of its athletes and sends

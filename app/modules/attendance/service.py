@@ -38,7 +38,13 @@ from app.modules.athletes.models import member_club_coach as mcc
 from app.modules.athletes.queries import live_clubs, scoped
 from app.modules.athletes.service import DisciplineService, MemberClubService
 from app.modules.attendance.events import AttendanceRecorded
-from app.modules.attendance.extensions import ROSTER_SOURCE, Roster, RosterSource, Training
+from app.modules.attendance.extensions import (
+    ROSTER_SOURCE,
+    Closed,
+    Roster,
+    RosterSource,
+    Training,
+)
 from app.modules.attendance.models import AttendanceMark, AttendanceSession, MarkStatus
 
 ATTENDANCE = "attendance"
@@ -84,7 +90,38 @@ def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) ->
         )
     if session.scalar(select(AttendanceSession.id).where(*same).limit(1)) is not None:
         raise ValidationFailed({"_": "attendance.error.restore_twin"})
+    closed = training_closed(session, ctx, s.source, s.held_on, s.start_time)
+    if closed is not None:
+        # The training was cancelled or moved after its sheet was deleted: the marks
+        # would come back and use up trainings of the memberships.
+        raise ValidationFailed({"_": closed_key(closed)})
     SessionRepository(session, ctx).restore(s)
+
+
+def training_closed(
+    session: Session, ctx: ClubContext, source: str | None, day: date, start: time | None
+) -> Closed | None:
+    """Why the training of ``<key>:<value>`` planned for ``day`` at ``start`` cannot be
+    marked (it is cancelled or was moved); None when it can, and when the module that
+    knows the schedule is off for the club. It does not depend on the viewer."""
+    key, _, value = (source or "").partition(":")
+    if not key or not value:
+        return None
+    access = ModuleAccess(session, ctx.club_id)
+    for module, item in registry.extensions(ROSTER_SOURCE):
+        if (
+            isinstance(item, RosterSource)
+            and item.key == key
+            and item.closed is not None
+            and access.is_enabled(module)
+        ):
+            return item.closed(session, ctx, value, day, start.strftime("%H:%M") if start else "")
+    return None
+
+
+def closed_key(closed: Closed) -> str:
+    """The words of a refusal to mark a training that does not take place."""
+    return "attendance.error.training_moved" if closed.moved else "attendance.error.cancelled"
 
 
 def present_since(club_id: str, since: date) -> Any:
@@ -369,9 +406,23 @@ class AttendanceService:
                     return roster
         return None
 
-    def trainings(self, day: date) -> list[Training]:
+    def has_schedule(self) -> bool:
+        """May the viewer read any schedule of trainings (a module that names them is on,
+        not hidden, and its right is given)? Without one ``trainings`` is always empty."""
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        return any(
+            isinstance(item, RosterSource)
+            and item.trainings is not None
+            and access.is_enabled(module, self.ctx.actor.role)
+            and not module_hidden(self.session, self.ctx.actor, module)
+            and (not item.resource or self.perms.can_read(item.resource))
+            for module, item in registry.extensions(ROSTER_SOURCE)
+        )
+
+    def trainings(self, day: date, *, every: bool = False) -> list[Training]:
         """The trainings of ``day`` the roster sources know of (the schedule of the
-        training groups), for the viewer: shortcuts into the marking sheet."""
+        training groups), for the viewer: shortcuts into the marking sheet. ``every``:
+        also those that have no sheet to open yet (a reader's unmarked training)."""
         actor = self.ctx.actor
         access = ModuleAccess(self.session, self.ctx.club_id)
         found: list[Training] = []
@@ -383,6 +434,8 @@ class AttendanceService:
                 and not module_hidden(self.session, actor, module)
             ):
                 found += item.trainings(self.session, self.ctx, day)
+        if not every:
+            found = [t for t in found if t.href]
         return sorted(found, key=lambda t: (not t.own, t.time, t.label))
 
     @staticmethod
@@ -467,6 +520,16 @@ class AttendanceService:
             and discipline_id not in {d.id for d in self.disciplines()}
         ):
             errors["discipline_id"] = "attendance.error.discipline"
+        if held_on is not None and not errors:
+            closed = training_closed(
+                self.session,
+                self.ctx,
+                source,
+                existing.held_on if existing is not None else held_on,
+                start,
+            )
+            if closed is not None:
+                errors["source"] = closed_key(closed)
         if existing is not None and "note" not in raw:
             note = existing.note
         else:
@@ -503,7 +566,12 @@ class AttendanceService:
         return self.perms.decision(f"{ATTENDANCE}.{'update' if existing else 'create'}")
 
     def save(
-        self, raw: Mapping[str, Any], existing: AttendanceSession | None = None, *, today: date
+        self,
+        raw: Mapping[str, Any],
+        existing: AttendanceSession | None = None,
+        *,
+        today: date,
+        mark_source: str | None = None,
     ) -> SaveResult:
         """Write level: applied directly. Propose level: today's session is applied
         directly (routine marking); anything dated in the past becomes a change request
@@ -540,7 +608,8 @@ class AttendanceService:
             )
             return SaveResult(session=existing, change=cr)
         created = existing is None
-        return SaveResult(session=self.apply(data, existing), created=created)
+        saved = self.apply(data, existing, mark_source=mark_source)
+        return SaveResult(session=saved, created=created)
 
     def apply(
         self,

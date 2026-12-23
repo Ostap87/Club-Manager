@@ -10,6 +10,7 @@ from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.errors import NeedsConfirmation
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.modules.registry import registry
@@ -22,6 +23,8 @@ class DiffRow:
     before: str  # value when the change was proposed
     current: str  # value now
     proposed: str
+    # Why this row cannot be applied now, in words (a bulk request: one row per record).
+    problem: str = ""
 
     @property
     def conflict(self) -> bool:
@@ -68,7 +71,30 @@ class ChangeHandler(ABC):
         """Apply the payload as ``ctx.actor`` (who may decide it). Returns the entity id.
         Raise :class:`app.core.errors.ValidationFailed` when it no longer validates."""
 
+    def confirmation(
+        self, session: Session, ctx: ClubContext, cr: ChangeRequest
+    ) -> NeedsConfirmation | None:
+        """What whoever decides must see and confirm before a pending request is approved
+        (a possible duplicate), within what ``ctx.actor`` may see. None: nothing."""
+        return None
+
     def url(self, cr: ChangeRequest) -> str | None:
+        return None
+
+    # A request about many records at once (a bulk action) is one request: it shows a row
+    # per record instead of a row per field.
+    row_head_key: str = "admin.audit.field"
+
+    def rows(
+        self, session: Session, ctx: ClubContext, cr: ChangeRequest, t: Translator
+    ) -> list[DiffRow] | None:
+        """The rows of the review page when they are not the payload's fields; None: one
+        row per field of the payload."""
+        return None
+
+    def caption(self, cr: ChangeRequest, t: Translator) -> str | None:
+        """How much the request holds, for the list («20 спортсменів»); None: the number
+        of its fields."""
         return None
 
     def decidable(self, session: Session, ctx: ClubContext) -> ColumnElement[bool] | None:

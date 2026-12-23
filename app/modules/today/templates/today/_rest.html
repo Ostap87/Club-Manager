@@ -1,0 +1,12 @@
+{% from "core/partials/_form.html" import csrf with context %}
+{# Everybody without a mark at once, while there is somebody left. #}
+{% if sheet.can_mark and sheet.unmarked %}
+  <form method="post" action="/today/rest" class="flex flex-wrap gap-2 border-t border-tint p-4" data-today-rest>
+    {{ csrf() }}
+    <input type="hidden" name="source" value="{{ sheet.training.source }}">
+    <input type="hidden" name="time" value="{{ sheet.training.time }}">
+    <input type="hidden" name="day" value="{{ sheet.day.isoformat() }}">
+    <button type="submit" class="btn btn-secondary flex-1" name="status" value="present">{{ _("today.rest.present") }}</button>
+    <button type="submit" class="btn btn-secondary flex-1" name="status" value="absent">{{ _("today.rest.absent") }}</button>
+  </form>
+{% endif %}

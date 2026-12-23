@@ -1,0 +1,32 @@
+{# The matches of a possible duplicate (app/modules/athletes/duplicates.py): `found` has only
+   what the viewer may see. Import WITH CONTEXT. `restore`: a deleted athlete gets the
+   button that restores them (a form: not inside another form). `pick`: the start of an
+   address that uses the athlete instead of a new one, with its words `pick_label`. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% macro duplicate_list(found, restore=False, pick=None, pick_label=None) -%}
+<ul class="grid gap-2 text-sm" data-duplicates>
+  {% for m in found.matches[:10] %}
+  <li class="min-w-0" data-duplicate="{{ m.id }}">
+    <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <a class="min-w-0 break-words font-medium underline" href="{{ m.url }}" target="_blank" rel="noopener">{{ m.name }}</a>
+      <span class="tabular-nums">{{ m.birth_date.strftime("%d.%m.%Y") }}</span>
+      {% if m.member_club %}<span>{{ m.member_club }}</span>{% endif %}
+      {% if m.deleted %}<span class="badge badge-danger">{{ _("athletes.duplicate.deleted") }}</span>{% endif %}
+    </p>
+    {% set what = [] %}{% for r in m.matched_by %}{% set _x = what.append(_("athletes.duplicate.by." ~ r)) %}{% endfor %}
+    <p>{{ _("athletes.duplicate.matched", what=what|join(", ")) }}</p>
+    {% if m.deleted and restore %}
+    <form method="post" action="/athletes/{{ m.id }}/restore" class="mt-1">
+      {{ csrf() }}
+      <button class="btn btn-secondary btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>
+    </form>
+    {% elif pick and not m.deleted %}
+    <p class="mt-1"><a class="btn btn-secondary btn-sm" href="{{ pick }}{{ m.id }}">{{ pick_label }}</a></p>
+    {% endif %}
+  </li>
+  {% endfor %}
+  {% if found.matches|length > 10 %}<li>{{ _("athletes.duplicate.more", n=found.matches|length - 10) }}</li>{% endif %}
+  {% if found.hidden %}<li data-duplicate-hidden>{{ _("athletes.duplicate.hidden") }}</li>{% endif %}
+</ul>
+{%- endmacro %}

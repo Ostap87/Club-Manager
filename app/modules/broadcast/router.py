@@ -398,6 +398,7 @@ def _many(svc: BroadcastService, rows: list[Broadcast]) -> list[BroadcastOut]:
             status=b.status,
             reason=b.reason,
             message_type=b.message_type,
+            payload=dict(b.payload or {}),
             selection=SelectionIn(**svc.shown_selection(b)),
             audience=b.audience,
             about_money=b.about_money and svc.may_see_people(b),

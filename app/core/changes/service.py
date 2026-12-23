@@ -16,6 +16,7 @@ from app.core.changes.handlers import ChangeHandler, DiffRow, handlers
 from app.core.clock import club_timezone
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
+from app.core.errors import NeedsConfirmation
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, ChangeRequest, ChangeStatus, Role, User, UserClub
@@ -48,10 +49,17 @@ class ChangeView:
     title: str
     url: str | None
     rows: list[DiffRow] = field(default_factory=list)
+    row_head_key: str = "admin.audit.field"
+    caption: str | None = None  # instead of the number of fields
 
     @property
     def has_conflict(self) -> bool:
         return any(r.conflict for r in self.rows)
+
+
+class AlreadyDecided(NotFound):
+    """The request is not pending any more: decided or withdrawn, say, in another tab.
+    A 404 in the API, as before; the pages say what happened."""
 
 
 class ChangeRequestService:
@@ -225,6 +233,20 @@ class ChangeRequestService:
 
     def view(self, cr: ChangeRequest, t: Translator) -> ChangeView:
         h = self._handler(cr)
+        own: Sequence[DiffRow] | None = h.rows(self.session, self.ctx, cr, t)
+        if own is None:
+            own = self._field_rows(h, cr, t)
+        return ChangeView(
+            cr=cr,
+            kind=t.gettext(h.label_key),
+            title=h.title(self.session, self.ctx, cr),
+            url=h.url(cr),
+            rows=list(own),
+            row_head_key=h.row_head_key,
+            caption=h.caption(cr, t),
+        )
+
+    def _field_rows(self, h: ChangeHandler, cr: ChangeRequest, t: Translator) -> Sequence[DiffRow]:
         current = (
             h.current(self.session, self.ctx, cr)
             if cr.action == "update" and cr.status == ChangeStatus.PENDING.value
@@ -234,7 +256,7 @@ class ChangeRequestService:
         def fmt(f: str, v: Any) -> str:
             return h.format_value(self.session, self.ctx, f, v, t)
 
-        rows = [
+        return [
             DiffRow(
                 field=f,
                 label=t.gettext(h.field_label_key(f)),
@@ -244,13 +266,6 @@ class ChangeRequestService:
             )
             for f, v in cr.payload.items()
         ]
-        return ChangeView(
-            cr=cr,
-            kind=t.gettext(h.label_key),
-            title=h.title(self.session, self.ctx, cr),
-            url=h.url(cr),
-            rows=rows,
-        )
 
     # ---- decisions --------------------------------------------------------------------
 
@@ -261,7 +276,7 @@ class ChangeRequestService:
     def _pending(self, change_id: str) -> ChangeRequest:
         cr = self.get(change_id)
         if cr.status != ChangeStatus.PENDING.value:
-            raise NotFound(f"ChangeRequest {change_id} is not pending")
+            raise AlreadyDecided(f"ChangeRequest {change_id} is not pending")
         return cr
 
     def _decide(self, cr: ChangeRequest, status: ChangeStatus, note: str | None) -> None:
@@ -293,11 +308,24 @@ class ChangeRequestService:
             ),
         )
 
-    def approve(self, change_id: str, note: str | None = None) -> ChangeRequest:
-        """Apply the change. Raises ValidationFailed if it no longer validates; the
-        caller must roll back in that case."""
+    def confirmation(self, cr: ChangeRequest) -> NeedsConfirmation | None:
+        """What the decider must confirm to approve the request (None: nothing, or the
+        actor does not decide it: then it is not theirs to see)."""
+        if cr.status != ChangeStatus.PENDING.value or not self.can_decide(cr):
+            return None
+        return self._handler(cr).confirmation(self.session, self.ctx, cr)
+
+    def approve(
+        self, change_id: str, note: str | None = None, *, confirm: bool | str = False
+    ) -> ChangeRequest:
+        """Apply the change. Raises ValidationFailed if it no longer validates, and its
+        subclass NeedsConfirmation while something is not confirmed (``confirm``: True, or
+        the token of what the person was shown); the caller must roll back in both cases."""
         cr = self._pending(change_id)
         self._require_decider(cr, "approve")
+        needs = self.confirmation(cr)
+        if needs is not None and not needs.accepts(confirm):
+            raise needs
         cr.entity_id = self._handler(cr).apply(self.session, self.ctx, cr)
         self._decide(cr, ChangeStatus.APPROVED, note)
         self.session.commit()

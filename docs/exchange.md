@@ -63,7 +63,10 @@ never written to the audit log or the application log.
    yet: the package is checked and parked on the server for one hour, encrypted with a
    key derived from the app secret and a one-time token.
 2. The preview lists every athlete in the package:
-   - **Новий**: no match; default action *create*.
+   - **Новий**: no match; default action *create*. When the phone or the e-mail is that of
+     another athlete, or a deleted athlete matches, the row warns about a possible
+     duplicate and its default action is *skip*. Choosing *create* confirms that it is
+     another person; the change log says so.
    - **Уже є**: matched to a visible athlete, either through an earlier import of the
      same athlete from the same installation (link table) or by last name + first name +
      birth date; default action *update*. For each data group it shows the current and
@@ -151,7 +154,11 @@ unpacked; the number of athletes without photos and scans is not limited by thei
 API: `POST /api/v1/exchange/import/preview` (multipart `file` + `passphrase`) returns a
 token and the preview; `POST /api/v1/exchange/import/commit` with
 `{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`
-answers with the counts of the package.
+answers with the counts of the package. A row of the preview may carry `duplicates` and
+`hidden_match` (a match the viewer may not see, without any data), `same_rows` (earlier rows of the
+package that look the same) and `confirm_token`. A chosen row that looks like somebody
+else needs its token in `confirm_duplicates` (or `"confirm_duplicate": true` for all):
+otherwise the answer is 409 and nothing is imported.
 
 Every attempt at an import is audited (`import`, entity `exchange`); the import is
 listed in the admin tab.

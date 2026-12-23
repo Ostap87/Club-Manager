@@ -679,6 +679,7 @@ OUTSIDE_THE_RIGHTS = (
     "/admin/membership-discounts",
     "/admin/membership-plans",
     "/admin/ranks",
+    "/admin/tags",
     "/admin/weight-categories",
     "/api/v1/admin/storage-location",
 )

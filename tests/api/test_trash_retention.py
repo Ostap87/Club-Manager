@@ -429,7 +429,7 @@ def test_purge_all_removes_what_can_go_and_says_how_much(
 
     r = _purge_all(admin_client)
     assert r.status_code == 200, r.text
-    assert r.json() == {"purged": {"athlete": 2, "member_club": 1}, "failed": 0}
+    assert r.json() == {"purged": {"athlete": 2, "member_club": 1}, "failed": 0, "kept": 0}
     assert not _exists(db, first) and not _exists(db, second)
     assert db.get(MemberClub, hall) is None
     assert set(_items(admin_client)) == {t["id"]}
@@ -441,7 +441,7 @@ def test_purge_all_removes_what_can_go_and_says_how_much(
     assert len(_audit(db, action="purge", entity_type="athlete")) == 2
 
     # Nothing left that can go: nothing happens and nothing is written.
-    assert _purge_all(admin_client).json() == {"purged": {}, "failed": 0}
+    assert _purge_all(admin_client).json() == {"purged": {}, "failed": 0, "kept": 0}
     assert len(_audit(db, action="purge", entity_type="trash")) == 1
     assert "data-trash-purge-all" not in admin_client.get("/admin/trash").text
 
@@ -1189,7 +1189,7 @@ def test_purge_all_takes_only_what_the_confirm_counted(
     latest = athlete(admin_client, "Найновіший", None)
     assert admin_client.delete(f"/api/v1/athletes/{latest}").status_code == 204
     r = admin_client.post(f"{TRASH}/purge-all", params={"until": until})
-    assert r.json() == {"purged": {"athlete": 1}, "failed": 0}
+    assert r.json() == {"purged": {"athlete": 1}, "failed": 0, "kept": 0}
     assert not _exists(db, newer) and _exists(db, latest)
 
 
@@ -1333,5 +1333,5 @@ def test_purge_all_reads_the_moment_in_any_offset_as_the_same_moment(
     until = moment.astimezone(timezone(timedelta(hours=3))).isoformat()
     r = admin_client.post(f"{TRASH}/purge-all", params={"until": until})
     assert r.status_code == 200
-    assert r.json() == {"purged": {"athlete": 1}, "failed": 0}
+    assert r.json() == {"purged": {"athlete": 1}, "failed": 0, "kept": 0}
     assert not _exists(db, seen) and _exists(db, later)

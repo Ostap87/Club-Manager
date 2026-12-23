@@ -26,6 +26,8 @@
   .filter-group .label { @apply mb-0; }
   .filter-label { @apply flex items-center gap-1; }
   .filter-controls { @apply flex min-w-0 flex-wrap gap-1.5; }
+  /* Names the club gives (tags) may be long: they wrap instead of being cut. */
+  .filter-controls .pill { @apply whitespace-normal; overflow-wrap: anywhere; }
   .pill-check { @apply hidden; }
   .pill:has(:checked) .pill-check { @apply inline-flex; }
   /* A field that holds a value is marked, like a checked pill. */
@@ -110,7 +112,8 @@
       focus-visible:outline-2 focus-visible:outline-accent-500;
   }
 
-  .results-count { @apply mb-3 text-sm text-ink-500 outline-none dark:text-ink-400; scroll-margin-top: 5rem; }
+  .results-head { @apply mb-3 flex flex-wrap items-center justify-between gap-x-4; }
+  .results-count { @apply text-sm text-ink-500 outline-none dark:text-ink-400; scroll-margin-top: 5rem; }
 
   /* ---- Results: the table hides columns by width; their content moves to the name cell ---- */
   .athletes-table .col-club, .athletes-table .col-weight, .athletes-table .col-phone { @apply hidden; }
@@ -164,8 +167,54 @@
     .athlete-grid { @apply grid-cols-5; }
   }
 
+  /* ---- Choosing athletes: a box beside a row card, on the photo of a photo card ---- */
+  .select-page { @apply flex cursor-pointer items-center gap-2 text-sm text-fg-muted; min-height: var(--control-h-touch); }
+  .athlete-pick { @apply relative flex items-stretch gap-1; }
+  .athlete-pick .athlete-card { @apply min-w-0 flex-1; }
+  .athlete-pick-box { @apply -ml-2 grid w-11 shrink-0 cursor-pointer place-items-center; min-height: 2.75rem; }
+  .athlete-pick:has([data-select-athlete]:checked) .athlete-card { @apply ring-2 ring-accent-600; }
+  @media (min-width: 640px) {
+    .athlete-pick { @apply block; }
+    .athlete-pick-box { @apply absolute top-0 left-0 z-10 m-0 size-11; }
+    .athlete-pick-box .checkbox { @apply shadow-sm; }
+    .athlete-pick .athlete-card-badges { @apply left-11; }
+  }
+
+  /* ---- The bar of actions over the chosen athletes ---- */
+  #bulk-bar { @apply sticky z-20 mt-4 print:hidden; bottom: calc(var(--bottom-bar, 0px) + 0.5rem); }
+  .bulk-bar {
+    @apply flex items-center gap-2 rounded-[var(--radius-card)] border border-card-line bg-bar p-2 pl-4
+      shadow-[var(--shadow-lift)];
+    -webkit-backdrop-filter: var(--backdrop-bar);
+    backdrop-filter: var(--backdrop-bar);
+  }
+  .bulk-bar-count { @apply min-w-0 flex-1 text-sm font-semibold tabular-nums; }
+  .bulk-bar-row { @apply hidden flex-wrap justify-end gap-2; }
+  .bulk-menu { @apply relative shrink-0; }
+  .bulk-menu > summary { @apply list-none; }
+  .bulk-menu > summary::-webkit-details-marker { display: none; }
+  .bulk-menu-list {
+    /* Not see-through, unlike a card: it lies over the cards of the list. */
+    @apply absolute right-0 bottom-full z-10 mb-3 w-max rounded-2xl border border-line-strong bg-white p-1
+      shadow-[var(--shadow-lift)] dark:bg-surface-850;
+    max-width: calc(100vw - 2rem);
+  }
+  .bulk-menu-item {
+    @apply flex items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-tint focus-visible:outline-2
+      focus-visible:outline-accent-500;
+    min-height: 2.75rem;
+  }
+  @media (min-width: 1024px) {
+    .bulk-bar-row { @apply flex; }
+    .bulk-menu { @apply hidden; }
+  }
+  @media (max-width: 639px) {
+    body:has([data-bulk-bar]) { --save-bar: 4.5rem; }
+  }
+
   /* A finger needs 44 px: chips and their remove control. */
   @media (pointer: coarse) {
+    .bulk-bar .btn { min-height: var(--control-h-touch); min-width: var(--control-h-touch); }
     .filter-chip { min-height: var(--control-h-touch); }
     .filter-chip-remove { @apply size-9; }
     .athletes-toolbar .btn, .athletes-toolbar .input, .view-switch .segmented-item, .club-switch .segmented-item {

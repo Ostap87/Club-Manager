@@ -38,6 +38,7 @@ class RuleKind(StrEnum):
     CUSTOM = "custom"
     RESULT_ADDED = "result_added"  # event-driven: congratulate on a medal
     TEAM_DEPARTURE = "team_departure"
+    EQUIPMENT_RETURN = "equipment_return"
 
 
 class Channel(StrEnum):

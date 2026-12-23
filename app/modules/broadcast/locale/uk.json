@@ -1,5 +1,6 @@
 {
   "module.broadcast": "Розсилки",
+  "broadcast.action.group": "Написати групі",
   "module.broadcast.about": "Одне повідомлення багатьом: група, вибрані спортсмени чи боржники, зараз або за розкладом.",
   "nav.broadcasts": "Розсилки",
   "nav.broadcasts.short": "Розсилки",
@@ -148,6 +149,7 @@
   "broadcast.recipient.unconfirmed": "Не підтверджено",
   "broadcast.recipient.cancelled": "Не надсилалося",
   "broadcast.reason.missed": "Сервер не працював у запланований час, і минуло понад добу. Повідомлення не надіслано.",
+  "broadcast.reason.too_late": "Сервер не працював у запланований час, а термін цього повідомлення вже минув. Повідомлення не надіслано.",
   "broadcast.reason.no_rights": "У того, хто запланував розсилку, вже немає потрібних прав. Повідомлення не надіслано.",
   "broadcast.about": "Про розсилку",
   "broadcast.filter": "Стан доставки",

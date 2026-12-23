@@ -1,0 +1,62 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "attendance/_closed.html" import closed_text with context %}
+{# The coach's start page on a phone: today's trainings, one tap opens the marks. #}
+{% macro extra_row(t, extra) %}
+<li>
+  <a class="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-tint/55" href="{{ t.href }}" data-today-extra="{{ t.key }}" data-status="{{ t.status }}">
+    <span class="w-12 shrink-0 tabular-nums{{ ' line-through' if t.off }}"><span class="block font-semibold">{{ t.time }}</span>{% if t.end %}<span class="block text-xs text-muted">{{ t.end }}</span>{% endif %}</span>
+    <span class="min-w-0 flex-1">
+      <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted"><span class="min-w-0 [overflow-wrap:anywhere]">{{ _(t.label_key) }}{% if t.note %} · {{ t.note }}{% endif %}</span>{% if t.status_key %}<span class="badge badge-{{ t.tone }}">{{ _(t.status_key) }}</span>{% endif %}</span>
+      {% for row in extra.rows %}
+      <span class="mt-0.5 block font-medium [overflow-wrap:anywhere]{{ ' line-through' if t.off }}">{{ row.athlete.full_name }}</span>
+      {% if row.flags and not t.off %}<span class="my-1 flex flex-wrap gap-1">{% for f in row.flags %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon(f.icon, "size-3.5") }}{{ f.label }}</span>{% endfor %}</span>{% endif %}
+      {% endfor %}
+      {% if t.others %}<span class="block text-xs text-muted">{{ _("today.more_people", n=t.others) }}</span>{% endif %}
+    </span>
+    {{ icon("chevron-right", "size-4") }}
+  </a>
+</li>
+{% endmacro %}
+{# A closed training whose hour another one of the group took has no page of its own. #}
+{% macro training_list(items, title, id) %}
+<section aria-labelledby="{{ id }}">
+  <h2 id="{{ id }}" class="section-title mb-2">{{ title }}</h2>
+  <ul class="card divide-y divide-tint overflow-hidden p-0" role="list">
+    {% for t, extra in items %}
+    {% if extra %}{{ extra_row(t, extra) }}{% else %}
+    {% set opens = not (t.closed and (t.source, t.time) in live) %}
+    <li>
+      <a class="flex min-h-16 items-center gap-3 px-4 py-3{{ ' hover:bg-tint/55' if opens }}" {% if opens %}href="{{ href(t.source, t.time) }}" {% endif %}data-today-training="{{ t.source }}"{% if t.closed %} data-closed{% endif %}>
+        <span class="w-12 shrink-0 tabular-nums{{ ' line-through' if t.closed }}"><span class="block font-semibold">{{ t.time }}</span>{% if t.end %}<span class="block text-xs text-muted">{{ t.end }}</span>{% endif %}</span>
+        <div class="min-w-0 flex-1">
+          <span class="block font-medium [overflow-wrap:anywhere]{{ ' line-through' if t.closed }}">{{ t.label }}</span>
+          {% if t.closed %}<div class="[overflow-wrap:anywhere]">{{ closed_text(t.closed) }}</div>{% endif %}
+          {% if t.note %}<span class="block text-xs text-muted [overflow-wrap:anywhere]">{{ t.note }}</span>{% endif %}
+        </div>
+        {% if t.closed %}
+        {% elif t.present is not none %}<span class="badge badge-success shrink-0 tabular-nums"><span class="sr-only">{{ _("today.present") }}: </span>{{ icon("check", "size-3.5") }}{{ t.present }} / {{ t.total }}</span>
+        {% else %}<span class="badge badge-muted shrink-0 tabular-nums"><span class="sr-only">{{ _("today.on_list") }}: </span>{{ icon("users", "size-3.5") }}{{ t.total }}</span>{% endif %}
+        {% if opens %}{{ icon("chevron-right", "size-4") }}{% endif %}
+      </a>
+    </li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+</section>
+{% endmacro %}
+{% block title %}{{ _("nav.today") }}{% endblock %}
+{% block heading %}{{ _("nav.today") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-muted"><time datetime="{{ today.isoformat() }}">{{ fmt_date(today) }}</time></p>{% endblock %}
+{% block content %}
+<div class="max-w-2xl space-y-6">
+  {% if mine %}{{ training_list(mine, _("today.mine"), "today-mine") }}{% endif %}
+  {% if others %}{{ training_list(others, _("today.others") if mine else _("today.all"), "today-others") }}{% endif %}
+  {% if not mine and not others %}
+  <div class="card empty-state" data-today-empty>{{ icon("calendar") }}<p>{{ _("today.empty") if has_trainings else _("today.no_schedule") }}</p>
+    {% if in_menu("/schedule") %}<a class="btn btn-secondary" href="/schedule">{{ _("today.open_schedule") }}</a>
+    {% elif in_menu("/attendance") %}<a class="btn btn-secondary" href="/attendance">{{ _("today.open_attendance") }}</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

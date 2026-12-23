@@ -236,7 +236,7 @@ def test_coach_with_attendance_only_sees_nothing_of_others(
     assert _all(coach_client) == []
     html = coach_client.get("/attention").text
     assert "data-attention-empty" in html and "Свій Тест" not in html and "₴" not in html
-    assert "data-attention-widget" not in coach_client.get("/").text
+    assert "data-attention-widget" not in coach_client.get("/?home=1").text
     # What the coach does not see cannot be decided on either.
     for item in _all(admin_client):
         assert _decide(coach_client, "resolve", item).status_code == 404

@@ -351,6 +351,28 @@ removed a scan's mark, the same card no longer changes it. Every scan is in the 
 except scans over the rate limit. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
 `/api/v1/attendance/devices`. Details: [docs/architecture.md](docs/architecture.md).
 
+## Today: the coach's page on a phone
+
+`/today` ("Сьогодні") is where a coach starts (`/` leads there): the trainings of the day by
+the schedule, the coach's own first. A tap opens a training, a tap on an athlete marks
+"present", the next one "absent"; the button at the right is «Поважна причина». Every tap is
+saved at once. «Решта присутні» / «Решта відсутні» mark those who have no mark yet.
+
+- **Badges** next to an athlete come through `athlete.flags`, each with its own right: no
+  valid certificate (`medical`), a debt (`membership.payment`, and the tab «Боржники» not
+  hidden), a used-up membership (`membership`), a restriction (`athlete.restriction`), a
+  newcomer (`trial`), a birthday. A badge the user may not see is neither in the page nor in
+  the API.
+- **Quick actions:** «Сканувати QR» (the coach's phone reads the athletes' QR cards for this
+  training; it needs HTTPS and a browser with `BarcodeDetector`), and the actions other
+  modules offer through `training.action`: «Додати пробного».
+- **Rights:** the levels of `attendance` and the coach's member clubs, as on `/attendance`.
+  Hiding "Відвідуваність" from a coach does not switch off "Сьогодні"; its own switch does.
+- **Start page:** Settings → Система → Що бачать тренери, «"Сьогодні" відкривається
+  першою», for all the coaches or for one. The home page stays at `/?home=1`.
+- **API:** `GET /api/v1/today`, `GET /api/v1/today/training?source=&time=`,
+  `POST /api/v1/today/marks`, `/rest`, `/scan`. Module `today`; it has no tables.
+
 ## User manual
 
 "Довідка" (`/help`, at the bottom of the menu for every role) is the manual for the people
@@ -582,6 +604,32 @@ at most once per club (recorded in the audit log as `summary_auto` before it goe
 (`summary_send`). API: `GET /api/v1/summary?month=YYYY-MM`,
 `POST /api/v1/summary/send?month=YYYY-MM` (administrators).
 
+## Club expenses
+
+`/expenses` ("Витрати клубу", menu "Звіти й обмін"; module `expenses`, switchable) records
+what the club paid: the day (not in the future), a category, the amount in the
+installation's currency (`SCM_CURRENCY`), a note and a scan of the receipt (JPEG, PNG,
+WebP or PDF within the upload limit, stored under `uploads/<club>/expenses/`, so it is in
+every backup). The
+standard categories (оренда, обладнання, турніри, зарплати, інше) are created the first
+time somebody who may record expenses opens the section; the club renames them, orders
+them, switches them off and adds its own. The page shows one month: the total (the exact
+decimal sum of the records), the month before, the sums by category, the records and the
+CSV. Records in another currency (the setting was changed) are listed and not added up.
+
+Permission resource `expense`: administrators only by default, for every role and every
+ready-made set of rights; "read" shows, "write" records, changes and exports; deleting is
+an administrator's and soft. The module adds the card "Доходи й витрати" to the monthly
+summary and its letter (extension point `summary.section`) for viewers who may read
+expenses; the income (the payments received) and the difference are shown to
+administrators only, because a coach sees the payments of the coach's own member clubs
+while expenses belong to the whole club.
+
+API: `GET/POST /api/v1/expenses` (`?month=YYYY-MM&category_id=`),
+`GET/PATCH/DELETE /api/v1/expenses/{id}`, `GET/POST/DELETE /api/v1/expenses/{id}/receipt`,
+`GET/POST /api/v1/expenses/categories`, `PATCH /api/v1/expenses/categories/{id}`,
+`GET /api/v1/expenses/export.csv`.
+
 ## Medical certificates
 
 `/medical` shows certificates by tab (expiring within 30 days, expired, missing, all)
@@ -630,10 +678,22 @@ athlete profile. Details: [docs/teams.md](docs/teams.md).
 (UTF-8 or Windows-1251, `;` `,` or tab). Columns are matched by the Ukrainian labels used
 by the export, by field keys or by common aliases; a template is available at
 `/athletes/import/template.csv`. The preview shows for every row whether it will be
-created, sent for approval (coach with *propose*), skipped as a duplicate (same name and
-birth date) or rejected with the reason (for example a minor without an emergency
+created, sent for approval (coach with *propose*), left out as a possible duplicate
+(see below; a tick in the row imports it anyway) or rejected with the reason (for example a minor without an emergency
 contact). Nothing is written until "Import" is confirmed; the import is audited. API:
-`POST /api/v1/athletes/import?dry_run=true` (multipart `file`).
+`POST /api/v1/athletes/import?dry_run=true` (multipart `file`; `confirm_line` or
+`confirm_duplicate=true` for the rows that are other people).
+
+## Possible duplicates
+
+Creating, editing, importing or proposing an athlete looks for others in the club with
+the same phone (normalised), e-mail, or last name + first name + birth date (case,
+apostrophes, spaces and hyphens ignored); an edit checks only what it changed. The person
+opens the existing athlete or confirms "це інша людина". The API answers 409 with
+`duplicates` and saves with `confirm_duplicate=true`. Deleted athletes are matched too;
+only an administrator sees them, with a button to restore. A match the viewer may not see
+is only `hidden_match: true`, without any data. A confirmation is in the change log
+(`duplicate_confirmed`, ids and reasons only).
 
 ## Profiles and coaches
 
@@ -1227,6 +1287,14 @@ The history shows the state of each recipient and repeats what was not delivered
 payments and to certificates. API: `/api/v1/broadcasts`. How the sending works:
 [docs/notifications.md](docs/notifications.md#broadcasts).
 
+**Polls** (module `polls`) are a kind of broadcast: a question with 2-10 options, or a ready
+confirmation of participation in a training, a tournament or a gathering. People answer in
+Telegram or in the cabinet ("Опитування", `/my/polls`), one answer per athlete, until the
+deadline. The results (`/polls/{id}`: by option and channel, who has not answered, CSV)
+have the rights of the broadcast. An anonymous poll never shows who chose what, to anybody.
+API: `/api/v1/polls`, `/api/v1/my/athletes/{id}/polls`. How it works in Telegram:
+[docs/telegram.md](docs/telegram.md#polls).
+
 ## Video lessons
 
 "Відеоуроки" is a library of links to training videos, so an athlete can open what the
@@ -1293,6 +1361,24 @@ restricted now. "Повернувся до тренувань" ends a record ear
 ends by itself. Permission resource `athlete.restriction`; a coach with *propose* sends
 changes for approval. Module `restrictions`; API:
 `/api/v1/athletes/{id}/restrictions`, `/api/v1/restrictions/active`.
+
+## Equipment
+
+Module `equipment` ("Спорядження", `/equipment`): the club's own things (name, kind, size,
+inventory number, condition) and who has them. An issue names the athlete, the day, the
+day of return, the deposit and a note for the staff; the return records the day and the
+condition, which becomes the condition of the thing. One thing is with one athlete at a
+time: the service checks it, and a unique index holds it in the database. The profile
+shows what the athlete has, the personal cabinet what to return and until when, and the
+reminder rule "Повернення спорядження" tells about it before the day and once when it is
+missed. Rights: `equipment.item` (the things) and `equipment.issue` (issues and returns,
+for the athletes of the coach's clubs; off for a coach until an administrator grants it);
+deleting is for administrators. A thing that is lost or written off is returned with that
+condition and cannot be given out. While an athlete has a thing, they cannot be deleted
+for good: the page and the trash name the thing, and the daily clean-up leaves the athlete
+and looks again the next day. API:
+`/api/v1/equipment/items`, `/api/v1/equipment/issues`,
+`/api/v1/equipment/issues/{id}/return`.
 
 ## Private trainings
 

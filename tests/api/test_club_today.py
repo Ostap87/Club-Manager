@@ -153,7 +153,8 @@ def _born(admin: TestClient, last: str, born: date, member_club: str | None = No
         "emergency_phone": "+380671112233",
         "consent_given": True,
     }
-    r = admin.post("/api/v1/athletes", json=body)
+    # One family phone for everybody here, so the duplicate warning is answered.
+    r = admin.post("/api/v1/athletes", json=body, params={"confirm_duplicate": "true"})
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
@@ -245,7 +246,7 @@ def test_the_schedule_marks_the_clubs_today(
     assert {c["date"] for c in week} <= {eve.day(d).isoformat() for d in range(-6, 7)}
     assert {c["date"] for c in week if c["group_name"] == "Вечірня"} == {eve.iso()}
 
-    titles = [title for title, _href in home_today(db, _ctx(db, seed))]
+    titles = [fact.text for fact in home_today(db, _ctx(db, seed))]
     assert len(titles) == 1 and "Вечірня" in titles[0] and "18:00" in titles[0]
     # The page of a group says which slots are still to come by the same day.
     groups = admin_client.get("/api/v1/groups").json()
@@ -265,7 +266,7 @@ def test_an_age_changes_on_the_birthday_in_the_club(
 ) -> None:
     """Eighteen today is an adult, eighteen tomorrow is still a minor: by the club's day,
     on the card, in the lists, in the reports and in the rule of the cabinets."""
-    adult = _born(admin_client, "Сьогодні", eve.years_ago(18))
+    adult = _born(admin_client, "Сьогоденний", eve.years_ago(18))
     minor = _born(admin_client, "Завтра", eve.years_ago(18, days=1))
 
     def card(athlete_id: str) -> tuple[int, bool]:
@@ -282,13 +283,15 @@ def test_an_age_changes_on_the_birthday_in_the_club(
     assert [a["id"] for a in admin_client.get("/api/v1/athletes?minor=yes").json()["items"]] == [
         minor
     ]
-    quick = admin_client.get("/search?scope=athletes&q=Сьогодні").text
+    quick = admin_client.get("/search?scope=athletes&q=Сьогоденний").text
     # The age as written ("18 років"), not a bare number: a ULID in the link may hold "17".
     assert ">18 років<" in quick and ">17 років<" not in quick
 
     # Reports: the age column and the "minor" filter.
     assert _run(admin_client, "athletes", ["last_name", "age"], minor="yes") == [["Завтра", "17"]]
-    assert _run(admin_client, "athletes", ["last_name", "age"], minor="no") == [["Сьогодні", "18"]]
+    assert _run(admin_client, "athletes", ["last_name", "age"], minor="no") == [
+        ["Сьогоденний", "18"]
+    ]
     # The home page counts minors the same way.
     ctx = _ctx(db, seed)
     assert athlete_widgets.roster(db, ctx)["minors"] == 1
@@ -342,7 +345,7 @@ def test_a_certificate_and_a_policy_expire_with_the_clubs_day(
     admin_client: TestClient, seed: Seed, db: Session, eve: Evening
 ) -> None:
     home = club(admin_client, "Північ")
-    names = ("Учора", "Сьогодні", "Згодом", "Нескоро")
+    names = ("Учора", "Сьогоденний", "Згодом", "Нескоро")
     ended, last_day, soon, far = (athlete(admin_client, name, home) for name in names)
 
     def cert(athlete_id: str, until: date, issued: date | None = None, expect: int = 201) -> Any:
@@ -397,12 +400,12 @@ def test_a_certificate_and_a_policy_expire_with_the_clubs_day(
     got = admin_client.get(f"/api/v1/athletes/{last_day}/insurance").json()
     assert [p["status"] for p in got] == ["expiring"]
     page = admin_client.get("/insurance?status=expiring").text
-    assert "Сьогодні" in page and "Учора" not in page
+    assert "Сьогоденний" in page and "Учора" not in page
     widget = expiry_widget(db, ctx)
-    assert [r["a"].last_name for r in widget["rows"]] == ["Сьогодні", "Учора"]
+    assert [r["a"].last_name for r in widget["rows"]] == ["Сьогоденний", "Учора"]
     assert [r["days"] for r in widget["rows"]] == [0, -1]
     insured = _run(admin_client, "athletes", ["last_name"], insurance="insured")
-    assert sorted(insured) == [["Згодом"], ["Сьогодні"]]
+    assert sorted(insured) == [["Згодом"], ["Сьогоденний"]]
 
 
 def test_a_membership_ends_with_the_clubs_day(
@@ -432,7 +435,7 @@ def test_a_membership_ends_with_the_clubs_day(
         return athlete_id, str(r.json()["id"])
 
     over_athlete, over = issue("Учора", eve.day(-1))
-    last_athlete, last_day = issue("Сьогодні", eve.day())
+    last_athlete, last_day = issue("Сьогоденний", eve.day())
     week_athlete, _week = issue("Тиждень", eve.day(7))
 
     def status(membership_id: str) -> str:
@@ -442,14 +445,14 @@ def test_a_membership_ends_with_the_clubs_day(
     listed = admin_client.get("/api/v1/membership", params={"tab": "expired"}).json()
     assert [m["id"] for m in listed] == [over]
     tab = admin_client.get("/membership?tab=expired").text
-    assert "Учора" in tab and "Сьогодні" not in tab
+    assert "Учора" in tab and "Сьогоденний" not in tab
     columns = ["last_name", "membership_status"]
     expired, expiring = T("membership.status.expired"), T("membership.status.expiring")
     assert _run(admin_client, "athletes", columns, membership_state="expired") == [
         ["Учора", expired]
     ]
     assert sorted(_run(admin_client, "athletes", columns, membership_state="expiring")) == [
-        ["Сьогодні", expiring],
+        ["Сьогоденний", expiring],
         ["Тиждень", expiring],
     ]
     # The cabinets of the two athletes say the same.
@@ -730,6 +733,15 @@ def _occasion(admin: TestClient, db: Session, seed: Seed, kind: str, day: date, 
     elif kind == "team_departure":
         body = {"name": name, "member_club_id": None, "starts_on": day.isoformat()}
         assert admin.post("/api/v1/teams", json=body).status_code == 201
+    elif kind == "equipment_return":
+        r = admin.post("/api/v1/equipment/items", json={"name": name})
+        assert r.status_code == 201, r.text
+        body = {
+            "item_id": r.json()["id"],
+            "athlete_id": athlete(admin, name, None),
+            "due_on": day.isoformat(),
+        }
+        assert admin.post("/api/v1/equipment/issues", json=body).status_code == 201
     elif kind in ("membership_expiring", "membership_debt"):
         plan = {"name": name, "price": "1200", "duration_months": 1}
         r = admin.post("/api/v1/membership/plans", json=plan)
@@ -757,6 +769,7 @@ def _occasion(admin: TestClient, db: Session, seed: Seed, kind: str, day: date, 
         "medical_expiring",
         "insurance_expiring",
         "team_departure",
+        "equipment_return",
         "membership_expiring",
         "membership_debt",
     ],

@@ -11,6 +11,7 @@ import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, case, null, or_, select, update
@@ -21,7 +22,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.core.auth.account_lock import hold_account
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
-from app.core.clock import club_timezone, local_now_in
+from app.core.clock import club_local_now, club_timezone, local_now_in
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
@@ -630,13 +631,14 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
         return user_id in MessageService(session, whole_club).staff_readers(athlete)
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
-        # (administrators only, or also coaches), the module on for coaches and not
-        # hidden from this one, the ``summary`` read. Without the module, nobody.
+        # (administrators only, or also coaches; the module on for coaches and not
+        # hidden from this one, the ``summary`` read) and the right to every figure the
+        # letter names. Without the module, nobody.
         if "summary" not in registry:
             return False
-        from app.modules.summary.delivery import recipients
+        from app.modules.summary.delivery import still_allowed as letter_allowed
 
-        return any(r.user_id == user_id for r in recipients(session, d.club_id))
+        return letter_allowed(session, d.club_id, user_id, d.link or "", d.body)
     return True
 
 
@@ -757,8 +759,36 @@ def dispatch(
                 continue
         else:
             reason = club_block(session, d, dead_clubs)
-            if reason is None and not still_allowed(session, d, rules_ok):
-                reason = ACCESS_REVOKED
+            try:
+                if reason is None and not still_allowed(session, d, rules_ok):
+                    reason = ACCESS_REVOKED
+            except Exception as e:  # another module's bug must neither send nor stop the batch
+                session.rollback()
+                log.error(
+                    "Delivery %s: the access check failed (%s)", delivery_id, type(e).__name__
+                )
+                tried = d.attempts + 1
+                session.execute(
+                    update(Delivery)
+                    .where(
+                        Delivery.id == delivery_id,  # unless another worker has it meanwhile
+                        Delivery.status.in_(
+                            [DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]
+                        ),
+                    )
+                    .values(
+                        status=DeliveryStatus.FAILED.value,
+                        attempts=tried,
+                        last_error=f"Internal error ({type(e).__name__})",
+                        next_attempt_at=now + backoff(tried)
+                        if tried < settings.max_attempts
+                        else None,
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                session.commit()
+                stats["failed"] += 1
+                continue
         if reason is not None:
             # Conditional: another worker may have sent it since it was read.
             stopped = session.execute(
@@ -1121,7 +1151,8 @@ def on_change_proposed(session: Session, club_id: str, change_id: str) -> int:
         CHANGE_KIND,
         title=handler.title(session, whole_club, cr),
         what=t.gettext(handler.label_key),
-        fields=", ".join(t.gettext(handler.field_label_key(f)) for f in cr.payload),
+        fields=handler.caption(cr, t)
+        or ", ".join(t.gettext(handler.field_label_key(f)) for f in cr.payload),
         name=cr.requested_by_name or "",
     )
     n = 0
@@ -1162,6 +1193,35 @@ def on_announcement(session: Session, club_id: str, announcement_id: str) -> int
         session,
         club_id,
         announcement_id,
+        cap=s.cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
+    )
+
+
+def session_notice_reach(
+    session: Session, club_id: str, athlete_ids: Iterable[str], today: date
+) -> dict[str, Any] | None:
+    """``groups.session_notice``: the fields of ``NoticeReach``, with the end of the quiet
+    hours when they are on now."""
+    reach = cabinet.session_notice_reach(session, club_id, athlete_ids, today)
+    if reach is None:
+        return None
+    s, timezone = get_notify_settings(), _timezone(session, club_id)
+    end = cabinet.quiet_until(
+        club_local_now(session, club_id), timezone, s.quiet_from, s.quiet_until
+    )
+    return {**reach, "quiet_until": s.quiet_until if end is not None else None}
+
+
+def on_session_notice(session: Session, club_id: str, change_id: str, version: int) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_session_notice(
+        session,
+        club_id,
+        change_id,
+        version,
         cap=s.cabinet_daily_cap,
         timezone=_timezone(session, club_id),
     )

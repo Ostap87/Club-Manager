@@ -19,8 +19,10 @@ from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import get_translator
 from app.core.models import ClubRole, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.admin_rights import kept_hidden, visible_users
@@ -28,19 +30,27 @@ from app.core.rbac.permissions import Decision, Role
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_path
-from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
+from app.modules.athletes.models import (
+    Athlete,
+    AthleteStatus,
+    Discipline,
+    MemberClub,
+    member_club_coach,
+)
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
-from app.modules.attendance.extensions import Roster, Training
+from app.modules.attendance.extensions import Closed, Roster, Training
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.service import ATTENDANCE, counts_by_session
-from app.modules.groups import waitlist
+from app.modules.groups import sessions, waitlist
 from app.modules.groups.models import (
     TrainingGroup,
     TrainingGroupMember,
+    TrainingSessionChange,
     TrainingSlot,
     WaitlistEntry,
 )
+from app.modules.groups.sessions import Occurrence
 from app.modules.groups.waitlist import Places
 
 GROUP = "training.group"
@@ -142,13 +152,47 @@ class AttendanceAccess:
 class Cell:
     """One training on one day of the week view."""
 
-    slot: TrainingSlot
+    training: Occurrence
     group: TrainingGroup
-    day: date
     members: int
     session_id: str | None = None
     present: int | None = None
     href: str | None = None  # the marking sheet or the recorded session
+    own: bool = False  # the viewer leads it (``GroupService.leads``)
+
+    @property
+    def slot(self) -> TrainingSlot:
+        """The weekly slot it comes from; the day, the hours and the place of this very
+        training are the cell's own (it may be moved)."""
+        return self.training.slot
+
+    @property
+    def day(self) -> date:
+        return self.training.day
+
+    @property
+    def starts_at(self) -> str:
+        return self.training.starts_at
+
+    @property
+    def ends_at(self) -> str:
+        return self.training.ends_at
+
+    @property
+    def place(self) -> str | None:
+        return self.training.place
+
+    @property
+    def state(self) -> str:
+        return self.training.state
+
+    @property
+    def struck(self) -> bool:
+        return self.training.struck
+
+    @property
+    def change(self) -> TrainingSessionChange | None:
+        return self.training.change
 
 
 @dataclass
@@ -376,6 +420,29 @@ class GroupService:
             if own is not None:
                 items.append(own)
         return items
+
+    def substitutes(self, group: TrainingGroup) -> list[User]:
+        """Whom the viewer may name to lead one training instead of the group's coach:
+        staff who already work with the group's member club (its coaches, and
+        administrators). Somebody without the club would see neither the training nor
+        its athletes, and a substitution never widens anybody's access."""
+        assigned = select(member_club_coach.c.user_id).where(
+            member_club_coach.c.member_club_id == group.member_club_id
+        )
+        stmt = self._staff().where(
+            visible_users(self.ctx.actor),
+            or_(UserClub.role == Role.ADMIN.value, User.id.in_(assigned)),
+        )
+        return [u for u in self.session.scalars(stmt) if u.id != group.coach_user_id]
+
+    def people(self, user_ids: Iterable[str | None]) -> dict[str, User]:
+        """The substitutes to name next to a training, by id: a fact, as the coach of a
+        group (``coach_names``)."""
+        ids = {i for i in user_ids if i}
+        if not ids:
+            return {}
+        stmt = self._staff().where(User.id.in_(ids))
+        return {u.id: u for u in self.session.scalars(stmt)}
 
     def coach_choices(self, group: TrainingGroup | None) -> list[User]:
         """Who may lead a group, plus its own coach (see ``_with_own``)."""
@@ -945,8 +1012,20 @@ class GroupService:
                 started_on = date.fromisoformat(str(raw["started_on"]))
             except ValueError:
                 errors["started_on"] = "groups.error.date"
-        if not errors and any(
-            s.weekday == weekday and s.starts_at == start for s in self.slots([group], today)
+        if not errors and (
+            any(s.weekday == weekday and s.starts_at == start for s in self.slots([group], today))
+            # A single training was moved to one of these days at this hour: two
+            # trainings would share one attendance sheet.
+            or any(
+                c.kind == sessions.MOVED
+                and c.new_date is not None
+                and c.new_date >= started_on
+                and c.new_date.isoweekday() == weekday
+                and c.new_starts_at == start
+                for c in sessions.changes_of(
+                    self.session, self.ctx.club_id, [group.id], started_on, None
+                )
+            )
         ):
             errors["starts_at"] = "groups.error.slot_taken"
         if errors:
@@ -967,11 +1046,18 @@ class GroupService:
 
     def end_slot(self, group: TrainingGroup, slot_id: str, today: date) -> None:
         """Take a slot off the schedule from today on. Past weeks keep it for the days
-        it was there; one that had not started yet is gone everywhere."""
+        it was there; one that had not started yet is gone everywhere. Refused while a
+        coming training of the slot is changed."""
         self.perms.require(f"{GROUP}.update")
         slot = self.slot_repo.get(slot_id)
         if slot.group_id != group.id or not slot.current(today):
             raise NotFound(f"TrainingSlot {slot_id}")
+        # A change of a day the slot no longer has would vanish without a word, though the
+        # group may have been told about it. (A group that is off has no trainings, and its
+        # changes cannot be opened to withdraw them.)
+        ahead = sessions.changes_of(self.session, self.ctx.club_id, [group.id], today, None)
+        if group.is_active and any(c.slot_id == slot.id and c.held_on >= today for c in ahead):
+            raise ValidationFailed({"_": "groups.error.slot_changed"})
         self.slot_repo.update(slot, {"ended_on": today - timedelta(days=1)})
 
     # ---- the week -----------------------------------------------------------------------
@@ -979,23 +1065,24 @@ class GroupService:
     def week(
         self, monday: date, *, today: date, member_club_id: str = "", mine: bool = False
     ) -> list[Day]:
-        """Seven days from ``monday`` with the trainings of the visible groups."""
-        groups = {g.id: g for g in self.groups(member_club_id=member_club_id, mine=mine)}
+        """Seven days from ``monday`` with the trainings of the visible groups, the changes
+        of single trainings applied. ``mine``: only those the viewer leads (``leads``)."""
+        groups = {g.id: g for g in self.groups(member_club_id=member_club_id)}
         days = [Day(monday + timedelta(days=i)) for i in range(7)]
         if not groups:
             return days
-        stmt = (
-            self.slot_repo.query()
-            .where(TrainingSlot.group_id.in_(list(groups)))
-            .order_by(TrainingSlot.starts_at, TrainingSlot.ends_at)
+        occurrences = sessions.trainings_between(
+            self.session, self.ctx.club_id, list(groups), monday, days[-1].day
         )
-        slots = list(self.slot_repo.list(stmt))
+        me = self.ctx.actor.user_id
+        if mine:
+            occurrences = [o for o in occurrences if self.leads(groups[o.slot.group_id], o, me)]
         counts = self.member_counts(list(groups))
         access = self.attendance_access()
         club_of = {source_of(g.id): g.member_club_id for g in groups.values()}
         marked: dict[tuple[str | None, date, str], tuple[str, int]] = {}
         if access.read:
-            sessions = list(
+            recorded = list(
                 self.session.scalars(
                     select(AttendanceSession).where(
                         AttendanceSession.club_id == self.ctx.club_id,
@@ -1006,40 +1093,69 @@ class GroupService:
                     )
                 )
             )
-            present = counts_by_session(self.session, [s.id for s in sessions])
-            for s in sessions:
+            present = counts_by_session(self.session, [s.id for s in recorded])
+            for s in recorded:
                 if club_of.get(s.source or "") != s.member_club_id:
                     continue  # recorded before the group moved to another club
                 start = s.start_time.strftime("%H:%M") if s.start_time else ""
                 marked[(s.source, s.held_on, start)] = (s.id, present[s.id]["present"])
-        for d in days:
-            for slot in slots:
-                if slot.weekday != d.day.isoweekday() or not slot.live_on(d.day):
-                    continue
-                group = groups[slot.group_id]
-                hit = marked.get((source_of(group.id), d.day, slot.starts_at))
-                href = None
-                if access.mark and d.day <= today:
-                    href = sheet_href(group.id, d.day, slot.starts_at)
-                elif hit is not None:
-                    href = f"/attendance/sessions/{hit[0]}"
-                d.cells.append(
-                    Cell(
-                        slot=slot,
-                        group=group,
-                        day=d.day,
-                        members=counts.get(group.id, 0),
-                        session_id=hit[0] if hit else None,
-                        present=hit[1] if hit else None,
-                        href=href,
-                    )
+        for o in occurrences:
+            group = groups[o.slot.group_id]
+            hit = None if o.struck else marked.get((source_of(group.id), o.day, o.starts_at))
+            href = None
+            if access.mark and o.day <= today and not o.struck:
+                href = sheet_href(group.id, o.day, o.starts_at)
+            elif hit is not None:
+                href = f"/attendance/sessions/{hit[0]}"
+            days[(o.day - monday).days].cells.append(
+                Cell(
+                    training=o,
+                    group=group,
+                    members=counts.get(group.id, 0),
+                    session_id=hit[0] if hit else None,
+                    present=hit[1] if hit else None,
+                    href=href,
+                    own=self.leads(group, o, me),
                 )
+            )
         return days
 
+    @staticmethod
+    def leads(group: TrainingGroup, training: Occurrence, user_id: str | None) -> bool:
+        """Is this training on the person's day: the coach and the responsible person of
+        the group; with a substitute, the substitute instead of the coach."""
+        if not user_id:
+            return False
+        if training.substitute_id is None:
+            return user_id in (group.coach_user_id, group.responsible_user_id)
+        if user_id == training.substitute_id:
+            return True  # also when they became the coach of the group since
+        return user_id == group.responsible_user_id and user_id != group.coach_user_id
+
+    def led_by(self, user_id: str, day: date) -> list[Cell]:
+        """The trainings of ``day`` this person leads, among those the viewer may see. The
+        changes are applied: a training somebody else takes is not here, one this person
+        takes for a colleague is, and so is one moved to this day. A cancelled or
+        moved-away training stays, crossed out (``Cell.struck``)."""
+        week = self.week(monday_of(day), today=self.ctx.today())
+        cells = week[day.isoweekday() - 1].cells
+        return [c for c in cells if self.leads(c.group, c.training, user_id)]
+
+    def substitutes_any(self, first: date, last: date) -> bool:
+        """Does the viewer take somebody's training in these days?"""
+        me = self.ctx.actor.user_id
+        ids = [g.id for g in self.groups()]
+        return bool(me) and any(
+            c.substitute_user_id == me
+            for c in sessions.changes_of(self.session, self.ctx.club_id, ids, first, last)
+        )
+
     def today(self, today: date) -> list[Cell]:
-        """Today's trainings: the viewer's own groups (``is_mine``) when there are any."""
-        days = self.week(monday_of(today), today=today, mine=self.leads_any())
-        return days[today.isoweekday() - 1].cells
+        """Today's trainings: those the viewer leads (``led_by``) when the viewer has own
+        groups or takes a training for a colleague; else all of them."""
+        cells = self.week(monday_of(today), today=today)[today.isoweekday() - 1].cells
+        led = [c for c in cells if c.own]
+        return led if led or self.leads_any() else cells
 
     def of_athlete(self, athlete: Athlete, today: date) -> list[tuple[TrainingGroup, Any]]:
         """Groups the athlete trains in (visible to the viewer) with their weekly times."""
@@ -1058,35 +1174,123 @@ def group_service(session: Session, ctx: ClubContext) -> GroupService:
 def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Training]:
     """``attendance.roster_source`` shortcuts: the trainings of the day by the schedule,
     each with the way to its marking sheet (or to the recorded session for those who
-    only read attendance)."""
+    only read attendance; none while the training is not marked)."""
     svc = group_service(session, ctx)
     if not svc.perms.can(f"{GROUP}.read") or not in_range(day):
         return []
     # Every group the viewer may see, not only the viewer's own: a coach covers for a
     # colleague. The own ones come first.
-    week = svc.week(monday_of(day), today=ctx.today())
-    cells = [c for c in week[day.isoweekday() - 1].cells if c.href]
+    today = ctx.today()
+    week = svc.week(monday_of(day), today=today)
+    access = svc.attendance_access()
+    # The marking page is the viewer's to open, and the day can be marked: without either
+    # a training has no address.
+    known = (access.read or access.mark) and day <= today
+    cells = week[day.isoweekday() - 1].cells
     # Several member clubs may have a group of the same name: say whose it is.
     clubs = {c.id: c.label for c in svc.clubs()}
     if len({c.group.member_club_id for c in cells}) < 2:
         clubs = {}
-    return [
-        Training(
-            label=c.group.name,
-            href=c.href or "",
-            time=c.slot.starts_at,
-            # The end the coach set on the schedule: a QR scan counts until then.
-            end=c.slot.ends_at,
-            note=" · ".join(
-                part for part in (clubs.get(c.group.member_club_id), c.slot.place) if part
-            ),
-            color=c.group.color,
-            total=c.members,
-            present=c.present,
-            own=svc.owns(c.group),
+    people = svc.people(c.training.substitute_id for c in cells)
+    t = get_translator(get_settings().default_locale)
+    found = []
+    for c in cells:
+        own_club = clubs.get(c.group.member_club_id)
+        off = closed_of(c.training, day)
+        if off is not None:
+            # As it was planned. Its address names the training for a scan (the page
+            # does not link to it).
+            found.append(
+                Training(
+                    label=c.group.name,
+                    href=sheet_href(c.group.id, day, c.slot.starts_at) if known else "",
+                    time=c.slot.starts_at,
+                    end=c.slot.ends_at,
+                    note=" · ".join(p for p in (own_club, c.slot.place) if p),
+                    color=c.group.color,
+                    total=c.members,
+                    own=c.own,
+                    closed=off,
+                    source=source_of(c.group.id),
+                )
+            )
+        if c.struck:
+            continue
+        substitute = people.get(c.training.substitute_id or "")
+        found.append(
+            Training(
+                label=c.group.name,
+                href=c.href or "",
+                time=c.starts_at,
+                # The end the coach set on the schedule: a QR scan counts until then.
+                end=c.ends_at,
+                note=" · ".join(
+                    part
+                    for part in (
+                        own_club,
+                        c.place,
+                        t.gettext("groups.change.led_by", name=substitute.display_name)
+                        if substitute is not None
+                        else None,
+                    )
+                    if part
+                ),
+                color=c.group.color,
+                total=c.members,
+                present=c.present,
+                own=c.own,
+                source=source_of(c.group.id),
+            )
         )
-        for c in cells
-    ]
+    return sorted(found, key=lambda x: x.time)
+
+
+def closed_of(training: Occurrence, day: date) -> Closed | None:
+    """What the attendance module is told about a training that does not take place on
+    ``day`` as it was planned; None when it does (also when only the place or the coach
+    changed)."""
+    change = training.change
+    if change is None or change.held_on != day:
+        return None
+    if change.kind == sessions.CANCELLED:
+        return Closed(reason=change.reason or "")
+    if change.kind == sessions.MOVED and (
+        training.struck or training.starts_at != training.slot.starts_at
+    ):
+        return Closed(
+            moved=True,
+            reason=change.reason or "",
+            day=change.new_date,
+            time=change.new_starts_at or "",
+        )
+    return None
+
+
+def training_closed(
+    session: Session, ctx: ClubContext, value: str, day: date, start: str
+) -> Closed | None:
+    """``attendance.roster_source``: why the training of the group ``value`` planned for
+    ``day`` at ``start`` cannot be marked. No viewer: a rule of the schedule."""
+    if not in_range(day):
+        return None
+    occurrences = sessions.trainings_between(session, ctx.club_id, [value], day, day)
+    off = sessions.closed_by(occurrences, day, start)
+    return closed_of(off, day) if off is not None else None
+
+
+def coach_trainings(
+    session: Session, ctx: ClubContext, day: date, user_id: str | None = None
+) -> list[Cell]:
+    """The trainings a coach has on ``day``, the changes of single trainings applied: the
+    substitute has the training and the coach who is replaced does not
+    (``GroupService.led_by``). The one place that answers "whose training is it": use it
+    for a coach's day and for whatever is counted per coach. ``user_id``: whose; the
+    viewer by default. Only groups the viewer may see."""
+    svc = group_service(session, ctx)
+    who = user_id or ctx.actor.user_id
+    if not who or not svc.perms.can(f"{GROUP}.read") or not in_range(day):
+        return []
+    return svc.led_by(who, day)
 
 
 def resolve_roster(session: Session, ctx: ClubContext, value: str, day: date) -> Roster | None:

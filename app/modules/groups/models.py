@@ -6,11 +6,12 @@ queue and moves in when a place frees up."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
     Date,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -144,6 +145,61 @@ class TrainingSlot(BusinessModel, Base):
     def current(self, today: date) -> bool:
         """Not taken off the schedule (it may start later)."""
         return self.ended_on is None or self.ended_on >= today
+
+
+class TrainingSessionChange(BusinessModel, Base):
+    """What is different about one training of the schedule: ``slot_id`` on ``held_on``,
+    its day by the schedule. The weekly slot itself stays as it is.
+
+    ``kind``: "cancelled", "moved" (another date, time or place) or "substitute"
+    (somebody else leads it; a moved training may have a substitute too). Nothing is
+    deleted: a change that is called off is withdrawn (``withdrawn_at``) and the
+    training is back on the schedule. How changes and slots become trainings:
+    ``app/modules/groups/sessions.py``."""
+
+    __tablename__ = "training_session_change"
+    __table_args__ = (
+        Index(
+            "ux_training_session_change_live",
+            "slot_id",
+            "held_on",
+            unique=True,
+            sqlite_where=text("withdrawn_at IS NULL AND deleted_at IS NULL"),
+            postgresql_where=text("withdrawn_at IS NULL AND deleted_at IS NULL"),
+        ),
+    )
+    # The sending of the notice has an entry of its own in the audit log (the text and
+    # to whom); these columns only remember it.
+    __audit_exclude__ = frozenset(
+        {"version", "notified_version", "notified_at", "notified_by", "notice_text"}
+    )
+
+    group_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("training_group.id", ondelete="CASCADE"), index=True
+    )
+    slot_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("training_slot.id", ondelete="CASCADE"), index=True
+    )
+    held_on: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(16))
+    # Where a moved training takes place: all of it, also what did not change.
+    new_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    new_starts_at: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    new_ends_at: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    new_place: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    substitute_user_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    # Shown to the athletes and parents next to the training.
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Grows with every edit and with the withdrawal. The group is told about a version
+    # once: ``notified_version`` is the last one it was told about.
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    notified_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    notice_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class TrainingPlan(BusinessModel, Base):

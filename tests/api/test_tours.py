@@ -102,14 +102,14 @@ def test_tours_follow_the_role_and_access(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     club(admin_client, "Північ", [seed.coach.id])
-    html = coach_client.get("/").text
+    html = coach_client.get("/?home=1").text
     assert _auto(html) == "home.coach" and _offered(html) == ["home.coach"]
     steps = html.split('<ol data-tour="home.coach">')[1].split("</ol>")[0]
     assert 'data-target="settings"' not in steps and 'data-target="user-menu"' in steps
     # What one user saw says nothing about another.
     token = page_csrf(admin_client, "/")
     admin_client.post("/tours/seen", data={"csrf_token": token, "key": "home.admin"})
-    assert _auto(coach_client.get("/").text) == "home.coach"
+    assert _auto(coach_client.get("/?home=1").text) == "home.coach"
 
     set_level(admin_client, seed, "attendance", "write")
     assert _auto(coach_client.get("/attendance").text) == "attendance.mark"

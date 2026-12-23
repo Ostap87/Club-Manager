@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("dashboard.customize.title") }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="/">{{ icon("chevron-left", "size-4") }}{{ _("nav.dashboard") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ home }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.dashboard") }}</a>{% endblock %}
 {% block heading %}{{ _("dashboard.customize.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("dashboard.customize.hint") }}</p>{% endblock %}
 {% block content %}
@@ -19,7 +19,7 @@
   </fieldset>
   <div class="flex flex-wrap items-center gap-2">
     <button type="submit" class="btn btn-primary">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
-    <a class="btn btn-ghost" href="/">{{ _("common.cancel") }}</a>
+    <a class="btn btn-ghost" href="{{ home }}">{{ _("common.cancel") }}</a>
     <button type="submit" name="reset" value="1" class="btn btn-ghost ml-auto">{{ icon("restore", "size-4") }}{{ _("dashboard.customize.reset") }}</button>
   </div>
 </form>

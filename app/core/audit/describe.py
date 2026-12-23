@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlencode
@@ -29,11 +29,13 @@ from app.core.audit.labels import (
     entities,
     exists,
     field_key,
+    keyed_record,
     mapper_of,
     module_of,
     ref_table,
 )
 from app.core.audit.privacy import AuditEntry
+from app.core.audit.service import BATCH_PREFIX
 from app.core.i18n import Translator
 from app.core.modules.registry import registry
 
@@ -219,6 +221,9 @@ class AuditDescriber:
         return self._gettext(f"audit.action.{action}", action)
 
     def field_label(self, entity_type: str | None, column: str) -> str:
+        keyed = keyed_record(entity_type, column)
+        if keyed is not None:
+            return self.title(keyed[1], keyed[2]) or self.t.gettext("admin.audit.record_gone")
         key = field_key(entity_type, column, self.t.has)
         if key is None and entity_type == "audit_log":
             key = f"audit.private.field.{column}"
@@ -281,7 +286,8 @@ class AuditDescriber:
         if masked:
             return Value(str(raw))
         found = self.entity(entity_type or "")
-        fmt = found.values.get(column) if found else None
+        keyed = keyed_record(entity_type, column)
+        fmt = found.values.get(keyed[0] if keyed else column) if found else None
         if fmt is not None:
             text = fmt(self.t, raw)
             if text is not None:
@@ -382,6 +388,13 @@ class AuditDescriber:
         return text
 
     def summary(self, e: AuditEntry, labels: list[str], private: list[str]) -> Summary:
+        kind, _, batch_id = (e.summary or "").removeprefix(BATCH_PREFIX).partition(":")
+        if (e.summary or "").startswith(BATCH_PREFIX) and batch_id:
+            # Part of a bulk action: what changed here, and the way to the whole action.
+            part = self.summary(replace(e, summary=None), labels, private)
+            href = "/admin/audit?" + urlencode({"entity_type": kind, "entity_id": batch_id})
+            text = self.t.gettext("admin.audit.sum.batch", what=part.text)
+            return Summary(text, url=href)
         found = self.entity(e.entity_type)
         formatters: list[SummaryFormatter] = [found.summary] if found and found.summary else []
         if e.action in SUMMARIES:

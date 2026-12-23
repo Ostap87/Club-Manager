@@ -34,7 +34,8 @@ def _athlete(client: TestClient, **over: object) -> dict:
         "sport_passport_number": "SP-77",
         **over,
     }
-    r = client.post("/api/v1/athletes", json=body)
+    # One phone for everybody here, so the duplicate warning is answered.
+    r = client.post("/api/v1/athletes", json=body, params={"confirm_duplicate": "true"})
     assert r.status_code == 201, r.text
     return r.json()
 

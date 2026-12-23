@@ -1,4 +1,4 @@
-{# The header link to the CSV selection with its count. The selection checkboxes of the
-   list answer with it again (out of band). #}
+{# The header link to the CSV of the selection, with its count. The selection checkboxes
+   of the list answer with it again (out of band). #}
 {% from "core/partials/_icons.html" import icon %}
 <a class="btn btn-ghost max-sm:hidden" id="csv-selection-link" href="/athletes/csv" title="{{ _('athletes.csv.subtitle') }}" data-basket-count="{{ basket_count }}"{% if oob %} hx-swap-oob="true"{% endif %}>{{ icon("table", "size-4") }}{% if basket_count %}{{ _("athletes.csv.selection_count", count=basket_count) }}{% else %}{{ _("athletes.csv.selection") }}{% endif %}</a>

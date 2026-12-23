@@ -9,7 +9,7 @@ migrations, navigation, permissions, events or dashboard widgets.
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -148,11 +148,21 @@ class HomeAction:
 
 
 @dataclass(frozen=True)
+class FactItem:
+    """One name of a ``HomeFact``, when more than its text and link is to be shown."""
+
+    text: str
+    href: str | None = None
+    # Why it does not count today ("cancelled: ..."): shown crossed out with this note.
+    off: str = ""
+
+
+@dataclass(frozen=True)
 class HomeFact:
     """A number worth knowing today, shown on the home page while it is not zero.
 
     Either ``count`` or ``items``: the people (or things) behind the number as
-    ``(text, link)`` pairs, one per person; then the count is their number and the
+    ``(text, link)`` pairs or ``FactItem``, one per person; then the count is their number and the
     first few are named. A link the viewer cannot open is ``None`` (plain text). Both
     functions return only what the viewer may see (they scope by ``ctx``).
 
@@ -163,7 +173,9 @@ class HomeFact:
     label_key: str
     href: str | None = None
     count: Callable[[Session, ClubContext], int] | None = None
-    items: Callable[[Session, ClubContext], list[tuple[str, str | None]]] | None = None
+    items: Callable[[Session, ClubContext], Sequence[tuple[str, str | None] | FactItem]] | None = (
+        None
+    )
     permission: str | None = None  # read permission needed to see the fact
     widget: str | None = None
     icon: str = "info"
@@ -205,10 +217,14 @@ HOME_PAGE_EXTENSION_POINT = "home.page"
 class HomePage:
     """Where "/" takes the users of some roles instead of the dashboard (an athlete goes
     to the personal cabinet). Contributed through
-    ``extensions={HOME_PAGE_EXTENSION_POINT: [...]}``; the first enabled one is used."""
+    ``extensions={HOME_PAGE_EXTENSION_POINT: [...]}``; the first enabled one is used
+    (``app.core.start_page``)."""
 
     roles: tuple[str, ...]
     href: str
+    # Asked for each person: False leaves them on the dashboard (a setting, a missing
+    # right). None: always.
+    when: Callable[[Session, ClubContext], bool] | None = None
 
 
 TOPBAR_EXTENSION_POINT = "topbar.item"
