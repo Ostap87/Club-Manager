@@ -88,4 +88,10 @@ def test_a_message_stands_above_the_actions(page: Page) -> None:
     expect(toast).to_be_visible()
     above, below = toast.bounding_box(), bar.bounding_box()
     assert above and below and above["y"] + above["height"] <= below["y"]
+    # The page grows while the message is shown: it follows the bar.
+    page.get_by_text("Ще фільтри").first.click()
+    page.wait_for_timeout(500)
+    expect(toast).to_be_visible()
+    above, below = toast.bounding_box(), bar.bounding_box()
+    assert above and below and above["y"] + above["height"] <= below["y"]
     _clear(page)

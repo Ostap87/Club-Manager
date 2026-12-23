@@ -35,7 +35,7 @@
       <ul class="divide-y divide-tint">
         {% for r in regs %}
         <li class="flex flex-wrap items-center gap-3 py-2.5{% if r.status == 'withdrawn' %} opacity-60{% endif %}">
-          <a href="/athletes/{{ r.athlete_id }}#results" class="min-w-0 flex-1 break-words text-sm font-medium sm:truncate hover:text-accent-700 dark:hover:text-accent-300">{{ r.athlete.full_name }}</a>
+          <a href="/athletes/{{ r.athlete_id }}#results" class="min-w-0 flex-1 basis-full break-words text-sm font-medium sm:basis-0 sm:truncate hover:text-accent-700 dark:hover:text-accent-300">{{ r.athlete.full_name }}</a>
           <span class="text-xs text-muted">{{ [r.discipline.name if r.discipline else none, r.weight_class, r.age_category]|select|join(" · ") }}</span>
           {% for w in warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
           {% if reg_edit_decision != "deny" %}

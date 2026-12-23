@@ -268,6 +268,24 @@ def test_a_message_to_the_chosen(
 
     disable_module(admin_client, "broadcast")
     assert "/broadcasts/selected" not in admin_client.get("/athletes").text
+    assert coach_client.post("/broadcasts/selected", data=token).status_code == 404
+
+
+def test_a_message_leaves_out_whoever_left_and_says_so(
+    admin_client: TestClient, db: Session
+) -> None:
+    ids = _team(admin_client, club(admin_client, "Вибулі"), 2)
+    token = {"csrf_token": _pick(admin_client, ids)}
+    admin_client.patch(f"/api/v1/athletes/{ids[0]}", json={"status": "left"})
+    assert _statuses(db, [ids[0]]) == {"left"}
+    r = admin_client.post("/broadcasts/selected", data=token)
+    assert r.url.path.endswith("/edit") and "до одержувачів не додано" in html.unescape(r.text)
+    assert [f'value="{i}" checked' in r.text for i in ids] == [False, True]
+    drafts = admin_client.get("/api/v1/broadcasts").json()["total"]
+    admin_client.patch(f"/api/v1/athletes/{ids[1]}", json={"status": "left"})
+    r = admin_client.post("/broadcasts/selected", data=token)
+    assert r.url.path == "/athletes" and "вибули з клубу" in html.unescape(r.text)
+    assert admin_client.get("/api/v1/broadcasts").json()["total"] == drafts
 
 
 def test_the_help_about_bulk_actions_opens_the_list(admin_client: TestClient) -> None:

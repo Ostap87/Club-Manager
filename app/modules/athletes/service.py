@@ -27,11 +27,13 @@ from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
 from app.core.modules.registry import registry
+from app.core.purge import PurgeKept
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes import duplicates
 from app.modules.athletes.disciplines import VARIANT_PARENTS
 from app.modules.athletes.domain import (
     AGE_GROUPS,
@@ -976,7 +978,13 @@ class AthleteService:
         photo: PhotoUpload | None = None,
         remove_photo: bool = False,
         consent_doc: bytes | None = None,
+        confirm_duplicate: bool | str = False,
+        look_for_duplicates: bool = True,
     ) -> SaveResult:
+        """Raises ``duplicates.PossibleDuplicates`` when the record looks like another one
+        of the club. ``confirm_duplicate``: True, or the token of the warning a person was
+        shown: "it is somebody else"; the log then says so. ``look_for_duplicates=False``:
+        the caller has just looked, and there are none."""
         create = athlete is None
         decisions = self.decisions(create=create)
         if create and decisions[CORE] == Decision.DENY:
@@ -1011,6 +1019,12 @@ class AthleteService:
             errors["member_club"] = "athletes.error.club_scope"
         if errors:
             raise ValidationFailed(errors)
+
+        found = self.possible_duplicates(athlete, changes) if look_for_duplicates else None
+        if found is not None:
+            warning = duplicates.PossibleDuplicates(found)
+            if not warning.accepts(confirm_duplicate):
+                raise warning
 
         if create:
             used = {GROUP_OF[f] for f in changes} | {CORE}
@@ -1055,7 +1069,54 @@ class AthleteService:
                 before={f: current.get(f) for f in proposed},
                 entity_id=None if create else athlete.id if athlete else None,
             )
+        if found is not None:
+            self.log_confirmed(found, result.athlete, None if direct else result.change)
         return result
+
+    # ---- possible duplicates ----------------------------------------------------------
+
+    def possible_duplicates(
+        self, athlete: Athlete | None, changes: Mapping[str, Any]
+    ) -> duplicates.Duplicates | None:
+        """Other athletes who share the phone, the e-mail or the name with the birth date
+        that ``changes`` would give the record, as the actor may see them. What the record
+        keeps as it was is not looked at."""
+        return duplicates.find(
+            self.session,
+            self.ctx,
+            self.perms,
+            self.match_keys(athlete, changes),
+            exclude=athlete.id if athlete is not None else None,
+        )
+
+    @staticmethod
+    def match_keys(athlete: Athlete | None, changes: Mapping[str, Any]) -> duplicates.MatchKeys:
+        """What ``changes`` would give the record to be compared by, if it is new to it."""
+        current = snapshot(athlete)
+        keys = duplicates.MatchKeys.of({**current, **changes})
+        if athlete is None:
+            return keys
+        return keys.changed_from(duplicates.MatchKeys.of(current))
+
+    def log_confirmed(
+        self,
+        found: duplicates.Duplicates,
+        athlete: Athlete | None,
+        change: ChangeRequest | None = None,
+    ) -> None:
+        """The change log: the actor saw the warning and said it is somebody else. Only
+        the ids of the matches and what they share, no values."""
+        record(
+            self.session,
+            "duplicate_confirmed",
+            "athlete",
+            athlete.id if athlete is not None else None,
+            summary=f"change_request:{change.id}" if change is not None else None,
+            changes={
+                "duplicate_of": [h.athlete_id for h in found.hits],
+                "duplicate_by": sorted({r for h in found.hits for r in h.reasons}),
+            },
+        )
 
     @staticmethod
     def _replace(direct: dict[str, Any], proposed: dict[str, Any], f: str, value: Any) -> None:
@@ -1314,9 +1375,14 @@ class AthleteService:
 
     def purge(self, a: Athlete) -> None:
         """Hard delete (admin, explicit confirmation in the UI). The athlete's own files
-        and those of the documents other modules keep for them go after commit."""
+        and those of the documents other modules keep for them go after commit. Refused
+        while a module says the athlete still holds something (``refusal_key``)."""
+        kept = self.documents(a)
+        for docs in kept:
+            if docs.refusal_key is not None:
+                raise PurgeKept({"_": docs.refusal_key})
         files = [a.photo_key, a.photo_thumb_key, a.consent_doc_key]
-        for docs in self.documents(a):
+        for docs in kept:
             files.extend(docs.keys)
         for w in self.session.scalars(select(WeightEntry).where(WeightEntry.athlete_id == a.id)):
             self.session.delete(w)

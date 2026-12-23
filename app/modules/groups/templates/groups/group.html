@@ -3,9 +3,10 @@
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_phone.html" import phone_value with context %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
+{% from "groups/_change.html" import change_badge, change_details, short_day, training_url with context %}
 {% block title %}{{ group.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
-{% block heading %}{{ group.name }}{% endblock %}
+{% block heading %}<span class="[overflow-wrap:anywhere]">{{ group.name }}</span>{% endblock %}
 {% block subheading %}
 <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-500 dark:text-ink-400">
   {% if not group.is_active %}<span class="badge badge-muted">{{ _("groups.inactive") }}</span>{% endif %}
@@ -222,6 +223,23 @@
       </div>
       <div><button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("groups.slot.add") }}</button></div>
     </form>
+    {% endif %}
+    {% if trainings %}
+    <div class="mt-5 border-t border-tint pt-4" id="trainings" data-trainings>
+      <h3 class="flex items-center gap-2 text-sm font-semibold">{{ icon("calendar", "size-4") }}{{ _("groups.change.next") }}</h3>
+      {% if can_write %}<p class="field-hint">{{ _("groups.change.next_hint") }}</p>{% endif %}
+      <ul class="mt-2 divide-y divide-tint">
+        {% for o in trainings %}
+        <li class="flex items-start gap-3 py-2 text-sm" data-training="{{ o.day.isoformat() }}"{% if o.change %} data-state="{{ o.state }}"{% endif %}>
+          <div class="grid min-w-0 flex-1 gap-0.5 [overflow-wrap:anywhere]">
+            <p class="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">{% if o.struck %}<s>{{ short_day(o.day) }}, {{ o.starts_at }}–{{ o.ends_at }}</s>{% else %}<span>{{ short_day(o.day) }}, {{ o.starts_at }}–{{ o.ends_at }}</span>{% endif %}{{ change_badge(o) }}</p>
+            {% if o.change %}<div class="grid gap-0.5 text-xs">{% if o.place and not o.struck %}<p>{{ o.place }}</p>{% endif %}{{ change_details(o, people) }}</div>{% endif %}
+          </div>
+          {% if can_write %}<a class="btn btn-ghost btn-sm btn-icon" href="{{ training_url(o) }}" aria-label="{{ _('groups.change.open') }}: {{ short_day(o.day) }} {{ o.starts_at }}" title="{{ _('groups.change.open') }}" data-change-link>{{ icon("pencil", "size-4") }}</a>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
     {% endif %}
   </section>
 </div>

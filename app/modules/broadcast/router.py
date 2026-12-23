@@ -196,12 +196,18 @@ def start_selected(db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     """The window for the athletes chosen in the list (``athlete.selection_link``). The
     choice stays: the person may go on with another action."""
     perms.require(CREATE)
-    ids = chosen_ids(db, ctx, perms)
-    if not ids:
+    chosen = chosen_ids(db, ctx, perms)
+    if not chosen:
         return redirect("/athletes", flash=("error", "athletes.bulk.empty"))
-    b = BroadcastService(db, ctx, perms).new_draft({sources.ATHLETES: ids})
+    svc = BroadcastService(db, ctx, perms)
+    # Whoever left the club gets no broadcasts: said now, not lost on the way.
+    ids = svc.sources.athlete_ids({sources.ATHLETES: chosen})
+    if not ids:
+        return redirect("/athletes", flash=("error", "broadcast.selected.none"))
+    b = svc.new_draft({sources.ATHLETES: ids})
     db.commit()
-    return redirect(f"{BASE}/{b.id}/edit")
+    left = ("warning", "broadcast.selected.left") if len(ids) < len(chosen) else None
+    return redirect(f"{BASE}/{b.id}/edit", flash=left)
 
 
 async def _save(
@@ -412,6 +418,7 @@ def _many(svc: BroadcastService, rows: list[Broadcast]) -> list[BroadcastOut]:
             status=b.status,
             reason=b.reason,
             message_type=b.message_type,
+            payload=dict(b.payload or {}),
             selection=SelectionIn(**svc.shown_selection(b)),
             audience=b.audience,
             about_money=b.about_money and svc.may_see_people(b),

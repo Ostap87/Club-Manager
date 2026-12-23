@@ -39,6 +39,7 @@
 {% if any_propose %}
 <div class="alert alert-info mb-5">{{ icon("info") }}<p>{{ _("athletes.form.propose_notice") }}</p></div>
 {% endif %}
+{% if needs %}{% include "athletes/_duplicates.html" %}{% endif %}
 {% if errors %}
 {# A field is named by its label; a parent row by the message alone. #}
 {% set labels = {} %}
@@ -304,8 +305,9 @@
   {# Outside the column so the bar sticks while any part of the form is in view (a phone shows the photo card first). #}
   <div class="save-bar save-bar-page flex-wrap lg:col-start-2 justify-end gap-2" data-save-bar>
     <a class="btn btn-ghost" href="{{ '/athletes' if create else '/athletes/' ~ athlete.id }}">{{ _("common.cancel") }}</a>
-    <button class="btn btn-primary" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
-
+    {# First in the form, so Enter in a field saves the ordinary way: it checks again. #}
+    <button class="btn {{ 'btn-secondary' if needs else 'btn-primary' }}" type="submit">{{ icon("save" if not any_propose else "inbox", "size-4") }}{{ _("athletes.form.submit_propose") if any_propose else _("common.save") }}</button>
+    {% if needs %}<button class="btn btn-primary" type="submit" name="confirm_duplicate" value="{{ needs.token }}">{{ icon("check", "size-4") }}{{ _("athletes.duplicate.confirm") }}</button>{% endif %}
   </div>
 </form>
 {% endblock %}

@@ -4,7 +4,7 @@ the stored values and which record an entry is about."""
 
 from typing import Any
 
-from app.core.audit.describe import contact_summary
+from app.core.audit.describe import Summary, contact_summary
 from app.core.audit.labels import AuditEntity, choice, named, number, owned, path
 from app.core.i18n import Translator
 
@@ -32,6 +32,22 @@ def _shared_fields(t: Translator, value: Any) -> str | None:
     return ", ".join(words) or None
 
 
+def _matched_by(t: Translator, value: Any) -> str | None:
+    if not isinstance(value, list | tuple):
+        return None
+    return ", ".join(t.gettext(f"athletes.duplicate.by.{v}") for v in value)
+
+
+def _summary(t: Translator, entry: Any) -> Any:
+    """«Це інша людина» said to the warning about a possible duplicate; a contact saved
+    to a phone."""
+    if entry.action != "duplicate_confirmed":
+        return contact_summary(t, entry)
+    kind, _, change = (entry.summary or "").partition(":")
+    url = f"/changes/{change}" if kind == "change_request" and change else None
+    return Summary(t.gettext("athletes.duplicate.audit.summary"), url=url)
+
+
 def _bulk_action(t: Translator, value: Any) -> str | None:
     """The name of the action, also of one whose module is switched off now."""
     from app.core.modules.registry import registry
@@ -43,8 +59,6 @@ def _bulk_action(t: Translator, value: Any) -> str | None:
 
 def _bulk_summary(t: Translator, entry: Any) -> Any:
     """«Змінити групу: Діти 7-10 (20 спортсменів)»; the entry of a request leads to it."""
-    from app.core.audit.describe import Summary
-
     changes = entry.changes or {}
 
     def value(column: str) -> Any:
@@ -87,16 +101,21 @@ ENTITIES: list[AuditEntity] = [
         fields={
             "consent_doc_key": "athletes.field.consent_doc_key",
             "current_weight_kg": "athletes.field.current_weight",
+            "duplicate_of": "athletes.duplicate.audit.of",
+            "duplicate_by": "athletes.duplicate.audit.by",
         },
         values={
             "sex": choice("athletes.sex."),
             "status": choice("athletes.status."),
             "id_doc_type": choice("athletes.id_doc_type."),
             "current_weight_kg": _KG,
+            "duplicate_by": _matched_by,
         },
         title=_ATHLETE,
         url=path("/athletes/{id}"),
-        summary=contact_summary,
+        refs={"duplicate_of": "athlete"},
+        lists=frozenset({"duplicate_of", "duplicate_by"}),
+        summary=_summary,
     ),
     AuditEntity(
         "athlete_parent",

@@ -236,7 +236,6 @@
     var bar = box.querySelector("#bulk-bar");
     var oldBar = document.getElementById("bulk-bar");
     if (bar && oldBar) oldBar.replaceWith(bar);
-    window.dispatchEvent(new CustomEvent("app:bar")); // a message on the screen makes room
   }
 
   // The menu of actions (phone) closes by a click elsewhere and by Escape.

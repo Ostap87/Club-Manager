@@ -16,6 +16,7 @@ from app.core.changes.handlers import ChangeHandler, DiffRow, handlers
 from app.core.clock import club_timezone
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
+from app.core.errors import NeedsConfirmation
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, ChangeRequest, ChangeStatus, Role, User, UserClub
@@ -307,11 +308,24 @@ class ChangeRequestService:
             ),
         )
 
-    def approve(self, change_id: str, note: str | None = None) -> ChangeRequest:
-        """Apply the change. Raises ValidationFailed if it no longer validates; the
-        caller must roll back in that case."""
+    def confirmation(self, cr: ChangeRequest) -> NeedsConfirmation | None:
+        """What the decider must confirm to approve the request (None: nothing, or the
+        actor does not decide it: then it is not theirs to see)."""
+        if cr.status != ChangeStatus.PENDING.value or not self.can_decide(cr):
+            return None
+        return self._handler(cr).confirmation(self.session, self.ctx, cr)
+
+    def approve(
+        self, change_id: str, note: str | None = None, *, confirm: bool | str = False
+    ) -> ChangeRequest:
+        """Apply the change. Raises ValidationFailed if it no longer validates, and its
+        subclass NeedsConfirmation while something is not confirmed (``confirm``: True, or
+        the token of what the person was shown); the caller must roll back in both cases."""
         cr = self._pending(change_id)
         self._require_decider(cr, "approve")
+        needs = self.confirmation(cr)
+        if needs is not None and not needs.accepts(confirm):
+            raise needs
         cr.entity_id = self._handler(cr).apply(self.session, self.ctx, cr)
         self._decide(cr, ChangeStatus.APPROVED, note)
         self.session.commit()

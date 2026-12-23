@@ -749,7 +749,8 @@ are the choices of the panel, so keep them short.
 page ("Сьогодні"): a `HomeAction` is a shortcut shown to users whose level on its
 permission is at least "propose"; a `HomeFact` is a number worth knowing today, given
 either as `count(session, ctx)` or as `items(session, ctx)` returning `(text, link)`
-pairs that are named under the number. A fact that is zero is not shown; both functions
+pairs that are named under the number (`FactItem` with `off` for one that is shown crossed
+out and not counted). A fact that is zero is not shown; both functions
 must scope by `ctx` (tenant and the coach's member clubs).
 
 `athlete.portal_card` shows something of your module to the athlete (or a parent) in
@@ -784,6 +785,10 @@ A `change.handler` may let coaches decide requests: return a condition on
 see"), set `section` to the pages the records live under (`"/athletes"`: a coach from
 whom they are hidden decides nothing) and pass `decide_permission="<resource>.update"`
 to `ChangeRequestService.propose`. Without both, only administrators decide.
+A handler may also return a `NeedsConfirmation` (`app/core/errors.py`) from
+`confirmation(session, ctx, cr)`: the request page shows its template to whoever decides,
+and approving needs the confirmation (`confirm: true` in the API, else 409). Put in it
+only what `ctx.actor` may see; the athletes module warns about a possible duplicate so.
 
 `ModuleSpec.tours` gives a page of the module a guided tour: a `Tour(key, path,
 title_key, steps)` with `TourStep(title_key, text_key, target)` hints. `path` is the

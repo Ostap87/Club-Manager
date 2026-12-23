@@ -188,7 +188,7 @@
     -webkit-backdrop-filter: var(--backdrop-bar);
     backdrop-filter: var(--backdrop-bar);
   }
-  .bulk-bar-count { @apply min-w-0 flex-1 text-sm font-semibold tabular-nums; }
+  .bulk-bar-count { @apply flex-1 whitespace-nowrap text-sm font-semibold tabular-nums; }
   .bulk-bar-row { @apply hidden flex-wrap justify-end gap-2; }
   .bulk-menu { @apply relative shrink-0; }
   .bulk-menu > summary { @apply list-none; }

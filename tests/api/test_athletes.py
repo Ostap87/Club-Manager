@@ -163,7 +163,11 @@ def test_minor_gets_the_emergency_contact_as_first_parent(admin_client: TestClie
     assert parent["name"] == "Олена Коваль" and parent["relation"] == "mother"
     assert parent["phone"] == r.json()["emergency_phone"]
     # A parent with a phone of their own: the emergency contact is not copied.
-    r = admin_client.post("/api/v1/athletes", json={**MINOR, **EMERGENCY, "parents": [PARENT]})
+    r = admin_client.post(
+        "/api/v1/athletes",
+        json={**MINOR, **EMERGENCY, "parents": [PARENT]},
+        params={"confirm_duplicate": "true"},
+    )
     assert [p["name"] for p in r.json()["parents"]] == ["Петро Коваль"]
     # Entries without a phone: the error points at the first entry's phone, even when
     # the emergency contact has one.

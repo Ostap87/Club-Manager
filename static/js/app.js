@@ -14,26 +14,29 @@
 
   // ---- Toasts (Alpine component "toasts") --------------------------------------------
   var toastSeq = 0;
-  // On a wide screen the messages stand above the bar with the actions on the chosen athletes,
-  // wherever the bar is now: it sticks to the bottom of the window or ends a short page.
+  // On a wide screen the messages stand above the bar with the actions on the chosen athletes
+  // (and above its open menu), wherever it is now: it sticks to the bottom of the window or
+  // ends a short page.
   function liftToasts() {
     var bar = document.querySelector("[data-bulk-bar]");
     var box = bar && bar.getBoundingClientRect();
-    var near = box && box.height && box.top < window.innerHeight && window.innerHeight - box.bottom < 160;
-    var lift = near ? Math.max(0, window.innerHeight - box.top - 8) : 0;
+    var lift = 0;
+    if (box && box.height && box.top < window.innerHeight && window.innerHeight - box.bottom < 160) {
+      var menu = bar.querySelector("[data-bulk-menu][open] > ul");
+      var list = menu && menu.getBoundingClientRect();
+      var top = list && list.height ? Math.min(box.top, list.top) : box.top;
+      lift = Math.max(0, window.innerHeight - top - 8);
+    }
     document.documentElement.style.setProperty("--toast-lift", lift + "px");
   }
   document.addEventListener("alpine:init", function () {
     window.Alpine.data("toasts", function () {
       return {
         items: [],
+        following: false,
         init: function () {
           var self = this;
           window.addEventListener("app:toast", function (e) { self.push(e.detail); });
-          var follow = function () { if (self.items.length) liftToasts(); };
-          window.addEventListener("scroll", follow, { passive: true });
-          window.addEventListener("resize", follow);
-          window.addEventListener("app:bar", follow);
           var flash = document.getElementById("flash");
           if (flash) self.push({ level: flash.dataset.level, message: flash.dataset.message });
         },
@@ -41,9 +44,20 @@
           if (!t || !t.message) return;
           var id = ++toastSeq;
           this.items.push({ id: id, level: t.level || "info", message: t.message, visible: true });
-          liftToasts();
+          this.follow();
           var self = this;
           setTimeout(function () { self.dismiss(id); }, t.level === "error" ? 8000 : 4000);
+        },
+        // While a message is shown: the page may scroll, grow or get the bar at any moment.
+        follow: function () {
+          if (this.following) return;
+          this.following = true;
+          var self = this;
+          (function step() {
+            liftToasts();
+            self.following = self.items.length > 0;
+            if (self.following) window.requestAnimationFrame(step);
+          })();
         },
         dismiss: function (id) {
           var self = this;

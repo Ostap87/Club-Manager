@@ -6,6 +6,7 @@ explicit confirmation):
 * ``medical`` - medical certificate scans (health data);
 * ``insurance`` - insurance policy scans (identity and policy numbers);
 * ``consents`` - signed consent forms and identity documents uploaded with an athlete;
+* ``expenses`` - scans of the receipts of the club's expenses;
 * any area this module does not know (e.g. added later by another module).
 
 Non-sensitive: ``athletes`` (athlete photos) and ``profiles`` (user photos). Backups are
@@ -38,6 +39,7 @@ AREAS: tuple[Area, ...] = (
     Area("medical", "medical", sensitive=True),
     Area("insurance", "insurance", sensitive=True),
     Area("profiles", "profiles", sensitive=False),
+    Area("expenses", "expenses", sensitive=True),
 )
 BY_KEY = {a.key: a for a in AREAS}
 BACKUPS = "backups"
@@ -120,6 +122,18 @@ def _profiles(session: Session, ctx: ClubContext, key: str) -> bool:
     return session.scalar(stmt) is not None
 
 
+def _expenses(session: Session, ctx: ClubContext, key: str) -> bool:
+    from app.modules.expenses.models import Expense
+    from app.modules.expenses.service import EXPENSE
+
+    if not PermissionService(session, ctx.actor).can_read(EXPENSE):
+        return False
+    stmt = select(Expense.id).where(
+        Expense.club_id == ctx.club_id, Expense.deleted_at.is_(None), Expense.receipt_key == key
+    )
+    return session.scalar(stmt) is not None
+
+
 _READERS: dict[str, Callable[[Session, ClubContext, str], bool]] = {
     "athletes": lambda s, c, k: _athlete_file(
         s, c, k, "athlete.core", "photo_key", "photo_thumb_key"
@@ -128,6 +142,7 @@ _READERS: dict[str, Callable[[Session, ClubContext, str], bool]] = {
     "medical": _medical,
     "insurance": _insurance,
     "profiles": _profiles,
+    "expenses": _expenses,
 }
 
 

@@ -55,6 +55,7 @@ KINDS = (
     "membership_debt",
     "tournament_upcoming",
     "team_departure",
+    "equipment_return",
     "custom",
 )
 # Kinds whose occasion belongs to one athlete or one team, and so to one member club. A
@@ -216,6 +217,14 @@ def _occasion(
             r = admin.post("/api/v1/teams", json=body)
             assert r.status_code == 201, r.text
         return {"days_before": 3}
+    if kind == "equipment_return":
+        for _club, a in members:
+            r = admin.post("/api/v1/equipment/items", json={"name": "Кімоно"})
+            assert r.status_code == 201, r.text
+            body = {"item_id": r.json()["id"], "athlete_id": a, "due_on": _in(4).isoformat()}
+            r = admin.post("/api/v1/equipment/issues", json=body)
+            assert r.status_code == 201, r.text
+        return {"days_before": 4}
     assert kind == "custom"
     return {"days_before": 2, "custom_text": "Збори батьків", "custom_date": _in(2)}
 

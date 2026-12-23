@@ -38,7 +38,7 @@ from app.core.rbac.service import PermissionService
 from app.core.ui import module_hidden
 from app.modules.athletes.models import Athlete
 from app.modules.broadcast import texts
-from app.modules.broadcast.message_types import MessageType, message_types
+from app.modules.broadcast.message_types import TEXT, MessageType, message_types
 from app.modules.broadcast.models import (
     Broadcast,
     BroadcastRecipient,
@@ -70,6 +70,7 @@ LATE = timedelta(hours=24)
 NOT_CURRENT = "Broadcast delivery superseded"
 NO_RIGHTS = "Access revoked"
 NO_PERSON = "Recipient no longer available"
+EXPIRED = "Message no longer relevant"
 
 _WAITING = (DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value)
 
@@ -583,6 +584,11 @@ def _next_channel(
         for r in rows:
             r.status = RecipientStatus.CANCELLED.value
         return
+    if kind.expired is not None and kind.expired(session, b):
+        _take_back(session, [r.delivery_id for r in rows if r.delivery_id], EXPIRED)
+        for r in rows:
+            r.status = RecipientStatus.CANCELLED.value
+        return
     people = _people(session, b, rows, sender)
     w = writer_for(session, b, sender.sources, kind)
     reached = _Reached(session, b)
@@ -674,6 +680,12 @@ def check(session: Session, d: Delivery) -> str | None:
     sender = sender_of(session, b)
     if sender is None or not sender.sources.allowed(b.selection or {}):
         return NO_RIGHTS
+    if b.message_type != TEXT:
+        own = message_types(session, sender.ctx).get(b.message_type)
+        if own is None:
+            return NO_RIGHTS  # its module was switched off while the text waited
+        if own.expired is not None and own.expired(session, b):
+            return EXPIRED
     # Working out a list of debtors for every message costs a query or two; the other
     # selections do not say anything that must be true at this very moment.
     sensitive = any(s in SENSITIVE for s in (b.selection or {}).get(SEGMENTS) or [])
@@ -717,6 +729,9 @@ def _start_scheduled(session: Session, b: Broadcast, now: datetime) -> None:
     kind = message_types(session, sender.ctx).get(b.message_type) if sender else None
     if sender is None or kind is None or not sender.sources.allowed(b.selection or {}):
         _cancel_unsent(session, b, "no_rights", now)
+        return
+    if kind.check is not None and kind.check(session, sender.ctx, b):
+        _cancel_unsent(session, b, "too_late", now)
         return
     if not claim(session, b, [BroadcastStatus.SCHEDULED], BroadcastStatus.SENDING):
         return  # another worker, or somebody cancelled it

@@ -29,6 +29,7 @@ from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on, is_minor
+from app.modules.athletes.duplicates import PossibleDuplicates
 from app.modules.athletes.models import (
     MAX_PARENTS,
     Athlete,
@@ -42,6 +43,7 @@ from app.modules.athletes.schemas import (
     AthleteOut,
     AthletePage,
     DisciplineOut,
+    DuplicatesOut,
     MemberClubOut,
     ParentOut,
     ProposalOut,
@@ -87,6 +89,7 @@ def _form_context(
     kept: Mapping[str, Mapping[str, str]] | None = None,
     *,
     photo_removed: bool = False,
+    needs: PossibleDuplicates | None = None,
 ) -> dict[str, Any]:
     create = athlete is None
     decisions = svc.decisions(create=create)
@@ -100,6 +103,7 @@ def _form_context(
         "errors": dict(errors or {}),
         "kept": dict(kept or {}),
         "photo_removed": photo_removed,
+        "needs": needs,
         "groups": groups,
         "any_propose": any(d == Decision.PROPOSE for d in decisions.values()),
         "disciplines": _discipline_choices(db, ctx),
@@ -265,6 +269,19 @@ def _release(ctx: ClubContext, settings: Settings, uploads: _Uploads) -> None:
         release(settings.data_dir, ctx.club_id, ctx.actor.user_id, token)
 
 
+def _confirmed(form: FormData) -> str:
+    """The token of «Це інша людина» (empty: an ordinary save)."""
+    token = form.get("confirm_duplicate")
+    return token if isinstance(token, str) else ""
+
+
+def _refusal(exc: ValidationFailed) -> tuple[PossibleDuplicates | None, dict[str, str]]:
+    """What the form shows again with: a warning to confirm, or the errors of fields."""
+    if isinstance(exc, PossibleDuplicates):
+        return exc, {}
+    return None, dict(exc.errors)
+
+
 def _saved_redirect(result: SaveResult, fallback: str) -> Response:
     if result.change is not None and not result.applied:
         target = f"/athletes/{result.athlete.id}" if result.athlete is not None else "/changes"
@@ -305,15 +322,21 @@ async def athlete_create(
     raw = _form_values(form, svc.editable_fields(create=True))
     uploads = await _uploads(form, ctx, settings)
     try:
-        result = svc.save(None, raw, photo=uploads.photo, consent_doc=uploads.consent_doc)
+        result = svc.save(
+            None,
+            raw,
+            photo=uploads.photo,
+            consent_doc=uploads.consent_doc,
+            confirm_duplicate=_confirmed(form),
+        )
     except ValidationFailed as exc:
         db.rollback()
-        errors = dict(exc.errors)
+        needs, errors = _refusal(exc)
         kept = _keep(svc, ctx, settings, uploads, errors, create=True)
         return page.render(
             "athletes/form.html",
-            status_code=422,
-            **_form_context(db, ctx, svc, None, raw, errors, kept),
+            status_code=409 if needs else 422,
+            **_form_context(db, ctx, svc, None, raw, errors, kept, needs=needs),
         )
     db.commit()
     _release(ctx, settings, uploads)
@@ -361,15 +384,16 @@ async def athlete_update(
             photo=uploads.photo,
             remove_photo=remove_photo,
             consent_doc=uploads.consent_doc,
+            confirm_duplicate=_confirmed(form),
         )
     except ValidationFailed as exc:
         db.rollback()
         a = svc.repo.get(athlete_id)
-        errors = dict(exc.errors)
+        needs, errors = _refusal(exc)
         kept = _keep(svc, ctx, settings, uploads, errors, create=False)
         return page.render(
             "athletes/form.html",
-            status_code=422,
+            status_code=409 if needs else 422,
             **_form_context(
                 db,
                 ctx,
@@ -379,6 +403,7 @@ async def athlete_update(
                 errors,
                 kept,
                 photo_removed=remove_photo and "photo" not in kept,
+                needs=needs,
             ),
         )
     db.commit()
@@ -687,23 +712,49 @@ def api_get(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Athle
     return _out(repo.get(athlete_id), perms, ctx.today())
 
 
-@api.post("", status_code=201, responses={202: {"model": ProposalOut}}, response_model=AthleteOut)
+_SAVE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    202: {"model": ProposalOut},
+    409: {"model": DuplicatesOut, "description": "Possible duplicates: nothing was saved"},
+}
+ConfirmDuplicate = Annotated[
+    bool, Query(description="Save although the club has a possible duplicate (409)")
+]
+
+
+@api.post("", status_code=201, responses=_SAVE_RESPONSES, response_model=AthleteOut)
 def api_create(
-    body: AthleteIn, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    body: AthleteIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    confirm_duplicate: ConfirmDuplicate = False,
 ) -> Response:
+    """409 when the club has an athlete (a deleted one too) with the same phone, e-mail or
+    name and birth date; `confirm_duplicate=true` saves all the same."""
     svc = _service(db, ctx, perms, storage, 0)
-    result = svc.save(None, body.model_dump(exclude_unset=True, mode="json"))
+    raw = body.model_dump(exclude_unset=True, mode="json")
+    result = svc.save(None, raw, confirm_duplicate=confirm_duplicate)
     db.commit()
     return _api_result(result, perms, ctx.today(), created=True)
 
 
-@api.patch("/{athlete_id}", responses={202: {"model": ProposalOut}}, response_model=AthleteOut)
+@api.patch("/{athlete_id}", responses=_SAVE_RESPONSES, response_model=AthleteOut)
 def api_update(
-    athlete_id: str, body: AthleteIn, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    athlete_id: str,
+    body: AthleteIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    confirm_duplicate: ConfirmDuplicate = False,
 ) -> Response:
+    """409 when a changed phone, e-mail, name or birth date matches another athlete of the
+    club; `confirm_duplicate=true` saves all the same."""
     svc = _service(db, ctx, perms, storage, 0)
     a = svc.repo.get(athlete_id)
-    result = svc.save(a, body.model_dump(exclude_unset=True, mode="json"))
+    raw = body.model_dump(exclude_unset=True, mode="json")
+    result = svc.save(a, raw, confirm_duplicate=confirm_duplicate)
     db.commit()
     return _api_result(result, perms, ctx.today(), created=False)
 

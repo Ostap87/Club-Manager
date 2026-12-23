@@ -828,7 +828,9 @@
   /* The head of a page is never wider than the screen, however long the name in it. */
   .page-head-text { @apply max-w-full min-w-0; }
   .breadcrumb { @apply mb-1 flex items-center gap-1 text-sm text-fg-muted; overflow-wrap: anywhere; }
-  nav.breadcrumb { @apply flex-wrap; }
+  /* A path flows as text: a long name breaks and its arrow stays after the last word. */
+  nav.breadcrumb { @apply block; }
+  nav.breadcrumb svg { @apply mx-0.5 inline-block align-[-0.2em]; }
   .breadcrumb > * { @apply max-w-full min-w-0; }
   .breadcrumb a { @apply hover:text-fg; }
   .breadcrumb svg { @apply size-4 shrink-0; }

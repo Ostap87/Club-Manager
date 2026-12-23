@@ -1,0 +1,35 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, select, error_summary with context %}
+{% set action = "/equipment/items/" ~ item.id ~ "/edit" if item else "/equipment/items/new" %}
+{% set cancel = "/equipment/items/" ~ item.id if item else "/equipment" %}
+{% set kind_options = [] %}{% for k in kinds %}{% set _x = kind_options.append((k, _("equipment.kind." ~ k))) %}{% endfor %}
+{% set condition_options = [] %}{% for c in conditions %}{% set _x = condition_options.append((c, _("equipment.condition." ~ c))) %}{% endfor %}
+{% block title %}{{ item.name if item else _("equipment.item.new") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ '/equipment/items/' ~ item.id if item else '/equipment' }}">{{ icon("chevron-left", "size-4") }}{{ item.name if item else _("nav.equipment") }}</a>{% endblock %}
+{% block heading %}{{ _("equipment.item.edit") if item else _("equipment.item.new") }}{% endblock %}
+{% block content %}
+<form method="post" action="{{ action }}" novalidate class="card max-w-3xl p-0" data-equipment-item-form>
+  {{ csrf() }}
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "name": _("equipment.field.name"),
+      "kind": _("equipment.field.kind"),
+      "size": _("equipment.field.size"),
+      "inventory_number": _("equipment.field.inventory_number"),
+      "condition": _("equipment.field.condition"),
+    }) }}
+    {{ input("name", _("equipment.field.name"), v.get("name"), errors=errors, required=True, maxlength=160) }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ select("kind", _("equipment.field.kind"), kind_options, v.get("kind"), errors=errors) }}
+      {{ input("size", _("equipment.field.size"), v.get("size"), errors=errors, maxlength=40) }}
+      {{ input("inventory_number", _("equipment.field.inventory_number"), v.get("inventory_number"), errors=errors, maxlength=40, hint=_("equipment.field.inventory_number_hint")) }}
+      {{ select("condition", _("equipment.field.condition"), condition_options, v.get("condition"), errors=errors) }}
+    </div>
+  </div>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="{{ cancel }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}

@@ -5,6 +5,7 @@
 {% block breadcrumbs %}<a class="breadcrumb" href="/trials">{{ icon("chevron-left", "size-4") }}{{ _("nav.trials") }}</a>{% endblock %}
 {% block heading %}{{ _("trials.new") }}{% endblock %}
 {% block content %}
+{% if needs %}<div class="max-w-3xl">{% set pick = "/trials/new?athlete=" %}{% set pick_label = _("trials.duplicate_pick") %}{% include "athletes/_duplicates.html" %}</div>{% endif %}
 <form method="post" action="/trials/new" class="card grid max-w-3xl gap-4 p-6" novalidate x-data="{ mode: '{{ 'new' if mode == 'new' else 'existing' }}' }" data-trial-form>
   {{ csrf() }}
   {{ error_summary(errors, {
@@ -62,7 +63,8 @@
   {{ input("first_contact_on", _("trials.field.first_contact"), v.get("first_contact_on"), type="date", errors=errors, hint=_("trials.field.first_contact_hint")) }}
   <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("trials.price_note", price=option("trials.price"), currency=settings.currency) if option("trials.price") else _("trials.price_free_note") }}</p>
   <div class="flex flex-wrap gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <button class="btn {{ 'btn-secondary' if needs else 'btn-primary' }}" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    {% if needs %}<button class="btn btn-primary" type="submit" name="confirm_duplicate" value="{{ needs.token }}">{{ icon("check", "size-4") }}{{ _("athletes.duplicate.confirm") }}</button>{% endif %}
     <a class="btn btn-ghost" href="/trials">{{ _("common.cancel") }}</a>
   </div>
 </form>

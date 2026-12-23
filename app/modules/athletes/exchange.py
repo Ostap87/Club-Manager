@@ -184,7 +184,11 @@ def _make(
         if not raw and photo is None and consent is None:
             return Applied("skipped", athlete.id if athlete else None)
         try:
-            result = _service(xc).save(athlete, raw, photo=photo, consent_doc=consent)
+            # ``ExchangeService.commit`` has checked that the person was shown whom the
+            # row looks like and chose its action all the same.
+            result = _service(xc).save(
+                athlete, raw, photo=photo, consent_doc=consent, confirm_duplicate=True
+            )
         except ValidationFailed as e:
             return Applied("error", athlete.id if athlete else None, next(iter(e.errors.values())))
         except PermissionDenied:

@@ -278,6 +278,10 @@ class AthleteDocuments:
     label_key: str
     count: int
     keys: tuple[str, ...] = ()
+    # Why the athlete must not be deleted for good yet (an i18n key; None: nothing holds
+    # them), and what exactly it is about ("Kimono, K-01").
+    refusal_key: str | None = None
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

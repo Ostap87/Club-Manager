@@ -561,6 +561,9 @@ class BroadcastService:
             raise ValidationFailed({"message_type": "broadcast.error.type"})
         if not self.sources.allowed(b.selection or {}):
             raise PermissionDenied(CREATE, "broadcast.error.source_forbidden")
+        errors = kind.check(self.session, self.ctx, b) if kind.check is not None else {}
+        if errors:
+            raise ValidationFailed(errors)
         if b.started_at is None or not engine.claim(
             self.session,
             b,

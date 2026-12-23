@@ -1,8 +1,8 @@
 """Reminder rule evaluation: which occasions a rule reports on a given day.
 
 Each kind returns :class:`Item` s (one per athlete / tournament / custom date). Source
-modules (competitions, medical, insurance, membership, profiles) are imported lazily and
-only when installed and enabled for the club, so a disabled module simply yields nothing.
+modules (competitions, medical, insurance, membership, equipment, profiles) are imported
+lazily and only when installed and enabled for the club, so a disabled module simply yields nothing.
 Recipient visibility is applied later, per recipient, from ``Item.member_club_id``.
 """
 
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.modules.registry import ModuleAccess, registry
@@ -32,6 +32,7 @@ SOURCE_MODULE: dict[str, str] = {
     RuleKind.MEMBERSHIP_DEBT: "membership",
     RuleKind.RESULT_ADDED: "competitions",
     RuleKind.TEAM_DEPARTURE: "teams",
+    RuleKind.EQUIPMENT_RETURN: "equipment",
 }
 KINDS = tuple(k.value for k in RuleKind)
 # Kinds whose items concern a particular athlete (visibility applies per recipient).
@@ -43,6 +44,7 @@ ATHLETE_KINDS = frozenset(
         RuleKind.MEMBERSHIP_EXPIRING,
         RuleKind.MEMBERSHIP_DEBT,
         RuleKind.RESULT_ADDED,
+        RuleKind.EQUIPMENT_RETURN,
     }
 )
 
@@ -58,6 +60,7 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
     RuleKind.MEMBERSHIP_DEBT: (_CORE, "membership", "membership.payment"),
     RuleKind.RESULT_ADDED: (_CORE, "athlete.results"),
     RuleKind.TEAM_DEPARTURE: ("team",),
+    RuleKind.EQUIPMENT_RETURN: (_CORE, "equipment.item", "equipment.issue"),
     RuleKind.CUSTOM: (),
     # Not rule kinds: notices of other modules that go through the delivery queue. The
     # recipient's right is asked again right before sending, like for a rule's kind.
@@ -108,6 +111,17 @@ def source_available(session: Session, club_id: str, kind: str) -> bool:
     return module in registry and ModuleAccess(session, club_id).is_enabled(module)
 
 
+def hidden_kinds(session: Session, club_id: str) -> tuple[str, ...]:
+    """The kinds of the modules that are off: the settings pages do not offer them."""
+    access = ModuleAccess(session, club_id)  # one for all: it reads the switches once
+    return tuple(
+        k
+        for k in KINDS
+        if (module := SOURCE_MODULE.get(RuleKind(k))) is not None
+        and not (module in registry and access.is_enabled(module))
+    )
+
+
 def birthday_on(birth: date, day: date) -> bool:
     """True when ``day`` is the birthday; Feb 29 birthdays are on Feb 28 in common years."""
     if birth.month == 2 and birth.day == 29 and not calendar.isleap(day.year):
@@ -115,16 +129,18 @@ def birthday_on(birth: date, day: date) -> bool:
     return (birth.month, birth.day) == (day.month, day.day)
 
 
-def _athletes(rule: ReminderRule) -> Select[Any]:
+def _athletes(rule: ReminderRule, *, left: bool = False) -> Select[Any]:
+    """The athletes the rule is about; ``left``: also those who left the club."""
     # A rule limited to a member club reports on nobody while that club is deleted or
     # switched off; a rule for all clubs skips the athletes of a switched-off club and
     # keeps those of a deleted one, who are "without a club" (see :mod:`.clubs`).
     stmt = select(Athlete).where(
         Athlete.club_id == rule.club_id,
         Athlete.deleted_at.is_(None),
-        Athlete.status != AthleteStatus.LEFT.value,
         clubs.scope(Athlete.member_club_id, rule.member_club_id),
     )
+    if not left:
+        stmt = stmt.where(Athlete.status != AthleteStatus.LEFT.value)
     if rule.discipline_id:
         stmt = stmt.where(has_disciplines([rule.discipline_id]))
     return stmt
@@ -462,6 +478,50 @@ def _team_departure(session: Session, rule: ReminderRule, today: date, target: d
     return items
 
 
+def _equipment_return(
+    session: Session, rule: ReminderRule, today: date, target: date
+) -> list[Item]:
+    """A thing of the club is to be returned on the rule's day, or its day has passed and
+    it is still with the athlete. The overdue return does not wait for the rule's day: it
+    is an occasion of its own, told once per issue and day of return (a return put off and
+    missed again is told again) by whichever rule of this kind is checked next. An athlete
+    who left the club is reminded too: the thing is still the club's."""
+    from app.modules.equipment.models import EquipmentIssue, EquipmentItem
+
+    athletes = {a.id: a for a in session.scalars(_athletes(rule, left=True))}
+    rows = session.execute(
+        select(EquipmentIssue, EquipmentItem)
+        .join(EquipmentItem, EquipmentItem.id == EquipmentIssue.item_id)
+        .where(
+            EquipmentIssue.club_id == rule.club_id,
+            EquipmentIssue.deleted_at.is_(None),
+            EquipmentIssue.returned_on.is_(None),
+            or_(EquipmentIssue.due_on == target, EquipmentIssue.due_on < today),
+        )
+        .order_by(EquipmentIssue.due_on, EquipmentIssue.id)
+    )
+    items = []
+    for issue, thing in rows:
+        athlete = athletes.get(issue.athlete_id)
+        if athlete is None:
+            continue
+        overdue = issue.due_on < today
+        items.append(
+            _athlete_item(
+                athlete,
+                "equipment_overdue" if overdue else "equipment_issue",
+                issue.id,
+                issue.due_on,
+                any_rule=overdue,
+                item=" ".join(p for p in (thing.name, thing.size) if p),
+                until=issue.due_on,
+                days=(issue.due_on - today).days,
+                overdue=overdue,
+            )
+        )
+    return items
+
+
 def _custom(_session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
     if rule.custom_date is None or rule.custom_date != target:
         return []
@@ -488,6 +548,7 @@ EVALUATORS: dict[str, Callable[[Session, ReminderRule, date, date], list[Item]]]
     RuleKind.MEMBERSHIP_DEBT: _membership_debt,
     RuleKind.CUSTOM: _custom,
     RuleKind.TEAM_DEPARTURE: _team_departure,
+    RuleKind.EQUIPMENT_RETURN: _equipment_return,
 }
 
 

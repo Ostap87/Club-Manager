@@ -27,7 +27,7 @@
         {% if photo %}<img class="size-full object-cover" src="{{ photo }}" alt="{{ athlete.full_name }}">{% else %}<span class="text-3xl font-semibold" aria-hidden="true">{{ athlete.initials }}</span>{% endif %}
       </div>
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        {% if athlete.live_club %}<span class="chip chip-{{ athlete.live_club.color }}">{{ athlete.live_club.label }}</span>{% endif %}
+        {% if athlete.live_club %}<span class="chip chip-{{ athlete.live_club.color }} whitespace-normal [overflow-wrap:anywhere]">{{ athlete.live_club.label }}</span>{% endif %}
         {% for d in athlete.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}
       </div>
     </div>

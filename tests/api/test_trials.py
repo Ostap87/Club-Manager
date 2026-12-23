@@ -610,6 +610,75 @@ def test_staff_add_trials_for_an_athlete_and_for_a_new_person(
     assert kinds == ["TrialRequested", "TrialRequested", "TrialStatusChanged"]
 
 
+def test_staff_are_warned_about_an_athlete_of_the_club(
+    admin_client: TestClient, db: Session
+) -> None:
+    known = admin_client.post(
+        "/api/v1/athletes",
+        json={
+            "first_name": "Відома",
+            "last_name": "Людина",
+            "birth_date": _born(30),
+            "phone": "+380631234567",
+        },
+    ).json()["id"]
+    person = {
+        "first_name": "Інша",
+        "last_name": "Особа",
+        "birth_date": _born(25),
+        "phone": "063 123 45 67",
+    }
+    r = admin_client.post("/api/v1/trials", json={"person": person})
+    assert r.status_code == 409 and [m["id"] for m in r.json()["duplicates"]] == [known]
+    assert _count(db, Athlete) == 1 and _count(db, Trial) == 0
+    r = admin_client.post(
+        "/api/v1/trials", json={"person": person}, params={"confirm_duplicate": "true"}
+    )
+    assert r.status_code == 201, r.text
+    # The form: the known athlete can be used instead, or the same button confirms.
+    typed = {**person, "mode": "new", "phone": "+380631234567", "first_name": "Третя"}
+    page = admin_client.post("/trials/new", data=typed)
+    assert page.status_code == 409 and "data-duplicate-warning" in page.text
+    assert f'href="/trials/new?athlete={known}"' in page.text and 'value="Третя"' in page.text
+    token = re.search(r'name="confirm_duplicate" value="([0-9a-f]{32})"', page.text)
+    assert token
+    r = admin_client.post(
+        "/trials/new",
+        data={**typed, "confirm_duplicate": token.group(1)},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and _count(db, Athlete) == 3
+    # The one offered is chosen in the form, also when they have left the club.
+    admin_client.patch(f"/api/v1/athletes/{known}", json={"status": "left"})
+    form = admin_client.get("/trials/new", params={"athlete": known}).text
+    assert f'<option value="{known}" selected>' in form
+    assert f'value="{known}"' not in admin_client.get("/trials/new").text
+    # A trial of the known athlete asks nothing.
+    assert admin_client.post("/api/v1/trials", json={"athlete_id": known}).status_code == 201
+
+
+def test_a_coach_is_not_told_who_the_hidden_match_of_a_trial_is(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    mine = club(admin_client, "Північ", [seed.coach.id])
+    other = club(admin_client, "Південь")
+    hidden = {"first_name": "Таємна", "last_name": "Людина", "birth_date": _born(30)}
+    contact = {"phone": "+380631234567"}
+    r = admin_client.post("/api/v1/athletes", json={**hidden, **contact, "member_club": other})
+    secrets = (r.json()["id"], "Таємна", "Південь")
+    for resource in ("trial", "athlete.core", "athlete.contacts"):
+        set_level(admin_client, seed, resource, "write")
+    person = {"first_name": "Інша", "last_name": "Особа", "birth_date": _born(25), **contact}
+    answers = [
+        coach_client.post("/api/v1/trials", json={"person": {**person, "member_club_id": mine}}),
+        coach_client.post("/trials/new", data={**person, "mode": "new", "member_club_id": mine}),
+    ]
+    assert answers[0].json()["hidden_match"] is True and "data-duplicate-hidden" in answers[1].text
+    for answer in answers:
+        assert answer.status_code == 409
+        assert not [secret for secret in secrets if secret in answer.text]
+
+
 def test_quick_status_change_on_the_page(admin_client: TestClient, db: Session) -> None:
     created = admin_client.post(
         "/api/v1/trials",
