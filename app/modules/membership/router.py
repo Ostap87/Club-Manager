@@ -20,6 +20,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
+from app.core.web.paging import paginate
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.training import may_read_visits
@@ -205,6 +206,8 @@ def _visible_filters(hidden: frozenset[str], club: str, plan: str) -> tuple[str,
 
 # ---- web: list --------------------------------------------------------------------------
 
+ACTION_STATUSES = ("expiring", "expired", "used_up")  # the row offers the next membership
+
 
 @web.get("/membership")
 def list_page(
@@ -226,13 +229,25 @@ def list_page(
     today = page.today()
     rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
     caps = _caps(perms)
+    # What needs an action stands first; inside, by the last day as before.
+    rows.sort(
+        key=lambda r: not (r.status in ACTION_STATUSES or (caps["can_pay_read"] and r.debt > 0))
+    )
     state = _pay_state(request)
+    pager = paginate(
+        rows,
+        q.get("page"),
+        "/membership",
+        {"tab": tab, "club": club_id, "plan": plan_id},
+    )
+    rows = list(pager.rows)
     shown = bool(state and caps["can_pay"]) and any(
         r.membership.id == state["id"] and r.debt > 0 for r in rows
     )
     response = page.render(
         "membership/list.html",
         rows=rows,
+        pager=pager,
         has_sessions=has_sessions,
         tab=tab,
         tabs=tabs,
