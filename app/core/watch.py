@@ -230,7 +230,6 @@ def alerts(session: Session, club_id: str, *, now: datetime | None = None) -> li
     """The accounts over a limit in the last ``KEEP_DAYS`` days, the newest first, at most
     one per account, kind and day (UTC)."""
     since = (now or utcnow()) - timedelta(days=KEEP_DAYS)
-    allowed = limits(session, club_id)
     by_user: dict[str, list[AccessTally]] = {}
     for row in session.scalars(
         select(AccessTally)
@@ -239,6 +238,9 @@ def alerts(session: Session, club_id: str, *, now: datetime | None = None) -> li
         .execution_options(populate_existing=True)
     ):
         by_user.setdefault(row.user_id, []).append(row)
+    if not by_user:
+        return []
+    allowed = limits(session, club_id)
     names = {
         u.id: u.display_name for u in session.scalars(select(User).where(User.id.in_(by_user)))
     }

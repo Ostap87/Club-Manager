@@ -6,9 +6,7 @@ backup health through :func:`current_health`.
 
 from __future__ import annotations
 
-from sqlalchemy.orm import Session
-
-from app.core.backup import keys, mirror
+from app.core.backup import keys
 from app.core.backup.scheduler import start_backup_scheduler, stop_backup_scheduler
 from app.core.backup.service import (
     BACKUP_CREATED_EXTENSION_POINT,
@@ -35,6 +33,7 @@ from app.core.backup.service import (
     verify_backup,
 )
 from app.core.config import Settings
+from app.core.models import Club
 
 __all__ = [
     "BACKUP_CREATED_EXTENSION_POINT",
@@ -80,11 +79,12 @@ def current_health() -> BackupHealth | None:
     return get_health(_settings) if _settings is not None else None
 
 
-def encryption_state(session: Session) -> str:
-    """The state of the encryption of the configured instance (``keys.state``)."""
+def encryption_state(club: Club | None) -> str:
+    """The state of the encryption of the configured instance (``keys.state``), by its
+    first club (``mirror.primary_club``)."""
     if _settings is None:
         return keys.OFF
-    return keys.state(keys.load(_settings), mirror.primary_club(session))
+    return keys.state(keys.load(_settings), club)
 
 
 def current_success(health: BackupHealth | None) -> BackupInfo | None:

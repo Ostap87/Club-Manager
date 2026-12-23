@@ -165,15 +165,16 @@ def test_an_ordinary_use_of_the_list_by_a_coach_is_not_counted(
 
 
 def test_the_whole_list_through_the_api_is_told(
-    admin_client: TestClient, db: Session, seed: Seed
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    now = utcnow()
+    monkeypatch.setattr(watch, "utcnow", lambda: now)  # both pages within one hour
     for i in range(22):
         person(db, seed.club, f"N{i}")
     admin_client.put(f"{API}/settings", json={"limits": {"cards": 20}})
     for page in (1, 2):
         assert admin_client.get(f"/api/v1/athletes?size=11&page={page}").status_code == 200
-    if utcnow().minute:  # both pages within one hour
-        assert [a["count"] for a in admin_client.get(API).json()["alerts"]] == [22]
+    assert [a["count"] for a in admin_client.get(API).json()["alerts"]] == [22]
 
 
 @pytest.mark.parametrize(("columns", "counted"), [(["name"], 0), (["name", "phone"], 2)])

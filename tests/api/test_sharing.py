@@ -257,9 +257,15 @@ def test_recipient_needs_permission_and_csv_is_audited(
 
 
 def test_shared_contacts_read_through_the_api_are_counted(
-    world: dict[str, str], coach_client: TestClient, coach2_client: TestClient, db: Session
+    world: dict[str, str],
+    admin_client: TestClient,
+    coach_client: TestClient,
+    coach2_client: TestClient,
+    db: Session,
+    seed: Seed,
 ) -> None:
     """``app.core.watch``: a table without contacts is not."""
+    set_level(admin_client, seed, "athlete.contacts", "read")  # to share them
     for fields, counted in ((["full_name"], 0), (["full_name", "phone"], 2)):
         _, sid = _share(
             coach_client,

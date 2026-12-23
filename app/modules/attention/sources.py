@@ -40,7 +40,8 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
             tone=WARNING if level == "warn" else DANGER,
             href=PAGE,
         )
-    if mirror.choice(mirror.primary_club(q.session)).last_error:
+    first = mirror.primary_club(q.session)
+    if mirror.choice(first).last_error:
         yield AttentionItem(
             key="mirror",
             occurrence="error",
@@ -49,7 +50,7 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
             tone=DANGER,
             href=PAGE,
         )
-    if encryption_state(q.session) == MISSING:  # it was on: the new backups are plain
+    if encryption_state(first) == MISSING:  # it was on: the new backups are plain
         yield AttentionItem(
             key="encryption",
             occurrence="missing",
