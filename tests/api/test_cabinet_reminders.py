@@ -384,7 +384,7 @@ def test_t7_answers_in_the_same_ten_minutes_make_one_notice(
     from app.modules.messages.models import CabinetMessage
 
     _parent, first, _second, user = _family(app, admin_client, db)
-    start = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)  # a bucket begins here
+    start = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)  # a bucket begins here
 
     def answer(at: datetime) -> int:
         message = CabinetMessage(

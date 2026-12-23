@@ -34,7 +34,8 @@
       @apply block text-xs font-normal text-fg-muted;
     }
     .cell-label { @apply block text-xs font-normal text-fg-muted; }
-    .row-list > tbody > tr > .row-wide { @apply col-span-2; }
+    /* A number with its buttons does not wrap: it takes the whole width. */
+    .row-list > tbody > tr > :is(.row-wide, :has(.phone-value)) { @apply col-span-2; }
     .row-list > tbody > tr > td:last-child { @apply pb-3; }
     .row-list > tbody > tr > td:is(.row-head, :has(> .row-toggle)) {
       @apply relative order-first col-span-2 flex min-h-14 flex-col justify-center overflow-hidden py-2 pr-11;
