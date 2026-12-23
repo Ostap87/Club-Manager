@@ -172,7 +172,14 @@ class ChangeService:
 
     def list(self, group: TrainingGroup, first: date, last: date) -> list[TrainingSessionChange]:
         self.perms.require(f"{GROUP}.read")
-        return sessions.changes_of(self.session, self.ctx.club_id, [group.id], first, last)
+        club_id = self.ctx.club_id
+        ended = {s.id: s.ended_on for s in sessions.slots_of(self.session, club_id, [group.id])}
+        # A slot taken off the schedule has no trainings after its last day.
+        return [
+            c
+            for c in sessions.changes_of(self.session, club_id, [group.id], first, last)
+            if (end := ended.get(c.slot_id)) is None or c.held_on <= end
+        ]
 
     def hidden_substitute(self, change: TrainingSessionChange | None) -> bool:
         """The substitute is somebody the viewer may not see: the form says so by keeping
@@ -385,9 +392,11 @@ class ChangeService:
 
     def _sheet_at(self, target: Target, day: date, start: str) -> bool:
         """An extra training of the group is marked at this hour already: a training
-        moved here would take over its marks."""
+        moved here would take over its marks. So would the only training of a day with
+        the sheet saved without an hour (``_refuse_marked`` counts it as marked)."""
+        alone = not self._others(target, day)
         return any(
-            s.start_time is not None and s.start_time.strftime("%H:%M") == start
+            alone if s.start_time is None else s.start_time.strftime("%H:%M") == start
             for s in self._sheets(target, day)
         )
 
