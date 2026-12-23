@@ -15,6 +15,7 @@ Documentation: [architecture](docs/architecture.md) (modules, events, tenancy, R
 [data exchange](docs/exchange.md) · [competition teams](docs/teams.md) ·
 [notifications](docs/notifications.md) · [Telegram](docs/telegram.md) ·
 [mail](docs/mail.md) · [contacts](docs/helpers.md) ·
+[phone numbers, messengers, vCard](docs/contact-links.md) ·
 [interface settings](docs/interface.md) · [writing the user manual](docs/manual.md) ·
 [release checklist](docs/release-checklist.md) · [changelog](CHANGELOG.md).
 
@@ -1274,6 +1275,29 @@ restricted now. "Повернувся до тренувань" ends a record ear
 ends by itself. Permission resource `athlete.restriction`; a coach with *propose* sends
 changes for approval. Module `restrictions`; API:
 `/api/v1/athletes/{id}/restrictions`, `/api/v1/restrictions/active`.
+
+## Private trainings
+
+"Приватні тренування" (`/private-trainings`, in the menu under the schedule) records the
+trainings of a coach with one or several athletes outside the groups: coach, athletes,
+discipline, date, start, length, place, note and a status («Заплановано», «Проведено»,
+«Скасовано»). There is no price of its own.
+
+- **Write-off:** a held training takes one training from the membership of each athlete
+  whose plan has «Рахується для приватних» (`membership_plan.counts_private`, off by
+  default) and a number of trainings. Nothing is stored: the membership module counts held
+  trainings every time, so marking twice takes one, and another status, a deletion or taking
+  an athlete off gives it back. The same coach, moment and athlete is refused
+  a second time. An athlete with nothing to charge is shown with the reason.
+  A training of a day ahead cannot be marked held.
+- **Rights:** resource `private_training` (none / read / write; no propose). Everybody but
+  an administrator sees and changes only the trainings they coach. The plan and the number
+  left are shown to those who read memberships. Deleting is for administrators.
+- **Where else:** the athlete profile (tab «Історія»), the personal cabinet (without the
+  note and the other athletes), the coach's home page. For a page of the day:
+  `app.modules.private_training.service.coach_trainings`.
+- **API:** `/api/v1/private-trainings` (`GET`, `POST`), `/api/v1/private-trainings/{id}`
+  (`GET`, `PATCH`, `DELETE`). Module `private_training`.
 
 ## Trial sessions
 

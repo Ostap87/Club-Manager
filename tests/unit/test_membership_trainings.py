@@ -3,6 +3,7 @@ training, the state of a membership, what a reminder has to tell)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -301,3 +302,34 @@ def test_trainings_a_freeze_gave_back_can_be_used_up_again() -> None:
     # A freeze after the day it was used up gives nothing back: not told a second time.
     same = occasion(frozen(3, 9), usage(2, within=2), day(2))
     assert same is not None and same.key == told.key
+
+
+# ---- private trainings ---------------------------------------------------------------------
+
+
+def test_a_private_training_is_charged_only_where_the_plan_counts_it() -> None:
+    private = TrainingVisit("A", day(3), "P3", "", private=True)
+    group_only = counted("G", 0, 10, 8)
+    both = replace(counted("B", 0, 20, 8), private=True)
+    got = allocate([group_only, both], [visit(2), private])
+    # The group training is taken from the membership that ends first, the private one
+    # passes it by.
+    assert days_of(got["G"]) == [(2, False)] and days_of(got["B"]) == [(3, False)]
+    assert allocate([group_only], [private]) == {"G": []}
+
+
+@pytest.mark.parametrize("private_first", [True, False])
+def test_of_two_that_end_together_group_trainings_spare_the_private_one(
+    private_first: bool,
+) -> None:
+    group = counted("G", 0, 20, 12, hour=1)
+    both = replace(counted("B", 0, 20, 4, hour=0 if private_first else 2), private=True)
+    own = [TrainingVisit("A", day(n), f"P{n}", "", private=True) for n in (10, 11, 12)]
+    got = allocate([both, group], [*(visit(n) for n in range(1, 6)), *own])
+    assert len(got["G"]) == 5 and days_of(got["B"]) == [(10, False), (11, False), (12, False)]
+
+
+def test_a_private_training_beyond_the_number_is_over_the_limit() -> None:
+    both = replace(counted("B", 0, 20, 1), private=True)
+    private = TrainingVisit("A", day(3), "P3", "", private=True)
+    assert days_of(allocate([both], [visit(2), private])["B"]) == [(2, False), (3, True)]

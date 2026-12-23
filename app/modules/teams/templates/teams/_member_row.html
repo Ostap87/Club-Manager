@@ -1,6 +1,7 @@
 {# One roster row with inline edits (HTMX). Context: team, r (RosterRow), row_cells, roster, can_edit, member_statuses, member_roles, is_admin. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_phone.html" import phone_value with context %}
 {% from "teams/_macros.html" import member_badge with context %}
 {% set m = r.member %}
 <tr id="m-{{ m.id }}" data-member="{{ m.id }}"{% if can_edit %} hx-post="/teams/{{ team.id }}/members/{{ m.id }}" hx-trigger="change" hx-include="this" hx-target="this" hx-swap="outerHTML"{% endif %}>
@@ -21,6 +22,7 @@
     {% elif c.key == "status" %}{{ member_badge(m.status) }}
     {% elif c.key == "last_name" and loop.index0 == 1 %}<span class="font-medium">{{ cell.label if cell.kind != "empty" else "—" }}</span>
     {% elif cell.kind == "empty" %}<span class="text-fg-faint">&mdash;</span>
+    {% elif c.key == "phone" %}{{ phone_value(cell.label, _(c.label_key) ~ ": " ~ r.name) }}
     {% elif cell.kind == "chips" %}{% for ch in cell.chips %}<span class="chip chip-{{ ch.color }}">{{ ch.label }}</span> {% endfor %}
     {% elif cell.kind == "bool" %}{% if cell.value %}{{ icon("check", "size-4") }}<span class="sr-only">{{ _("common.yes") }}</span>{% else %}<span class="text-fg-faint" aria-hidden="true">&mdash;</span><span class="sr-only">{{ _("common.no") }}</span>{% endif %}
     {% else %}{{ cell.label }}{% endif %}

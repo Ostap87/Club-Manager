@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
+{% from "core/partials/_phone.html" import phone_value with context %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
 {% block title %}{{ group.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
@@ -14,7 +15,7 @@
   {% if responsible %}<span class="inline-flex items-center gap-1" data-responsible>{{ _("groups.responsible.named", name=responsible.display_name) }}</span>{% endif %}
   {# The responsible person's contacts: for the club's staff, on this page only. #}
   {% if contacts and contacts.email %}<span class="inline-flex min-w-0 items-center"><a class="inline-flex min-w-0 items-center gap-1 break-all text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ contacts.email }}" title="{{ _('groups.responsible.email') }}" data-responsible-email>{{ icon("mail", "size-4") }}<span class="copy-value">{{ contacts.email }}</span></a>{{ copy_btn(contacts.email, _("common.copy_what.email")) }}</span>{% endif %}
-  {% if contacts and contacts.phone %}<span class="inline-flex items-center"><a class="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-accent-700 hover:underline dark:text-accent-300" href="tel:{{ contacts.phone }}" title="{{ _('groups.responsible.phone') }}" data-responsible-phone>{{ icon("phone", "size-4") }}<span class="copy-value">{{ contacts.phone }}</span></a>{{ copy_btn(contacts.phone|clipboard_phone, _("common.copy_what.phone")) }}</span>{% endif %}
+  {% if contacts and contacts.phone %}{{ phone_value(contacts.phone, _("common.copy_what.phone"), cls="text-accent-700 hover:underline dark:text-accent-300", lead="phone", title=_("groups.responsible.phone"), attr="data-responsible-phone") }}{% endif %}
   {% if places.capacity is not none %}
   <span class="inline-flex items-center gap-1 tabular-nums" data-places>{{ icon("users", "size-4") }}{{ _("groups.places.of", taken=places.taken, capacity=places.capacity) }}</span>
   {% if places.full %}<span class="badge badge-muted" data-full>{{ _("groups.places.full") }}</span>{% endif %}
