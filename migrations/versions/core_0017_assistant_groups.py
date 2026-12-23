@@ -9,8 +9,8 @@ the right (``app/modules/groups/attention.py``).
 
 The downgrade removes those rows: the older default is "none" too.
 
-Revision ID: core_0016
-Revises: core_0015
+Revision ID: core_0017
+Revises: core_0016
 Create Date: 2026-12-23 12:00:00
 """
 
@@ -22,8 +22,8 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "core_0016"
-down_revision: str | Sequence[str] | None = "core_0015"
+revision: str = "core_0017"
+down_revision: str | Sequence[str] | None = "core_0016"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

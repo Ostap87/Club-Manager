@@ -26,7 +26,7 @@ MENU = '<a href="/attention"'
 
 
 def _keep(db: Session, seed: Seed) -> RoleGrant:
-    """What migration core_0016 leaves in a club that has assistants."""
+    """What migration core_0017 leaves in a club that has assistants."""
     row = RoleGrant(club_id=seed.club.id, role="assistant", resource="training.group", level="none")
     db.add(row)
     db.commit()

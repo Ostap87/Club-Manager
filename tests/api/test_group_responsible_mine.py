@@ -103,6 +103,7 @@ def test_staff_see_the_contacts_on_the_group_page_only(
     db.commit()
     home = club(admin_client, "Контакти", [seed.coach.id])
     set_level(admin_client, seed, "training.group", "read")
+    set_level(admin_client, seed, "athlete.contacts", "read")
     g = _post(admin_client, home, "Гуртом", responsible_user_id=keeper.id).json()
     _slot(admin_client, g["id"])
     page = f"/schedule/groups/{g['id']}"

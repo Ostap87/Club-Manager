@@ -2,6 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, input, field_error with context %}
+{% from "core/admin/_role_hints.html" import role_hints with context %}
 {% block actions %}
 {% if admin_can("admin.users", "write") %}
 <button type="button" class="btn btn-secondary" @click="$dispatch('open-create-user')">{{ icon("plus", "size-4") }}{{ _("admin.users.create") }}</button>
@@ -156,13 +157,13 @@
         <select class="input" id="i-role" name="role" x-model="role">
           {% for r in roles %}<option value="{{ r }}"{% if (invite_form.role or 'coach') == r %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
         </select>
+        {{ role_hints(roles) }}
         {{ field_error(invite_errors, "role") }}
       </div>
       <p class="field-hint" x-show="role !== 'admin'">{{ _("invite.admin.role_hint") }}</p>
       {% for option, choices in invite_options %}
       <div{% if option_roles[option.key]|length < roles|length %} x-show='{{ option_roles[option.key]|tojson }}.includes(role)'{% endif %}>{% include option.template %}</div>
       {% endfor %}
-      <p class="field-hint" x-show="role === 'admin'" x-cloak>{{ _("invite.admin.admin_hint") }}</p>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" class="btn btn-ghost" @click="open = false">{{ _("common.cancel") }}</button>
         <button type="submit" class="btn btn-primary">{{ _("invite.admin.create") }}</button>
@@ -180,11 +181,12 @@
       <h2 id="create-user-title" class="text-lg font-semibold">{{ _("admin.users.create") }}</h2>
       {{ input("display_name", _("admin.users.name"), form.display_name, errors=errors, required=True, maxlength=200) }}
       {{ input("username", _("admin.users.username"), form.username, errors=errors, required=True, autocomplete="off", hint=_("admin.users.username_hint"), maxlength=64) }}
-      <div>
+      <div x-data="{ role: '{{ form.role if form.role in roles else 'coach' }}' }">
         <label class="label" for="f-role">{{ _("admin.users.role") }}</label>
-        <select class="input" id="f-role" name="role">
+        <select class="input" id="f-role" name="role" x-model="role">
           {% for r in roles %}<option value="{{ r }}"{% if form.role == r or (not form.role and r == 'coach') %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
         </select>
+        {{ role_hints(roles) }}
         {% if errors.role %}<p class="field-error">{{ _(errors.role) }}</p>{% endif %}
       </div>
       {{ input("email", _("auth.email.address"), form.email, type="email", errors=errors, autocomplete="off", hint=_("admin.users.email_hint_new"), maxlength=254) }}

@@ -1,7 +1,7 @@
 """«Потребує уваги»: the assistants of the club do not see the groups.
 
 Until 23.12.2026 the role had no right to them, so an assistant's «Сьогодні» was empty. The update
-widens nobody's rights by itself (migration core_0016 keeps the old level); this offers the
+widens nobody's rights by itself (migration core_0017 keeps the old level); this offers the
 administrator to decide. A level an administrator has set is a decision already."""
 
 from __future__ import annotations

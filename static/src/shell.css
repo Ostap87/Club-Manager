@@ -80,3 +80,26 @@
     .user-menu .nav-link, .user-menu [role="menuitemradio"] { @apply min-h-11; }
   }
 }
+/* The scanner of the visitors' codes (app/modules/attendance/templates/attendance/scan.html):
+   the picture of the camera, and the answer over it, so nothing on the page moves. */
+@layer components {
+  .scan-page { @apply mx-auto max-w-xl; }
+  .scan-stage {
+    @apply relative w-full overflow-hidden rounded-2xl bg-black;
+    height: min(100vw - 2rem, 34rem, max(58dvh, 17rem));
+  }
+  .scan-frame {
+    @apply pointer-events-none absolute inset-0 m-auto aspect-square w-3/5 max-w-72 rounded-3xl border-4 border-white/70;
+    max-height: 80%;
+  }
+  .scan-idle {
+    @apply absolute inset-0 flex flex-col items-center justify-center gap-3 bg-ink-900 p-6 text-center text-sm text-white;
+  }
+  .scan-idle[hidden] { display: none; }
+  .scan-over { @apply absolute inset-x-0 bottom-0 bg-white dark:bg-ink-900; }
+  .scan-answer { @apply w-full rounded-none border-0; }
+  .scan-dot { @apply mt-1.5 size-3 shrink-0 rounded-full bg-danger-dot; }
+  .scan-dot[data-tone="success"] { @apply bg-success-dot; }
+  .scan-dot[data-tone="info"] { @apply bg-info-dot; }
+  .scan-dot[data-tone="warning"] { @apply bg-warning-dot; }
+}

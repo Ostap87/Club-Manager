@@ -73,6 +73,9 @@ class Resource:
     # Nothing of the resource can be changed (a page to look at): the matrix offers only
     # "none" and "read", and a stored higher level reads as "read".
     read_only: bool = False
+    # Something one may do or not, with nothing to look at (scan the visitors): the matrix
+    # offers only "none" and "write", and "read" gives nothing.
+    on_off: bool = False
     # Export (e.g. CSV download) may be granted to coaches via the write level.
     exportable: bool = False
     # Optional per-level label overrides for the matrix, as (level, i18n key) pairs.
@@ -81,6 +84,8 @@ class Resource:
     @property
     def levels(self) -> tuple[Level, ...]:
         """The levels the matrix offers and stores for this resource, lowest first."""
+        if self.on_off:
+            return (Level.NONE, Level.WRITE)
         if self.read_only:
             return (Level.NONE, Level.READ)
         if not self.supports_propose:

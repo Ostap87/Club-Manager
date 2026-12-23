@@ -34,7 +34,7 @@ what of it exists already, what is missing and in which order it is being built.
 - **Permissions:** admin-controlled matrix per coach and resource with four levels:
   none / read / propose / write. "Propose" creates a change request with a before/after
   diff for admin approval. Only admins can delete (soft delete, restore, purge).
-  Ready-made sets ("Помічник тренера", "Тренер", "Старший тренер"...) fill the matrix for
+  Ready-made sets ("Помічник тренера", "Адміністратор залу", "Тренер", "Старший тренер"...) fill the matrix for
   a coach in one step.
 - **Trash:** every delete is a soft delete, and the administrator finds the deleted
   records of all sections in one list ("Налаштування → Система → Кошик") with a

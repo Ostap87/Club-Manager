@@ -63,6 +63,7 @@ _RANK: dict[ClubRole, int] = {
     ClubRole.HEAD_COACH: 2,
     ClubRole.COACH: 1,
     ClubRole.ASSISTANT: 0,
+    ClubRole.RECEPTION: 0,
 }
 
 

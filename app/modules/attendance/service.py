@@ -634,10 +634,13 @@ class AttendanceService:
         existing: AttendanceSession | None,
         *,
         mark_source: str | None = None,
+        led: bool = True,
     ) -> AttendanceSession:
         """Write an already validated payload (also used when a proposal is approved).
         ``mark_source`` is kept on every mark this call writes or changes: None for the
-        coach's sheet, "qr" for a scan. A mark that stays as it was keeps its own."""
+        coach's sheet, "qr" for a scan. A mark that stays as it was keeps its own.
+        ``led``: a new sheet names whoever writes it as the coach; not so for a scan at
+        the entrance."""
         s = existing
         if s is None:
             s = AttendanceSession(
@@ -645,7 +648,7 @@ class AttendanceService:
                 held_on=date.fromisoformat(data["held_on"]),
                 discipline_id=data.get("discipline_id"),
                 start_time=parse_time(data.get("start_time")),
-                coach_user_id=self.ctx.actor.user_id,
+                coach_user_id=self.ctx.actor.user_id if led else None,
                 note=data.get("note"),
                 source=data.get("source"),
             )

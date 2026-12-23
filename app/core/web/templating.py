@@ -688,7 +688,9 @@ class Page:
             if not self.auth.user.must_change_password:
                 path = self.request.url.path
                 ctx["topbar"] = build_topbar(self.db, actor, self.t, path)
-                if not self.is_htmx:
+                # hx-target="body" replaces the page with its top bar; htmx names no target
+                # then (HX-Target is the id of an element, and the body has none).
+                if not self.is_htmx or "HX-Target" not in self.request.headers:
                     ctx["topbar_panels"] = build_topbar_panels(self.db, actor)
                 ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
                 ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
