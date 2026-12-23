@@ -1,6 +1,6 @@
 """Medical certificates on «Потребує уваги» (``app/core/attention.py``): running out or
-over. An athlete without any certificate is not on the list: nothing has happened there,
-and the page «Медичні довідки» has a tab for it."""
+over, and photos of new ones waiting for a check. An athlete without any certificate is not
+on the list: nothing has happened there, and the page «Медичні довідки» has a tab for it."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ from app.core.attention import (
 )
 from app.core.rbac.permissions import Decision
 from app.modules.medical.domain import Status
+from app.modules.medical.models import PENDING
 from app.modules.medical.service import MEDICAL, MedicalService
+from app.modules.medical.uploads import StaffUploads
 
 
 def certificates(q: AttentionQuery) -> Iterator[AttentionItem]:
@@ -37,6 +39,21 @@ def certificates(q: AttentionQuery) -> Iterator[AttentionItem]:
         )
 
 
+def uploads(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """Photos of new certificates that families sent and nobody has looked at yet."""
+    for w in StaffUploads(q.session, q.ctx, q.perms, None).waiting():
+        yield AttentionItem(
+            key=w.upload.id,
+            occurrence=PENDING,
+            title=q.t.gettext("medical.attention.upload"),
+            subject=f"{w.athlete.last_name} {w.athlete.first_name}",
+            since=q.day(w.upload.created_at),
+            tone=WARNING,
+            href=f"/medical/uploads/{w.upload.id}",
+            action_key="medical.attention.check",
+        )
+
+
 SOURCES = [
     AttentionSource(
         "medical.certificate",
@@ -45,5 +62,13 @@ SOURCES = [
         icon="heart",
         order=30,
         permissions=(MEDICAL,),
-    )
+    ),
+    AttentionSource(
+        "medical.upload",
+        "medical.attention.uploads",
+        uploads,
+        icon="camera",
+        order=29,
+        permissions=(MEDICAL,),
+    ),
 ]

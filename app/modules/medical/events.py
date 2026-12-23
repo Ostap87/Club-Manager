@@ -14,3 +14,10 @@ class MedicalCertExpiring(DomainEvent):
 
     athlete_id: str
     valid_until: date
+
+
+@dataclass(frozen=True, kw_only=True)
+class CertificateUploadDecided(DomainEvent):
+    """The staff confirmed or declined a photo sent from the personal cabinet."""
+
+    upload_id: str

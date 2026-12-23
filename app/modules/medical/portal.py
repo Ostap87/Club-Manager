@@ -1,4 +1,5 @@
-"""The personal cabinet: until when the medical certificate is valid."""
+"""The personal cabinet: until when the medical certificate is valid, and the photo of a
+new one on its way to the staff."""
 
 from __future__ import annotations
 
@@ -8,13 +9,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.athletes.extensions import PortalCard
+from app.modules.athletes.extensions import PORTAL_DOCUMENTS, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.medical import domain
 from app.modules.medical.models import MedicalCertificate
+from app.modules.medical.uploads import latest
 
 
-def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any]:
     certs = session.scalars(
         select(MedicalCertificate).where(
             MedicalCertificate.club_id == club_id,
@@ -24,7 +26,13 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     )
     current = domain.current_by_athlete(certs).get(athlete.id)
     status = domain.status(current, today)
-    return {"cert": current, "status": status.value, "badge": domain.STATUS_BADGE[status]}
+    return {
+        "athlete": athlete,
+        "cert": current,
+        "status": status.value,
+        "badge": domain.STATUS_BADGE[status],
+        "upload": latest(session, club_id, athlete.id),
+    }
 
 
 CARD = PortalCard(
@@ -34,4 +42,5 @@ CARD = PortalCard(
     context=card,
     icon="heart",
     order=60,
+    section=PORTAL_DOCUMENTS,
 )

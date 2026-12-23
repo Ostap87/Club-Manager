@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from fastapi import APIRouter
+
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
@@ -34,6 +36,15 @@ from app.modules.medical.service import MEDICAL, today_flags
 from app.modules.medical.sheet import SHEET
 from app.modules.medical.summary import summary as block_summary
 from app.modules.medical.trash import KINDS as TRASH_KINDS
+from app.modules.medical.uploads_router import api as uploads_api
+from app.modules.medical.uploads_router import web as uploads_web
+
+api_router = APIRouter()
+api_router.include_router(api)
+api_router.include_router(uploads_api)
+web_router = APIRouter()
+web_router.include_router(web)
+web_router.include_router(uploads_web)
 
 __all__ = ["MedicalCertExpiring", "daily_check", "module"]
 
@@ -41,7 +52,7 @@ module = ModuleSpec(
     name="medical",
     label_key="module.medical",
     package_dir=Path(__file__).parent,
-    depends_on=["athletes"],
+    depends_on=["athletes", "portal"],
     resources=[Resource(MEDICAL, "perm.medical", "medical")],
     nav=[
         NavItem(
@@ -64,8 +75,8 @@ module = ModuleSpec(
             order=60,
         )
     ],
-    api_router=api,
-    web_router=web,
+    api_router=api_router,
+    web_router=web_router,
     models="app.modules.medical.models",
     seed=seed,
     extensions={

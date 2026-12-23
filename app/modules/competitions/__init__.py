@@ -13,7 +13,9 @@ from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.competitions.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.competitions.portal import CARD as PORTAL
+from app.modules.competitions.cabinet_router import api as cabinet_api
+from app.modules.competitions.cabinet_router import web as cabinet_web
+from app.modules.competitions.portal import CARDS as PORTAL
 from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
 from app.modules.competitions.reports import KINDS as REPORT_KINDS
@@ -51,6 +53,10 @@ from app.modules.competitions.trash import KINDS as TRASH_KINDS
 
 api_router = APIRouter()
 api_router.include_router(api)
+api_router.include_router(cabinet_api)
+web_router = APIRouter()
+web_router.include_router(web)
+web_router.include_router(cabinet_web)
 
 module = ModuleSpec(
     tours=list(TOURS),
@@ -115,14 +121,14 @@ module = ModuleSpec(
         ),
     ],
     api_router=api_router,
-    web_router=web,
+    web_router=web_router,
     models="app.modules.competitions.models",
-    depends_on=["athletes", "sport"],
+    depends_on=["athletes", "sport", "portal"],
     seed=seed,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
-        PORTAL_CARD: [PORTAL],
+        PORTAL_CARD: PORTAL,
         SEARCH_EXTENSION_POINT: SEARCH,
         "athlete.sheet_section": [SHEET],
         "change.handler": [

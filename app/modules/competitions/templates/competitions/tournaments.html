@@ -2,21 +2,22 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge with context %}
-{% set c = {"federations": federations, "levels": levels} %}
+{% set c = {"federations": federations, "levels": levels, "clubs": clubs} %}
 
 {% macro row(t, past) -%}
-<a href="/tournaments/{{ t.id }}" class="flex items-center gap-4 px-5 py-3 hover:bg-tint/40">
+<a href="/tournaments/{{ t.id }}" class="flex items-center gap-3 px-4 py-3 hover:bg-tint/40 sm:gap-4 sm:px-5">
   <div class="grid w-14 shrink-0 place-items-center rounded-xl bg-tint/70 py-1.5 text-center">
     <span class="text-lg font-semibold leading-none tabular-nums">{{ t.starts_on.day }}</span>
     <span class="text-xs uppercase text-muted">{{ _("competitions.month_short." ~ t.starts_on.month) }}</span>
   </div>
   <div class="min-w-0 flex-1">
-    <p class="truncate font-medium">{{ t.name }}</p>
-    <p class="truncate text-sm text-muted">
+    <p class="break-words font-medium sm:truncate">{{ t.name }}</p>
+    <p class="break-words text-sm text-muted sm:truncate">
       {{ [t.location, t.federation.short_name if t.federation else none, t.organizer]|select|join(" · ") or fmt_date(t.starts_on) }}
     </p>
   </div>
-  {{ level_badge(t.level) }}
+  {% if t.hidden and not past %}<span class="badge badge-warning hidden sm:inline-flex">{{ _("competitions.hidden.badge") }}</span>{% endif %}
+  <span class="hidden sm:inline-flex">{{ level_badge(t.level) }}</span>
   {% if not past %}
     {% set days = (t.starts_on - today).days %}
     <span class="hidden w-28 text-right text-sm tabular-nums text-muted sm:inline">{% if days <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", days) }}{% endif %}</span>
@@ -34,6 +35,21 @@
 {% if can_write %}<a href="#new-t" class="btn btn-primary" data-guide="tournament-add">{{ icon("plus", "size-4") }}{{ _("competitions.tournaments.add") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
+{% set unseen = upcoming|selectattr("hidden")|list %}
+{% if unseen %}
+<section class="card mb-6 p-5" aria-labelledby="hid-h" data-hidden-tournaments>
+  <h2 id="hid-h" class="card-title mb-1">{{ icon("alert", "size-5") }}{{ _("competitions.hidden.title") }}</h2>
+  <p class="mb-3 text-sm text-muted">{{ _("competitions.hidden.hint") }}</p>
+  <ul class="divide-y divide-tint">
+    {% for t in unseen %}
+    <li class="flex flex-wrap items-center gap-3 py-2">
+      <span class="min-w-40 flex-1 text-sm [overflow-wrap:anywhere]"><span class="font-medium">{{ t.name }}</span> <span class="text-muted tabular-nums">{{ fmt_date(t.starts_on) }}</span></span>
+      {% if can_show %}<form method="post" action="/tournaments/{{ t.id }}/show?back=list">{{ csrf() }}<button class="btn btn-secondary min-h-11" type="submit" aria-label="{{ _('competitions.hidden.show_label', name=t.name) }}">{{ _("competitions.hidden.show") }}</button></form>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <section aria-labelledby="up-h" data-guide="tournament-list">
   <h2 id="up-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.tournaments.upcoming") }}</h2>
   <div class="card divide-y divide-tint p-0">
@@ -61,7 +77,7 @@
   <form method="post" action="/tournaments" class="grid gap-3">
     {{ csrf() }}
     {{ tournament_fields(none, v, c, "new") }}
-    <div>{% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "notes"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+    <div>{% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "notes", "member_club_id"] %}{{ field_error(errors, k) }}{% endfor %}</div>
     <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
   </form>
 </section>

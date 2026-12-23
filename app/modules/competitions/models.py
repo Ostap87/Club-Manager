@@ -10,11 +10,24 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import Date, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    Connection,
+    Date,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    event,
+    false,
+    update,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
+from app.modules.athletes.models import MemberClub
 
 
 class TournamentLevel(StrEnum):
@@ -45,8 +58,16 @@ class Tournament(BusinessModel, Base):
     registration_deadline: Mapped[date | None] = mapped_column(Date)
     url: Mapped[str | None] = mapped_column(String(300))
     notes: Mapped[str | None] = mapped_column(Text)
+    # Whose tournament it is; empty: for the athletes of every member club.
+    member_club_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="SET NULL"), index=True
+    )
+    # Not shown in the personal cabinets (a plan, nothing settled yet). Whoever is entered
+    # sees it all the same.
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     federation = relationship("Federation", lazy="joined")
+    member_club = relationship("MemberClub", lazy="joined")
 
     @property
     def last_day(self) -> date:
@@ -111,3 +132,14 @@ class Result(BusinessModel, Base):
     discipline = relationship("Discipline", lazy="joined")
     athlete = relationship("Athlete", lazy="select")
     rank = relationship("Rank", lazy="joined")
+
+
+@event.listens_for(MemberClub, "before_delete")
+def _hide_tournaments_of(_mapper: Any, connection: Connection, club: MemberClub) -> None:
+    """A member club goes for good and its tournaments lose their link to it. Without a
+    club a tournament is for everybody, so they leave the cabinets first."""
+    connection.execute(
+        update(Tournament.__table__)  # type: ignore[arg-type]
+        .where(Tournament.__table__.c.member_club_id == club.id)
+        .values(hidden=True)
+    )

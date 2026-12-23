@@ -1,0 +1,2 @@
+{{ _("notifications.msg.absence.back", name=name) }}
+{% if first == last %}{{ first.strftime("%d.%m") }}{% if time %}, {{ time }}{% endif %}{% else %}{{ first.strftime("%d.%m") }} — {{ last.strftime("%d.%m") }}{% endif %}. {{ _("notifications.msg.absence.back_body") }}

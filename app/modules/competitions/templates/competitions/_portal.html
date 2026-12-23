@@ -1,17 +1,5 @@
-{# The personal cabinet: coming tournaments, medals, the latest results. #}
-{% if card.entries %}
-<p class="stat-label">{{ _("competitions.portal.upcoming") }}</p>
-<ul class="mt-2 grid gap-2 text-sm" data-portal-entries>
-  {% for r in card.entries %}
-  <li>
-    <span class="block font-medium">{{ r.tournament.name }}</span>
-    <span class="block text-xs text-muted"><span class="tabular-nums">{{ fmt_date(r.tournament.starts_on) }}</span>{% if r.tournament.location %} · {{ r.tournament.location }}{% endif %}{% if r.weight_class %} · {{ r.weight_class }}{% endif %} · {{ _("competitions.status." ~ r.status) }}</span>
-  </li>
-  {% endfor %}
-</ul>
-{% endif %}
-{% if card.results %}
-<p class="stat-label{% if card.entries %} mt-4{% endif %}">{{ _("competitions.portal.medals") }}</p>
+{# The personal cabinet: medals and the latest results. #}
+<p class="stat-label">{{ _("competitions.portal.medals") }}</p>
 <p class="mt-1 flex flex-wrap gap-2 text-sm tabular-nums" data-portal-medals>
   <span class="chip chip-yellow">{{ card.summary.gold }}</span>
   <span class="chip chip-slate">{{ card.summary.silver }}</span>
@@ -27,4 +15,3 @@
   </li>
   {% endfor %}
 </ul>
-{% endif %}
