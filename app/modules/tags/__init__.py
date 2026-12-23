@@ -27,7 +27,7 @@ module = ModuleSpec(
             "tags.title",
             "/admin/tags",
             "tag",
-            53,
+            54,
             lead_key="tags.lead",
             affects=("admins", "coaches"),
         )
