@@ -46,7 +46,7 @@ def test_the_styles_that_left_the_pages_still_work(page: Page) -> None:
     page.goto("/admin/storage")
     bar = page.locator("main .h-full[class*='%]']").first
     share = bar.evaluate(
-        "(e) => [Number(/(?:^| )w-\\\\[(\\\\d+)%\\\\]/.exec(e.className)[1]),"
+        "(e) => [Number(/(?:^| )w-\\[(\\d+)%\\]/.exec(e.className)[1]),"
         " 100 * e.getBoundingClientRect().width / e.parentElement.getBoundingClientRect().width]"
     )
     assert share[0] > 0 and abs(share[0] - share[1]) < 1

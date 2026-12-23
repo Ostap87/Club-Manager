@@ -27,12 +27,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.core.models import Club, ClubRole, PermissionGrant, Role, UserClub
 from app.core.rbac.permissions import Level, resources
+from app.core.web.templating import templates
 from tests.api.conftest_b import athlete, club
 from tests.api.test_portal import OPEN_TO_ATHLETES, PUBLIC, _athlete, _born, _invite, _join, _paths
 from tests.conftest import Seed, add_user, club_day, page_csrf, web_login
@@ -54,8 +57,8 @@ OWN_THINGS = re.compile(
     r"|/(api/v1/)?notifications/(read-all|telegram/link|preferences)$"
     r"|/dashboard/customize$|/api/v1/dashboard/widgets$|/api/v1/invitations/accept$"
 )
-# Without anything to save these answer before they look at the right to save. The last
-# test of the file asks them again with something.
+# Without anything to save these answer before they look at the right to save. They
+# are asked again with something in _a_reader_with_something_to_save.
 NOTHING_SENT = {
     "PATCH /api/v1/athletes/{athlete_id}",
     "POST /tournaments/{tournament_id}/register",
@@ -218,6 +221,8 @@ class People:
         if r.status_code == 422 and (body := self._body(method, pattern)) is not None:
             r = c.request(method, path, follow_redirects=False, **body)
         assert r.status_code < 500, f"{who}: {method} {path}: {r.status_code}"
+        if r.status_code == 403:  # about the person, not about the token of the form
+            assert "csrf" not in r.text, f"{who}: {method} {path}: {r.text}"
         return _verdict(r.status_code, r.headers.get("location", ""))
 
     def close(self) -> None:
@@ -225,8 +230,22 @@ class People:
             c.close()
 
 
+def _plain_refusal(_request: Request, _settings: Settings, status: int, key: str) -> Response:
+    return PlainTextResponse(key, status)
+
+
 @pytest.fixture
-def people(app: FastAPI, admin_client: TestClient, db: Session, seed: Seed) -> Iterator[People]:
+def people(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[People]:
+    # Thousands of refusals: the page around the words is not drawn for each of them, and
+    # the templates are not looked for on the disk again. Other tests look at that page.
+    monkeypatch.setattr("app.main._error_page", _plain_refusal)
+    monkeypatch.setattr(templates().env, "auto_reload", False)
     found = People(app, admin_client, db, seed)
     yield found
     found.close()
@@ -304,15 +323,14 @@ def _check(app: FastAPI, people: People, methods: set[str]) -> None:
     assert not wrong, f"review tests/support/rights.txt ({order}):\n" + "\n".join(wrong)
 
 
-def test_pages_and_reading(app: FastAPI, people: People) -> None:
+def test_every_route(app: FastAPI, people: People) -> None:
+    """One test, because the people and their club take long to prepare."""
     _check(app, people, READING)
-
-
-def test_changes_with_an_empty_body(app: FastAPI, people: People) -> None:
+    _a_reader_with_something_to_save(people)
     _check(app, people, WRITING)
 
 
-def test_a_reader_with_something_to_save(people: People) -> None:
+def _a_reader_with_something_to_save(people: People) -> None:
     c, known = people.browsers["reader"], people.ids["athlete_id"]
     before = c.get(f"/api/v1/athletes/{known}").json()
     cup = f"/tournaments/{people.ids['tournament_id']}"
