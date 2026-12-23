@@ -102,7 +102,7 @@
 
     <div class="flex items-center justify-between">
       <h2 class="section-title">{{ icon("filter", "size-4") }}{{ _("reports.filters") }}</h2>
-      {% if changed %}<a href="{{ start_url }}" class="btn btn-ghost btn-sm" data-filters-reset>{{ icon("x", "size-4") }}{{ _("reports.reset") }}</a>{% endif %}
+      {% with part = "reset" %}{% include "reports/_filter_state.html" %}{% endwith %}
     </div>
 
     {% for f in main_filters %}{{ filter_field(f) }}{% endfor %}
@@ -115,7 +115,7 @@
     <details class="fold report-fold"{% if used or (loop.first and not kind) %} open{% endif %}>
       <summary class="fold-summary">
         <span class="min-w-0 flex-1">{{ _(group_key) }}</span>
-        {% if used %}<span class="badge badge-accent tabular-nums">{{ used }}</span>{% endif %}
+        {% with part = loop.index0 %}{% include "reports/_filter_state.html" %}{% endwith %}
         <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
       </summary>
       <div class="space-y-4 pt-1 pb-3">{% for f in filters %}{{ filter_field(f) }}{% endfor %}</div>
@@ -138,7 +138,7 @@
     <details class="card fold" data-report-columns>
       <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 -my-2 [&::-webkit-details-marker]:hidden">
         <span class="section-title mb-0">{{ icon("columns", "size-4") }}{{ _("reports.columns") }}</span>
-        <span class="flex items-center gap-2 text-xs text-muted">{{ _("reports.columns.selected", n=chosen_columns|length, total=ds.columns|length) }}<span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></span>
+        <span class="flex items-center gap-2 text-xs text-muted">{% with part = "columns" %}{% include "reports/_filter_state.html" %}{% endwith %}<span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></span>
       </summary>
       <div class="mt-3 flex flex-wrap gap-1.5">
         {% for c in ds.columns %}

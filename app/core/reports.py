@@ -28,6 +28,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
+from app.core.ui import module_hidden
 
 FilterKind = Literal["multi", "choice", "range", "bool", "text"]
 ColumnKind = Literal["text", "number", "date", "chips", "badge", "link"]
@@ -330,7 +331,11 @@ class ReportEngine:
         self._access = ModuleAccess(session, ctx.club_id)
 
     def _module_on(self, module: str) -> bool:
-        return self._access.is_enabled(module, self.ctx.actor.role)
+        """On for the viewer and not hidden from them (Settings -> What coaches see)."""
+        actor = self.ctx.actor
+        return self._access.is_enabled(module, actor.role) and not module_hidden(
+            self.session, actor, module
+        )
 
     def datasets(self) -> list[ResolvedDataset]:
         out = []
@@ -345,7 +350,7 @@ class ReportEngine:
         return next((d for d in self.datasets() if d.key == key), None)
 
     def kinds(self) -> list[tuple[ReportKind, ResolvedDataset]]:
-        """The ready reports of the modules that are on, those the viewer may read."""
+        """The ready reports of the modules on and shown, those the viewer may read."""
         datasets = {d.key: d for d in self.datasets()}
         out = []
         for module, kind in registry.extensions(KIND_POINT):

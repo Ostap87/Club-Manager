@@ -12,9 +12,10 @@ from sqlalchemy.orm import Session
 from app.core.i18n import get_translator
 from app.core.models import AuditLog
 from app.core.reports import csv_safe
-from tests.api.conftest_b import club
+from tests.api.conftest_b import athlete, club
 from tests.api.test_admin import set_level
 from tests.api.test_search import _contact_athlete
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, club_day
 
 
@@ -134,6 +135,65 @@ def test_a_ready_report_needs_the_right_to_what_it_tells(
     set_level(admin_client, seed, "report", "none")
     assert coach_client.get("/reports").status_code in (403, 404)
     assert coach_client.get("/api/v1/reports/kinds").status_code in (403, 404)
+
+
+def test_a_section_hidden_from_coaches_is_not_reported_on(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    athlete(admin_client, "Видимий", club(admin_client, "Дім", [seed.coach.id]))
+    for resource in ("athlete.core", "report", "membership", "medical"):
+        set_level(admin_client, seed, resource, "read")
+    body = {
+        "name": "Борги",
+        "dataset": "athletes",
+        "columns": ["name", "membership_state"],
+        "filters": {},
+    }
+    columns = coach_client.get("/api/v1/reports/datasets").json()[0]["columns"]
+    ours = [c["key"] for c in columns if c["key"].startswith("membership")]
+    assert ours and "memberships" in _kinds(coach_client)
+    body["columns"] = ["name", ours[0]]
+    saved = admin_client.post("/api/v1/reports/templates", json=body).json()
+
+    ui_set(admin_client, "nav:/membership", False)
+    kinds = _kinds(coach_client)
+    assert "memberships" not in kinds and {"roster", "medical"} <= set(kinds)
+    assert coach_client.get("/reports", params={"k": "memberships"}).status_code == 404
+    data = coach_client.get("/api/v1/reports/datasets").json()[0]
+    left = {x["key"] for x in data["columns"] + data["filters"]}
+    assert left and not left & set(ours)
+    # A saved report still opens, without the column of the hidden section.
+    page = coach_client.get("/reports", params={"t": saved["id"]})
+    assert page.status_code == 200 and "Видимий" in page.text
+    assert f'value="{ours[0]}"' not in page.text
+    r = coach_client.post("/api/v1/reports/run", json={"dataset": "athletes", "columns": ours})
+    assert r.status_code == 200 and not set(ours) & {c["key"] for c in r.json()["columns"]}
+    # The administrator hid it from the coaches, not from themselves.
+    assert "memberships" in _kinds(admin_client)
+
+
+def test_the_filter_panel_follows_a_change_on_the_page(admin_client: TestClient) -> None:
+    """The panel is not redrawn with the result: what it says about the choice is sent
+    beside it."""
+    htmx = {"HX-Request": "true", "HX-Target": "report-results"}
+    params = {"ds": "athletes", "c": "name"}
+
+    def parts(**more: str) -> tuple[str, list[str], str]:
+        full = admin_client.get("/reports", params={**params, **more}).text
+        html = admin_client.get("/reports", params={**params, **more}, headers=htmx).text
+        spans = dict(re.findall(r'<span id="(report-[a-z0-9-]+)"([^>]*hx-swap-oob="true")', html))
+        # Each part sent has its one place on the page.
+        assert spans and all(full.count(f'id="{i}"') == 1 for i in spans), spans
+        used = [n for s in spans.values() for n in re.findall(r'data-filters-used="(\d+)"', s)]
+        assert used == re.findall(r'data-filters-used="(\d+)"', full)
+        return html, used, full
+
+    html, used, full = parts()
+    assert "data-filters-reset" not in html and set(used) == {"0"}
+    html, used, full = parts(**{"f.minor": "yes"})
+    assert "data-filters-reset" in html and "data-filters-reset" in full
+    assert sorted(used)[-1] == "1"
+    assert 'id="report-columns-count"' in html
 
 
 def test_coach_read_level_can_view_but_not_export_or_save(

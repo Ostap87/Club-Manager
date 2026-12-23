@@ -4,6 +4,7 @@
 {% if state.desc %}<input type="hidden" name="d" value="1">{% endif %}
 
 {% if oob %}
+{% include "reports/_filter_state.html" %}
 {% if can_export %}{% include "reports/_export_link.html" %}{% endif %}
 {% if can_save %}<input type="hidden" name="state" id="report-state" form="save-form" value="{{ save_query }}" hx-swap-oob="true">{% endif %}
 {% endif %}

@@ -73,6 +73,17 @@ def test_reports_begin_with_questions(phone: Page) -> None:
     expect(more).not_to_have_attribute("open", "")
     more.locator("summary").first.tap()
     expect(more).to_have_attribute("open", "")
+    # The panel says what was chosen on the page, and offers the way back.
+    expect(phone.locator("[data-filters-reset]")).to_have_count(0)
+    unused = more.locator("details:has(label input) [data-filters-used='0']").first
+    count = phone.locator(f"#{unused.get_attribute('id')}")
+    fold = more.locator("details").filter(has=count)
+    fold.locator("summary").tap()
+    fold.locator("label:has(input:not([value='']))").first.tap()
+    expect(count).to_have_attribute("data-filters-used", "1")
+    phone.locator("[data-filters-reset]").tap()
+    expect(phone).to_have_url(re.compile(r"/reports\?k=contacts$"))
+    expect(phone.locator("[data-filters-reset]")).to_have_count(0)
     assert phone.evaluate(OVERFLOW) <= 0
 
 
