@@ -66,7 +66,7 @@ VARIABLE = re.compile(r"\b(?:[0-9A-HJKMNP-TV-Z]{26}|\d{4}-\d\d-\d\d|\d+)\b")
 LINK = re.compile(r'href="(/[^"#]*)')
 # Links that end the session or only send the browser elsewhere.
 SKIPPED_LINKS = ("/static/", "/logout", "/healthz")
-MAX_PAGES = 250
+MAX_PAGES = 600
 COMMAND_SECONDS = 900
 # A restore is itself written into the change log of the restored data.
 RESTORE_WRITES = ("audit_log",)

@@ -111,10 +111,11 @@ sending after each start, and the letters. On a PC
 is already there. Remove the images afterwards: `docker image rm scm-rehearsal:amd64
 scm-rehearsal:arm64`.
 
-Result / notes: **2026-12-23,** `v1.2.1` → branch of PR #203 with `main` 3a1d9892 (Claude
-Code, owner's PC): pass, 263 s. 1394 rows in 110 tables and 39 files, three new migrations
-(`attention_0001`, `membership_0004`, `private_training_0001`). Most of 1.3.0 was not merged yet: **run it again when all its
-features are.** To test the script itself, an earlier state of it upgraded the commit
+Result / notes: **2026-12-23,** `v1.2.1` → bc72b1fd, the branch of PR #203 with `main`
+8ff1c865 (Claude Code, owner's PC): pass, 317 s. 1166 rows in 110 tables and 41 files, five
+new migrations (`attention_0001`, `broadcast_0001`, `membership_0004`, `membership_0005`,
+`private_training_0001`). Not all of 1.3.0 was merged yet: **run it again when it is.**
+To test the script itself, an earlier state of it upgraded the commit
 `0106ffe8` (17.12) over ten real migrations: tables and files came back exactly, and it named
 the columns those migrations rewrite on purpose (`audit_log.changes`, `invitation.preset`,
 the parents' confirmation moved to its own table).
