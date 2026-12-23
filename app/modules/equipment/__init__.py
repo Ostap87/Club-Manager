@@ -7,6 +7,7 @@ from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     ATHLETE_FILES,
@@ -20,6 +21,7 @@ from app.modules.equipment.files import FILES
 from app.modules.equipment.portal import CARD as PORTAL
 from app.modules.equipment.profile import context as profile_context
 from app.modules.equipment.profile import summary as profile_summary
+from app.modules.equipment.retention import KEEP as RETENTION_KEEP
 from app.modules.equipment.router import api, web
 from app.modules.equipment.seed import seed
 from app.modules.equipment.service import ISSUE, ITEM
@@ -43,6 +45,7 @@ module = ModuleSpec(
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
+        KEEP_EXTENSION_POINT: RETENTION_KEEP,
         PORTAL_CARD: [PORTAL],
         ATHLETE_FILES: [FILES],
         PROFILE_SECTION: [

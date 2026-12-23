@@ -180,6 +180,19 @@ CORE_ADMIN_TABS: list[AdminTab] = [
         affects_note_key="backup.affects_note",
         head_only=True,
     ),
+    # Whose cards are opened too often, and what is past its period: the whole club's data.
+    AdminTab(
+        "personal-data",
+        "admin.tabs.personal_data",
+        "/admin/personal-data",
+        "shield",
+        86,
+        "data",
+        lead_key="personal.lead",
+        affects=("admins",),
+        affects_note_key="personal.affects_note",
+        head_only=True,
+    ),
     AdminTab(
         "trash",
         "admin.tabs.trash",

@@ -354,5 +354,6 @@
   "membership.sessions.none_left": "не залишилось",
   "membership.report.kind.memberships": "Абонементи й борги",
   "membership.report.kind.memberships.about": "У кого діє абонемент, у кого закінчується, хто винен.",
-  "membership.flag.debt": "Борг {sum}"
+  "membership.flag.debt": "Борг {sum}",
+  "membership.retention.keep": "Є абонементи або оплати: картка лишається."
 }

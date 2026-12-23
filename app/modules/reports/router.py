@@ -26,6 +26,7 @@ from app.core.reports import (
     to_cell,
     to_csv,
 )
+from app.core.watch import count_export
 from app.core.web.templating import PageDep, redirect
 from app.modules.reports.models import ReportTemplate
 from app.modules.reports.service import ReportTemplateService
@@ -201,6 +202,8 @@ def reports_export(
         None,
         summary=f"{ds.key}.csv rows={result.total} cols={','.join(c.key for c in result.columns)}",
     )
+    # People, not lines: a report on attendance has a line per training.
+    count_export(db, len({getattr(r[0], "athlete_id", None) or r[0].id for r in result.rows}))
     db.commit()
     stamp = ctx.today().strftime("%Y%m%d")
     return Response(

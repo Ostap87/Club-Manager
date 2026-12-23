@@ -17,6 +17,7 @@ from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.vcard import Contact
+from app.core.watch import count_export
 from app.core.web.contacts import (
     CONTACT_RESPONSES,
     ContactFormat,
@@ -73,6 +74,7 @@ def _log(db: Session, entity: str, entity_id: str, what: str) -> None:
         record(db, "export", "athlete", entity_id, summary=f"contact {what}")
     else:
         record(db, "export", "athlete_parent", entity_id, summary=f"contact {what}")
+    count_export(db, 1)
     db.commit()
 
 

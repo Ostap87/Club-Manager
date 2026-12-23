@@ -77,6 +77,8 @@
   "insurance.portal.title": "Страхування",
   "insurance.portal.until": "до {date}",
   "insurance.trash.policy": "Страховий поліс",
+  "insurance.retention.label": "Прострочені страхові поліси",
+  "insurance.retention.hint": "Строк рахується від дня, до якого поліс діяв. Видаляється поліс разом зі сканом.",
   "insurance.summary": "{provider} · {period}",
   "insurance.files.label": "страхові поліси: {count}",
   "insurance.page.empty_none": "Ще немає активних спортсменів",

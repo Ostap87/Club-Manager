@@ -19,6 +19,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
 from app.core.tenancy import NotFound
 from app.core.vcard import Contact
+from app.core.watch import count_export
 from app.core.web.contacts import (
     CONTACT_RESPONSES,
     ContactFormat,
@@ -294,6 +295,7 @@ def _contact(svc: HelperService, helper_id: str, what: str) -> Contact:
     if h.deleted_at is not None or not h.phone:
         raise NotFound(f"phone of helper {helper_id}")
     record(svc.session, "export", "helper", h.id, summary=f"contact {what}")
+    count_export(svc.session, 1)
     svc.session.commit()
     return Contact(
         name=h.full_name,

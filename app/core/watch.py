@@ -1,0 +1,308 @@
+"""Unusually many personal cards opened or taken out by one account in a short time.
+
+A stolen session or a leaving member of the staff looks like this: hundreds of cards one
+after another, or the whole list saved to a file. The application counts and tells the
+super-administrator; it never blocks, because a warning that is wrong must not stop work.
+
+* **Cards**: different athletes whose card one account opened within an hour. The same
+  card opened again within the hour counts once: which cards those were is known only to
+  the memory of the process, for that hour, and is written nowhere.
+* **Records**: people in the files, lists and contacts one account took out within 24 hours.
+
+What is stored is a number per account and hour (``AccessTally``), for ``KEEP_DAYS`` days.
+The limits are the club's (``Club.settings["personal_data"]``) and only the
+super-administrator changes them (``app.core.admin.personal_data``). The notice is an item
+of "Needs attention" and one letter a day, with the account's name and the numbers.
+
+Every route that lets personal data out calls ``count_export`` next to its entry in the
+change log (``tests/unit/test_watch.py`` checks), every page of a card ``count_card``.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.audit.service import actor_for
+from app.core.config import Settings, get_settings
+from app.core.db import savepoint, utcnow
+from app.core.i18n import get_translator
+from app.core.jobs import ScheduledJob, session_job
+from app.core.mailer import mailer_for
+from app.core.models import AccessTally, Club, User
+
+log = logging.getLogger(__name__)
+
+SETTINGS_KEY = "personal_data"
+PAGE = "/admin/personal-data"
+
+KEEP_DAYS = 14
+EXPORT_WINDOW = timedelta(hours=24)
+HOUR = timedelta(hours=1)
+
+
+@dataclass(frozen=True)
+class Limit:
+    key: str
+    default: int
+    min: int
+    max: int
+
+
+# Two or three full groups in one evening are 60-90 different athletes, and a coach opens
+# the cards of a few of them; a hundred within one hour is a list being read through.
+CARDS = Limit("cards", 100, 20, 2000)
+# A group's list is 20-40 people, saved several times a day; the club's list is hundreds.
+RECORDS = Limit("records", 300, 50, 20000)
+LIMITS = (CARDS, RECORDS)
+
+
+def stored(club: Club | None) -> dict[str, Any]:
+    """The club's choices about personal data (limits and periods), as stored."""
+    found = (club.settings or {}).get(SETTINGS_KEY) if club is not None else None
+    return dict(found) if isinstance(found, dict) else {}
+
+
+def number(values: dict[str, Any], key: str, default: int, low: int, high: int) -> int:
+    """A stored number, or the default when it is missing or not one the page accepts."""
+    value = values.get(key)
+    good = isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+    return value if good else default  # type: ignore[return-value]
+
+
+def limits(session: Session, club_id: str) -> dict[str, int]:
+    values = stored(session.get(Club, club_id))
+    return {
+        limit.key: number(values, limit.key, limit.default, limit.min, limit.max)
+        for limit in LIMITS
+    }
+
+
+# ---- counting -------------------------------------------------------------------------------
+
+_lock = threading.Lock()
+# (club, account) -> (the hour, the cards opened in it). Memory only.
+_opened: dict[tuple[str, str], tuple[datetime, set[str]]] = {}
+
+
+def forget_opened() -> None:
+    """Drop what the memory holds (tests)."""
+    with _lock:
+        _opened.clear()
+
+
+def _hour(now: datetime) -> datetime:
+    return now.replace(minute=0, second=0, microsecond=0)
+
+
+def _first_time(club_id: str, user_id: str, card: str, hour: datetime) -> bool:
+    with _lock:
+        for key in [k for k, (h, _cards) in _opened.items() if h != hour]:
+            del _opened[key]
+        _h, cards = _opened.setdefault((club_id, user_id), (hour, set()))
+        if card in cards:
+            return False
+        cards.add(card)
+        return True
+
+
+def _add(session: Session, club_id: str, user_id: str, hour: datetime, **more: int) -> None:
+    here = (
+        AccessTally.club_id == club_id,
+        AccessTally.user_id == user_id,
+        AccessTally.hour == hour,
+    )
+    raise_by = {k: getattr(AccessTally, k) + n for k, n in more.items()}
+    grow = update(AccessTally).where(*here).values(raise_by)
+    grow = grow.execution_options(synchronize_session=False)
+    if session.execute(grow).rowcount:  # type: ignore[attr-defined]
+        return
+    try:
+        with savepoint(session):
+            session.add(AccessTally(club_id=club_id, user_id=user_id, hour=hour, **more))
+            session.flush()
+    except IntegrityError:  # another request of the same account was first
+        session.execute(grow)
+
+
+def count_export(session: Session, records: int) -> None:
+    """``records`` people's data leave the program through the current request. In the
+    transaction of the entry in the change log: the caller commits both."""
+    actor = actor_for(session)
+    if actor.user_id is None or actor.club_id is None or records <= 0:
+        return
+    _add(session, actor.club_id, actor.user_id, _hour(utcnow()), records=records)
+
+
+def count_card(session: Session, athlete_id: str) -> None:
+    """The current account opened the card of an athlete. Called when the answer is ready:
+    it commits its own number, and a failure is logged and changes nothing for the person."""
+    actor = actor_for(session)
+    if actor.user_id is None or actor.club_id is None:
+        return
+    hour = _hour(utcnow())
+    if not _first_time(actor.club_id, actor.user_id, athlete_id, hour):
+        return
+    try:
+        _add(session, actor.club_id, actor.user_id, hour, cards=1)
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        log.warning("An opened card was not counted: %s", type(e).__name__)
+
+
+# ---- what is unusual ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Alert:
+    """One account over a limit on one day. ``at``: the last hour it was over; ``count``:
+    the most within one window; ``told``: a letter about that day went out."""
+
+    user_id: str
+    name: str
+    kind: str  # "cards" | "records"
+    count: int
+    limit: int
+    at: datetime
+    told: bool
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def _records_peaks(rows: list[AccessTally], limit: int) -> Iterable[tuple[datetime, int]]:
+    """The 24-hour windows (by their last hour) with more records than the limit."""
+    for i, last in enumerate(rows):
+        if not last.records:
+            continue
+        start = _aware(last.hour) - EXPORT_WINDOW
+        total = sum(r.records for r in rows[: i + 1] if _aware(r.hour) > start)
+        if total > limit:
+            yield _aware(last.hour), total
+
+
+def alerts(session: Session, club_id: str, *, now: datetime | None = None) -> list[Alert]:
+    """The accounts over a limit in the last ``KEEP_DAYS`` days, the newest first, at most
+    one per account, kind and day (UTC)."""
+    since = (now or utcnow()) - timedelta(days=KEEP_DAYS)
+    allowed = limits(session, club_id)
+    by_user: dict[str, list[AccessTally]] = {}
+    for row in session.scalars(
+        select(AccessTally)
+        .where(AccessTally.club_id == club_id, AccessTally.hour >= since)
+        .order_by(AccessTally.hour)
+        .execution_options(populate_existing=True)
+    ):
+        by_user.setdefault(row.user_id, []).append(row)
+    names = {
+        u.id: u.display_name for u in session.scalars(select(User).where(User.id.in_(by_user)))
+    }
+    out: dict[tuple[str, str, Any], Alert] = {}
+    for user_id, rows in by_user.items():
+        told = {_aware(r.hour).date() for r in rows if r.told_at is not None}
+        cards = [(_aware(r.hour), r.cards) for r in rows if r.cards > allowed[CARDS.key]]
+        records = _records_peaks(rows, allowed[RECORDS.key])
+        for kind, found in ((CARDS.key, cards), (RECORDS.key, records)):
+            for at, count in found:
+                key = (user_id, kind, at.date())
+                known = out.get(key)
+                out[key] = Alert(
+                    user_id=user_id,
+                    name=names.get(user_id, ""),
+                    kind=kind,
+                    count=max(count, known.count if known else 0),
+                    limit=allowed[kind],
+                    at=at,
+                    told=at.date() in told,
+                )
+    return sorted(out.values(), key=lambda a: (a.at, a.name, a.kind), reverse=True)
+
+
+# ---- the letter and the clean-up --------------------------------------------------------------
+
+
+def _tell(session: Session, settings: Settings, club_id: str) -> int:
+    """One letter to the super-administrator about the accounts nobody was told about yet;
+    once a day per account. Without mail the item of "Needs attention" is the notice."""
+    fresh = [
+        a
+        for a in alerts(session, club_id)
+        if not a.told and a.at >= utcnow() - EXPORT_WINDOW - HOUR
+    ]
+    if not fresh:
+        return 0
+    mailer = mailer_for(session, settings, club_id)
+    if mailer is None:
+        return 0
+    t = get_translator(settings.default_locale)
+    lines = [t.ngettext(f"watch.alert.{a.kind}", a.count, name=a.name) for a in fresh]
+    link = f"{settings.public_url.rstrip('/')}{PAGE}" if settings.public_url else ""
+    text = "\n".join([t.gettext("watch.letter.text"), "", *lines, "", link]).rstrip()
+    addresses = session.scalars(
+        select(User.email).where(
+            User.is_superadmin.is_(True),
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+            User.email.is_not(None),
+        )
+    ).all()
+    subject = t.gettext("watch.letter.subject")
+    sent = [mailer.send(session, settings, club_id, to, subject, text) for to in addresses if to]
+    if not any(sent):
+        return 0
+    for a in fresh:
+        day = a.at.replace(hour=0)
+        session.execute(
+            update(AccessTally)
+            .where(
+                AccessTally.club_id == club_id,
+                AccessTally.user_id == a.user_id,
+                AccessTally.hour >= day,
+                AccessTally.hour < day + timedelta(days=1),
+            )
+            .values(told_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+    return len(fresh)
+
+
+def run(session: Session, settings: Settings | None = None) -> int:
+    """The hourly job: letters, club by club, then the numbers past their days go."""
+    settings = settings or get_settings()
+    told = 0
+    for club_id in list(session.scalars(select(Club.id).order_by(Club.id))):
+        try:
+            told += _tell(session, settings, club_id)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            log.error("Notice about opened cards failed for %s: %s", club_id, type(e).__name__)
+    session.execute(
+        delete(AccessTally).where(AccessTally.hour < utcnow() - timedelta(days=KEEP_DAYS))
+    )
+    session.commit()
+    return told
+
+
+def _job(session: Session) -> None:
+    run(session)
+
+
+JOBS = [
+    ScheduledJob(
+        "core.watch",
+        session_job(_job),
+        {"minute": 40},
+        description="Tell about unusually many opened or exported cards; drop old numbers",
+    )
+]

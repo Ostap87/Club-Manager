@@ -25,6 +25,7 @@ from app.core.storage import StorageDep
 from app.core.storage.held import held, hold, release
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.ui import hidden_ui
+from app.core.watch import count_card
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
 from app.modules.athletes.disciplines import expand_ids
@@ -709,7 +710,9 @@ def api_list(
 def api_get(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> AthleteOut:
     perms.require(f"{CORE}.read")
     repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
-    return _out(repo.get(athlete_id), perms, ctx.today())
+    out = _out(repo.get(athlete_id), perms, ctx.today())
+    count_card(db, athlete_id)
+    return out
 
 
 _SAVE_RESPONSES: dict[int | str, dict[str, Any]] = {

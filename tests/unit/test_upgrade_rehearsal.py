@@ -434,14 +434,14 @@ socket.create_connection(("localhost", listener.getsockname()[1]), 5).close()
 def test_downgrade_undoes_only_what_the_old_version_does_not_know(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A whole module and the last three core revisions are taken for new; everything else
+    """A whole module and the last core revisions are taken for new; everything else
     stays, and the result can be upgraded again."""
     settings = make_settings(tmp_path)
     monkeypatch.setattr(inside, "_load", lambda: settings)
     migrate.upgrade(settings)
     found = inside.revisions()
     assert found["pending"] == []
-    new = {"core_0014", "core_0015", "core_0016", "cloud_0001", "cloud_0002"}
+    new = {"core_0014", "core_0015", "core_0016", "core_0020", "cloud_0001", "cloud_0002"}
     before = rehearsal.snapshot(tmp_path / "scm.db")
 
     undone = inside.downgrade_to(set(found["all"]) - new)

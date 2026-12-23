@@ -1,0 +1,53 @@
+{% extends "core/admin/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% set settings_subpage = true %}
+{% block heading %}{{ _(s.kind.label_key) }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-muted">{{ _(s.kind.hint_key) }}</p>{% endblock %}
+{% block settings_content %}
+<div class="grid max-w-3xl gap-4" data-retention-list="{{ s.kind.key }}">
+<p class="text-sm"><a class="inline-flex min-h-11 items-center gap-1 underline" href="/admin/personal-data">{{ icon("arrow-left", "size-4") }}{{ _("personal.back") }}</a></p>
+{% if rows %}
+<form method="post" action="/admin/personal-data/{{ s.kind.key }}/remove" class="card grid gap-3 p-5" data-confirm="{{ _('personal.remove.question') }}" data-confirm-title="{{ _('personal.remove.title') }}" data-confirm-label="{{ _('personal.remove.button') }}">
+  {{ csrf() }}
+  <p class="text-sm">{{ ngettext("personal.list.period", s.months, day=fmt_date(s.before)) }}</p>
+  {% if s.removable|length > page_size %}<p class="text-sm text-muted">{{ _("personal.list.first", n=page_size, total=s.removable|length) }}</p>{% endif %}
+  {{ field_error(errors, "ids") }}
+  <fieldset>
+    <legend class="label">{{ _("personal.list.legend") }}</legend>
+    <ul class="divide-y divide-line-soft">
+      {% for r in rows %}
+      <li>
+        <label class="flex min-h-11 items-center gap-3 py-2">
+          <input type="checkbox" class="checkbox shrink-0" name="ids" value="{{ r.id }}"{% if r.id in chosen %} checked{% endif %}>
+          <span class="min-w-0"><span class="block font-medium">{{ r.title }}</span><span class="block text-sm text-muted">{{ _("personal.list.since", day=fmt_date(r.since)) }}</span></span>
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+  </fieldset>
+  <div class="border-t border-line-soft/72 pt-3">
+    <label class="flex min-h-11 items-center gap-3">
+      <input type="checkbox" class="checkbox shrink-0" name="confirmed" value="yes" required{% if errors.get("confirmed") %} aria-invalid="true" aria-describedby="confirmed-error"{% endif %}>
+      <span class="text-sm">{{ _("personal.list.confirmed") }}</span>
+    </label>
+    {{ field_error(errors, "confirmed") }}
+  </div>
+  <p class="text-sm text-muted">{{ _("personal.list.trash") }}</p>
+  <div><button type="submit" class="btn btn-danger">{{ icon("trash", "size-4") }}{{ _("personal.remove.button") }}</button></div>
+</form>
+{% else %}
+<div class="card empty-state">{{ icon("check") }}<p>{{ _("personal.past.none") }}</p></div>
+{% endif %}
+{% if kept %}
+<section class="card grid gap-2 p-5" aria-labelledby="pd-kept" data-retention-kept>
+  <h2 id="pd-kept" class="card-title">{{ icon("lock", "size-5") }}{{ _("personal.kept.title") }}</h2>
+  <ul class="divide-y divide-line-soft">
+    {% for r in kept %}
+    <li class="py-2"><span class="block font-medium">{{ r.title }}</span><span class="block text-sm text-muted">{{ _(r.kept_key) }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+</div>
+{% endblock %}

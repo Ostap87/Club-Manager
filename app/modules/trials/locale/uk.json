@@ -32,6 +32,8 @@
   "trials.delete_title": "Видалити пробне заняття?",
   "trials.delete_confirm": "Запис зникне зі списку. Відновити: Налаштування → Резервні копії та дані → Видалені записи.",
   "trials.trash.trial": "Пробне заняття",
+  "trials.retention.label": "Давні запити на пробне",
+  "trials.retention.hint": "Запити й пробні, після яких не купили абонемент. Картка людини лишається: щоб прибрати і її, поставте їй статус «Вибув».",
   "trials.status.requested": "Заявка",
   "trials.status.scheduled": "Призначено",
   "trials.status.attended": "Прийшов",

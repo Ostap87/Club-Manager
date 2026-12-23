@@ -35,6 +35,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import ReportColumn, RunContext
 from app.core.tenancy import NotFound, TenantRepository
+from app.core.watch import count_export
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete, Discipline, MemberClub
 from app.modules.athletes.queries import has_disciplines, in_clubs, scoped, search
@@ -1019,6 +1020,7 @@ class TeamService:
                 f"columns={','.join(c.key for c in roster.columns)}"
             )[:300],
         )
+        count_export(self.session, len(roster.rows))
 
 
 def _ids(value: Any) -> list[str]:

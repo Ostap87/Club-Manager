@@ -60,5 +60,9 @@
   "attention.backup.warn": "Давно не було резервної копії",
   "attention.backup.missing": "Останню резервну копію не знайдено",
   "attention.backup.mirror": "Додаткову копію не збережено",
+  "attention.backup.encryption": "Копії не шифруються: на сервері немає ключа",
+  "attention.watch.title": "Доступ до особистих даних",
+  "attention.watch.cards": "Відкрито незвично багато карток",
+  "attention.watch.records": "Вивантажено незвично багато даних",
   "attention.widget.all": "Усі пункти: {n}"
 }

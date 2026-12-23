@@ -40,6 +40,7 @@ from app.core.reports import (
     RunContext,
 )
 from app.core.tenancy import TenantRepository
+from app.core.watch import count_export
 from app.modules.athletes.models import (
     Athlete,
     AthleteShare,
@@ -368,6 +369,7 @@ class ShareService:
             summary=f"{share.title}: {rows}",
             changes={"fields": [None, share.field_keys]},
         )
+        count_export(self.session, rows)
 
 
 def share_summaries(shares: Sequence[AthleteShare], svc: ShareService) -> list[dict[str, Any]]:

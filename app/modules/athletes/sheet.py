@@ -13,6 +13,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep
+from app.core.watch import count_export
 from app.core.web.templating import PageDep
 from app.modules.athletes.extensions import SHEET_SECTION, SheetRow, SheetSection
 from app.modules.athletes.models import Athlete
@@ -67,6 +68,7 @@ def _render(
         athletes[0].id if len(athletes) == 1 else None,
         summary=f"athlete sheet count={len(athletes)}",
     )
+    count_export(db, len(athletes))
     db.commit()
     return page.render(
         "athletes/sheet.html",
@@ -126,6 +128,9 @@ def athlete_consent_form(
         relationship = (
             page.t.gettext(f"athletes.parents.relation.{first.relation}") if first.relation else ""
         )
+    record(db, "export", "athlete", a.id, summary="consent form")
+    count_export(db, 1)
+    db.commit()
     return page.render(
         "athletes/consent_form.html",
         a=a,
