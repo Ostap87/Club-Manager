@@ -52,11 +52,13 @@ def encrypt_secret(secret: str, app_secret: str) -> str:
     return _PREFIX + _fernet(app_secret).encrypt(secret.encode()).decode()
 
 
-def decrypt_secret(stored: str, app_secret: str) -> str:
+def decrypt_secret(stored: str, app_secret: str, *, max_age: int | None = None) -> str:
+    """``max_age``: seconds since it was encrypted (the token carries its time); an older
+    one counts as unreadable."""
     if not stored.startswith(_PREFIX):
         raise SecretUnreadable()
     try:
-        return _fernet(app_secret).decrypt(stored[len(_PREFIX) :].encode()).decode()
+        return _fernet(app_secret).decrypt(stored[len(_PREFIX) :].encode(), ttl=max_age).decode()
     except InvalidToken as e:
         raise SecretUnreadable() from e
 
@@ -139,8 +141,11 @@ def hash_recovery_code(code: str) -> str:
     return hash_password(normalize_code(code))
 
 
-def recovery_code_matches(code_hash: str, code: str) -> bool:
+def looks_like_recovery_code(code: str) -> bool:
+    """Only such a text is worth comparing with the stored hashes, which takes long."""
     normalized = normalize_code(code)
-    if len(normalized) != 10:
-        return False
-    return verify_password(code_hash, normalized)
+    return len(normalized) == 10 and set(normalized) <= set(_RECOVERY_ALPHABET)
+
+
+def recovery_code_matches(code_hash: str, code: str) -> bool:
+    return looks_like_recovery_code(code) and verify_password(code_hash, normalize_code(code))

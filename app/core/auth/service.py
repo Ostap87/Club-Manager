@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.auth import second_step
-from app.core.auth.account_lock import hold_own_account, let_go
+from app.core.auth.account_lock import hold_account, hold_own_account, let_go
 from app.core.auth.passwords import (
     hash_password,
     needs_rehash,
@@ -26,7 +26,17 @@ from app.core.auth.weak_passwords import guessable_names
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import begin_write, utcnow
-from app.core.models import ClubRole, LoginAttempt, PasswordReset, Role, User, UserSession
+from app.core.errors import NotAuthenticated
+from app.core.models import (
+    ClubRole,
+    KnownDevice,
+    LoginAttempt,
+    PasswordReset,
+    Role,
+    SignInChange,
+    User,
+    UserSession,
+)
 
 # A session waiting for the TOTP code expires after this many minutes.
 PENDING_MINUTES = 5
@@ -87,6 +97,21 @@ def describe_user_agent(user_agent: str | None) -> str:
     return ", ".join(x for x in (browser, system) if x)
 
 
+# What is left to do with a right answer once the account is held: None, or the i18n key
+# of a refusal (then it has changed nothing).
+Accept = Callable[[], str | None]
+
+
+@dataclass(frozen=True)
+class Try:
+    """A try counted before its answer was known (``AuthService.begin_try``)."""
+
+    attempt_id: str
+    session_id: str | None
+    at: datetime
+    before: datetime | None
+
+
 class AuthService:
     def __init__(self, db: Session, settings: Settings) -> None:
         self.db = db
@@ -139,12 +164,13 @@ class AuthService:
             self.db.commit()
             raise AuthError("auth.login.invalid")
 
+        better = hash_password(password) if needs_rehash(user.password_hash) else None
         hold_own_account(self.db, user)
         if not user.is_active or user.deleted_at is not None:
             self.db.rollback()
             raise AuthError("auth.login.invalid")
-        if needs_rehash(user.password_hash):
-            user.password_hash = hash_password(password)
+        if better is not None:
+            user.password_hash = better
         attempt.success = True
         return user
 
@@ -252,24 +278,55 @@ class AuthService:
             sess.expires_at = now + timedelta(hours=self.settings.session_ttl_hours)
             self.db.commit()
 
-    def record_failure(
-        self, user: User, ip: str, action: str, session: UserSession | None = None
-    ) -> None:
-        """Count a failed second-factor attempt like a failed password (shared lockout);
+    def begin_try(self, user: User, ip: str, session: UserSession | None = None) -> Try:
+        """Count a try before the answer is known; the caller holds the account and has
+        looked at the limit. Commits: the slow check that follows keeps nobody waiting.
         ``session``: it was typed inside this one, which counts its own too."""
+        now = utcnow()
+        before: datetime | None = None
         if session is not None:
-            since = utcnow() - timedelta(minutes=self.settings.login_lockout_minutes)
+            before = self.db.scalar(
+                select(UserSession.failed_confirm_at).where(UserSession.id == session.id)
+            )
+            since = now - timedelta(minutes=self.settings.login_lockout_minutes)
             fresh = UserSession.failed_confirm_at >= since
             self.db.execute(
                 update(UserSession)
                 .where(UserSession.id == session.id)
                 .values(
                     failed_confirms=case((fresh, UserSession.failed_confirms + 1), else_=1),
-                    failed_confirm_at=utcnow(),
+                    failed_confirm_at=now,
                 )
                 .execution_options(synchronize_session=False)
             )
-        self.db.add(LoginAttempt(username=user.username, ip=ip, success=False))
+        attempt = LoginAttempt(username=user.username, ip=ip, success=False)
+        self.db.add(attempt)
+        self.db.commit()
+        return Try(attempt.id, session.id if session is not None else None, now, before)
+
+    def take_back(self, tried: Try) -> None:
+        """The answer was right: the try does not count. Not committed."""
+        self.db.execute(
+            delete(LoginAttempt)
+            .where(LoginAttempt.id == tried.attempt_id)
+            .execution_options(synchronize_session=False)
+        )
+        if tried.session_id is not None:
+            last = UserSession.failed_confirm_at == tried.at
+            self.db.execute(
+                update(UserSession)
+                .where(UserSession.id == tried.session_id, UserSession.failed_confirms > 0)
+                .values(
+                    failed_confirms=UserSession.failed_confirms - 1,
+                    failed_confirm_at=case(
+                        (last, tried.before), else_=UserSession.failed_confirm_at
+                    ),
+                )
+                .execution_options(synchronize_session=False)
+            )
+
+    def record_failure(self, user: User, ip: str, action: str) -> None:
+        """Write the wrong answer, counted already by ``begin_try``, into the log. Commits."""
         with acting_as(Actor(user.id, user.display_name, None, None, ip=ip)):
             record(self.db, action, "user", user.id)
         self.db.commit()
@@ -297,37 +354,73 @@ class AuthService:
     def prove(
         self,
         user: User,
-        check: Callable[[], str | None],
+        check: Callable[[], str | Accept],
         ip: str,
         session: UserSession | None,
     ) -> str | None:
         """The one place where a password or a code is asked outside the sign-in form.
-        ``check`` returns the i18n key of what is wrong and then has changed nothing; None:
-        it is right. The account is held from the count of the wrong tries until the new
-        one is written, so requests sent at the same moment get no more tries than the
-        limit. Returns the refusal with the account let go, or None: it stays held until
-        the commit."""
+
+        The try is counted first, while the account is held, so requests sent at the same
+        moment get no more tries than the limit. Then ``check`` runs with nothing held, as
+        comparing hashes takes long; it changes nothing and returns the i18n key of what is
+        wrong, or what is left to do (``Accept``). That runs with the account held again:
+        it uses the code up, or returns a key when another request was quicker.
+
+        Returns the refusal with the account let go, or None: the account stays held until
+        the commit, and the try no longer counts."""
         hold_own_account(self.db, user)
         if self.too_many_tries(user, ip, session):
             let_go(self.db)
             return "auth.login.locked"
-        problem = check()
-        if problem is None:
-            return None
-        if ip or session is not None:
-            self.record_failure(user, ip, "confirm_failed", session)  # commits
+        began_with = user.password_hash
+        tried = self.begin_try(user, ip, session) if ip or session is not None else None
+        if tried is None:
+            self.db.commit()  # lets the account go
+        try:
+            found = check()
+        except Exception:  # not an answer to the question: nothing to count
+            if tried is not None:
+                self.db.rollback()
+                self.take_back(tried)
+                self.db.commit()
+            raise
+        problem = found if isinstance(found, str) else None
+        if not isinstance(found, str):
+            hold_account(self.db, user)
+            there = session is None or self.db.scalar(
+                select(UserSession.id).where(UserSession.id == session.id)
+            )
+            if user.password_hash != began_with or not there:
+                let_go(self.db)
+                raise NotAuthenticated()
+            problem = found()
+            if problem is None:
+                if tried is not None:
+                    self.take_back(tried)
+                return None
+        if tried is not None:
+            self.record_failure(user, ip, "confirm_failed")
         let_go(self.db)
         return problem
 
     def ask_password(
-        self, user: User, password: str, ip: str, session: UserSession | None
+        self,
+        user: User,
+        password: str,
+        ip: str,
+        session: UserSession | None,
+        prepare: Callable[[], None] | None = None,
     ) -> str | None:
         """The current password before a change of the account's own sign-in data
-        (``prove``)."""
+        (``prove``). ``prepare``: slow work for a right password (hashing the next one),
+        done before the account is held."""
 
-        def check() -> str | None:
-            right = verify_password(user.password_hash, password)
-            return None if right else "auth.password.current_wrong"
+        def check() -> str | Accept:
+            if not verify_password(user.password_hash, password):
+                return "auth.password.current_wrong"
+            if prepare is not None:
+                prepare()
+            return lambda: None
 
         return self.prove(user, check, ip, session)
 
@@ -380,6 +473,18 @@ class AuthService:
         self.revoke_all(user.id)
         self.cancel_resets(user.id)
         forget_channels(self.db, user.id)
+        # Nor does a link «Це не я» sent before bring anything of the old sign-in back.
+        self.db.execute(
+            update(KnownDevice)
+            .where(KnownDevice.user_id == user.id)
+            .values(alarm_hash=None, alarm_expires_at=None)
+            .execution_options(synchronize_session=False)
+        )
+        self.db.execute(
+            delete(SignInChange)
+            .where(SignInChange.user_id == user.id)
+            .execution_options(synchronize_session=False)
+        )
         record(self.db, "sign_in_renewed", "user", user.id)
 
     def clear_lockout(self, username: str) -> None:
@@ -442,13 +547,20 @@ class AuthService:
     ) -> list[str]:
         """``ip``: a wrong current password counts as a failed sign-in from there."""
         session = self.db.get(UserSession, keep_session) if keep_session else None
-        if problem := self.ask_password(user, current, ip, session):
+        errors: list[str] = []
+        hashed = ""
+
+        def prepare() -> None:
+            nonlocal errors, hashed
+            errors = self.check_policy(new, user)
+            hashed = "" if errors else hash_password(new)
+
+        if problem := self.ask_password(user, current, ip, session, prepare):
             return [problem]
-        errors = self.check_policy(new, user)
         if errors:
             let_go(self.db)
             return errors
-        user.password_hash = hash_password(new)
+        user.password_hash = hashed
         user.must_change_password = False
         record(self.db, "password_change", "user", user.id)
         self.revoke_all(user.id, except_session=keep_session)
