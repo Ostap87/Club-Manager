@@ -21,6 +21,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership",
         "entity.membership",
+        important=True,
         values={
             "price": money(),
             "base_price": money(),
@@ -33,12 +34,14 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership_freeze",
         "entity.membership_freeze",
+        important=True,
         fields={"membership_id": "entity.membership", "reason": "membership.freeze.field.reason"},
         title=owned("membership_freeze", "membership_id", "membership", "start_date"),
     ),
     AuditEntity(
         "membership_payment",
         "entity.membership_payment",
+        important=True,
         fields={
             "membership_id": "entity.membership",
             "paid_on": "membership.payment.paid_on",
@@ -51,6 +54,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership_plan",
         "entity.membership_plan",
+        important=True,
         fields={
             "duration_months": "membership.field.duration_months",
             "sessions_count": "membership.field.sessions_count",
@@ -62,6 +66,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership_payment_details",
         "entity.membership_payment_details",
+        important=True,
         fields={
             f: f"membership.pay.field.{f}"
             for f in (
@@ -86,6 +91,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership_discount_rule",
         "entity.membership_discount_rule",
+        important=True,
         fields={
             f: f"membership.discount.field.{f}"
             for f in (
@@ -113,6 +119,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership_discount_group",
         "entity.membership_discount_group",
+        important=True,
         fields={
             "name": "membership.discount.field.name",
             "basis": "membership.discount.field.basis",
@@ -124,6 +131,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership_discount_member",
         "entity.membership_discount_member",
+        important=True,
         fields={"group_id": "entity.membership_discount_group"},
         title=_member,
     ),

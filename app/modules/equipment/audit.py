@@ -16,6 +16,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "equipment_issue",
         "entity.equipment_issue",
+        important_fields=frozenset({"deposit"}),
         values={"returned_condition": choice("equipment.condition."), "deposit": money()},
         title=owned("equipment_issue", "item_id", "equipment_item", "issued_on"),
     ),

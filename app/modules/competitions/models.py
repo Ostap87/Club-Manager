@@ -14,7 +14,6 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
-    Connection,
     Date,
     DateTime,
     ForeignKey,
@@ -24,10 +23,10 @@ from sqlalchemy import (
     Text,
     event,
     false,
+    select,
     text,
-    update,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
 from app.modules.athletes.models import MemberClub
@@ -173,12 +172,18 @@ class Result(BusinessModel, Base):
     rank = relationship("Rank", lazy="joined")
 
 
-@event.listens_for(MemberClub, "before_delete")
-def _hide_tournaments_of(_mapper: Any, connection: Connection, club: MemberClub) -> None:
+# First of all the listeners: the change log's own then sees the tournaments change.
+@event.listens_for(Session, "before_flush", insert=True)
+def _hide_tournaments_of(session: Session, _context: Any, _instances: Any) -> None:
     """A member club goes for good and its tournaments lose their link to it. Without a
     club a tournament is for everybody, so they leave the cabinets first."""
-    connection.execute(
-        update(Tournament.__table__)  # type: ignore[arg-type]
-        .where(Tournament.__table__.c.member_club_id == club.id)
-        .values(hidden=True)
-    )
+    clubs = [obj.id for obj in session.deleted if isinstance(obj, MemberClub)]
+    if not clubs:
+        return
+    with session.no_autoflush:
+        for tournament in session.scalars(
+            select(Tournament).where(
+                Tournament.member_club_id.in_(clubs), Tournament.hidden.is_(False)
+            )
+        ):
+            tournament.hidden = True

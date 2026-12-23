@@ -28,6 +28,7 @@ RAW_READ = re.compile(r"\b(from|join)\s+audit_log\b", re.IGNORECASE)
 ALLOWED: dict[tuple[str, str], str] = {
     ("core/trash.py", "TrashService.hold_until"): "entity_type == 'trash' only",
     ("core/trash.py", "TrashService._last_notice"): "entity_type == 'trash' only",
+    ("core/trash.py", "_audit_marks"): "entity_type == 'trash' only, only the ids",
     ("modules/athletes/profile_routes.py", "athlete_profile"): (
         "entity_type 'athlete' / 'athlete_parent' of one athlete only"
     ),

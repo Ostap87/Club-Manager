@@ -1090,6 +1090,7 @@ class MailService:
             )
             self.session.add(row)
             self.session.flush()
+            record(self.session, "mail_linked", entity_type, entity_id)
         return row
 
     def remove_link(self, link_id: str) -> None:
@@ -1100,6 +1101,7 @@ class MailService:
         self.require_write(msg.mailbox_id)
         if not any(v.id == row.id for v in self.links(msg)):
             raise NotFound(f"MailLink {link_id}")
+        record(self.session, "mail_unlinked", row.entity_type, row.entity_id)
         self.session.delete(row)
         self.session.flush()
 

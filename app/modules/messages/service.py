@@ -138,7 +138,7 @@ class MessageService:
         seen = self._seen()
         now = utcnow().isoformat()
         seen.update({f"{kind}:{athlete_id}": now for kind in kinds})
-        set_pref(self.session, user_id, self.ctx.club_id, SEEN_PREF, seen)
+        set_pref(self.session, user_id, self.ctx.club_id, SEEN_PREF, seen, mark=True)
         self._cache().pop(self._cache_key(), None)
 
     # ---- threads ------------------------------------------------------------------------

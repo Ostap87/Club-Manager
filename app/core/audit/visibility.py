@@ -7,7 +7,9 @@ The super-administrator's role is never shown in the interface. For any other vi
 * the entries about a super-administrator's account (``user`` with their id) and their
   place in a club (``user_club`` whose id starts with ``<their id>:``) are left out;
 * the field ``is_superadmin`` is taken out of the details of a ``user`` entry, and an
-  entry where it was the only changed field is left out.
+  entry where it was the only changed field is left out;
+* the entries about the club options only that role sees and sets (``head_only``) are left
+  out.
 
 Entries are left out in SQL (``visible_to``), so the count and the paging of the log stay
 right; the field is taken out of what is shown by ``without_flag``, which
@@ -42,16 +44,32 @@ from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.visitors import InternalTraversal
 
 from app.core.context import Actor
-from app.core.models import AuditLog, User
+from app.core.models import AuditLog, ClubOptionValue, User
 
 FLAG = "is_superadmin"
 USER = "user"
 MEMBERSHIP = "user_club"
+OPTION = "club_option"
 
 
 def superadmin_ids(db: Session) -> list[str]:
     """Every account with the flag (there may be more than one)."""
     return list(db.scalars(select(User.id).where(User.is_superadmin.is_(True))))
+
+
+def _head_only_rows(db: Session) -> list[str]:
+    """The ids of the stored values of the options that are the super-administrator's
+    alone; of the ones reset since, by the key their own entries name."""
+    from app.core.options import declared  # it imports more than the readers of this need
+
+    keys = {k for k, found in declared().items() if found.option.head_only}
+    found = set(db.scalars(select(ClubOptionValue.id).where(ClubOptionValue.key.in_(keys))))
+    told = select(AuditLog.entity_id, AuditLog.changes).where(AuditLog.entity_type == OPTION)
+    for entity_id, changes in db.execute(told.where(AuditLog.action != "update")):
+        key = (changes or {}).get("key")
+        if entity_id and keys & set(key if isinstance(key, list) else [key]):
+            found.add(entity_id)
+    return sorted(found)
 
 
 def visible_to(db: Session, actor: Actor) -> ColumnElement[bool]:
@@ -70,6 +88,9 @@ def visible_to(db: Session, actor: Actor) -> ColumnElement[bool]:
             (AuditLog.entity_type == MEMBERSHIP) & entity_id.startswith(f"{uid}:", autoescape=True)
             for uid in ids
         )
+    options = _head_only_rows(db)
+    if options:
+        hidden.append((AuditLog.entity_type == OPTION) & entity_id.in_(options))
     # A row that changed nothing but the flag (a row without the key or without details
     # never matches).
     hidden.append((AuditLog.entity_type == USER) & only_key_changed(AuditLog.changes, FLAG))

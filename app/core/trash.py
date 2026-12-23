@@ -51,11 +51,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.audit.retention import AuditKeep
 from app.core.audit.service import bind_actor, record
 from app.core.config import Settings, get_settings
 from app.core.context import Actor, ClubContext, acting_as
@@ -931,6 +932,31 @@ def _club_retention(session: Session, settings: Settings, club_id: str) -> Purge
             "Trash retention, club %s: %d removed, %d failed", club_id, report.total, report.failed
         )
     return report
+
+
+def _audit_marks(session: Session, club_id: str, _today: date) -> ColumnElement[bool]:
+    """The entries this module reads as its state (``hold_until``, ``_last_notice``): the
+    latest hold, and the notices of the last weeks. Without the hold the job would begin a
+    new one; without the notices it would take announced records for unannounced."""
+    of_trash = (AuditLog.club_id == club_id, AuditLog.entity_type == AUDIT_ENTITY)
+    hold = session.scalars(
+        select(AuditLog.id)
+        .where(*of_trash, AuditLog.action == AUDIT_HOLD)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .limit(1)
+    )
+    # A day has a notice per channel at most. ``_last_notice`` looks through 4 weeks of
+    # them, for the notices up to a week ago too: the latest 8 weeks hold them all.
+    notices = session.scalars(
+        select(AuditLog.id)
+        .where(*of_trash, AuditLog.action == AUDIT_NOTICE)
+        .order_by(AuditLog.entity_id.desc())
+        .limit(8 * NOTICE_DAYS)
+    )
+    return AuditLog.id.in_([*hold, *notices])
+
+
+AUDIT_KEEP = AuditKeep("core.trash", _audit_marks)
 
 
 def _retention_job(session: Session) -> None:

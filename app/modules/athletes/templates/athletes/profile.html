@@ -364,6 +364,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
   {{ module_blocks(sections_by_tab.get("history", [])) }}
   {% if can_audit %}
   {% call block("changes", _("athletes.section.history"), "history", True, False, changes_summary) %}
+    <p class="mb-3 text-sm text-muted" data-history-kept>{{ history_kept }}</p>
     {% if history %}
     <ol class="space-y-3 border-l border-line-soft pl-4 text-sm">
       {% for item in history %}{% set h = item.h %}

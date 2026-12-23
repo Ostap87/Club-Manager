@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
 
+from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.config import Settings
 from app.core.context import ClubContext
@@ -362,11 +363,17 @@ def delete(expense_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respon
 
 @web.get("/expenses/{expense_id}/receipt")
 def receipt(
-    expense_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    expense_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
     e = ExpenseService(db, ctx, perms).get(expense_id)
     ext = (e.receipt_key or "").rsplit(".", 1)[-1]
-    return file_response(storage, e.receipt_key, download_name=f"receipt-{e.spent_on}.{ext}")
+    response = file_response(storage, e.receipt_key, download_name=f"receipt-{e.spent_on}.{ext}")
+    return record_download(db, request, response, "expense", e.id)
 
 
 # ---- API ---------------------------------------------------------------------------------
@@ -497,10 +504,15 @@ def api_delete(expense_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Re
 
 @api.get("/expenses/{expense_id}/receipt", response_class=Response)
 def api_receipt(
-    expense_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    expense_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
     """The scan of the receipt (404 when there is none)."""
-    return receipt(expense_id, db, ctx, perms, storage)
+    return receipt(expense_id, request, db, ctx, perms, storage)
 
 
 @api.post("/expenses/{expense_id}/receipt", response_model=ExpenseOut, status_code=201)

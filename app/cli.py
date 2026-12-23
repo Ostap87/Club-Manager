@@ -25,18 +25,19 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import column, insert, inspect, select, table
 from sqlalchemy.orm import Session
 
 from app.core import backup, clock, migrate
-from app.core.audit.service import bind_actor, install_audit_hooks, record
+from app.core.audit.service import actor_for, bind_actor, install_audit_hooks, record
 from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.passwords import generate_password, hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
 from app.core.config import Settings, get_settings
 from app.core.context import Actor
-from app.core.db import get_db, init_db
-from app.core.models import Club, Role, User, UserClub
+from app.core.db import get_db, init_db, utcnow
+from app.core.ids import new_id
+from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import registry
 from app.core.storage import configure_storage
 
@@ -218,11 +219,32 @@ def cmd_seed_demo(settings: Settings, args: argparse.Namespace) -> None:
         print("Demo data generated.")
 
 
+def _record_as_stored(db: Session, stored: set[str], name: str, event: str) -> None:
+    """The entry of a backup in a log that lacks the newest columns; the migrations that
+    add them fill them in."""
+    entry = {
+        "id": new_id(),
+        "actor_name": actor_for(db).display_name,
+        "action": "backup",
+        "entity_type": "backup",
+        "entity_id": name,
+        "summary": event,
+        "created_at": utcnow(),
+    }
+    known = AuditLog.__table__.columns
+    log = table("audit_log", *(column(k, known[k].type) for k in entry if k in stored))
+    db.execute(insert(log).values({k: v for k, v in entry.items() if k in stored}))
+
+
 def _audit_backup(settings: Settings, event: str, name: str) -> None:
     """Best effort: an audit entry must never turn a good backup/restore into a failure."""
     try:
         with _session(settings) as db:
-            record(db, "backup", "backup", name, summary=event)
+            stored = {c["name"] for c in inspect(db.connection()).get_columns("audit_log")}
+            if stored >= set(AuditLog.__table__.columns.keys()):
+                record(db, "backup", "backup", name, summary=event)
+            else:  # restored from an older version; ``db upgrade`` comes after
+                _record_as_stored(db, stored, name, event)
             db.commit()
     except Exception as e:  # e.g. a restored database from an older schema
         print(f"Note: audit entry not written ({type(e).__name__}).", file=sys.stderr)

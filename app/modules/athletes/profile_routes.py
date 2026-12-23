@@ -13,6 +13,8 @@ from sqlalchemy import or_, select
 
 from app.core.audit.labels import HIDDEN_COLUMNS, field_key
 from app.core.audit.privacy import AuditEntry, visible_entry
+from app.core.audit.retention import kept_text
+from app.core.audit.service import record_download
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
@@ -382,6 +384,7 @@ def athlete_profile(
         doc_tiles=documents.tiles(a, view, pending, today),
         history=history,
         can_audit=can_audit,
+        history_kept=kept_text(db, ctx.club_id, page.t) if can_audit else "",
         changes_summary=_changes_summary([item["h"] for item in history], page),
         has_progress=bool(has_progress),
         verifiers=verifier_names(db, view),
@@ -411,12 +414,18 @@ def athlete_photo(
 
 @web.get("/athletes/{athlete_id}/consent-doc")
 def athlete_consent_doc(
-    athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    athlete_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
     perms.require(f"{DOCUMENTS}.read")
     a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id, include_deleted=True)
     ext = (a.consent_doc_key or "").rsplit(".", 1)[-1]
-    return file_response(storage, a.consent_doc_key, download_name=f"consent-{a.id}.{ext}")
+    response = file_response(storage, a.consent_doc_key, download_name=f"consent-{a.id}.{ext}")
+    return record_download(db, request, response, "athlete", a.id)
 
 
 # ---- web: weight ----------------------------------------------------------------------

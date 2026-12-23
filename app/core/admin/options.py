@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.core import styles, timezones
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.context import Actor
 from app.core.i18n import Translator, get_translator
 from app.core.options import (
     OTHER_CHOICE,
@@ -35,6 +36,10 @@ CITY_MAX = 64
 def _service(db: DbSession, actor: AdminActor) -> ClubOptions:
     assert actor.club_id is not None
     return ClubOptions(db, actor.club_id)
+
+
+def _actor(page: Page) -> Actor | None:
+    return getattr(page.request.state, "actor", None)
 
 
 def _zone_label(name: str, t: Translator) -> str:
@@ -75,6 +80,7 @@ def describe(
     error: OptionInvalid | None = None,
     raw: str | None = None,
     focus: bool = False,
+    note: str = "",
 ) -> dict[str, Any]:
     """An option in the words of the interface: what the page shows and the API returns.
     After a refused value, ``error`` is the reason and ``shown`` what was typed.
@@ -110,6 +116,8 @@ def describe(
         "error": t.gettext(error.key, **error.params) if error is not None else "",
         "shown": shown,
         "focus": focus,
+        # What the present value is about to do (``ClubOption.note``).
+        "note": note,
         # The first option of the page carries the hint «i» about «типово» and «Скинути»,
         # by whichever of the two it shows (set by _hint_row, also for a redrawn row).
         "default_hint": False,
@@ -124,6 +132,11 @@ def _grouped(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in rows:
         out.setdefault(row["group"], []).append(row)
     return [{"label": label, "rows": members} for label, members in out.items()]
+
+
+def _note(svc: ClubOptions, state: OptionState, t: Translator) -> str:
+    say = state.option.note
+    return say(svc.session, svc.club_id, t) if say is not None else ""
 
 
 def _hint_row(svc: ClubOptions, row: dict[str, Any]) -> dict[str, Any]:
@@ -149,10 +162,10 @@ def _render_page(
     """The whole page. ``focus`` is the key of the option that was just saved, reset
     or, with ``error``, refused: its control takes the focus."""
     rows = [
-        describe(s, page.t, error=error, raw=raw, focus=True)
+        describe(s, page.t, error=error, raw=raw, focus=True, note=_note(svc, s, page.t))
         if s.option.key == focus
-        else describe(s, page.t)
-        for s in svc.states()
+        else describe(s, page.t, note=_note(svc, s, page.t))
+        for s in svc.states(_actor(page))
     ]
     groups = _grouped(rows)
     if rows:
@@ -185,7 +198,9 @@ def _answer(
             htmx=page.is_htmx,
         )
     if page.is_htmx:
-        row = _hint_row(svc, describe(svc.state(key), page.t, error=error, raw=raw, focus=True))
+        state = svc.state(key, _actor(page))
+        note = _note(svc, state, page.t)
+        row = _hint_row(svc, describe(state, page.t, error=error, raw=raw, focus=True, note=note))
         status_code = 422 if error is not None else 200
         response = page.render("core/admin/_option.html", status_code=status_code, opt=row)
         return response if error is not None else page.toast(response, "common.saved")
@@ -229,7 +244,7 @@ def options_set(
         if key == TIMEZONE and value == OTHER_CHOICE:
             city = value_city.strip()
             if not city or len(city) > CITY_MAX:
-                svc.state(key)  # an unknown or switched-off option is still a 404
+                svc.state(key, actor)  # an unknown or switched-off option is still a 404
                 raise OptionInvalid("admin.options.error.city")
             svc.set(key, city, actor)
         else:
@@ -252,6 +267,9 @@ def options_reset(
         svc.reset(key, actor)
     except UnknownOption as e:
         raise HTTPException(404) from e
+    except OptionInvalid as e:
+        db.rollback()
+        return _answer(page, svc, key, error=e)
     db.commit()
     return _answer(page, svc, key)
 
@@ -282,6 +300,8 @@ class OptionOut(BaseModel):
     min: int | None = None
     max: int | None = None
     max_length: int | None = None
+    # What the present value is about to do, in words («… програма прибере …»), or empty.
+    note: str = ""
 
 
 class OptionIn(BaseModel):
@@ -291,8 +311,8 @@ class OptionIn(BaseModel):
     value: Any
 
 
-def _out(state: OptionState, t: Translator) -> OptionOut:
-    row = describe(state, t)
+def _out(svc: ClubOptions, state: OptionState, t: Translator) -> OptionOut:
+    row = describe(state, t, note=_note(svc, state, t))
     groups = row.pop("choice_groups")
     if state.option.key == TIMEZONE:
         # Every zone that can be set, the short list first; «Інший…» is the page's own.
@@ -312,7 +332,8 @@ def api_options(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list
     """The options of the club with their values (administrators only). Options of a
     module that is switched off for the club are left out."""
     t = get_translator(settings.default_locale)
-    return [_out(s, t) for s in _service(db, actor).states()]
+    svc = _service(db, actor)
+    return [_out(svc, s, t) for s in svc.states(actor)]
 
 
 @api.put("", response_model=OptionOut)
@@ -334,15 +355,19 @@ def api_option_set(
         detail = {"errors": e.errors, "message": t.gettext(e.key, **e.params)}
         raise HTTPException(422, detail=detail) from e
     db.commit()
-    return _out(svc.state(body.key), t)
+    return _out(svc, svc.state(body.key, actor), t)
 
 
 @api.delete("/{key}", status_code=204)
-def api_option_reset(key: str, db: DbSession, actor: AdminActor) -> Response:
-    """Back to the default."""
+def api_option_reset(key: str, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
+    """Back to the default. 422: another option of the club does not allow it."""
     try:
         _service(db, actor).reset(key, actor)
     except UnknownOption as e:
         raise HTTPException(404) from e
+    except OptionInvalid as e:
+        db.rollback()
+        message = get_translator(settings.default_locale).gettext(e.key, **e.params)
+        raise HTTPException(422, detail={"errors": e.errors, "message": message}) from e
     db.commit()
     return Response(status_code=204)

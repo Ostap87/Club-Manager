@@ -79,7 +79,9 @@ def test_admin_saves_and_everyone_reads(
     # Saving the same data again changes nothing and renames nothing.
     assert admin_client.put("/api/v1/club", json=FULL).status_code == 200
     db.expire_all()
-    again = db.scalars(select(AuditLog).where(AuditLog.entity_type == "club")).all()
+    again = db.scalars(
+        select(AuditLog).where(AuditLog.entity_type == "club", AuditLog.action == "update")
+    ).all()
     assert len(again) == 1
     page_rows = db.scalars(select(AuditLog).where(AuditLog.entity_type == "club_info")).all()
     assert [a.action for a in page_rows] == ["create"]

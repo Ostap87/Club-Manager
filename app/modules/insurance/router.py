@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUpload
 
+from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -239,13 +240,19 @@ async def insurance_web_scan(
 
 @web.get("/athletes/{athlete_id}/insurance/{record_id}/scan")
 def insurance_scan_download(
-    athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep
+    athlete_id: str,
+    record_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
 ) -> Response:
     svc = _svc(db, ctx)
     svc.perms.require(f"{INSURANCE}.read")
     obj = svc.get(record_id, svc.athlete(athlete_id))
     ext = (obj.scan_key or "").rsplit(".", 1)[-1]
-    return file_response(storage, obj.scan_key, download_name=f"insurance-{obj.id}.{ext}")
+    response = file_response(storage, obj.scan_key, download_name=f"insurance-{obj.id}.{ext}")
+    return record_download(db, request, response, "insurance_policy", obj.id)
 
 
 # ---- API ------------------------------------------------------------------------------
@@ -289,9 +296,14 @@ async def insurance_api_scan(
 
 @api.get("/athletes/{athlete_id}/insurance/{record_id}/scan", include_in_schema=True)
 def insurance_api_scan_download(
-    athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep
+    athlete_id: str,
+    record_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
 ) -> Response:
-    return insurance_scan_download(athlete_id, record_id, db, ctx, storage)
+    return insurance_scan_download(athlete_id, record_id, request, db, ctx, storage)
 
 
 mount_record_routes(

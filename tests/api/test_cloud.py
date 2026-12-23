@@ -177,7 +177,12 @@ def test_sensitive_areas_encrypted_by_default_and_plain_needs_confirmation(
     )
     assert r.status_code == 200 and r.json()["areas"]["medical"]["encrypt"] is False
     row = db.scalar(select(AuditLog).where(AuditLog.action == "cloud_settings_changed"))
-    assert row is not None and row.changes == {"medical": {"mode": "auto", "encrypt": False}}
+    assert row is not None and row.changes == {
+        "areas": [
+            {"medical": {"mode": "off", "encrypt": True}},
+            {"medical": {"mode": "auto", "encrypt": False}},
+        ]
+    }
 
 
 def test_backup_settings_are_superadmin_only(app: Any, db: Session, seed: Seed) -> None:

@@ -15,7 +15,6 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.audit.service import record
 from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -213,13 +212,6 @@ class ClubInfoService:
         club = self._club()
         name = data.pop("name")
         if name != club.name:
-            record(
-                self.session,
-                "update",
-                "club",
-                club.id,
-                changes={"name": [club.name, name]},
-            )
             club.name = name
         row = self._row()
         if row is None:

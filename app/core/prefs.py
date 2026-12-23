@@ -24,14 +24,22 @@ def get_pref(db: Session, user_id: str, club_id: str, key: str, default: Any = N
     return default if row is None else row.value
 
 
-def set_pref(db: Session, user_id: str, club_id: str, key: str, value: Any) -> None:
-    """Store a value (the caller commits). ``None`` removes the preference."""
+def set_pref(
+    db: Session, user_id: str, club_id: str, key: str, value: Any, *, mark: bool = False
+) -> None:
+    """Store a value (the caller commits). ``None`` removes the preference. ``mark``: the
+    program notes something by itself (what was read, which tour was shown), it is no
+    choice of the person, and the change log leaves it out."""
     row = _row(db, user_id, club_id, key)
+    if row is not None:
+        row.audit_silent = mark
     if value is None:
         if row is not None:
             db.delete(row)
         return
     if row is None:
-        db.add(UserPref(user_id=user_id, club_id=club_id, key=key, value=value))
+        row = UserPref(user_id=user_id, club_id=club_id, key=key, value=value)
+        row.audit_silent = mark
+        db.add(row)
     elif row.value != value:
         row.value = value

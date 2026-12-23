@@ -297,6 +297,17 @@ def test_links_respect_viewer_visibility(
     links = admin.get(f"/api/v1/mail/messages/{msg['id']}").json()["links"]
     assert [(link["entity_type"], link["entity_id"]) for link in links] == [("athlete", athlete_id)]
     assert "Листування" in admin.get(f"/athletes/{athlete_id}").text
+    # A link made or taken off by hand is in the change log, without the letter's subject.
+    link_id = admin.get(f"/api/v1/mail/messages/{msg['id']}").json()["links"][0]["id"]
+    assert admin.delete(f"/api/v1/mail/links/{link_id}").status_code == 204
+    url = f"/api/v1/mail/messages/{msg['id']}/links"
+    person = {"entity_type": "athlete", "entity_id": athlete_id}
+    assert admin.post(url, json=person).status_code == 201
+    log = admin.get(f"/api/v1/admin/audit?action=g:comms&entity_id={athlete_id}").json()
+    assert [(e["action"], e["summary"], e["changes"]) for e in log] == [
+        ("mail_linked", None, None),
+        ("mail_unlinked", None, None),
+    ]
     # The coach sees the mailbox (shared) but not the athlete: no link, no label.
     admin.post(
         f"/api/v1/mail/mailboxes/{mb['id']}/shares",

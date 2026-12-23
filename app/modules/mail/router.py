@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
 from app.core import mail_errors
+from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.config import Settings
 from app.core.context import ClubContext
@@ -332,13 +333,19 @@ def _attachment_response(data: bytes, filename: str) -> Response:
 
 @web.get("/mail/attachments/{attachment_id}")
 def attachment_download(
-    attachment_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, storage: StorageDep
+    attachment_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    storage: StorageDep,
 ) -> Response:
     svc = _svc(db, ctx, settings)
     att, msg = svc.attachment(attachment_id)
     data = storage.get(att.storage_key) if att.storage_key else None
     if data is not None:
-        return _attachment_response(data, att.filename)
+        response = _attachment_response(data, att.filename)
+        return record_download(db, request, response, "mailbox", msg.mailbox_id)
     att.storage_key = None
     svc.request_attachment(att)
     db.commit()
@@ -1262,14 +1269,20 @@ def api_message_move(
 
 @api.get("/mail/attachments/{attachment_id}")
 def api_attachment(
-    attachment_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, storage: StorageDep
+    attachment_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    storage: StorageDep,
 ) -> Response:
     """The file (``Content-Disposition: attachment``), or 202 while it is downloaded."""
     svc = _svc(db, ctx, settings)
     att, msg = svc.attachment(attachment_id)
     data = storage.get(att.storage_key) if att.storage_key else None
     if data is not None:
-        return _attachment_response(data, att.filename)
+        response = _attachment_response(data, att.filename)
+        return record_download(db, request, response, "mailbox", msg.mailbox_id)
     att.storage_key = None
     svc.request_attachment(att)
     db.commit()

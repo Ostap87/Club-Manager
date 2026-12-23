@@ -72,6 +72,12 @@ class AuditEntity:
     # Medical details: an entry with private fields reads «Змінено медичні дані (без
     # значень)» instead of naming them.
     medical: bool = False
+    # An important entry is kept longer than an ordinary one (``kinds.is_important``,
+    # which also names the actions that are important whatever they are about): money,
+    # rights, accounts, consents, medical and insurance documents.
+    important: bool = False
+    # The same for an entry of an ordinary table that touches one of these columns.
+    important_fields: frozenset[str] = frozenset()
     # The words of an explicit entry's ``summary`` (an import's counts): ``summary(t,
     # entry)`` -> ``describe.Summary`` or None for «Докладно».
     summary: Callable[[Translator, Any], Any] | None = None
@@ -112,15 +118,16 @@ def audited_models() -> list[Mapper[Any]]:
 
 
 def recorded_columns(mapper: Mapper[Any]) -> list[str]:
-    """The columns an entry of ``mapper``'s table may show as a row, in model order."""
-    from app.core.audit.service import IGNORED_FIELDS
+    """The columns an entry of ``mapper``'s table may show as a row, in model order, then
+    its many-to-many lists."""
+    from app.core.audit.service import IGNORED_FIELDS, linked_lists
 
     excluded: frozenset[str] = getattr(mapper.class_, "__audit_exclude__", frozenset())
     return [
         a.key
         for a in mapper.column_attrs
         if a.key not in excluded and a.key not in IGNORED_FIELDS and a.key not in HIDDEN_COLUMNS
-    ]
+    ] + linked_lists(mapper)
 
 
 def module_of(table: str | None) -> str:
@@ -165,11 +172,13 @@ def keyed_record(table: str | None, column: str) -> tuple[str, str, str] | None:
 
 def ref_table(table: str | None, column: str) -> str | None:
     """The table of the record ``column`` names: the entity's ``refs``, else the
-    column's foreign key."""
+    column's foreign key, else what a many-to-many list holds."""
     entity = entities().get(table or "")
     if entity is not None and column in entity.refs:
         return entity.refs[column]
     mapper = mapper_of(table)
+    if mapper is not None and column in mapper.relationships:
+        return str(getattr(mapper.relationships[column].mapper.local_table, "name", "")) or None
     col = mapper.columns.get(column) if mapper is not None else None
     if col is None:
         return None
