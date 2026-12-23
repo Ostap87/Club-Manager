@@ -126,6 +126,7 @@
   "insurance.upload.error.note": "Напишіть, що не так, щоб родина знала, що надіслати.",
   "insurance.upload.flash.sent": "Надіслано. Клуб перевірить поліс і повідомить вас.",
   "insurance.upload.flash.withdrawn": "Фото відкликано.",
+  "insurance.upload.flash.checked": "Відкликати вже нічого: клуб перевірив це фото або його відкликали раніше.",
   "insurance.upload.flash.accepted": "Поліс додано. Родина отримає сповіщення.",
   "insurance.upload.flash.declined": "Фото відхилено. Родина отримає сповіщення.",
   "insurance.portal.brief.photo_waiting": "Фото поліса чекає на перевірку клубом",

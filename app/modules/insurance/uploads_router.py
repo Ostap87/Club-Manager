@@ -116,8 +116,12 @@ def my_insurance_withdraw(
     athlete = PortalService(db, ctx).my_athlete(a, ctx.today()).athlete
     athlete_id = athlete.id
     db.rollback()
-    CabinetUploads(db, ctx, storage).withdraw(athlete)
+    done = CabinetUploads(db, ctx, storage).withdraw(athlete)
     db.commit()
+    if not done:
+        return redirect(
+            f"/my/insurance?a={athlete_id}", flash=("info", "insurance.upload.flash.checked")
+        )
     return redirect(
         f"/my/insurance?a={athlete_id}", flash=("success", "insurance.upload.flash.withdrawn")
     )

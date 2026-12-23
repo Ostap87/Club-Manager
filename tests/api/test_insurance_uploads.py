@@ -17,7 +17,8 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor, ClubContext
-from app.core.models import AuditLog, Role
+from app.core.models import AuditLog, Role, UiSetting
+from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage, key_area
 from app.core.tenancy import NotFound
@@ -320,3 +321,37 @@ def test_a_policy_for_one_tournament(family: Family, admin_client: TestClient) -
     # It is not the general one, and the family sees that it is there.
     assert family.parent.get(family.api).json()["status"] == "none"
     assert "Є поліс на змагання" in family.parent.get("/my/insurance").text
+
+
+def test_too_late_to_take_it_back(family: Family, admin_client: TestClient) -> None:
+    sent = family.send()
+    r = admin_client.post(f"/api/v1/insurance/uploads/{sent['id']}/accept", json=DATES)
+    assert r.status_code == 201, r.text
+    token = {"csrf_token": family.parent.headers["X-CSRF-Token"]}
+    html = family.parent.post(f"/my/insurance/withdraw?a={family.child}", data=token).text
+    assert "Фото відкликано" not in html and "Відкликати вже нічого" in html
+
+
+def test_a_coach_with_the_section_hidden(
+    family: Family, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    sent = family.send()
+    page, uploads = f"/insurance/uploads/{sent['id']}", "/api/v1/insurance/uploads"
+    assert set_level(admin_client, seed, "athlete.insurance", "write") == 204
+    assert coach_client.get(page).status_code == 200
+    assert page in coach_client.get("/attention").text
+    spec = registry.get("insurance")
+    assert spec is not None
+    for n in spec.nav:
+        db.add(
+            UiSetting(club_id=seed.club.id, element=n.ui_key, user_id=seed.coach.id, visible=False)
+        )
+    db.commit()
+    for path in (page, f"{page}/file", uploads):
+        assert coach_client.get(path).status_code == 404, path
+    token = {"csrf_token": coach_client.headers["X-CSRF-Token"]}
+    assert coach_client.post(f"{page}/accept", data={**token, **DATES}).status_code == 404
+    assert coach_client.post(f"{uploads}/{sent['id']}/accept", json=DATES).status_code == 404
+    decline = f"{uploads}/{sent['id']}/decline"
+    assert coach_client.post(decline, json={"note": "Ні"}).status_code == 404
+    assert page not in coach_client.get("/attention").text

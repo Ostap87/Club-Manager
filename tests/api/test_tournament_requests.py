@@ -9,12 +9,14 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor, ClubContext
-from app.core.models import AuditLog, Role
+from app.core.db import get_db
+from app.core.models import AuditLog, Role, UiSetting
+from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import member_club_coach
@@ -374,3 +376,69 @@ def test_a_decision_holds_the_row(seed: Seed, db: Session) -> None:
     CabinetRequests(spy, ctx)._pending("x", "y")
     held = [s for s in seen if "FOR UPDATE" in s]
     assert len(held) == 2 and "FOR UPDATE OF tournament_request" in held[0]
+
+
+def test_a_coach_with_the_section_hidden(
+    family: Family, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    one = family.asked()
+    assert set_level(family.admin, seed, "tournament", "write") == 204
+    assert set_level(family.admin, seed, "athlete.results", "write") == 204
+    assert family.waiting(coach_client) == [one]
+    assert "#request-" in coach_client.get("/attention").text
+    spec = registry.get("competitions")
+    assert spec is not None
+    element = next(n.ui_key for n in spec.nav if n.href == "/tournaments")
+    db.add(UiSetting(club_id=seed.club.id, element=element, user_id=seed.coach.id, visible=False))
+    db.commit()
+    assert coach_client.get(STAFF).status_code == 404
+    assert coach_client.post(f"{STAFF}/{one}/approve", json={}).status_code == 404
+    assert coach_client.post(f"{STAFF}/{one}/decline", json={"note": "Ні"}).status_code == 404
+    html = coach_client.get("/attention").text
+    assert "Хоче на турнір" not in html and "#request-" not in html
+    assert family.waiting() == [one]
+
+
+def test_a_tournament_that_has_begun_ends_the_waiting(family: Family) -> None:
+    long = family.add("Довгий", ends_on=(TODAY + timedelta(days=22)).isoformat())
+    family.ask(long)
+    r = family.admin.patch(f"/api/v1/tournaments/{long}", json={"starts_on": TODAY.isoformat()})
+    assert r.status_code == 200, r.text
+    html = family.parent.get("/my/tournaments").text
+    assert "заявка більше не діє" in html and WAITING not in html
+    assert f"/my/tournaments/{long}/request/withdraw" not in html
+
+
+def test_an_athlete_who_left(family: Family, db: Session) -> None:
+    one, second = family.asked(), family.add("Другий")
+    r = family.admin.patch(f"/api/v1/athletes/{family.child}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    assert "error.left" in str(family.ask(second, expect=422))
+    assert not family.row(second)["may_ask"]
+    assert "data-ask>" not in family.parent.get("/my/tournaments").text
+    assert "error.left" in family.decide(one, "approve", 422).text
+    page = family.admin.get(f"/tournaments/{family.cup}").text
+    assert "вибув із клубу" in page and f"requests/{one}/approve" not in page
+    assert _entries(db) == []
+    family.decide(one, "decline", 204, note="Вибув")
+
+
+def test_a_change_of_an_entry_holds_the_request_first(family: Family) -> None:
+    """The same order as an approval: otherwise the two could wait for each other."""
+    entries = f"/api/v1/athletes/{family.child}/registrations"
+    entry = family.admin.post(entries, json={"tournament_id": family.cup}).json()["id"]
+    seen: list[str] = []
+
+    def watch(_c: Any, _cur: Any, statement: str, *_a: Any) -> None:
+        seen.append(statement)
+
+    engine = get_db().engine
+    event.listen(engine, "before_cursor_execute", watch)
+    try:
+        r = family.admin.patch(f"{entries}/{entry}", json={"status": "confirmed"})
+    finally:
+        event.remove(engine, "before_cursor_execute", watch)
+    assert r.status_code == 200, r.text
+    held = next(i for i, s in enumerate(seen) if "FROM tournament_request" in s)
+    written = next(i for i, s in enumerate(seen) if s.startswith("UPDATE tournament_registration"))
+    assert held < written
