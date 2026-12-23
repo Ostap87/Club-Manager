@@ -189,6 +189,7 @@ def _user_page(
         row = svc.get(user_id)
     except LookupError as e:
         raise HTTPException(404) from e
+    assert row.club_role is not None
     return page.render(  # type: ignore[no-any-return]
         "core/admin/user_edit.html",
         status_code=400 if errors else 200,
