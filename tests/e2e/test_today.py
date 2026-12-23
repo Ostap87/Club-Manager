@@ -85,6 +85,9 @@ def _prepare(page: Page) -> list[str]:
         "started_on": (today - timedelta(days=7)).isoformat(),
     }
     _api(page, "POST", f"/api/v1/groups/{group['id']}/slots", slot)
+    # A second hour of the same group, in a place with a word too long for the screen.
+    late = {"starts_at": "20:00", "ends_at": "21:00", "place": "Спортзал" * 7}
+    _api(page, "POST", f"/api/v1/groups/{group['id']}/slots", slot | late)
     return ids
 
 
@@ -115,7 +118,7 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     page.goto("/")
     assert page.url.endswith("/today"), page.url
     assert _sideways(page) == 0
-    page.locator("[data-today-training]", has_text=GROUP).tap()
+    page.locator("[data-today-training]", has_text=GROUP).first.tap()
     rows = page.locator("[data-today-row]")
     expect(rows).to_have_count(6)
     assert _sideways(page) == 0
@@ -170,4 +173,18 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     assert _sideways(page) == 0
     page.goto("/today")
     assert _sideways(page) == 0
+
+    # "The rest" pressed while a mark is still on its way: it waits, and nothing is lost.
+    page.locator("[data-today-training]", has_text="20:00").tap()
+    page.wait_for_url("**/today/training?*")
+    assert _sideways(page) == 0
+    slow = {"offline": False, "latency": 800, "downloadThroughput": -1, "uploadThroughput": -1}
+    network = phone.new_cdp_session(page)
+    network.send("Network.enable")
+    network.send("Network.emulateNetworkConditions", slow)
+    page.locator(f"#e-{ids[1]}").tap()
+    page.locator("[data-today-rest] button[value=present]").tap()
+    present = page.locator("[data-today-row][data-status=present]")
+    expect(present).to_have_count(5, timeout=20000)
+    expect(page.locator(f"#a-{ids[1]}")).to_have_attribute("data-status", "excused")
     phone.close()
