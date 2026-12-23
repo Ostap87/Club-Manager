@@ -8,6 +8,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "trial",
         "entity.trial",
+        important_fields=frozenset({"consent_at"}),
         fields={
             "first_contact_on": "trials.field.first_contact",
             "price": "trials.option.price",

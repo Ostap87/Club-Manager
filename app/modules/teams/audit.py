@@ -15,7 +15,13 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "team_leg",
         "entity.team_leg",
-        fields={"team_id": "entity.team"},
+        fields={
+            "team_id": "entity.team",
+            "members": "teams.audit.members",
+            "staff": "teams.audit.staff",
+        },
+        refs={"members": "team_member", "staff": "team_staff"},
+        lists=frozenset({"members", "staff"}),
         values={"kind": choice("teams.leg_kind."), "transport": choice("teams.transport.")},
         title=owned("team_leg", "team_id", "team", "title"),
     ),

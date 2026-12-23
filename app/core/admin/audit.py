@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock, timezones
 from app.core.audit import export as audit_export
-from app.core.audit import kinds
+from app.core.audit import kinds, retention
 from app.core.audit.describe import AuditDescriber, Described
 from app.core.audit.labels import module_of
 from app.core.audit.privacy import AuditEntry, Gettext, default_gettext, visible_entry
@@ -30,6 +30,7 @@ from app.core.context import Actor
 from app.core.i18n import Translator
 from app.core.models import AuditLog, Role, User, UserClub
 from app.core.modules.registry import registry
+from app.core.options import AUDIT_DAYS
 from app.core.rbac.admin_rights import HEAD_ONLY_MESSAGE
 from app.core.rbac.service import PermissionDenied
 from app.core.web.templating import FLASH_COOKIE, PageDep, redirect
@@ -40,6 +41,8 @@ web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["admin"])
 
 BASE = "/admin/audit"
+# Fewer than the API gives: the page is read on a phone, the rest is a tap away.
+WEB_PAGE_SIZE = 12
 SYSTEM = "system"  # ``actor``: the automatic entries
 CABINET = "cabinet"  # ``actor``: athletes and parents in their cabinets
 CORE = "core"  # ``section``: core's own entities
@@ -97,7 +100,7 @@ class AuditFilter:
 
 
 class AuditQueryService:
-    PAGE_SIZE = 50
+    PAGE_SIZE = 50  # of the API
 
     def __init__(self, db: Session, actor: Actor, gettext: Gettext | None = None) -> None:
         if not actor.is_superadmin:
@@ -107,18 +110,18 @@ class AuditQueryService:
         self.club_id = actor.club_id
         self.gettext = gettext or default_gettext()
 
-    def query(self, f: AuditFilter, page: int = 1) -> tuple[list[AuditEntry], int]:
-        """One page of entries, newest first, with the private fields masked (also in
+    def query(
+        self, f: AuditFilter, page: int = 1, size: int = PAGE_SIZE
+    ) -> tuple[list[AuditEntry], int]:
+        """One page of ``size`` entries, newest first, with the private fields masked (also in
         old rows that still hold their values; see ``app/core/audit/privacy.py``)."""
         stmt = self.statement(f)
         total = int(self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-        offset = (max(page, 1) - 1) * self.PAGE_SIZE
+        offset = (max(page, 1) - 1) * size
         if offset >= total:  # past the last page (also a page number too big for SQL)
             return [], total
         rows = self.db.scalars(
-            stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
-            .limit(self.PAGE_SIZE)
-            .offset(offset)
+            stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(size).offset(offset)
         ).all()
         superadmin = self.actor.is_superadmin
         return [visible_entry(r, self.gettext, superadmin=superadmin) for r in rows], total
@@ -455,11 +458,11 @@ def audit_page(
 ) -> Response:
     svc = AuditQueryService(db, actor, page.t.gettext)
     f, error = _filter(entity_type, entity_id, action, date_from, date_to, who, section)
-    entries, total = svc.query(f, p)
-    pages = max(1, -(-total // svc.PAGE_SIZE))
+    entries, total = svc.query(f, p, WEB_PAGE_SIZE)
+    pages = max(1, -(-total // WEB_PAGE_SIZE))
     if p > pages:  # past the end: the last page
         p = pages
-        entries, total = svc.query(f, p)
+        entries, total = svc.query(f, p, WEB_PAGE_SIZE)
     d = _describer(svc, page.t)
     extra: dict[str, Any] = {}
     # The refused export comes back here with its filters: the toast names the count
@@ -489,6 +492,9 @@ def audit_page(
         date_min=DATE_MIN.isoformat(),
         date_max=DATE_MAX.isoformat(),
         dates_error=page.t.gettext(error) if error else None,
+        kept=retention.kept_text(db, actor.club_id, page.t) if actor.club_id else "",
+        pending=retention.pending_text(db, actor.club_id, page.t) if actor.club_id else "",
+        retention_href=f"/admin/options#option-{AUDIT_DAYS.replace('.', '-')}",
         tab="audit",
         **extra,
     )
@@ -577,9 +583,9 @@ def api_audit(
     date_to: date | None = None,
     page: int = Query(1, ge=1),
 ) -> list[AuditOut]:
-    """The page's entries for the same filters, 50 per page, newest first, masked the
-    same way: ``action`` is an action or ``g:<group>``; ``actor`` a user's id,
-    ``system`` or ``cabinet``; ``section`` a module's name or ``core``."""
+    """The entries of the page's filters, 50 per page (the page itself shows fewer),
+    newest first, masked the same way: ``action`` is an action or ``g:<group>``; ``actor``
+    a user's id, ``system`` or ``cabinet``; ``section`` a module's name or ``core``."""
     t = audit_export.export_translator()
     svc = AuditQueryService(db, actor, t.gettext)
     f, _ = _filter(entity_type, entity_id, action, date_from, date_to, who, section)

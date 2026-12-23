@@ -60,5 +60,11 @@
   "attention.backup.warn": "Давно не було резервної копії",
   "attention.backup.missing": "Останню резервну копію не знайдено",
   "attention.backup.mirror": "Додаткову копію не збережено",
+  "attention.audit.title": "Журнал змін",
+  "attention.audit.item": "Старі записи журналу буде прибрано назавжди",
+  "attention.audit.detail.one": "{n} запис. Щоб зберегти його, збільште строк зберігання.",
+  "attention.audit.detail.few": "{n} записи. Щоб зберегти їх, збільште строк зберігання.",
+  "attention.audit.detail.many": "{n} записів. Щоб зберегти їх, збільште строк зберігання.",
+  "attention.audit.detail.other": "{n} запису. Щоб зберегти їх, збільште строк зберігання.",
   "attention.widget.all": "Усі пункти: {n}"
 }

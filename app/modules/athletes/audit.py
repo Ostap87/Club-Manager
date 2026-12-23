@@ -98,6 +98,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "athlete",
         "entity.athlete",
+        important_fields=frozenset({"consent_given", "consent_date", "consent_doc_key"}),
         fields={
             "consent_doc_key": "athletes.field.consent_doc_key",
             "current_weight_kg": "athletes.field.current_weight",
@@ -140,6 +141,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "athlete_share",
         "entity.athlete_share",
+        important=True,
         fields={
             "from_member_club_id": "athletes.sharing.from_club",
             "all_athletes": "athletes.field.all_athletes",
@@ -162,6 +164,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "member_club",
         "entity.member_club",
+        important=True,
         fields={
             "short_name": "athletes.clubs.short_name",
             "city": "athletes.clubs.city",

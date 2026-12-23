@@ -8,6 +8,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "shop_item",
         "entity.shop_item",
+        important_fields=frozenset({"price"}),
         values={
             "category": choice("shop.category."),
             "availability": choice("shop.availability."),
@@ -19,6 +20,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "shop_order",
         "entity.shop_order",
+        important=True,
         fields={
             "item_id": "entity.shop_item",
             "item_name": "shop.field.item_name",

@@ -8,6 +8,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "medical_certificate",
         "entity.medical_certificate",
+        important=True,
         title=owned("medical_certificate", "athlete_id", "athlete", "issued_on"),
         url=path("/medical/{id}"),
         medical=True,
@@ -15,6 +16,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "medical_certificate_upload",
         "entity.medical_certificate_upload",
+        important=True,
         fields={"certificate_id": "medical.entity"},
         values={"status": choice("medical.upload.status.")},
         title=owned("medical_certificate_upload", "athlete_id", "athlete"),

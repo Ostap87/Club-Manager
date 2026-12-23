@@ -29,6 +29,8 @@ def recent_changes(db: Session, ctx: ClubContext) -> dict[str, Any]:
         select(AuditLog)
         .where(
             AuditLog.club_id == ctx.club_id,
+            # How a person arranged their own pages is no news of the club.
+            AuditLog.entity_type != "user_pref",
             AuditLog.action.in_(
                 ["create", "update", "delete", "restore", "purge", "approve", "reject"]
             ),

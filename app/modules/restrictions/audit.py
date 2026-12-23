@@ -8,6 +8,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "restriction",
         "entity.restriction",
+        important=True,
         values={"level": choice("restrictions.level.")},
         # The restriction's own title is private: the athlete names the record.
         title=owned("restriction", "athlete_id", "athlete", "since"),

@@ -39,6 +39,7 @@ from app.core.audit.service import BATCH_PREFIX
 from app.core.i18n import Translator
 from app.core.modules.registry import registry
 
+ID_LENGTH = 26  # of a record's identifier (``app.core.ids``)
 LONG_TEXT = 200  # characters of a value shown before «Показати повністю»
 CREATE_ROWS = 8  # fields of a new record shown before «Показати всі поля»
 SUMMARY_FIELDS = 3  # labels in «Змінено: …» before "and {n} more"
@@ -300,7 +301,11 @@ class AuditDescriber:
             return Value(title) if title else Value(self.t.gettext("admin.audit.record_gone"))
         if target is not None and isinstance(raw, list | tuple):
             gone = self.t.gettext("admin.audit.record_gone")
-            names = [(self.title(target, str(v)) or gone) for v in raw]
+            # An old entry may hold the names themselves instead of the ids.
+            names = [
+                self.title(target, str(v)) or (gone if len(str(v)) == ID_LENGTH else str(v))
+                for v in raw
+            ]
             return self._text(", ".join(names))
         if isinstance(raw, list | tuple):
             return self._text(", ".join(self._item(v) for v in raw))

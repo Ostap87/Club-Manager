@@ -91,11 +91,13 @@ def tour_state(db: Session, actor: Actor) -> TourState:
     return TourState(seen=seen, off=bool(raw.get("off")))
 
 
-def _save(db: Session, actor: Actor, state: TourState) -> None:
+def _save(db: Session, actor: Actor, state: TourState, *, mark: bool = False) -> None:
+    """``mark``: a tour was shown, which is no choice of the person (``set_pref``)."""
     if not actor.user_id or actor.club_id is None:
         return
     value = {"seen": state.seen[-MAX_SEEN:], "off": state.off}
-    set_pref(db, actor.user_id, actor.club_id, PREF, value if state.seen or state.off else None)
+    kept = value if state.seen or state.off else None
+    set_pref(db, actor.user_id, actor.club_id, PREF, kept, mark=mark)
 
 
 def mark_seen(db: Session, actor: Actor, key: str) -> bool:
@@ -105,7 +107,7 @@ def mark_seen(db: Session, actor: Actor, key: str) -> bool:
     state = tour_state(db, actor)
     if key not in state.seen:
         state.seen.append(key)
-        _save(db, actor, state)
+        _save(db, actor, state, mark=True)
     return True
 
 

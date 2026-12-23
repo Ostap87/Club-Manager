@@ -66,6 +66,58 @@ def _membership_title(session: Session, entity_id: str) -> str | None:
     return getattr(user, "display_name", None)
 
 
+# What a personal setting is called, by its key (``app.core.prefs``); a module's own keys
+# are named in its words: the label is only shown while the module is there.
+PREFERENCES = {
+    "ui.hints": "admin.audit.pref.hints",
+    "ui.theme": "theme.label",
+    "ui.style": "admin.audit.pref.style",
+    "tours": "admin.audit.pref.tours",
+    "dashboard.widgets": "admin.audit.pref.widgets",
+    "competitions.followed_clubs": "admin.audit.pref.followed_clubs",
+}
+
+
+def _pref_key(t: Translator, value: Any) -> str | None:
+    key = PREFERENCES.get(str(value))
+    return t.gettext(key) if key else None
+
+
+def _pref_title(session: Session, entity_id: str) -> str | None:
+    from app.core.config import get_settings
+    from app.core.i18n import get_translator
+
+    def render(row: Any) -> str | None:
+        return _pref_key(get_translator(get_settings().default_locale), row.key)
+
+    return titled("user_pref", render)(session, entity_id)
+
+
+def _pref_value(t: Translator, value: Any) -> str | None:
+    """A personal setting in words: a theme or a style by its name, the parts of the home
+    page by theirs, the tours as on or off."""
+    if isinstance(value, bool):
+        return t.gettext("common.yes" if value else "common.no")
+    if isinstance(value, str):
+        return next(
+            (t.gettext(k) for p in ("theme.", "style.name.") if t.has(k := p + value)), None
+        )
+    if isinstance(value, list | tuple):
+        return t.gettext("admin.audit.pref.chosen_n", n=len(value))
+    if not isinstance(value, dict):
+        return None
+    if "off" in value:
+        return t.gettext("common.no" if value["off"] else "common.yes")
+    from app.core.modules.registry import registry
+
+    names = {w.key: w.choice_label_key for spec in registry.all() for w in spec.widgets}
+    return ", ".join(
+        f"{t.gettext(names.get(k) or '') if names.get(k) else k}: "
+        f"{t.gettext('common.yes' if on else 'common.no')}"
+        for k, on in value.items()
+    )
+
+
 _ROLE: Formatter = choice("role.")
 _LEVEL: Formatter = choice("level.")
 
@@ -94,6 +146,7 @@ USER_FIELDS = {
     "key": "admin.audit.field.key",
     "value": "admin.audit.field.value",
     "club": "admin.audit.field.club",
+    "slug": "admin.audit.field.slug",
     "appointees": "admin.audit.field.appointees",
 }
 
@@ -101,6 +154,7 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
     AuditEntity(
         "user",
         "entity.user",
+        important=True,
         fields=USER_FIELDS,
         title=named("user", "display_name"),
         url=path("/admin/users/{id}"),
@@ -110,6 +164,7 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
     AuditEntity(
         "user_club",
         "entity.user_club",
+        important=True,
         fields=USER_FIELDS,
         values={"role": _ROLE, "club_role": _ROLE},
         title=_membership_title,
@@ -118,6 +173,7 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
     AuditEntity(
         "invitation",
         "entity.invitation",
+        important=True,
         fields=USER_FIELDS,
         values={"role": _ROLE, "club_role": _ROLE, "preset": _preset_label},
         title=named("invitation", "display_name"),
@@ -126,6 +182,7 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
     AuditEntity(
         "permission_grant",
         "entity.permission_grant",
+        important=True,
         fields=USER_FIELDS,
         values={"level": _LEVEL, "resource": _resource_label},
         refs={"user_id": "user"},
@@ -133,29 +190,50 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
     AuditEntity(
         "role_grant",
         "entity.role_grant",
+        important=True,
         fields=USER_FIELDS,
         values={"level": _LEVEL, "resource": _resource_label, "role": _ROLE},
     ),
     AuditEntity(
         "module_setting",
         "entity.module_setting",
+        important=True,
         fields=USER_FIELDS,
         values={"module": _module_label, "role": _ROLE},
         title=titled("module_setting", lambda r: r.module),
     ),
-    AuditEntity("ui_setting", "entity.ui_setting", fields=USER_FIELDS, refs={"user_id": "user"}),
-    AuditEntity("club_option", "entity.club_option", fields=USER_FIELDS, title=_option_title),
-    AuditEntity("club", "entity.club", fields=USER_FIELDS, title=named("club", "name")),
+    AuditEntity(
+        "ui_setting",
+        "entity.ui_setting",
+        important=True,
+        fields=USER_FIELDS,
+        refs={"user_id": "user"},
+    ),
+    AuditEntity(
+        "club_option", "entity.club_option", important=True, fields=USER_FIELDS, title=_option_title
+    ),
+    AuditEntity(
+        "club", "entity.club", important=True, fields=USER_FIELDS, title=named("club", "name")
+    ),
     AuditEntity(
         "club.logo",
         "branding.logo.title",
         fields={"logo": "admin.audit.field.logo", "plate": "branding.logo.plate"},
         values={"logo": _logo, "plate": choice("branding.logo.plate.")},
     ),
-    AuditEntity("backup", "entity.backup"),
+    AuditEntity(
+        "user_pref",
+        "entity.user_pref",
+        fields=USER_FIELDS,
+        values={"key": _pref_key, "value": _pref_value},
+        title=_pref_title,
+        refs={"user_id": "user"},
+    ),
+    AuditEntity("backup", "entity.backup", important=True),
     AuditEntity(
         "trash",
         "entity.trash",
+        important=True,
         fields={
             "days": "admin.audit.field.retention_days",
             "channel": "admin.audit.field.channel",
@@ -169,6 +247,20 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
     AuditEntity(
         "audit_log",
         "entity.audit_log",
-        fields={"rows": "audit.private.field.rows", "fields": "audit.private.field.fields"},
+        important=True,
+        fields={
+            "rows": "audit.private.field.rows",
+            "fields": "audit.private.field.fields",
+            "retention_days": "audit.retention.days.label",
+            "important_days": "audit.retention.important.label",
+            "removed": "audit.retention.field.removed",
+            "removed_until": "audit.retention.field.removed_until",
+            "removed_important": "audit.retention.field.removed_important",
+            "removed_important_until": "audit.retention.field.removed_important_until",
+        },
+        values={
+            "retention_days": number("admin.audit.unit.days"),
+            "important_days": number("admin.audit.unit.days"),
+        },
     ),
 )

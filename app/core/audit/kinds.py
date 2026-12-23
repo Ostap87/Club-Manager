@@ -8,7 +8,9 @@ of the labels keeps every recorded action in a group and with a label.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import ColumnElement, false, or_
 
@@ -87,11 +89,74 @@ GROUPS: tuple[ActionGroup, ...] = (
         ),
     ),
     ActionGroup("requests", ("propose", "approve", "reject", "withdraw")),
-    ActionGroup("transfer", ("export", "import", "print")),
+    ActionGroup("transfer", ("export", "download", "import", "print")),
     ActionGroup("copies", ("backup",), ("cloud_",)),
     ActionGroup("comms", ("session_notice",), ("mail_", "telegram_", "summary_", "broadcast_")),
 )
 BY_KEY = {g.key: g for g in GROUPS}
+
+# ---- how long an entry is kept -------------------------------------------------------------
+#
+# Two terms (``app/core/audit/retention.py``): an important entry is kept longer. The
+# class is decided here, when the entry is written, and stays with it.
+
+# Important whatever the entry is about: sign-in and passwords, rights, exports, backups
+# and cloud copies, removal for good, a change of a retention, access by a link.
+IMPORTANT_GROUPS = frozenset({"security", "access", "copies"})
+IMPORTANT_ACTIONS = frozenset(
+    {
+        "purge",
+        "redact",
+        "retention",
+        "export",
+        "download",
+        "print",
+        "new_link",
+        "mail_shared",
+        "mail_share_revoked",
+    }
+)
+
+
+def is_important(entity_type: str, action: str, changes: Mapping[str, Any] | None = None) -> bool:
+    """The class of an entry: by its action, else by what it is about (``important`` and
+    ``important_fields`` of its ``AuditEntity``)."""
+    if action in IMPORTANT_ACTIONS:
+        return True
+    group = group_of(action)
+    if group is not None and group.key in IMPORTANT_GROUPS:
+        return True
+    entity = _entity(entity_type)
+    if entity is None:
+        return False
+    if entity.important:
+        return True
+    if not entity.important_fields or not changes:
+        return False
+    touched = {*changes, *(changes.get("_private") or ())}
+    if action == "create":  # a new record names every column: only the filled ones count
+        touched = {k for k in touched if _filled(changes.get(k))}
+    return not entity.important_fields.isdisjoint(touched)
+
+
+def _filled(change: Any) -> bool:
+    after = change[1] if isinstance(change, list | tuple) and len(change) == 2 else change
+    return after not in (None, "", False, [], {})
+
+
+# The entities are read on every write: kept until the modules are loaded again.
+_entities: tuple[int, dict[str, Any]] | None = None
+
+
+def _entity(entity_type: str) -> Any:
+    from app.core.audit.labels import entities
+    from app.core.modules.registry import registry
+
+    global _entities
+    if _entities is None or _entities[0] != registry.generation:
+        _entities = (registry.generation, dict(entities()))
+    return _entities[1].get(entity_type)
+
 
 _SUCCESS = frozenset({"create", "restore"})
 _ACCENT = frozenset({"update", "bulk_update", "approve", "propose"})

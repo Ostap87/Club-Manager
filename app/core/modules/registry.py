@@ -416,8 +416,11 @@ class ModuleSpec:
 class ModuleRegistry:
     def __init__(self) -> None:
         self._modules: dict[str, ModuleSpec] = {}
+        # Grows with every ``load``: what somebody computed from the modules is old then.
+        self.generation = 0
 
     def load(self, paths: list[str]) -> None:
+        self.generation += 1
         self._modules.clear()
         resources.clear()
         for path in paths:

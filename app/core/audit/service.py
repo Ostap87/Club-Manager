@@ -1,7 +1,11 @@
 """Automatic, field-level audit trail.
 
 Any mapped class with ``__audited__ = True`` gets an ``audit_log`` row for every insert,
-update, soft delete/restore and hard delete (purge), written in the same transaction.
+update, soft delete/restore and hard delete (purge), written in the same transaction: the
+entry is stored exactly when the change is. A many-to-many list of such a class (a
+relationship with ``secondary``) is part of its entry, as the ids before and after.
+A statement that goes past the ORM (``update(Model)``, ``insert(table)``) is not seen here:
+its code calls ``record`` itself (``tests/unit/test_audit_coverage.py`` lists every one).
 Fields listed in ``__audit_exclude__`` are never recorded (e.g. password hashes). Fields
 listed in ``__audit_private__`` (medical details, free text about a person) are recorded as
 changed without any value (see ``app/core/audit/privacy.py``).
@@ -13,18 +17,20 @@ import enum
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 
+from fastapi import Request, Response
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
+from app.core.audit.kinds import is_important
 from app.core.audit.privacy import private_fields, redact
 from app.core.context import Actor, current_actor
 from app.core.db import utcnow
 from app.core.ids import new_id
-from app.core.models import AuditLog
+from app.core.models import AuditLog, Club
 
 IGNORED_FIELDS = frozenset({"updated_at", "updated_by", "created_at", "created_by", "deleted_by"})
 
@@ -103,6 +109,8 @@ def _batch_of(session: Session) -> AuditBatch | None:
 def _jsonable(value: Any) -> Any:
     if isinstance(value, datetime | date):
         return value.isoformat()
+    if isinstance(value, time):
+        return value.strftime("%H:%M")
     if isinstance(value, Decimal):
         return str(value)
     if isinstance(value, enum.Enum):
@@ -130,6 +138,15 @@ def _columns(obj: Any) -> list[str]:
     ]
 
 
+def linked_lists(mapper: Any) -> list[str]:
+    """The many-to-many lists of a mapped class that are written through it."""
+    return [r.key for r in mapper.relationships if r.secondary is not None and not r.viewonly]
+
+
+def _ids(objs: Iterable[Any]) -> list[str]:
+    return sorted(_entity_id(o) for o in objs if o is not None)
+
+
 def _diff_dirty(obj: Any) -> dict[str, list[Any]]:
     state = inspect(obj)
     changes: dict[str, list[Any]] = {}
@@ -141,11 +158,24 @@ def _diff_dirty(obj: Any) -> dict[str, list[Any]]:
         after = hist.added[0] if hist.added else None
         if before != after:
             changes[key] = [_jsonable(before), _jsonable(after)]
+    for key in linked_lists(state.mapper):
+        hist = state.attrs[key].history
+        if hist.added or hist.deleted:
+            kept = list(hist.unchanged or ())
+            old, new = _ids([*kept, *hist.deleted]), _ids([*kept, *hist.added])
+            if old != new:
+                changes[key] = [old, new]
     return changes
 
 
 def _snapshot(obj: Any) -> dict[str, list[Any]]:
-    return {k: [None, _jsonable(getattr(obj, k))] for k in _columns(obj)}
+    state = inspect(obj)
+    out = {k: [None, _jsonable(getattr(obj, k))] for k in _columns(obj)}
+    for key in linked_lists(state.mapper):
+        # What is loaded: a removal must not read the lists only to name them.
+        if key in state.dict and (ids := _ids(state.dict[key] or ())):
+            out[key] = [None, ids]
+    return out
 
 
 def actor_for(session: Session) -> Actor:
@@ -162,9 +192,11 @@ def _make_row(action: str, obj: Any, changes: dict[str, Any] | None, actor: Acto
     private: frozenset[str] = getattr(obj, "__audit_private__", frozenset())
     if private:
         changes = redact(changes, private)
+    # A club's own row belongs to that club.
+    club_id = obj.id if isinstance(obj, Club) else getattr(obj, "club_id", None)
     return AuditLog(
         id=new_id(),
-        club_id=getattr(obj, "club_id", None) or actor.club_id,
+        club_id=club_id or actor.club_id,
         actor_id=actor.user_id,
         actor_name=actor.display_name,
         action=action,
@@ -172,8 +204,27 @@ def _make_row(action: str, obj: Any, changes: dict[str, Any] | None, actor: Acto
         entity_id=_entity_id(obj),
         changes=changes,
         ip=actor.ip,
+        important=is_important(_entity_type(obj), action, changes),
         created_at=utcnow(),
     )
+
+
+def record_download(
+    session: Session, request: Request, response: Response, entity_type: str, entity_id: str | None
+) -> Response:
+    """The stored file ``response`` serves was opened or saved by the reader: one entry
+    «Завантаження файлу» (no file name), committed here because a page that only reads
+    does not commit. A picture shown as a part of a page is no download, and there is
+    nothing to record when the file is not there."""
+    if response.status_code == 200 and request.headers.get("sec-fetch-dest") != "image":
+        record(session, "download", entity_type, entity_id)
+        session.commit()
+    return response
+
+
+def _left_out(obj: Any) -> bool:
+    """Not audited, or a mark the program keeps by itself (``prefs.set_pref``)."""
+    return not getattr(obj, "__audited__", False) or getattr(obj, "audit_silent", False)
 
 
 def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
@@ -189,7 +240,7 @@ def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
         rows.append(row)
 
     for obj in list(session.new):
-        if not getattr(obj, "__audited__", False):
+        if _left_out(obj):
             continue
         if hasattr(obj, "id") and getattr(obj, "id", None) is None:
             obj.id = new_id()
@@ -200,7 +251,7 @@ def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
         note(_make_row("create", obj, _snapshot(obj), actor), obj)
 
     for obj in list(session.dirty):
-        if not getattr(obj, "__audited__", False) or not session.is_modified(obj):
+        if _left_out(obj) or not session.is_modified(obj):
             continue
         changes = _diff_dirty(obj)
         if not changes:
@@ -221,7 +272,7 @@ def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
         note(_make_row(action, obj, changes, actor), obj)
 
     for obj in list(session.deleted):
-        if not getattr(obj, "__audited__", False):
+        if _left_out(obj):
             continue
         removed = {k: [v[1], None] for k, v in _snapshot(obj).items()}
         note(_make_row("purge", obj, removed, actor), obj)
@@ -262,6 +313,7 @@ def record(
             changes=changes,
             summary=summary,
             ip=actor.ip,
+            important=is_important(entity_type, action, changes),
             created_at=utcnow(),
         )
     )

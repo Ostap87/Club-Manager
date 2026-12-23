@@ -16,6 +16,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "helper_share",
         "entity.helper_share",
+        important=True,
         fields={"level": "helpers.access.level"},
         values={"level": choice("helpers.level.")},
         title=owned("helper_share", "grantee_user_id", "user"),

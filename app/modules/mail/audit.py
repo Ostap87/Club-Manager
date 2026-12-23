@@ -59,6 +59,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "mailbox_share",
         "entity.mailbox_share",
+        important=True,
         fields={"mailbox_id": "entity.mailbox", "level": "mail.access.level"},
         values={"level": choice("mail.level.")},
         title=owned("mailbox_share", "grantee_user_id", "user"),

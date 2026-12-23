@@ -19,16 +19,34 @@ def _backups(t: Translator, value: Any) -> str | None:
     return t.gettext(key) if t.has(key) else None
 
 
+def _areas(t: Translator, value: Any) -> str | None:
+    """The sections whose copies changed: «Медичні довідки: Автоматично, шифрується»."""
+    if not isinstance(value, Mapping):
+        return None
+    parts = []
+    for area, cfg in value.items():
+        mode, sealed = f"cloud.mode.{cfg.get('mode')}", "yes" if cfg.get("encrypt") else "no"
+        name = f"storage.area.{area}"
+        parts.append(
+            f"{t.gettext(name) if t.has(name) else area}: "
+            f"{t.gettext(mode) if t.has(mode) else cfg.get('mode')}, "
+            f"{t.gettext(f'cloud.audit.value.encrypt_{sealed}')}"
+        )
+    return "; ".join(parts)
+
+
 # Not a table: the entries about the club's cloud copies.
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "cloud",
         "entity.cloud",
+        important=True,
         fields={
             "mirror_deletions": "cloud.audit.field.mirror_deletions",
             "backups": "cloud.backups.title",
+            "areas": "cloud.areas.title",
             "count": "cloud.audit.field.count",
         },
-        values={"backups": _backups},
+        values={"backups": _backups, "areas": _areas},
     )
 ]

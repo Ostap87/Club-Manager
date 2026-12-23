@@ -1,5 +1,6 @@
-"""The one source of the core's own: backups. They belong to no module, so the page brings
-them itself; they cover every club, so only the super-administrator sees them."""
+"""The sources of the core's own: backups, and the change log's old entries. They belong to
+no module, so the page brings them itself; backups cover every club and the log is read by
+the super-administrator alone, so only that role sees them."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from app.core.attention import (
     AttentionQuery,
     AttentionSource,
 )
+from app.core.audit.retention import AuditRetention
 from app.core.backup import current_health, current_success, mirror
 
 PAGE = "/admin/backups"
@@ -47,6 +49,24 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
         )
 
 
+def audit_retention(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """Old entries of the change log that go for good when the present hold ends
+    (``app.core.audit.retention``): the first time, and after a term was changed."""
+    svc = AuditRetention(q.session, q.ctx.club_id)
+    found = svc.pending(q.today)
+    if found is None:
+        return
+    yield AttentionItem(
+        key="audit",
+        occurrence=f"{svc.terms.days}/{svc.terms.important_days}/{found.on.isoformat()}",
+        title=q.t.gettext("attention.audit.item"),
+        subject=q.t.gettext("entity.audit_log"),
+        detail=q.t.ngettext("attention.audit.detail", found.count),
+        due=found.on,
+        href="/admin/audit",
+    )
+
+
 SOURCES = [
     AttentionSource(
         "attention.backup",
@@ -55,5 +75,13 @@ SOURCES = [
         icon="save",
         order=90,
         superadmin_only=True,
-    )
+    ),
+    AttentionSource(
+        "attention.audit",
+        "attention.audit.title",
+        audit_retention,
+        icon="history",
+        order=91,
+        superadmin_only=True,
+    ),
 ]
