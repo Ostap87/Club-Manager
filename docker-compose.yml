@@ -1,7 +1,7 @@
 # Sport Club Manager. See docs/deployment.md.
 #
 #   cp .env.example .env            # then edit it
-#   docker compose up -d            # app on http://<host>:8000 (published image)
+#   docker compose up -d            # app on http://localhost:8000, this computer only
 #   docker compose --profile https up -d   # + Caddy with automatic HTTPS (VPS)
 #
 # Build from a source checkout instead of pulling:
@@ -21,8 +21,17 @@ services:
     volumes:
       - ./data:/data
     ports:
-      # On a VPS behind Caddy set APP_PORT=127.0.0.1:8000 so the app is not public.
-      - "${APP_PORT:-8000}:8000"
+      # Only this computer (and a proxy on it) reaches the port. To open it to the local
+      # network on purpose set APP_PORT=8000 (or 0.0.0.0:8000) in .env.
+      - "${APP_PORT:-127.0.0.1:8000}:8000"
+    # The app writes to /data and to temporary files, nowhere else, and needs no
+    # privileges of the system.
+    read_only: true
+    tmpfs:
+      # Uploads on their way in; in memory. An exchange package may have 200 MB.
+      - /tmp:size=${TMP_SIZE:-512m},mode=1777,noexec,nosuid,nodev
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
   caddy:
@@ -40,6 +49,12 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    # Ports 80 and 443; reading a Caddyfile that belongs to another user of the host.
+    cap_add: ["NET_BIND_SERVICE", "DAC_READ_SEARCH"]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
 volumes:

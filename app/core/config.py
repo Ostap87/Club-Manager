@@ -95,7 +95,9 @@ class Settings(BaseSettings):
     # The address people open the application at (https://club.example.com). Used in
     # links given to other people; empty: the address of the current request.
     public_url: str | None = None
-    api_docs_enabled: bool = True
+    # The description of the JSON API (/api/docs, /api/v1/openapi.json). Unset: everywhere
+    # except production. The API itself works either way.
+    api_docs_enabled: bool | None = None
     # When true, an admin without 2FA must set it up right after the password step.
     require_2fa_for_admins: bool = False
 
@@ -138,6 +140,12 @@ class Settings(BaseSettings):
         if self.cookie_secure is not None:
             return self.cookie_secure
         return self.env == "prod"
+
+    @property
+    def api_docs(self) -> bool:
+        if self.api_docs_enabled is not None:
+            return self.api_docs_enabled
+        return self.env != "prod"
 
     def resolved_secret_key(self) -> str:
         """Return the secret key; if unset, generate one once and persist it under data/."""

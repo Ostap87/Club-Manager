@@ -132,7 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=APP_VERSION,
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/v1/openapi.json" if settings.api_docs_enabled else None,
+        openapi_url="/api/v1/openapi.json" if settings.api_docs else None,
         dependencies=[Depends(verify_csrf)],
         lifespan=lifespan,
     )
@@ -187,7 +187,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if spec.api_router is not None:
             app.include_router(spec.api_router, prefix="/api/v1", dependencies=guard)
 
-    if settings.api_docs_enabled:
+    if settings.api_docs:
         # ``get_actor``: signed in, and not an account of an athlete.
         @app.get("/api/docs", include_in_schema=False, dependencies=[Depends(get_actor)])
         def swagger() -> HTMLResponse:

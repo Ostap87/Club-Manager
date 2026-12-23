@@ -195,7 +195,12 @@ Open http://localhost:8000. What happens on start:
 - the process runs as UID/GID `PUID`/`PGID` (default 1000:1000). `./data` must be
   writable by that user: on Linux `sudo chown -R 1000:1000 data`, or set `PUID`/`PGID`
   in `.env` to your own IDs (`id -u`, `id -g`);
-- `docker compose ps` shows `healthy` once `GET /healthz` answers.
+- `docker compose ps` shows `healthy` once `GET /healthz` answers;
+- the port answers only on this computer. To open the app to the local network over plain
+  HTTP, on purpose, put `APP_PORT=8000` and `SCM_COOKIE_SECURE=false` into `.env` and run
+  `docker compose up -d`;
+- the container is locked down: read-only except `/data` and `/tmp` (in memory, 512 MB,
+  `TMP_SIZE` changes it), no privileges of the system, none to be gained.
 
 Useful commands:
 
@@ -230,6 +235,19 @@ docker compose pull          # from a clone: git pull, then the build command ab
 docker compose up -d         # migrations run automatically
 docker image prune -f
 ```
+
+**A newer `docker-compose.yml`.** The image and the compose file are updated separately:
+`docker compose pull` alone changes nothing in the way the container runs. When you take
+the compose file of a version after 1.3.0, look at `.env` first:
+
+| Your installation | What to do |
+|-------------------|------------|
+| other computers open `http://<address>:8000` and `.env` has no `APP_PORT` | add `APP_PORT=8000`, otherwise only this computer reaches the app |
+| behind Caddy, a proxy on this computer, or Tailscale | nothing; `APP_PORT=127.0.0.1:8000` may stay or go |
+| the proxy runs on another computer | `FORWARDED_ALLOW_IPS=<its address>` (this one concerns the new image too) |
+| `FORWARDED_ALLOW_IPS=*` in `.env` | remove the line |
+| `SCM_API_DOCS_ENABLED=true` in `.env` (it came from the old example) | remove the line if you do not use `/api/docs` |
+| `PUID=0` | set the owner of `./data` instead: root in the container may no longer write files of others |
 
 Pin a version in production with `SCM_IMAGE=ghcr.io/ostap87/club-manager:1.2.3`
 instead of `latest`. `latest` is the newest release (published together with a version
@@ -299,6 +317,8 @@ Also set in `.env`:
 ```
 SCM_ENV=prod
 SCM_TIMEZONE=Europe/Kyiv
+# Open the port to the local network; leave unset when using the DSM reverse proxy:
+APP_PORT=8000
 # Plain HTTP inside the LAN only; leave unset when using the DSM reverse proxy with HTTPS:
 SCM_COOKIE_SECURE=false
 ```
@@ -322,8 +342,8 @@ SCM_COOKIE_SECURE=false
 **HTTPS on the LAN (optional):** **Control Panel -> Login Portal -> Advanced -> Reverse
 Proxy -> Create**: source `HTTPS`, host `scm.<your-domain>`, port 443; destination
 `HTTP`, `localhost`, port 8000. Add a certificate under **Control Panel -> Security ->
-Certificate**. Then remove `SCM_COOKIE_SECURE=false` and consider
-`APP_PORT=127.0.0.1:8000` so the app is only reachable through the proxy.
+Certificate**. Then remove `SCM_COOKIE_SECURE=false` and `APP_PORT=8000`,
+so the app is only reachable through the proxy.
 
 ### 4. Updating the image
 
@@ -371,7 +391,6 @@ Edit `.env`:
 ```
 SCM_ENV=prod
 SCM_DOMAIN=club.example.org
-APP_PORT=127.0.0.1:8000      # app reachable only via Caddy
 # SCM_COOKIE_SECURE stays unset (secure cookies)
 ```
 
@@ -380,7 +399,7 @@ exists, anybody who reaches the site is redirected to `/setup` and sees the wiza
 page shows no data, and nobody can register without the setup code, which is only in
 the server log and in `data/setup-code` on the server. Still, the form has no limit
 of attempts (the sign-in has one), so keep that window closed. Start the app alone
-first, with `APP_PORT=127.0.0.1:8000` it is reachable only from the server itself, and
+first (leave `APP_PORT` unset: then it is reachable only from the server itself) and
 go through the wizard over an SSH tunnel:
 
 ```bash
@@ -415,36 +434,44 @@ app. The configuration is in [`deploy/Caddyfile`](../deploy/Caddyfile):
 ```caddyfile
 {$SCM_DOMAIN} {
 	encode zstd gzip
+
+	# Uploads are limited by the app (SCM_MAX_UPLOAD_MB); keep a sane cap here too.
 	request_body {
 		max_size 25MB
 	}
+
+	# "?": only when the app did not answer with the header itself. A few of its pages
+	# need another value (the scanners use the camera, a letter is shown in a frame).
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "same-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		?X-Frame-Options "DENY"
+		?Referrer-Policy "same-origin"
+		?Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
+
 	reverse_proxy app:8000 {
 		health_uri /healthz
 	}
 }
 ```
 
-The app adds its own Content-Security-Policy and the same headers; Caddy adds HSTS and
-removes the `Server` header.
+The app adds its own Content-Security-Policy and the same headers; Caddy adds HSTS,
+removes the `Server` header and leaves the values the app has set (`?`): the scanner pages
+allow the camera, which a fixed `Permissions-Policy` of the proxy would forbid. With your
+own proxy do the same: do not overwrite these headers.
 
 Hardening checklist:
 
 - Firewall: allow only 22, 80, 443 (`ufw allow OpenSSH 80/tcp 443/tcp`); port 8000 is
-  bound to `127.0.0.1` via `APP_PORT`.
+  bound to `127.0.0.1` unless `APP_PORT` says otherwise.
 - SSH with keys only; automatic security updates for the OS.
-- Uvicorn trusts `X-Forwarded-For` from any peer (`FORWARDED_ALLOW_IPS=*`). That is
-  safe only while port 8000 is not public; otherwise set it to the proxy's address.
-  The per-address limit of password reset requests relies on the proxy replacing
-  `X-Forwarded-For` with the real client address (Caddy does); a proxy that appends to
-  the header (some nginx and NAS set-ups) lets a client choose its own address there.
+- The visitor's address (limits of sign-in and of password reset requests, the change log)
+  comes from `X-Forwarded-For`, which the app believes only from the container's own Docker
+  network: Caddy, or a proxy on the same computer. For a proxy on another computer set
+  `FORWARDED_ALLOW_IPS` to its address. Do not set it to `*`: then every visitor chooses
+  the address the app sees.
 - Copy backups off the VPS (e.g. a nightly `rsync`/`restic` of `data/backups/` to
   another location).
 
@@ -482,7 +509,7 @@ settings).
    `SCM_NOTIFY_PUBLIC_URL=https://<machine>.<tailnet>.ts.net` and
    `SCM_PUBLIC_URL=https://<machine>.<tailnet>.ts.net` (invitation links; password reset
    by e-mail stays off without it). On a public address
-   consider `SCM_REQUIRE_2FA_FOR_ADMINS=true` and `SCM_API_DOCS_ENABLED=false`.
+   consider `SCM_REQUIRE_2FA_FOR_ADMINS=true`.
 
 2. Copy the scripts from [`deploy/windows/`](../deploy/windows/) to
    `%USERPROFILE%\club-manager-ops` (outside the checkout, so `git pull` never replaces

@@ -410,8 +410,9 @@ def _safe_member(name: str) -> bool:
     return ".." not in name.split("/")
 
 
-def _extract(zf: zipfile.ZipFile, dest: Path) -> None:
-    """Extract ``scm.db`` and ``uploads/**`` only, never trusting member paths."""
+def _extract(zf: zipfile.ZipFile, dest: Path, *, only_db: bool = False) -> None:
+    """Extract ``scm.db`` and ``uploads/**`` only, never trusting member paths. With
+    ``only_db`` every path is still checked, but the uploads are not written."""
     for info in zf.infolist():
         name = info.filename
         if info.is_dir() or name == MANIFEST_NAME:
@@ -420,6 +421,8 @@ def _extract(zf: zipfile.ZipFile, dest: Path) -> None:
             raise BackupError("Backup contains an unsafe file path.")
         if name != DB_NAME and not name.startswith(f"{UPLOADS_PREFIX}/"):
             continue  # ignore anything unexpected
+        if only_db and name != DB_NAME:
+            continue
         target = (dest / name).resolve()
         if not target.is_relative_to(dest.resolve()):
             raise BackupError("Backup contains an unsafe file path.")
@@ -450,7 +453,7 @@ def verify_backup(zip_path: Path) -> dict[str, Any]:
         if DB_NAME not in zf.namelist():
             raise BackupError("Backup does not contain the database.")
         with tempfile.TemporaryDirectory(prefix="scm-verify-") as tmp:
-            _extract(zf, Path(tmp))
+            _extract(zf, Path(tmp), only_db=True)  # testzip has read the files already
             _integrity_check(Path(tmp) / DB_NAME)
     return manifest
 

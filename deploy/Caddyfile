@@ -10,12 +10,14 @@
 		max_size 25MB
 	}
 
+	# "?": only when the app did not answer with the header itself. A few of its pages
+	# need another value (the scanners use the camera, a letter is shown in a frame).
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "same-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		?X-Frame-Options "DENY"
+		?Referrer-Policy "same-origin"
+		?Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
 

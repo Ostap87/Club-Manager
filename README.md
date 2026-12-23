@@ -177,7 +177,8 @@ uv run python -m app.cli seed-demo        # optional, after setup: fake demo ath
 SCM_ENV=dev uv run uvicorn app.main:create_app --factory --reload
 ```
 
-Open http://127.0.0.1:8000. API docs: `/api/docs` (after login). JSON API: `/api/v1`.
+Open http://127.0.0.1:8000. API docs: `/api/docs` (after login; in production
+off unless `SCM_API_DOCS_ENABLED=true`). JSON API: `/api/v1`.
 
 ### First run: register the club and its manager
 
