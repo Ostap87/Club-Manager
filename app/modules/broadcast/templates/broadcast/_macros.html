@@ -1,0 +1,8 @@
+{# Badges of a broadcast and of a recipient. Import WITH CONTEXT. #}
+{% macro status_badge(status) -%}
+<span class="badge {{ {'draft': 'badge-muted', 'scheduled': 'badge-info', 'sending': 'badge-accent', 'done': 'badge-success', 'cancelled': 'badge-muted'}.get(status, 'badge-muted') }}" data-status="{{ status }}">{{ _("broadcast.status." ~ status) }}</span>
+{%- endmacro %}
+
+{% macro recipient_badge(status) -%}
+<span class="badge {{ {'pending': 'badge-accent', 'sent': 'badge-success', 'failed': 'badge-danger', 'no_channel': 'badge-warning', 'unconfirmed': 'badge-warning', 'cancelled': 'badge-muted'}.get(status, 'badge-muted') }}" data-recipient-status="{{ status }}">{{ _("broadcast.recipient." ~ status) }}</span>
+{%- endmacro %}

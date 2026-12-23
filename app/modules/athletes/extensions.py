@@ -34,6 +34,10 @@ themselves in the personal cabinet: the schedule of their groups, attendance, th
 membership. The provider gets no viewer: it reads by club and athlete only and decides
 itself what is fit for the athlete's eyes.
 
+``athlete.family_links``: what else, besides the contacts of the parents, ties athletes
+of one family together (the portal: the accounts of the cabinet). It serves arithmetic
+only and takes no viewer: see :mod:`app.modules.athletes.family`.
+
 ``athlete.files``: the documents a module keeps for an athlete (medical certificates,
 insurance policies with their scans). When the athlete is deleted for good the page
 names them in the warning, the rows go with the athlete and the files are removed once
@@ -73,6 +77,15 @@ TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
 ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
+FAMILY_LINKS = "athlete.family_links"
+
+
+@dataclass(frozen=True)
+class FamilyLinkSource:
+    """``links(session, club_id)`` -> ``(athlete id, key)``: athletes with the same key
+    belong to one family. The keys never leave the arithmetic."""
+
+    links: Callable[[Session, str], Sequence[tuple[str, str]]]
 
 
 @dataclass(frozen=True)

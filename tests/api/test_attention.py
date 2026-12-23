@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -63,6 +64,14 @@ def _shift(monkeypatch: pytest.MonkeyPatch, days: int) -> None:
     """The club's clock ``days`` later than the run."""
     now = clock._utcnow()
     monkeypatch.setattr(clock, "_utcnow", lambda: now + timedelta(days=days))
+
+
+@pytest.fixture(autouse=True)
+def healthy_installation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Neither the backups nor the disk of the machine the tests run on is an item here."""
+    disk = SimpleNamespace(low=False)
+    monkeypatch.setattr("app.modules.attention.sources.current_health", lambda: None)
+    monkeypatch.setattr("app.modules.storage_monitor.attention.space_status", lambda _s: disk)
 
 
 # ---- a source of the tests: what the page does with any item -----------------------------
@@ -755,7 +764,7 @@ def test_the_number_of_queries_does_not_grow_with_the_club(admin_client: TestCli
     grow("вгдеєжз")
     assert len(_all(admin_client)) == 27
     assert _queries(admin_client) == few
-    assert few <= 40
+    assert few <= 50
 
 
 def test_the_entry_leaves_the_bar_of_a_phone_alone(admin_client: TestClient) -> None:

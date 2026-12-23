@@ -1,0 +1,45 @@
+{% extends "core/admin/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, error_summary, field_error, field_label, invalid_attrs with context %}
+{% set settings_subpage = true %}
+{% block heading %}{{ g.name }}{% endblock %}
+{# The people are checkboxes: unticked, a person leaves the group when it is saved. The
+   select adds one more. #}
+{% block settings_content %}
+{% set typed = errors|length > 0 %}
+<form method="post" action="/admin/membership-discounts/groups/{{ g.id }}" class="card grid max-w-2xl gap-4 p-5">
+  {{ csrf() }}
+  {% if errors %}{{ error_summary(errors, {"name": _("membership.discount.field.name"), "athlete_ids": _("membership.discount.field.athlete_ids")}, {"name": "group-name", "athlete_ids": "group-people"}) }}{% endif %}
+  <div>
+    {{ field_label("group-name", _("membership.discount.field.name"), required=True) }}
+    <input class="input" id="group-name" name="name" maxlength="120" required value="{{ v.get('name', '') if typed else g.name }}"{{ invalid_attrs(errors, "name") }}>
+    {{ field_error(errors, "name") }}
+  </div>
+  <div>
+    {{ field_label("group-basis", _("membership.discount.field.basis")) }}
+    <select class="input" id="group-basis" name="basis">{% for b in bases %}<option value="{{ b }}"{% if b == (v.get("basis") if typed else g.basis) %} selected{% endif %}>{{ _("membership.discount.basis." ~ b) }}</option>{% endfor %}</select>
+  </div>
+  <fieldset id="group-people" tabindex="-1">
+    <legend class="label">{{ _("membership.discount.field.athlete_ids") }}</legend>
+    <div class="grid gap-1">
+      {% for a in people %}
+      <label class="flex min-w-0 items-center gap-2"><input class="checkbox shrink-0" type="checkbox" name="athlete_ids" value="{{ a.id }}"{% if not typed or a.id in v.get("athlete_ids", []) %} checked{% endif %}><span class="min-w-0 break-words">{{ a.full_name }}</span></label>
+      {% endfor %}
+    </div>
+    <p class="field-hint">{{ _("membership.discount.untick_hint") }}</p>
+    {{ field_error(errors, "athlete_ids") }}
+  </fieldset>
+  <div>
+    {{ field_label("group-add", _("membership.discount.add_person")) }}
+    <select class="input" id="group-add" name="athlete_ids">
+      <option value="">{{ _("membership.form.choose_athlete") }}</option>
+      {% for a in athletes %}<option value="{{ a.id }}"{% if typed and a.id in v.get("athlete_ids", []) %} selected{% endif %}>{{ a.full_name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="flex flex-wrap justify-between gap-2">
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <button class="btn btn-ghost text-red-600 dark:text-red-400" type="submit" form="group-del">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+  </div>
+</form>
+<form id="group-del" method="post" action="/admin/membership-discounts/groups/{{ g.id }}/delete" class="hidden" data-confirm="{{ _('membership.discount.group_delete_confirm', name=g.name) }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}</form>
+{% endblock %}

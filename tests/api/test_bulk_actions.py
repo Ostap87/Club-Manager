@@ -233,6 +233,12 @@ def test_a_package_with_a_deleted_athlete_is_refused_whole_and_waits(
     assert admin_client.get(f"/api/v1/changes/{sent['change_id']}").json()["status"] == "pending"
 
 
+def test_the_help_about_bulk_actions_opens_the_list(admin_client: TestClient) -> None:
+    assert 'href="/athletes/bulk"' in admin_client.get("/help/athletes-bulk").text
+    r = admin_client.get("/athletes/bulk")
+    assert r.status_code == 200 and r.url.path == "/athletes"
+
+
 def test_a_request_decided_in_another_tab_says_so(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:

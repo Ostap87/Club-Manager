@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import segno
 
-from app.core.phones import messenger_links
+from app.core.phones import compact_phone, messenger_links
 from app.core.vcard import Contact, qr_svg, vcard
 from tests.unit.test_page_behaviour import _render, _with
 
@@ -29,7 +29,13 @@ def test_the_links_have_the_format_of_each_messenger() -> None:
         "https://wa.me/380671112233",
         "viber://chat?number=%2B380671112233",
     ]
-    for shown in ("+380671112233", "+380 67 111 22 33", "067 111-22-33", "00380671112233"):
+    for shown in (
+        "+380671112233",
+        "+380 67 111 22 33",
+        "067 111-22-33",
+        "00380671112233",
+        "+380(0)671112233",
+    ):
         assert [m.href for m in messenger_links(shown)] == expected, shown
 
 
@@ -45,6 +51,7 @@ def test_the_links_have_the_format_of_each_messenger() -> None:
         "+38067111",
         "+380671112",
         "+38067111223344",
+        "0 800 123 456",
         '+380"><b>1112233',
     ],
 )
@@ -70,6 +77,36 @@ def test_the_phone_macro_names_every_link_and_sends_no_referer() -> None:
     # A number without messengers keeps the call and the copy button.
     landline = _render(PHONE + "{{ phone_value('+380441234567') }}")
     assert _with(landline, "data-copy") and not _with(landline, "data-messengers")
+
+
+@pytest.mark.parametrize(
+    ("written", "dialled"),
+    [
+        ("+380 (0) 67 111 22 33", "+380671112233"),
+        ("+380 067 111 22 33", "+380671112233"),
+        ("00380 (0) 67 111 22 33", "+380671112233"),
+        ("067 111 22 33", "+380671112233"),
+        ("+39 06 698 12345", "+390669812345"),  # in Italy the zero belongs to the number
+        ("+380 67 111", "+38067111"),
+        ("067 111 22 33 (Вайбер)", "0671112233Вайбер"),
+        ("112", "112"),
+        (None, ""),
+    ],
+)
+def test_the_number_to_dial_and_to_copy(written: str | None, dialled: str) -> None:
+    assert compact_phone(written) == dialled
+    page = _render(PHONE + "{{ phone_value(value) }}", value=written)
+    for tag in _with(page, "data-copy"):
+        assert tag["data-copy"] == dialled
+    links = [str(a["href"]) for _, a in page.tags if str(a.get("href", "")).startswith("tel:")]
+    assert links == ([f"tel:{dialled}"] if written else [])
+
+
+def test_free_text_wraps_and_a_number_does_not() -> None:
+    long = _render(PHONE + "{{ phone_value('067 111 22 33 (050 222 33 44) 093 111 22') }}")
+    short = _render(PHONE + "{{ phone_value('+380 67 111 22 33') }}")
+    assert "whitespace-nowrap" not in str([a.get("class") for _, a in long.tags])
+    assert "whitespace-nowrap" in str([a.get("class") for _, a in short.tags])
 
 
 def test_every_phone_link_of_the_application_comes_from_the_shared_macro() -> None:
