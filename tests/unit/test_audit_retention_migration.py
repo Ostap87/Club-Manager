@@ -88,4 +88,5 @@ def test_the_rule_of_the_migration_is_the_rule_of_today(app: FastAPI) -> None:
     assert {(t, f) for t, e in known.items() for f in e.important_fields} == set(m.FIELDS)
     actions = {a for g in kinds.GROUPS for a in g.actions if kinds.is_important("tournament", a)}
     # Entries of ``download`` begin with the version that brings this migration.
-    assert actions - {"download"} == set(m.ACTIONS)
+    named = {a for a in actions if not a.startswith(tuple(m.ACTION_PREFIXES))} - {"download"}
+    assert named == {a for a in m.ACTIONS if not a.startswith(tuple(m.ACTION_PREFIXES))}

@@ -6,7 +6,7 @@
    app/core/audit/describe.py: the words, the tone of the badge, the rows of the detail.
    No raw identifier in the list; the detail names the record's one. #}
 {% macro value(v) -%}
-{%- if v.empty -%}<span class="text-ink-500">—</span>
+{%- if v.empty -%}<span class="text-ink-500 dark:text-ink-400">—</span>
 {%- elif v.full -%}
 <span class="break-words">{{ v.text }}</span>
 <details class="mt-1"><summary class="text-link hover:underline cursor-pointer text-xs">{{ _("admin.audit.show_full") }}</summary><p class="mt-1 whitespace-pre-line break-words">{{ v.full }}</p></details>
@@ -26,8 +26,8 @@
 {%- for r in items %}
 <li class="py-2 text-sm">
   <p class="font-medium">{{ r.label }}</p>
-  {% if row.show_before %}<p><span class="text-ink-600">{{ _("admin.audit.before") }}:</span> <span class="diff-old">{{ value(r.before) }}</span></p>{% endif %}
-  {% if row.show_after %}<p><span class="text-ink-600">{{ _("admin.audit.after") }}:</span> <span class="diff-new">{{ value(r.after) }}</span></p>{% endif %}
+  {% if row.show_before %}<p><span class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.before") }}:</span> <span class="diff-old">{{ value(r.before) }}</span></p>{% endif %}
+  {% if row.show_after %}<p><span class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.after") }}:</span> <span class="diff-new">{{ value(r.after) }}</span></p>{% endif %}
 </li>
 {%- endfor %}
 {%- endmacro %}
@@ -133,7 +133,7 @@
 <p class="mb-3 text-sm text-ink-600 dark:text-ink-400"><span data-audit-count>{{ ngettext("admin.audit.count", total) }}</span>{% if kept %} · <span data-audit-kept>{{ kept }}</span> <a class="py-3 text-link underline underline-offset-4" href="{{ retention_href }}">{{ _("audit.retention.change") }}</a>{% endif %}</p>
 
 {% if rows %}
-<div class="hidden px-4 pb-1 text-xs font-medium text-ink-600 lg:grid lg:grid-cols-[9.5rem_12rem_11rem_minmax(0,1fr)] lg:gap-x-4" aria-hidden="true">
+<div class="hidden px-4 pb-1 text-xs font-medium text-ink-600 dark:text-ink-400 lg:grid lg:grid-cols-[9.5rem_12rem_11rem_minmax(0,1fr)] lg:gap-x-4" aria-hidden="true">
   <span>{{ _("admin.audit.col.time") }}</span><span>{{ _("admin.audit.col.who") }}</span><span>{{ _("admin.audit.action") }}</span><span>{{ _("admin.audit.col.what") }}</span>
 </div>
 {% set hinted = namespace(done=false) %}
@@ -141,14 +141,14 @@
   {% for row in rows %}
   {% set e = row.entry %}
   <li class="px-4 py-3 lg:grid lg:grid-cols-[9.5rem_12rem_11rem_minmax(0,1fr)] lg:items-baseline lg:gap-x-4" data-audit-row data-action="{{ e.action }}">
-    <div class="flex flex-wrap items-baseline gap-x-1.5 text-xs text-ink-600 lg:contents">
-      <time class="tabular-nums text-xs text-ink-600" datetime="{{ d.iso(e.created_at) }}"><span class="sr-only">{{ _("admin.audit.col.time") }}: </span>{{ d.moment(e.created_at) }}</time>
+    <div class="flex flex-wrap items-baseline gap-x-1.5 text-xs text-ink-600 dark:text-ink-400 lg:contents">
+      <time class="tabular-nums text-xs text-ink-600 dark:text-ink-400" datetime="{{ d.iso(e.created_at) }}"><span class="sr-only">{{ _("admin.audit.col.time") }}: </span>{{ d.moment(e.created_at) }}</time>
       <span class="lg:hidden" aria-hidden="true">·</span>
       <span class="min-w-0 break-words lg:text-sm lg:text-fg" data-audit-who><span class="sr-only">{{ _("admin.audit.col.who") }}: </span>{{ row.who }}</span>
     </div>
     <div class="mt-1 flex flex-wrap items-center gap-2 lg:contents">
       <span><span class="sr-only">{{ _("admin.audit.action") }}: </span><span class="badge max-w-full whitespace-normal {{ row.tone }}" data-audit-badge>{{ row.action }}</span></span>
-      <span class="min-w-0 break-words text-sm" data-audit-what><span class="sr-only">{{ _("admin.audit.col.what") }}: </span>{{ row.entity }}{% if row.title %} · {% if row.url %}<a class="text-link hover:underline" href="{{ row.url }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}{% endif %}{% if row.gone %} <span class="text-ink-600">{{ _("admin.audit.gone") }}</span>{% endif %}</span>
+      <span class="min-w-0 break-words text-sm" data-audit-what><span class="sr-only">{{ _("admin.audit.col.what") }}: </span>{{ row.entity }}{% if row.title %} · {% if row.url %}<a class="text-link hover:underline" href="{{ row.url }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}{% endif %}{% if row.gone %} <span class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.gone") }}</span>{% endif %}</span>
     </div>
     <details class="group mt-1 lg:col-span-4" data-audit-detail>
       <summary class="flex cursor-pointer list-none items-center gap-1 text-sm text-ink-700 dark:text-ink-300" data-audit-summary>
@@ -157,13 +157,13 @@
       </summary>
       <div class="mt-3 space-y-3">
         <dl class="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
-          <dt class="text-ink-600">{{ _("admin.audit.exact_time") }}</dt>
+          <dt class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.exact_time") }}</dt>
           <dd><time class="tabular-nums" datetime="{{ d.iso(e.created_at) }}">{{ d.exact(e.created_at) }}</time></dd>
-          <dt class="text-ink-600">{{ _("admin.audit.col.who") }}</dt>
+          <dt class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.col.who") }}</dt>
           <dd>{{ row.who }}</dd>
-          {% if e.ip %}<dt class="text-ink-600">{{ _("admin.audit.device") }}</dt><dd class="tabular-nums">{{ e.ip }}</dd>{% endif %}
-          {% if e.entity_id %}<dt class="text-ink-600">{{ _("admin.audit.record_id") }}</dt><dd class="break-all font-mono text-xs">{{ e.entity_id }}</dd>{% endif %}
-          {% if row.summary.note %}<dt class="text-ink-600">{{ _("admin.audit.tech_note") }}</dt><dd class="break-words font-mono text-xs" data-audit-note>{{ row.summary.note }}</dd>{% endif %}
+          {% if e.ip %}<dt class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.device") }}</dt><dd class="tabular-nums">{{ e.ip }}</dd>{% endif %}
+          {% if e.entity_id %}<dt class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.record_id") }}</dt><dd class="break-all font-mono text-xs">{{ e.entity_id }}</dd>{% endif %}
+          {% if row.summary.note %}<dt class="text-ink-600 dark:text-ink-400">{{ _("admin.audit.tech_note") }}</dt><dd class="break-words font-mono text-xs" data-audit-note>{{ row.summary.note }}</dd>{% endif %}
         </dl>
         {% if row.rows %}
         <div data-audit-changes>
@@ -209,7 +209,7 @@
 {% if pages > 1 %}
 <nav class="mt-4 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
   {% if prev_href %}<a class="btn btn-secondary btn-sm" href="{{ prev_href }}" rel="prev">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
-  <span class="text-sm text-ink-600">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
+  <span class="text-sm text-ink-600 dark:text-ink-400">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
   {% if next_href %}<a class="btn btn-secondary btn-sm" href="{{ next_href }}" rel="next">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
 </nav>
 {% endif %}
