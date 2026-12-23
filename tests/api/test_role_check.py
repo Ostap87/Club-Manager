@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.core.web.paging import PAGE_ROWS
+from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_admin_rights import _signed_in, _staff
 from tests.api.test_groups import _group, _slot
@@ -120,3 +121,21 @@ def test_a_refused_page_offers_no_help_that_is_refused_too(
     page = helper.get(f"/messages/{kid}")
     assert page.status_code == 403 and helper.get("/help/messages").status_code == 404
     assert "/help/messages" not in page.text and 'href="/help"' in page.text
+
+
+def test_the_delivery_log_names_the_notices_of_the_cabinet(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    db.add(
+        Delivery(
+            club_id=seed.club.id,
+            kind="my.club_reply",
+            channel="in_app",
+            recipient=seed.coach.id,
+            title="Відповідь",
+            dedup_key="role-check",
+        )
+    )
+    db.commit()
+    page = admin_client.get("/admin/notifications").text
+    assert "notifications.kind.my" not in page and "<p>Клуб відповів у повідомленнях</p>" in page
