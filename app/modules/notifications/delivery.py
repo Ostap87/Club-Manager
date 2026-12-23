@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, case, null, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
@@ -42,6 +42,7 @@ from app.modules.notifications.channels import (
     TelegramChannel,
 )
 from app.modules.notifications.events import NotificationSent
+from app.modules.notifications.guard import INTERRUPTED, guards
 from app.modules.notifications.messages import Rendered, render
 from app.modules.notifications.models import (
     Channel,
@@ -251,6 +252,29 @@ def recipients_for(session: Session, rule: ReminderRule) -> list[Recipient]:
 
 
 # ---- queueing -----------------------------------------------------------------------------
+
+
+def told_since(
+    session: Session, club_id: str, kind: str, path: str, recipient: Recipient, since: datetime
+) -> bool:
+    """Whether this person was told about this page after ``since``. For notices that
+    gather several messages in a row: the window of their dedup key begins at fixed
+    moments, so on its own it would let two messages written a minute apart, one on each
+    side of such a moment, make two notices. A notice that will never arrive told nobody."""
+    stmt = select(Delivery.id).where(
+        Delivery.club_id == club_id,
+        Delivery.kind == kind,
+        Delivery.link == path,
+        Delivery.channel == recipient.channel,
+        Delivery.recipient == recipient.address,
+        Delivery.created_at > since,
+        Delivery.status != DeliveryStatus.CANCELLED.value,
+        or_(
+            Delivery.status != DeliveryStatus.FAILED.value,
+            Delivery.next_attempt_at.is_not(None),
+        ),
+    )
+    return session.scalar(stmt.limit(1)) is not None
 
 
 def queue(
@@ -633,7 +657,9 @@ def dispatch(
     timezone: str | None = None,
 ) -> dict[str, int]:
     """Send due deliveries (queued, or failed with a retry due). Each delivery is claimed
-    with a conditional UPDATE, so two workers never send the same one.
+    with a conditional UPDATE, so two workers never send the same one. A delivery another
+    module answers for (:mod:`.guard`) is checked by that module and, once interrupted on
+    its way out, is not sent again by itself.
 
     The quiet hours of the cabinets are counted by each club's own time zone (the club
     option ``core.timezone``); ``timezone`` names one zone for every club instead (tests).
@@ -650,24 +676,54 @@ def dispatch(
     footer = t.gettext("notifications.my.mail_footer", where=where)
     stats = {"sent": 0, "failed": 0, "cancelled": 0}
     quiet: dict[str, datetime | None] = {}
-    # Recover deliveries left "sending" by a crashed worker.
+    guarded = guards()
+    # Recover deliveries left "sending" by a crashed worker. A guarded one that was on its
+    # way out of the application stays as it is: it may have arrived.
+    stuck = (
+        Delivery.status == DeliveryStatus.SENDING.value,
+        Delivery.updated_at < now - STUCK_AFTER,
+    )
+    if guarded:
+        session.execute(
+            update(Delivery)
+            .where(
+                *stuck,
+                Delivery.kind.in_(list(guarded)),
+                Delivery.channel != Channel.IN_APP.value,
+            )
+            .values(
+                status=DeliveryStatus.FAILED.value, last_error=INTERRUPTED, next_attempt_at=None
+            )
+        )
     session.execute(
         update(Delivery)
-        .where(
-            Delivery.status == DeliveryStatus.SENDING.value,
-            Delivery.updated_at < now - STUCK_AFTER,
+        .where(*stuck)
+        .values(
+            status=DeliveryStatus.FAILED.value,
+            last_error=INTERRUPTED,
+            # The last attempt is spent: failed for good.
+            next_attempt_at=case((Delivery.attempts < settings.max_attempts, now), else_=null()),
         )
-        .values(status=DeliveryStatus.FAILED.value, last_error="Interrupted", next_attempt_at=now)
     )
     session.commit()
     due = session.scalars(
         select(Delivery.id)
         .where(
-            Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
             Delivery.attempts < settings.max_attempts,
-            or_(Delivery.next_attempt_at.is_(None), Delivery.next_attempt_at <= now),
+            # A failed one without a next attempt failed for good (a refused address).
+            or_(
+                and_(
+                    Delivery.status == DeliveryStatus.QUEUED.value,
+                    Delivery.next_attempt_at.is_(None),
+                ),
+                and_(
+                    Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
+                    Delivery.next_attempt_at <= now,
+                ),
+            ),
         )
-        .order_by(Delivery.created_at)
+        # A broadcast to hundreds of people lets the reminders and notices go first.
+        .order_by(*([Delivery.kind.in_(list(guarded))] if guarded else []), Delivery.created_at)
         .limit(settings.batch_size)
     ).all()
     enabled: dict[str, bool] = {}
@@ -679,15 +735,44 @@ def dispatch(
             continue
         # The member club first: its reason says more than "access revoked" (a coach's
         # rule for a deleted club fails both checks).
-        reason = club_block(session, d, dead_clubs)
-        if reason is None and not still_allowed(session, d, rules_ok):
-            reason = ACCESS_REVOKED
+        guard = guarded.get(d.kind)
+        if guard is not None:
+            try:
+                reason = guard.check(session, d)
+            except Exception as e:  # another module's fault must not stop the queue
+                session.rollback()
+                log.error("Delivery %s: its guard failed: %s", delivery_id, type(e).__name__)
+                session.execute(
+                    update(Delivery)
+                    .where(
+                        Delivery.id == delivery_id,
+                        Delivery.status.in_(
+                            [DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]
+                        ),
+                    )
+                    .values(next_attempt_at=now + backoff(1))
+                )
+                session.commit()
+                stats["deferred"] = stats.get("deferred", 0) + 1
+                continue
+        else:
+            reason = club_block(session, d, dead_clubs)
+            if reason is None and not still_allowed(session, d, rules_ok):
+                reason = ACCESS_REVOKED
         if reason is not None:
-            d.status = DeliveryStatus.CANCELLED.value
-            d.last_error = reason
-            d.next_attempt_at = None
+            # Conditional: another worker may have sent it since it was read.
+            stopped = session.execute(
+                update(Delivery)
+                .where(
+                    Delivery.id == delivery_id,
+                    Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
+                )
+                .values(
+                    status=DeliveryStatus.CANCELLED.value, last_error=reason, next_attempt_at=None
+                )
+            )
             session.commit()
-            stats["cancelled"] += 1
+            stats["cancelled"] += stopped.rowcount  # type: ignore[attr-defined]
             continue
         if d.athlete_id is not None and d.channel != Channel.IN_APP:
             if d.club_id not in quiet:
@@ -754,6 +839,13 @@ def dispatch(
             d.next_attempt_at = (
                 now + backoff(d.attempts) if retry and d.attempts < settings.max_attempts else None
             )
+            if (
+                guard is not None
+                and d.channel != Channel.IN_APP
+                and (result.unconfirmed if result is not None else channel is not None)
+            ):
+                # It may have arrived: its module decides, the queue does not repeat it.
+                d.last_error, d.next_attempt_at = INTERRUPTED, None
             log.warning("Delivery %s via %s failed (attempt %d)", d.id, d.channel, d.attempts)
             stats["failed"] += 1
         session.commit()
@@ -1134,6 +1226,8 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
     rendered = render(MESSAGE_KIND, name=athlete.short_name, author=message.author_name)
     when = _aware(message.created_at) or utcnow()
     window = int(when.timestamp() // (MESSAGE_WINDOW_MINUTES * 60))
+    since = when - timedelta(minutes=MESSAGE_WINDOW_MINUTES)
+    path = f"/messages/{athlete.id}"
     n = 0
     for user_id in MessageService(session, whole_club).staff_readers(athlete):
         role = member_role(session, club_id, user_id)
@@ -1141,6 +1235,8 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
             continue
         for channel, address in user_channels(pref_of(session, user_id)):
             recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
+            if told_since(session, club_id, MESSAGE_KIND, path, recipient, since):
+                continue
             if queue(
                 session,
                 club_id=club_id,
@@ -1148,7 +1244,7 @@ def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:
                 recipient=recipient,
                 rendered=rendered,
                 key=dedup_key(MESSAGE_KIND, athlete.id, window, channel, recipient.address),
-                path=f"/messages/{athlete.id}",
+                path=path,
             ):
                 n += 1
     session.commit()

@@ -75,12 +75,6 @@ class ClubPage:
         return not (self.about or self.history or self.has_contacts)
 
 
-def dial(phone: str) -> str:
-    """The number as ``tel:`` / Viber expect it: digits with an optional leading plus."""
-    digits = re.sub(r"[^0-9]", "", phone)
-    return ("+" if phone.strip().startswith("+") else "") + digits
-
-
 def link_text(url: str) -> str:
     """A link without the scheme and the trailing slash, for display."""
     return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")

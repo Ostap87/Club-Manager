@@ -1,13 +1,14 @@
 """Membership tables: plans (price list), memberships of athletes, their payments and
-their freeze periods."""
+their freeze periods, the discount rules and the families and groups joined by hand."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, Numeric, String
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
@@ -20,6 +21,12 @@ class PaymentMethod(StrEnum):
     OTHER = "other"
 
 
+def _undiscounted(context: Any) -> Decimal:
+    """A membership stored without ``base_price`` has no discount: its base is its price."""
+    price: Decimal = context.get_current_parameters()["price"]
+    return price
+
+
 class MembershipPlan(BusinessModel, Base):
     __tablename__ = "membership_plan"
 
@@ -28,6 +35,9 @@ class MembershipPlan(BusinessModel, Base):
     currency: Mapped[str] = mapped_column(String(3), default="UAH")
     duration_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sessions_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A held private training is charged to memberships of this plan. Not copied to the
+    # memberships: switching it counts for those already issued too.
+    counts_private: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=100)
 
@@ -45,7 +55,17 @@ class Membership(BusinessModel, Base):
     )
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
+    # What the athlete owes: every debt, report and summary goes by it. It is always
+    # ``base_price - discount_amount``.
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # The discount as it was given when the membership was issued (a snapshot: a rule
+    # changed or deleted later does not touch it). ``discount_percent`` is None for a
+    # fixed sum; ``discount_people`` is how many people the rule counted.
+    base_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=_undiscounted)
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0"))
+    discount_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    discount_people: Mapped[int | None] = mapped_column(Integer, nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="UAH")
     # The number of trainings this membership is for: copied from the plan when it is
     # issued (a snapshot, like the price) and editable here; None: by time only. How many
@@ -108,3 +128,65 @@ class MembershipFreeze(BusinessModel, Base):
     reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     membership: Mapped[Membership] = relationship(back_populates="freezes")
+
+
+class DiscountBasis(StrEnum):
+    FAMILY = "family"  # the people of one family (parents' contacts, or joined by hand)
+    GROUP = "group"  # the people of a group an administrator joined by hand
+
+
+class DiscountKind(StrEnum):
+    PERCENT = "percent"
+    AMOUNT = "amount"
+
+
+class DiscountRule(BusinessModel, Base):
+    """A discount offered when a membership is issued (``membership.discounts``)."""
+
+    __tablename__ = "membership_discount_rule"
+
+    name: Mapped[str] = mapped_column(String(120))
+    basis: Mapped[str] = mapped_column(String(16), default=DiscountBasis.FAMILY.value)
+    min_people: Mapped[int] = mapped_column(Integer, default=2)
+    kind: Mapped[str] = mapped_column(String(16), default=DiscountKind.PERCENT.value)
+    # Percent, or a sum in ``currency`` (a sum applies to plans of that currency only).
+    value: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="UAH")
+    # Ids of the plans it applies to; empty: every plan. A plan deleted later stays in
+    # the list, so a rule for one plan never turns into a rule for all.
+    plan_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # The first and the last day a membership may start on; None: no limit.
+    starts_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class DiscountGroup(BusinessModel, Base):
+    """People an administrator joined by hand: a family the parents' contacts do not
+    show, or a group (friends who train together)."""
+
+    __tablename__ = "membership_discount_group"
+
+    name: Mapped[str] = mapped_column(String(120))
+    basis: Mapped[str] = mapped_column(String(16), default=DiscountBasis.FAMILY.value)
+
+    member_rows: Mapped[list[DiscountMember]] = relationship(
+        back_populates="group", lazy="selectin"
+    )
+
+    @property
+    def athlete_ids(self) -> list[str]:
+        return [r.athlete_id for r in self.member_rows if r.deleted_at is None]
+
+
+class DiscountMember(BusinessModel, Base):
+    __tablename__ = "membership_discount_member"
+
+    group_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("membership_discount_group.id", ondelete="CASCADE"), index=True
+    )
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
+    )
+
+    group: Mapped[DiscountGroup] = relationship(back_populates="member_rows")

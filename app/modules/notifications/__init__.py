@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.auth.reset_channels import RESET_CHANNEL_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
@@ -22,6 +23,7 @@ from app.core.modules.registry import (
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
 from app.modules.notifications import admin_contact_notice, appointees_notice, trash_notice
+from app.modules.notifications.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.notifications.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.notifications.cabinet_router import api as cabinet_api
 from app.modules.notifications.cabinet_router import cabinet_unread
@@ -123,6 +125,7 @@ module = ModuleSpec(
     on_startup=on_startup,
     seed=seed,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
         # The single getUpdates consumer hands every bot update to these handlers.

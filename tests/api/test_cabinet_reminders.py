@@ -378,8 +378,9 @@ def test_t7_the_club_answers_in_the_messages(
 def test_t7_answers_in_the_same_ten_minutes_make_one_notice(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    """The window is a fixed ten-minute bucket of the answer's own time (as for the
-    staff), so the test sets the time of each answer instead of reading the clock."""
+    """Counted from the last notice, also over the edge of a fixed ten-minute bucket of
+    the dedup key (as for the staff). The test sets the time of each answer and notice
+    instead of reading the clock."""
     from app.modules.messages.models import CabinetMessage
 
     _parent, first, _second, user = _family(app, admin_client, db)
@@ -399,9 +400,19 @@ def test_t7_answers_in_the_same_ten_minutes_make_one_notice(
         cabinet.on_club_reply(db, seed.club.id, message.id, cap=10, timezone="Europe/Kyiv")
         return len(_mine(db, user, kind="my.club_reply"))
 
+    def last_notice(**values: Any) -> None:
+        newest = max(_mine(db, user, kind="my.club_reply"), key=lambda d: d.id)
+        db.execute(update(Delivery).where(Delivery.id == newest.id).values(**values))
+        db.commit()
+
     assert answer(start) == 1
+    last_notice(created_at=start)
     assert answer(start + timedelta(minutes=9, seconds=59)) == 1  # the same bucket
-    assert answer(start + timedelta(minutes=10)) == 2  # the next one
+    assert answer(start + timedelta(minutes=10)) == 2  # ten minutes later: a new one
+    last_notice(created_at=start + timedelta(minutes=19, seconds=55))
+    assert answer(start + timedelta(minutes=20, seconds=5)) == 2  # the next bucket, but just told
+    last_notice(status="cancelled")  # that notice will never arrive
+    assert answer(start + timedelta(minutes=20, seconds=10)) == 3
 
 
 def test_t8_announcements_to_a_club_and_to_everybody(

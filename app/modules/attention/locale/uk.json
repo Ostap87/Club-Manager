@@ -1,6 +1,6 @@
 {
   "module.attention": "Потребує уваги",
-  "module.attention.about": "Один список справ, що чекають на дію: борги, строки абонементів, довідок і страховок.",
+  "module.attention.about": "Один список справ, що чекають на дію: борги, строки абонементів, довідок і страховок, звернення без відповіді, збої пошти, Telegram, хмари й резервних копій.",
   "nav.attention": "Потребує уваги",
   "entity.attention_mark": "Рішення щодо пункту «Потребує уваги»",
   "attention.title": "Потребує уваги",
@@ -48,5 +48,14 @@
   "attention.no_sources": "Вам поки не відкрито жодного розділу з такими пунктами",
   "attention.no_sources_hint": "Доступ до розділів дає адміністратор клубу.",
   "attention.no_sources_action": "На головну",
+  "attention.option.request_hours": "Звернення без відповіді, годин",
+  "attention.option.request_hours_hint": "Через скільки годин повідомлення з кабінету чи Telegram або запит на пробне заняття без відповіді з'явиться на сторінці «Потребує уваги». Від 1 до 720.",
+  "attention.backup.title": "Резервні копії",
+  "attention.backup.subject": "Резервне копіювання",
+  "attention.backup.never": "Резервної копії ще немає",
+  "attention.backup.error": "Резервну копію не створено",
+  "attention.backup.warn": "Давно не було резервної копії",
+  "attention.backup.missing": "Останню резервну копію не знайдено",
+  "attention.backup.mirror": "Додаткову копію не збережено",
   "attention.widget.all": "Усі пункти: {n}"
 }
