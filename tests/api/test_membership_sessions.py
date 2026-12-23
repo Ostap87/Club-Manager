@@ -812,7 +812,7 @@ def test_reminder_when_two_are_left_and_when_used_up(
     assert [(d.kind, d.athlete_id) for d in mine] == [("my.membership_expiring", first)]
     assert mine[0].title == "Оля: 🎫 В абонементі закінчуються тренування"
     assert mine[0].body == "Абонемент «4 тренування»: залишилось 2 тренування"
-    assert mine[0].link == "/my"
+    assert mine[0].link == f"/my/payment?a={mine[0].athlete_id}"
     # Once: neither a second look nor the next training ("one left") repeats it.
     assert _scan(db) == 0
     _mark(db, seed, hall, first, 1)
