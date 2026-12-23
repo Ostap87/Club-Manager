@@ -55,7 +55,3 @@ def current_by_athlete(certs: Iterable[MedicalCertificate]) -> dict[str, Medical
         if cur is None or (c.valid_until, c.issued_on) > (cur.valid_until, cur.issued_on):
             out[c.athlete_id] = c
     return out
-
-
-def is_image(key: str | None) -> bool:
-    return bool(key) and str(key).rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp")

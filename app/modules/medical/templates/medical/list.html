@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "portal/_upload.html" import queue with context %}
 {% block title %}{{ _("nav.medical") }}{% endblock %}
 {% block heading %}{{ _("nav.medical") }}{% endblock %}
 {% block actions %}
@@ -7,16 +8,7 @@
 {% endblock %}
 {% block content %}
 {% if uploads %}
-<section class="card mb-6 p-5" aria-labelledby="uploads-h" data-medical-uploads>
-  <h2 id="uploads-h" class="card-title mb-3">{{ icon("camera", "size-5") }}{{ _("medical.attention.uploads") }}</h2>
-  <ul class="divide-y divide-tint">
-    {% for w in uploads %}
-    <li><a class="flex min-h-11 items-center gap-3 py-2 hover:bg-tint" href="/medical/uploads/{{ w.upload.id }}">
-      <span class="min-w-0 flex-1 text-sm"><span class="block font-medium">{{ w.athlete.full_name }}</span><span class="block text-muted">{{ _("medical.upload.from", name=w.upload.author_name, when=fmt_dt(w.upload.created_at)) }}</span></span>
-      <span class="text-link text-sm">{{ _("medical.attention.check") }}</span>{{ icon("chevron-right", "size-4") }}</a></li>
-    {% endfor %}
-  </ul>
-</section>
+{{ queue(uploads, "medical.upload", "medical", "/medical/uploads", _("medical.attention.uploads")) }}
 {% endif %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
   <nav class="tabs" aria-label="{{ _('medical.tabs') }}">

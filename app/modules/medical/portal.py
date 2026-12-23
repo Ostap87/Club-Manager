@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.modules.athletes.extensions import PORTAL_DOCUMENTS, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.medical import domain
-from app.modules.medical.models import MedicalCertificate
-from app.modules.medical.uploads import latest
+from app.modules.medical.models import CertificateUpload, MedicalCertificate
+from app.modules.portal.uploads import latest
 
 
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any]:
@@ -31,7 +31,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         "cert": current,
         "status": status.value,
         "badge": domain.STATUS_BADGE[status],
-        "upload": latest(session, club_id, athlete.id),
+        "upload": latest(session, CertificateUpload, club_id, athlete.id),
     }
 
 

@@ -956,9 +956,9 @@ who may decide (`app.core.changes.service.deciders`); `ChangeDecided` makes it t
 author of a request filed from a cabinet, with the decision note. The author may withdraw
 a pending request; a new edit from the cabinet withdraws the earlier ones first.
 
-### Absence notices, certificate photos and tournaments in the cabinets
+### Absence notices, photos of documents and tournaments in the cabinets
 
-Three things a cabinet may do besides asking for a change; each belongs to its module and
+Four things a cabinet may do besides asking for a change; each belongs to its module and
 goes through `PortalService.my_athlete` (404 for anybody else's athlete).
 
 - **Absence notices** (module `absence`, table `absence_notice`): "will not come", for one
@@ -973,6 +973,10 @@ goes through `PortalService.my_athlete` (404 for anybody else's athlete).
   the notifications module tell one person per training (the substitute, the group's
   coach or the responsible person) once; `AbsenceWithdrawn` tells those the first notice
   has reached that the athlete comes after all.
+- **Photos of documents.** What is the same for every document lives once in
+  `app/modules/portal/uploads.py` (send, replace, take back, find, decline, keep the file)
+  with the abstract model `DocumentUpload` and the macros of `portal/_upload.html`; a
+  module adds its table, its `UploadKind` and what confirming means.
 - **Certificate photos** (module `medical`, table `medical_certificate_upload`): one waiting
   photo or PDF per athlete, stored as the scans are (type checked by content, metadata of
   pictures removed). Whoever holds `medical.create` confirms it with the dates, which
@@ -981,12 +985,23 @@ goes through `PortalService.my_athlete` (404 for anybody else's athlete).
   change. A photo waits in an upload area of its own (`medical_uploads`), which the cloud
   copies leave alone, and moves to `medical` when it is confirmed. The waiting ones
   are an `attention.source`.
+- **Policy photos** (module `insurance`, table `insurance_policy_upload`): the same, with
+  `athlete.insurance.create` and an end date the family may add as a hint. The staff enters
+  the policy; `PolicyUploadDecided` tells the sender.
 - **Coming tournaments** (module `competitions`, `cabinet.py`): those the athlete is entered
   for, those of the own member club and for everybody (`tournament.member_club_id` empty),
   and those of the clubs the account follows (preference `competitions.followed_clubs`).
   `tournament.hidden` keeps a tournament out of the cabinets except for the entered.
   Never the participants. When a member club is removed for good, its tournaments are
   hidden first: without a club they would be for everybody.
+- **Requests to take part** (`requests.py`, table `tournament_request`): one waiting request
+  per athlete and tournament, kept by a partial unique index. It enters nobody. Whoever
+  holds `tournament.update` and sees the athlete declines it with a note, or, with the
+  right to enter athletes, approves it: the entry goes through `RegistrationService`, whose
+  `answer_request` closes the waiting request however the athlete was entered. Visibility
+  and the start day are checked when it is sent and again at the approval.
+  `TournamentRequested` tells the staff who may answer, `TournamentRequestDecided` the
+  family. Both notes are private data and stay out of the change log.
 
 ### Reminders for the cabinets
 
@@ -1003,6 +1018,7 @@ choice of kinds and channels. Three sources feed it:
 | `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
 | `SessionNoticeSent` (module `groups`) | a cancelled or moved training or a substitute, in the words the sender confirmed; never without that confirmation |
 | `CertificateUploadDecided` (module `medical`) | the photo of a certificate the account sent was confirmed or declined |
+| `PolicyUploadDecided` (module `insurance`), `TournamentRequestDecided` (module `competitions`) | the photo of a policy was confirmed or declined; the athlete was put on the club's list or the request declined |
 | `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
 
 Notifications does not depend on `messages`: it subscribes to its events only when the

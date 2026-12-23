@@ -12,6 +12,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.modules.registry import ModuleAccess, registry
@@ -27,7 +28,9 @@ from app.modules.competitions.models import (
     Result,
     Tournament,
     TournamentLevel,
+    TournamentRequest,
 )
+from app.modules.portal.models import ACCEPTED, PENDING
 from app.modules.sport.service import FederationService, RankService
 
 TOURNAMENT = "tournament"
@@ -46,6 +49,20 @@ class AthleteRegistered(DomainEvent):
     tournament_id: str
     registration_id: str
     starts_on: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class TournamentRequested(DomainEvent):
+    """A family asked from the cabinet to take part in a tournament."""
+
+    request_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class TournamentRequestDecided(DomainEvent):
+    """The request was answered: the athlete is on the club's list, or it was declined."""
+
+    request_id: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -270,6 +287,21 @@ class TournamentService:
 # ---- registrations --------------------------------------------------------------------
 
 
+def settle_request(
+    session: Session, ctx: ClubContext, row: TournamentRequest, **values: Any
+) -> None:
+    """Write the answer to a request of a cabinet; the family is told after the commit."""
+    for name, value in {**values, "decided_at": utcnow()}.items():
+        setattr(row, name, value)
+    session.flush()
+    bus.publish(
+        session,
+        TournamentRequestDecided(
+            club_id=ctx.club_id, actor_id=ctx.actor.user_id, request_id=row.id
+        ),
+    )
+
+
 class RegistrationService(RecordService[Registration]):
     model = Registration
     resource = RESULTS
@@ -297,7 +329,33 @@ class RegistrationService(RecordService[Registration]):
         items = super().for_athlete(athlete)
         return sorted(items, key=lambda r: r.tournament.starts_on, reverse=True)
 
+    def _held_request(self, athlete_id: str, tournament_id: str) -> TournamentRequest | None:
+        """The waiting request of a cabinet, held until the end of the transaction."""
+        return self.session.scalar(
+            select(TournamentRequest)
+            .where(
+                TournamentRequest.club_id == self.ctx.club_id,
+                TournamentRequest.athlete_id == athlete_id,
+                TournamentRequest.tournament_id == tournament_id,
+                TournamentRequest.status == PENDING,
+                TournamentRequest.deleted_at.is_(None),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    def answer_request(self, obj: Registration) -> None:
+        """An athlete who is on the list has no request waiting, however they were
+        entered."""
+        if obj.status == RegistrationStatus.WITHDRAWN.value:
+            return
+        row = self._held_request(obj.athlete_id, obj.tournament_id)
+        if row is not None:
+            settle_request(self.session, self.ctx, row, status=ACCEPTED, registration_id=obj.id)
+
     def insert(self, athlete: Athlete, values: Mapping[str, Any]) -> Registration:
+        # Held before the look for a duplicate: somebody may be approving it right now.
+        self._held_request(athlete.id, values["tournament_id"])
         dup = self.session.scalar(
             self.repo.query().where(
                 Registration.athlete_id == athlete.id,
@@ -323,6 +381,10 @@ class RegistrationService(RecordService[Registration]):
                 starts_on=obj.tournament.starts_on.isoformat(),
             ),
         )
+        self.answer_request(obj)
+
+    def after_update(self, obj: Registration, athlete: Athlete) -> None:
+        self.answer_request(obj)
 
 
 # ---- results --------------------------------------------------------------------------

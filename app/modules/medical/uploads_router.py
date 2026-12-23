@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request
 from fastapi import UploadFile as FastUpload
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
-from starlette.datastructures import FormData, UploadFile
+from starlette.datastructures import FormData
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.context import ClubContext
@@ -18,7 +18,6 @@ from app.core.models import Role
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
-from app.modules.medical import domain
 from app.modules.medical.models import CertificateUpload
 from app.modules.medical.portal import card
 from app.modules.medical.schemas import (
@@ -29,8 +28,9 @@ from app.modules.medical.schemas import (
     UploadDeclineIn,
     UploadOut,
 )
-from app.modules.medical.uploads import NOTE_MAX, CabinetUploads, StaffUploads, Waiting
+from app.modules.medical.uploads import CabinetUploads, StaffUploads
 from app.modules.portal.service import PortalService, cabinets_on
+from app.modules.portal.uploads import NOTE_MAX, Waiting, is_image, read_file
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["medical"])
@@ -42,13 +42,6 @@ def _cabinets_open(db: DbSession, ctx: ClubCtx) -> None:
 
 
 CABINET = [Depends(_cabinets_open)]
-
-
-async def _read(up: object, max_mb: int) -> bytes:
-    """The sent file, never more of it than is needed to see that it is too large."""
-    if not isinstance(up, UploadFile) or not up.filename:
-        return b""
-    return await up.read(max_mb * 1024 * 1024 + 1)
 
 
 # ---- the cabinet ----------------------------------------------------------------------
@@ -96,7 +89,7 @@ async def my_medical_send(
     athlete = PortalService(db, ctx).my_athlete(a, ctx.today()).athlete
     athlete_id = athlete.id
     form: FormData = await request.form()
-    data = await _read(form.get("file"), settings.max_upload_mb)
+    data = await read_file(form.get("file"), settings.max_upload_mb)
     db.rollback()  # end the reading: the file is written under a lock of its own
     try:
         CabinetUploads(db, ctx, storage).send(athlete, data, settings.max_upload_mb)
@@ -124,7 +117,7 @@ def my_medical_withdraw(db: DbSession, ctx: ClubCtx, storage: StorageDep, a: str
 
 def _review(
     page: Page,
-    w: Waiting,
+    w: Waiting[CertificateUpload],
     values: dict[str, Any] | None = None,
     errors: dict[str, str] | None = None,
 ) -> Response:
@@ -134,7 +127,7 @@ def _review(
         w=w,
         u=w.upload,
         athlete=w.athlete,
-        is_image=domain.is_image(w.upload.file_key),
+        is_image=is_image(w.upload.file_key),
         v=values or {},
         errors=errors or {},
         note_max=NOTE_MAX,
@@ -154,7 +147,7 @@ def upload_file(
     upload_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
 ) -> Response:
     key = StaffUploads(db, ctx, perms, storage).get(upload_id).upload.file_key
-    name = None if domain.is_image(key) else f"medical-{upload_id}.pdf"
+    name = None if is_image(key) else f"medical-{upload_id}.pdf"
     return file_response(storage, key, download_name=name)
 
 
@@ -226,7 +219,7 @@ async def api_my_medical_send(
     """Send a photo (JPEG, PNG, WEBP) or a PDF of a new certificate. It counts after the
     staff has confirmed it; a photo that still waits is replaced."""
     athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
-    data = await _read(file, settings.max_upload_mb)
+    data = await read_file(file, settings.max_upload_mb)
     db.rollback()
     row = CabinetUploads(db, ctx, storage).send(athlete, data, settings.max_upload_mb)
     db.commit()
