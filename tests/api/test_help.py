@@ -148,7 +148,9 @@ def test_help_button_leads_to_the_chapter_of_the_page(
     _preset(admin_client, seed, "head")
     link = re.compile(r'href="([^"]+)" data-manual-here')
     assert link.search(admin_client.get("/admin/users").text).group(1) == "/help/users"  # type: ignore[union-attr]
-    assert link.search(coach_client.get("/attendance").text).group(1) == "/help/attendance"  # type: ignore[union-attr]
+    for path, chapter in (("/attendance", "today"), ("/attendance/day", "attendance")):
+        page = coach_client.get(path).text
+        assert link.search(page).group(1) == f"/help/{chapter}"  # type: ignore[union-attr]
     # A page nobody wrote about: the contents.
     assert link.search(admin_client.get("/help").text).group(1) == "/help"  # type: ignore[union-attr]
     # The menu has the manual for everybody.

@@ -16,9 +16,9 @@ from app.core.attention import (
 )
 from app.core.rbac.permissions import Decision
 from app.modules.medical.domain import Status
-from app.modules.medical.models import PENDING
 from app.modules.medical.service import MEDICAL, MedicalService
 from app.modules.medical.uploads import StaffUploads
+from app.modules.portal.models import PENDING
 
 
 def certificates(q: AttentionQuery) -> Iterator[AttentionItem]:
@@ -47,6 +47,7 @@ def uploads(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=PENDING,
             title=q.t.gettext("medical.attention.upload"),
             subject=f"{w.athlete.last_name} {w.athlete.first_name}",
+            athlete_id=w.athlete.id,
             since=q.day(w.upload.created_at),
             tone=WARNING,
             href=f"/medical/uploads/{w.upload.id}",
@@ -70,5 +71,6 @@ SOURCES = [
         icon="camera",
         order=29,
         permissions=(MEDICAL,),
+        actions=(f"{MEDICAL}.create",),
     ),
 ]

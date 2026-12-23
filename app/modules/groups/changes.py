@@ -28,6 +28,7 @@ from app.core.rbac.admin_rights import kept_hidden
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.attendance.models import AttendanceSession
+from app.modules.attendance.service import took_place
 from app.modules.groups import sessions
 from app.modules.groups.extensions import NoticeReach, notice_reach
 from app.modules.groups.models import TrainingGroup, TrainingSessionChange, TrainingSlot
@@ -379,6 +380,7 @@ class ChangeService:
                     AttendanceSession.deleted_at.is_(None),
                     AttendanceSession.source == source_of(target.group.id),
                     AttendanceSession.held_on == day,
+                    took_place(),
                 )
             )
         )

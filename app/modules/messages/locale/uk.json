@@ -69,11 +69,13 @@
   "messages.my.write_hint": "Напишіть тренеру",
   "messages.my.news_empty": "Оголошень немає.",
   "messages.portal.title": "Оголошення",
-  "messages.portal.open": "Повідомлення та всі оголошення",
   "messages.section.title": "Повідомлення в кабінет",
   "messages.section.none": "Розмови з цим спортсменом ще немає.",
   "messages.section.open": "Написати в кабінет",
   "messages.unread_sr.one": "{n} непрочитане",
   "messages.unread_sr.few": "{n} непрочитані",
-  "messages.unread_sr.many": "{n} непрочитаних"
+  "messages.unread_sr.many": "{n} непрочитаних",
+  "messages.portal.brief.one": "{n} непрочитане повідомлення від клубу",
+  "messages.portal.brief.few": "{n} непрочитані повідомлення від клубу",
+  "messages.portal.brief.many": "{n} непрочитаних повідомлень від клубу"
 }

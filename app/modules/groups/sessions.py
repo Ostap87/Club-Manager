@@ -74,6 +74,11 @@ class Occurrence:
     change: TrainingSessionChange | None = None
 
     @property
+    def key(self) -> str:
+        """Names the training in an address."""
+        return f"{self.slot.id}:{self.day.isoformat()}"
+
+    @property
     def struck(self) -> bool:
         """It does not take place on this day: shown crossed out, never marked."""
         return self.state in STRUCK

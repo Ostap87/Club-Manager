@@ -7,7 +7,14 @@ from pathlib import Path
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec
 from app.modules.absence.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.absence.router import api, home_today, portal_card, web
+from app.modules.absence.router import (
+    api,
+    card_out,
+    home_today,
+    portal_card,
+    training_action,
+    web,
+)
 from app.modules.absence.service import MODULE, reasons
 from app.modules.athletes.extensions import PORTAL_CARD, PORTAL_TRAINING, PortalCard
 from app.modules.attendance.extensions import ABSENCE_NOTICE, AbsenceNotice
@@ -45,6 +52,8 @@ module = ModuleSpec(
                 icon="calendar",
                 order=8,
                 section=PORTAL_TRAINING,
+                training=training_action,
+                out=card_out,
             )
         ],
     },

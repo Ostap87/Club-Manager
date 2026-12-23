@@ -16,6 +16,8 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.models import Role
+from app.core.modules.registry import ModuleAccess
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
@@ -23,7 +25,15 @@ from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.training import may_read_visits
-from app.modules.membership import discount_routes, discounts, domain, freezes, summary, trainings
+from app.modules.membership import (
+    discount_routes,
+    discounts,
+    domain,
+    freezes,
+    payment_routes,
+    summary,
+    trainings,
+)
 from app.modules.membership.freezes import FreezeRefused, FreezeResult, FreezeService, Period
 from app.modules.membership.models import (
     Membership,
@@ -31,6 +41,7 @@ from app.modules.membership.models import (
     Payment,
     PaymentMethod,
 )
+from app.modules.membership.payment_details import RIGHT, PaymentDetailsService
 from app.modules.membership.schemas import (
     FreezeIn,
     FreezeOut,
@@ -244,6 +255,14 @@ def list_page(
         money=domain.fmt_money,
         methods=METHODS,
         today=today,
+        # Parents pay by the details in the cabinet: invite to enter them while there are none.
+        no_pay_details=perms.can(RIGHT)
+        and all(
+            ModuleAccess(db, ctx.club_id).is_enabled(m, Role.ATHLETE)
+            for m in ("portal", "membership")
+        )
+        and PaymentDetailsService(db, ctx).missing(),
+        pay_details_url=payment_routes.PAGE if ctx.actor.is_admin else payment_routes.STAFF_PAGE,
         **caps,
         **_pay_extras(page, state, shown),
     )
@@ -1242,7 +1261,9 @@ def api_freeze_delete(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms)
 # The discounts first: /membership/{id} would take their addresses.
 web_router = APIRouter()
 web_router.include_router(discount_routes.web)
+web_router.include_router(payment_routes.web)
 web_router.include_router(web)
 api_router = APIRouter()
 api_router.include_router(discount_routes.api)
+api_router.include_router(payment_routes.api)
 api_router.include_router(api)

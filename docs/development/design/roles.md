@@ -442,6 +442,7 @@ rights code (matrix, role defaults, resets) ignores `admin.*` rows.
 | `admin.options` | The club's settings, including the logo; the cloud storage, Telegram bot, club mail, notification destinations, attendance scanners and the data exchange page. | none | none / read / write |
 | `admin.trash` | Deleted records: see and restore. | write | none / read / write |
 | `admin.purge` | Delete records for good, one or all. | none | none / write |
+| `admin.payment_details` | Where the parents send the money (`/admin/payment-details`, its API); without it an administrator does not give `membership.details` to a coach either. Owner's decision, 23.12.2026. | none | none / write |
 
 The change log page («Журнал змін», `/admin/audit`, its API and CSV export) was the right
 `admin.audit` (read) until S2.SD; since then it is the super-administrator's alone

@@ -32,7 +32,12 @@ registration). A provider may receive the id of the tournament the sheet is prin
 ``athlete.portal_card``: what a module shows to the athlete (or a parent) about
 themselves in the personal cabinet: the schedule of their groups, attendance, the
 membership. The provider gets no viewer: it reads by club and athlete only and decides
-itself what is fit for the athlete's eyes.
+itself what is fit for the athlete's eyes. A card is on one of the cabinet's pages
+(``section``); what of it needs the person now goes to the first page as short lines
+(``brief``).
+
+``athlete.portal_training``: the trainings ahead of an athlete, for the "next training" on
+the first page of the cabinet (the groups and the private trainings answer).
 
 ``athlete.family_links``: what else, besides the contacts of the parents, ties athletes
 of one family together (the portal: the accounts of the cabinet). It serves arithmetic
@@ -42,6 +47,9 @@ only and takes no viewer: see :mod:`app.modules.athletes.family`.
 insurance policies with their scans). When the athlete is deleted for good the page
 names them in the warning, the rows go with the athlete and the files are removed once
 that is committed. A deletion into the trash keeps them all.
+
+``athletes.member_club``: what a module keeps about a member club, which goes with it for
+good, and a call when the club is deleted or restored (:class:`MemberClubData`).
 
 ``athlete.bulk_action``: an action over many athletes at once, offered over the chosen
 athletes of the list (move to a group, change the status, add a tag). The module says
@@ -54,17 +62,18 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import BusinessModel
 from app.core.i18n import Translator
 
 if TYPE_CHECKING:
-    from app.modules.athletes.models import Athlete
+    from app.modules.athletes.models import Athlete, MemberClub
 
 PROFILE_SECTION = "athlete.profile_section"
 TIMELINE = "athlete.timeline"
@@ -81,6 +90,19 @@ ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
 SELECTION_LINKS = "athlete.selection_link"
 FAMILY_LINKS = "athlete.family_links"
+MEMBER_CLUB_DATA = "athletes.member_club"
+
+
+@dataclass(frozen=True)
+class MemberClubData:
+    """What a module keeps about a member club itself (the account it is paid to).
+    ``rows(session, club)``: everything of it, deleted too; it goes for good with the club
+    instead of holding it in the trash. ``switched(session, ctx, club, live)``: the club was
+    deleted (``live`` False) or restored, in the transaction that did it."""
+
+    table: str
+    rows: Callable[[Session, MemberClub], Sequence[BusinessModel]]
+    switched: Callable[[Session, ClubContext, MemberClub, bool], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -175,18 +197,25 @@ class AthleteFlag:
     icon: str = "alert"
 
 
+# (session, ctx, ids of athletes the viewer may see, translator, the day the list is about)
+# -> {athlete id: flags}
+Flags = Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
+
+
 @dataclass(frozen=True)
 class FlagProvider:
     resource: str  # read permission needed to see the flags
-    # (session, ctx, ids of athletes the viewer may see, translator, the day the list is
-    # about) -> {athlete id: flags}
-    flags: Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
+    flags: Flags
     # Only on the list of one training (the attendance sheet), not in other lists: a
     # warning about the trainings left on a membership means nothing in a team picker.
     training_only: bool = False
     # Only on the coach's page "Today" (/today), which is about what the coach should know
     # before the training: no certificate, a debt, a birthday.
     today_only: bool = False
+    # Whom of them the provider keeps from training altogether, in the same form as
+    # ``flags``: the marking sheet's «the rest are present» leaves them for the coach to
+    # decide, «the rest are absent» gives them a valid reason (``flags.held``).
+    holds: Flags | None = None
 
 
 @dataclass(frozen=True)
@@ -323,22 +352,90 @@ PORTAL_SECTIONS = (PORTAL_TRAINING, PORTAL_PAYMENT, PORTAL_DOCUMENTS, PORTAL_RES
 
 
 @dataclass(frozen=True)
+class PortalBrief:
+    """One line of the first page of the cabinet: something to do or worth knowing now."""
+
+    text: str  # translated, one short sentence
+    tone: str = "muted"  # danger | warning | accent | muted: also the order on the page
+    # Where it leads ("/my/polls"); empty: the page of the card. The portal adds whose
+    # cabinet it is.
+    href: str = ""
+
+
+@dataclass(frozen=True)
+class PortalAction:
+    """What can be done about a training of the first page: a button, or what was done."""
+
+    label: str  # translated: "I will not come"
+    href: str
+    # For a screen reader, instead of ``label``: which training it is about. When ``done``,
+    # the words of the link.
+    hint: str = ""
+    done: bool = False  # said already: ``label`` is a mark, ``href`` takes it back
+
+
+@dataclass(frozen=True)
+class PortalTraining:
+    """One training ahead of an athlete, as the first page of the cabinet names it."""
+
+    day: date
+    starts_at: str  # "18:00"
+    ends_at: str
+    title: str  # the group, or what kind of training it is
+    place: str = ""
+    coach: str = ""
+    off: bool = False  # it does not take place then: cancelled, or moved to another time
+    state: str = ""  # translated: "cancelled", "moved"...; empty: as planned
+    tone: str = "muted"  # of ``state``
+    note: str = ""  # translated: instead of when it is, why
+    key: str = ""  # which training of a group it is (``Occurrence.key``); empty: of no group
+    action: PortalAction | None = None  # filled by the portal from ``PortalCard.training``
+
+
+@dataclass(frozen=True)
 class PortalCard:
     """A block of the personal cabinet. ``context`` returns what the template shows as
     ``card`` (the template also gets ``athlete``), or None when there is nothing to
     say. It must read only this athlete's rows of this club, must not rely on the
     signed-in user (an athlete has no permissions) and its template must not link to
-    pages of the staff."""
+    pages of the staff.
+
+    A module with a page of its own in the cabinet (messages, polls) gives no template and
+    no ``context``: only ``brief``, for a line that leads there."""
 
     key: str
     label_key: str
-    template: str
+    template: str = ""
     # (session, club id, athlete, today) -> template data, or None for "nothing to show"
-    context: Callable[[Session, str, Athlete, date], dict[str, Any] | None]
+    context: Callable[[Session, str, Athlete, date], dict[str, Any] | None] | None = None
     icon: str = "info"
     order: int = 100
     # The page of the cabinet the card is on, one of ``PORTAL_SECTIONS``.
     section: str = PORTAL_TRAINING
+    # (session, ctx, athlete, what ``context`` returned, translator) -> the lines of the
+    # first page; [] when nothing is to be done. Not asked when ``context`` said None.
+    # ``ctx`` is the cabinet's: for what an account has not seen yet, never for rights.
+    brief: (
+        Callable[[Session, ClubContext, Athlete, dict[str, Any], Translator], Sequence[PortalBrief]]
+        | None
+    ) = None
+    # (athlete, what ``context`` returned, the next training, translator) -> the button beside
+    # that training on the first page, None when there is nothing to do about it.
+    training: (
+        Callable[[Athlete, dict[str, Any], PortalTraining, Translator], PortalAction | None] | None
+    ) = None
+    # What ``context`` returned -> the same for the API, JSON-safe; without the staff's notes.
+    out: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+
+
+# The trainings ahead, for the first page of the cabinet.
+PORTAL_TRAININGS = "athlete.portal_training"
+
+# (session, club id, athlete, the club's wall clock, translator) -> the trainings that are not
+# over yet, in time order, the cancelled ones too. By club and athlete only, no viewer.
+PortalTrainingSource = Callable[
+    [Session, str, "Athlete", datetime, Translator], Sequence[PortalTraining]
+]
 
 
 # The code an athlete shows at the entrance, for the button of the personal cabinet.
@@ -427,6 +524,9 @@ class SelectionLink:
     permission: str
     icon: str = "arrow-right"
     order: int = 100
+    # A POST route that does the same for one person: it reads the field ``athletes`` of
+    # the form. The window of an athlete's contacts offers it; empty: only for a choice.
+    one: str = ""
 
 
 class BulkAction(ABC):

@@ -21,6 +21,9 @@ string key and imports nothing of this module.
 
 ``attendance.absence_notice``: who has said beforehand that they will not come to a
 training, and why. The marking sheets show it by the name; nobody is marked by it.
+
+``attendance.tab``: a page of another module that stands among the tabs of «Відвідуваність»
+(«Сьогодні» of the module today). Without it the attendance pages work by themselves.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from app.core.context import ClubContext
 ROSTER_SOURCE = "attendance.roster_source"
 SCAN_NOTICE = "attendance.scan_notice"
 ABSENCE_NOTICE = "attendance.absence_notice"
+TAB = "attendance.tab"
 
 
 @dataclass(frozen=True)
@@ -116,3 +120,19 @@ class AbsenceNotice:
     # (session, club id, source "group:<id>", day, start as "HH:MM", athlete ids)
     # -> the reason in words by athlete id; an athlete who said nothing is absent
     reasons: Callable[[Session, str, str, date, str, Sequence[str]], dict[str, str]]
+
+
+@dataclass(frozen=True)
+class AttendanceTab:
+    """``attendance.tab``: shown while the module is on for the viewer and its menu entry
+    is not hidden from them. The first tab is the one «Відвідуваність» in the menu opens."""
+
+    key: str
+    label_key: str
+    href: str
+    order: int = 10  # the module's own tabs: another day 50, the journal 60
+    # (session, ctx) -> could the viewer ever have something on it?
+    when: Callable[[Session, ClubContext], bool] | None = None
+    # (session, ctx, source, day, start as "HH:MM") -> the tab's own address of the
+    # marking sheet of this training, or None. A link to the sheet then leads there.
+    sheet: Callable[[Session, ClubContext, str, date, str], str | None] | None = None

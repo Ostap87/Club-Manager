@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from app.core.changes.service import ChangeDecided, ChangeProposed
 from app.core.clock import club_today
@@ -115,13 +116,28 @@ def _on_message_sent(evt: object) -> None:
         )
 
 
-def _on_certificate_decided(evt: object) -> None:
-    """A photo of a certificate was confirmed or declined -> tell the family."""
+def _on_decided(what: str, field: str) -> Callable[[object], None]:
+    """The staff answered what a cabinet sent -> tell the cabinets of the athlete."""
+
+    def handle(evt: object) -> None:
+        with get_db().session() as session:
+            delivery.on_decided(
+                session,
+                evt.club_id,  # type: ignore[attr-defined]
+                what,
+                getattr(evt, field),
+            )
+
+    return handle
+
+
+def _on_tournament_request(evt: object) -> None:
+    """ "I want to take part" from a cabinet -> tell those who may answer it."""
     with get_db().session() as session:
-        delivery.on_certificate_decided(
+        delivery.on_tournament_request(
             session,
             evt.club_id,  # type: ignore[attr-defined]
-            evt.upload_id,  # type: ignore[attr-defined]
+            evt.request_id,  # type: ignore[attr-defined]
         )
 
 
@@ -204,13 +220,23 @@ def on_startup() -> None:
     if "medical" in registry:
         from app.modules.medical.events import CertificateUploadDecided
 
-        bus.subscribe(CertificateUploadDecided, _on_certificate_decided)
+        bus.subscribe(CertificateUploadDecided, _on_decided("certificate", "upload_id"))
+    if "insurance" in registry:
+        from app.modules.insurance.events import PolicyUploadDecided
+
+        bus.subscribe(PolicyUploadDecided, _on_decided("policy", "upload_id"))
     if "absence" in registry:
         from app.modules.absence.events import AbsenceReported, AbsenceWithdrawn
 
         bus.subscribe(AbsenceReported, _on_absence)
         bus.subscribe(AbsenceWithdrawn, _on_absence_withdrawn)
     if "competitions" in registry:
-        from app.modules.competitions.service import ResultAdded
+        from app.modules.competitions.service import (
+            ResultAdded,
+            TournamentRequestDecided,
+            TournamentRequested,
+        )
 
         bus.subscribe(ResultAdded, _on_result_added)
+        bus.subscribe(TournamentRequested, _on_tournament_request)
+        bus.subscribe(TournamentRequestDecided, _on_decided("tournament", "request_id"))

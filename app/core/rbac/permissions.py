@@ -76,6 +76,10 @@ class Resource:
     # Something one may do or not, with nothing to look at (scan the visitors): the matrix
     # offers only "none" and "write", and "read" gives nothing.
     on_off: bool = False
+    # An administrator's right (``rbac.admin_rights``) this needs: without it an
+    # administrator neither does what the resource allows nor gives it to others. Empty:
+    # open to every administrator.
+    admin_right: str = ""
     # Export (e.g. CSV download) may be granted to coaches via the write level.
     exportable: bool = False
     # Optional per-level label overrides for the matrix, as (level, i18n key) pairs.

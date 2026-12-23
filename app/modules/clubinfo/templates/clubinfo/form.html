@@ -27,6 +27,8 @@
       <p class="field-hint">{{ _("clubinfo.hint.history") }}</p>
       {{ field_error(errors, "history") }}
     </div>
+    {% set payment_page = settings_href("payment_details") or ("/membership/payment-details" if in_menu("/membership/payment-details") else "") %}
+    {% if payment_page %}<p class="field-hint" data-payment-link><a class="text-link hit-area underline-offset-4 hover:underline" href="{{ payment_page }}">{{ _("clubinfo.hint.payment") }}</a></p>{% endif %}
   </section>
 
   <section class="card space-y-4 p-6" aria-labelledby="cf-contacts">

@@ -33,7 +33,6 @@ from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.portal import CARD as PORTAL
-from app.modules.attendance.portal import CODE_CARD as PORTAL_CODE
 from app.modules.attendance.qr import SCAN
 from app.modules.attendance.qr_routes import DEVICES_PATH, install_log_mask
 from app.modules.attendance.reports import EXTENSION
@@ -71,13 +70,13 @@ module = ModuleSpec(
         NavItem(
             "nav.attendance",
             "/attendance",
-            "calendar",
+            "check",
             permission=f"{ATTENDANCE}.read",
             order=30,
             group="training",
             allow=(r"(/api/v1)?/attendance/scan(/clubs)?",),
             # A coach marks attendance far more often than anything else.
-            role_order=(("coach", 5),),
+            role_order=(("coach", 1),),
         ),
         # One place decides who has the scanner, the right; so the entry is not hidden
         # separately, and it stays when «Відвідуваність» is hidden from a coach.
@@ -138,7 +137,7 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
-        PORTAL_CARD: [PORTAL, PORTAL_CODE],
+        PORTAL_CARD: [PORTAL],
         ENTRY_CODE: [ENTRY],
         TOPBAR_PANEL_EXTENSION_POINT: [PANEL],
         HOME_PAGE_EXTENSION_POINT: [

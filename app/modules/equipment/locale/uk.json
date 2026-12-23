@@ -141,5 +141,6 @@
   "equipment.profile.summary": "{names}; найближче повернення до {date}",
   "equipment.profile.returned": "Повернені раніше: {n}",
   "equipment.portal.title": "Спорядження клубу",
-  "equipment.portal.until": "Повернути до {date}"
+  "equipment.portal.until": "Повернути до {date}",
+  "equipment.portal.brief": "Поверніть клубу до {date}: {name}"
 }

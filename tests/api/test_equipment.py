@@ -671,17 +671,17 @@ def test_the_cabinet_says_what_to_return_without_the_note(
     other = _athlete(admin_client, "Сусід", _born(11))
     parent = _join(app, _invite(admin_client, kid, "parent")["url"], "parent1")
     card = 'data-portal-card="equipment"'
-    assert card not in parent.get("/my").text
+    assert card not in parent.get("/my/training").text
     issue = _give(admin_client, _thing(admin_client), kid, note="Лише для тренерів")
     _overdue(admin_client, _thing(admin_client, "Шолом"), kid)
     _give(admin_client, _thing(admin_client, "Рукавиці"), other)
-    page = parent.get("/my").text
+    page = parent.get("/my/training").text
     assert card in page and "Кімоно" in page and "Шолом" in page and "Прострочено" in page
     assert "Лише для тренерів" not in page and "Рукавиці" not in page
     for url in ("/equipment", "/equipment/issues", ITEMS, ISSUES, f"{ISSUES}/{issue}"):
         assert parent.get(url, follow_redirects=False).status_code in (303, 403, 404), url
     _return(admin_client, issue)
-    assert "Кімоно" not in parent.get("/my").text
+    assert "Кімоно" not in parent.get("/my/training").text
 
 
 # ---- the module switched off ---------------------------------------------------------------
@@ -706,7 +706,7 @@ def test_the_module_switched_off_leaves_no_trace(
     for url in ("/equipment", f"/equipment/items/{item}", "/equipment/issues", ITEMS, ISSUES):
         assert admin_client.get(url).status_code == 404, url
     _return(admin_client, issue, 404)
-    assert "порядження" not in parent.get("/my").text
+    assert "порядження" not in parent.get("/my/training").text
     held = documents(db, seed.club.id, kid)
     assert held is not None and held.refusal_key == "equipment.error.held_off"
     assert _scan(db) == 0

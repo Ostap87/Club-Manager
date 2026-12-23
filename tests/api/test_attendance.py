@@ -171,7 +171,7 @@ def test_coach_without_club_sees_nothing(
     _session(admin_client, home, {athlete(admin_client, "Пн", home): "present"})
     set_level(admin_client, seed, "attendance", "write")
     assert coach_client.get("/api/v1/attendance/sessions").json() == []
-    page = coach_client.get("/attendance")
+    page = coach_client.get("/attendance/day")
     assert page.status_code == 200
     assert "Вам не призначено жодного клубу" in page.text
 
@@ -251,19 +251,18 @@ def test_report_columns_filter_and_csv(admin_client: TestClient) -> None:
     assert "Візитів за 30 днів" in r.content.decode("utf-8-sig")
 
 
-def test_web_pages_and_htmx_save(admin_client: TestClient) -> None:
+def test_web_pages_and_a_tap(admin_client: TestClient) -> None:
     home = club(admin_client, "Дім")
     a1 = athlete(admin_client, "Веб", home)
     page = admin_client.get("/attendance", params={"club": home})
     assert page.status_code == 200
     assert "Веб" in page.text
-    r = admin_client.post(
-        "/attendance",
-        data={"member_club_id": home, "held_on": TODAY.isoformat(), f"mark.{a1}": "present"},
-        headers={"HX-Request": "true"},
-    )
+    assert 'aria-pressed="true"' not in page.text  # nobody is present until marked
+    assert admin_client.get("/api/v1/attendance/sessions").json() == []
+    form = {"club": home, "date": TODAY.isoformat(), "athlete_id": a1, "status": "present"}
+    r = admin_client.post("/attendance/mark", data=form, headers={"HX-Request": "true"})
     assert r.status_code == 200, r.text
-    assert "toast" in r.headers["HX-Trigger"]
+    assert 'data-status="present"' in r.text and "<html" not in r.text
     sid = admin_client.get("/api/v1/attendance/sessions").json()[0]["id"]
     assert admin_client.get(f"/attendance/sessions/{sid}").status_code == 200
     listed = admin_client.get("/attendance/sessions")

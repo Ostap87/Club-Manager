@@ -15,6 +15,7 @@ from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     DAY_TRAINING,
     PORTAL_CARD,
+    PORTAL_TRAININGS,
     PROFILE_SECTION,
     TRAINING_VISITS,
     DayTrainings,
@@ -22,7 +23,7 @@ from app.modules.athletes.extensions import (
     VisitSource,
 )
 from app.modules.private_training.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.private_training.portal import CARD
+from app.modules.private_training.portal import CARD, coming
 from app.modules.private_training.router import api, profile_context, web
 from app.modules.private_training.seed import seed
 from app.modules.private_training.service import (
@@ -77,6 +78,7 @@ module = ModuleSpec(
         TRAINING_VISITS: [VisitSource(PRIVATE, held_visits, private=True)],
         DAY_TRAINING: [DayTrainings(gives_private, day_trainings)],
         PORTAL_CARD: [CARD],
+        PORTAL_TRAININGS: [coming],
         PROFILE_SECTION: [
             ProfileSection(
                 key="private_training",

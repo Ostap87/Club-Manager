@@ -3,17 +3,11 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "absence/_macros.html" import coming_list, reason, when with context %}
 {% block title %}{{ _("absence.my.title") }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/training?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.training") }}</a>{% endblock %}
 {% block heading %}{{ _("absence.my.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("absence.my.lead") }}</p>{% endblock %}
 {% block content %}
-{% if mine|length > 1 %}
-<nav class="tabs mb-4" aria-label="{{ _('portal.switch') }}">
-  {% for m in mine %}
-  <a class="tab{% if m.athlete.id == athlete.id %} tab-active{% endif %}" href="/my/absence?a={{ m.athlete.id }}"{% if m.athlete.id == athlete.id %} aria-current="page"{% endif %}>{{ m.athlete.short_name }}</a>
-  {% endfor %}
-</nav>
-{% endif %}
+{% set here = "/my/absence" %}{% include "portal/_switch.html" %}
 <div class="grid max-w-3xl gap-6">
   {% if notices %}
   <section class="card p-5" aria-labelledby="told-h" data-absence-notices>

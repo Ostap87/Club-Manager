@@ -18,7 +18,8 @@ from app.core.models import Role
 from app.core.money import fmt_money
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
-from app.modules.portal.service import cabinets_on
+from app.modules.portal.pages import choose
+from app.modules.portal.service import PortalService, cabinets_on
 from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
 from app.modules.shop.models import ShopItem, ShopOrder
 from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE
@@ -91,7 +92,9 @@ def _item_page(
 @web.get("/my/shop/items/{item_id}", dependencies=CABINET)
 def my_item(item_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
     shop = CabinetShop(db, ctx)
-    return _item_page(page, shop, shop.item(item_id), {"quantity": "1", "athlete_id": a}, {})
+    current = choose(page, PortalService(db, ctx).mine(ctx.today()), a)
+    chosen = current.athlete.id if current is not None else ""
+    return _item_page(page, shop, shop.item(item_id), {"quantity": "1", "athlete_id": chosen}, {})
 
 
 @web.get("/my/shop/items/{item_id}/photo", dependencies=CABINET)

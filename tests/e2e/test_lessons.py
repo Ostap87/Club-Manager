@@ -53,7 +53,7 @@ def test_a_lesson_reaches_the_cabinet(page: Page, browser: Browser, base_url: st
         cabinet.locator("form button[type=submit]").last.click()
         cabinet.wait_for_load_state("networkidle")
         cabinet.goto("/my")
-        expect(cabinet.locator('[data-portal-card="lessons"]')).to_contain_text(
+        expect(cabinet.locator('[data-portal-brief][href^="/my/lessons"]')).to_contain_text(
             "Захист від проходу E2E"
         )
         cabinet.goto("/my/lessons")
