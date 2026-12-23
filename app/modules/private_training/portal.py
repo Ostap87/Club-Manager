@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from app.core.i18n import Translator
 from app.core.models import User
-from app.modules.athletes.coach_contacts import family_contacts
 from app.modules.athletes.coach_contacts import out as contact_out
 from app.modules.athletes.extensions import PORTAL_TRAINING, PortalCard, PortalTraining
 from app.modules.athletes.models import Athlete, Discipline
@@ -59,9 +58,6 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     if not ahead and not past:
         return None
     planned = TrainingStatus.PLANNED.value
-    contacts = family_contacts(
-        session, club_id, athlete, {t.coach_user_id for t, *_ in ahead if t.status == planned}
-    )
     return {
         "blocks": [
             (
@@ -71,7 +67,8 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
                         "t": t,
                         "coach": coach,
                         "discipline": discipline,
-                        "contact": contacts.get(t.coach_user_id or "")
+                        # Whom to call: only about what is still to come.
+                        "contact_of": t.coach_user_id
                         if key == "ahead" and t.status == planned
                         else None,
                     }
@@ -98,7 +95,6 @@ def coming(
         .order_by(day, hour, PrivateTraining.id)
         .limit(AHEAD)
     ).all()
-    contacts = family_contacts(session, club_id, athlete, {r[0].coach_user_id for r in rows})
     found = []
     for training, coach, _discipline in rows:
         # A training past midnight ends before it starts by the clock: not over yet.
@@ -116,7 +112,7 @@ def coming(
                 off=off,
                 state=t.gettext("private_training.status.cancelled") if off else "",
                 tone="danger" if off else "muted",
-                contact=None if off else contacts.get(training.coach_user_id or ""),
+                contact_of="" if off else training.coach_user_id or "",
             )
         )
     return found
@@ -146,7 +142,7 @@ def out(card: dict[str, Any]) -> dict[str, Any]:
                 "duration_min": row["t"].duration_min,
                 "status": row["t"].status,
                 "coach": row["coach"],
-                "coach_contact": contact_out(row["contact"]),
+                "coach_contact": contact_out(card["contacts"].get(row["contact_of"])),
                 "discipline": row["discipline"],
                 "place": row["t"].place,
             }
@@ -164,5 +160,6 @@ CARD = PortalCard(
     icon="user",
     order=12,
     section=PORTAL_TRAINING,
+    coaches=lambda card: [row["contact_of"] for _key, rows in card["blocks"] for row in rows],
     out=out,
 )

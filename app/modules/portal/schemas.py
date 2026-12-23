@@ -54,7 +54,7 @@ class NextTrainingOut(BaseModel):
     action: TrainingActionOut | None = Field(description="What can be done about it")
     contact: CoachContactOut | None = Field(
         description="The coach of the group or of the private training, when the coach agreed "
-        "to be shown to families"
+        "to be shown to families; never for an athlete under 18 with an account of their own"
     )
 
 

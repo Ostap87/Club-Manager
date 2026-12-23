@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from app.core.i18n import Translator
 from app.core.models import User
-from app.modules.athletes.coach_contacts import family_contacts
 from app.modules.athletes.coach_contacts import out as contact_out
 from app.modules.athletes.extensions import PORTAL_TRAINING, PortalCard, PortalTraining
 from app.modules.athletes.models import Athlete, AthleteStatus
@@ -138,13 +137,11 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     }
     coach_ids = {g.coach_user_id for g in groups if g.coach_user_id}
     coaches = _names(session, coach_ids)
-    contacts = family_contacts(session, club_id, athlete, coach_ids)
     return {
         "groups": [
             {
                 "group": g,
                 "coach": coaches.get(g.coach_user_id or ""),
-                "contact": contacts.get(g.coach_user_id or ""),
                 "slots": slots.get(g.id, []),
                 "plan": plans.get(g.id),
                 "changes": changes.get(g.id, []),
@@ -216,11 +213,6 @@ def coming(
     ]
     leads = {o: o.substitute_id or groups[o.slot.group_id].coach_user_id or "" for o in ahead}
     names = _names(session, set(leads.values()) - {""})
-    # Of the group's own coach, also when somebody else holds the training: a substitute has
-    # not asked this family to call.
-    contacts = family_contacts(
-        session, club_id, athlete, {g.coach_user_id for g in groups.values()}
-    )
     return [
         PortalTraining(
             o.day,
@@ -236,7 +228,9 @@ def coming(
             tone=TONES.get(o.state, "warning"),
             note=_note(o, t),
             key=o.key,
-            contact=None if o.struck else contacts.get(groups[o.slot.group_id].coach_user_id or ""),
+            # The group's own coach, also when somebody else holds the training: a substitute
+            # has not asked this family to call.
+            contact_of="" if o.struck else groups[o.slot.group_id].coach_user_id or "",
         )
         for o in ahead
     ]
@@ -248,7 +242,7 @@ def out(card: dict[str, Any]) -> dict[str, Any]:
             {
                 "name": row["group"].name,
                 "coach": row["coach"],
-                "coach_contact": contact_out(row["contact"]),
+                "coach_contact": contact_out(card["contacts"].get(row["group"].coach_user_id)),
                 "slots": [
                     {
                         "weekday": s.weekday,
@@ -289,5 +283,6 @@ CARD = PortalCard(
     icon="clock",
     order=10,
     section=PORTAL_TRAINING,
+    coaches=lambda card: [row["group"].coach_user_id for row in card["groups"]],
     out=out,
 )

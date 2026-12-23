@@ -123,6 +123,13 @@ class Mine:
     athlete: Athlete
 
 
+def sees_coach_contacts(mine: Mine, today: date) -> bool:
+    """Whether this account is shown the coaches' numbers. The coaches agree to parents and
+    adult athletes (the notice on their profile says so): an athlete under 18 with an account
+    of their own is neither, and sees the names alone."""
+    return mine.link.relation == "parent" or age_on(mine.athlete.birth_date, today) >= ADULT_AGE
+
+
 @dataclass(frozen=True)
 class OwnRequest:
     """A change the account asked for, in words: (field label, new value) pairs."""

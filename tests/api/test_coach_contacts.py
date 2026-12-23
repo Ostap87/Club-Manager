@@ -337,3 +337,54 @@ def test_a_cabinet_does_not_reach_the_staff_pages(
     for url in (f"/coaches/{seed.coach.id}", f"/api/v1/coaches/{seed.coach.id}", "/me"):
         r = parent.get(url, follow_redirects=False)
         assert r.status_code != 200 and PHONE not in r.text, url
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_a_minor_with_an_own_cabinet_does_not_see_the_number(
+    app: FastAPI,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    db: Session,
+    seed: Seed,
+    private: bool,
+) -> None:
+    """The coach agreed to parents and adult athletes: an athlete of 16 with an account of
+    their own is neither; the parent of the same athlete is."""
+    aid = _athlete(admin_client, "Шістнадцятирічний", _born(16))
+    teen = _join(app, _invite(admin_client, aid, "self")["url"], "teen")
+    parent = _join(app, _invite(admin_client, aid, "parent")["url"], "teen_mama")
+    if private:
+        training = PrivateTraining(
+            club_id=seed.club.id,
+            coach_user_id=seed.coach.id,
+            held_on=TOMORROW,
+            starts_at="10:00",
+            duration_min=60,
+            status="planned",
+        )
+        training.participants = [
+            PrivateTrainingAthlete(club_id=seed.club.id, athlete_id=aid, takes_part=True)
+        ]
+        db.add(training)
+        db.commit()
+    else:
+        _group(db, seed, aid, TOMORROW)
+    _agree(coach_client)
+    _nothing(teen, aid)
+    assert seed.coach.display_name in teen.get("/my").text  # the name stays
+    training_out = _summary(teen, aid)["trainings"][0]
+    assert training_out["contact"] is None
+    cards = teen.get(f"/api/v1/my/athletes/{aid}/cards/training").json()
+    assert cards and "+38050" not in str(cards)
+
+    for url in ("/my", "/my/training"):
+        assert PHONE in parent.get(url).text, url
+    assert _summary(parent, aid)["trainings"][0]["contact"]["phone"] == PHONE
+    assert PHONE in parent.get(f"/api/v1/my/athletes/{aid}/cards/training").text
+    # Eighteen: an adult athlete's own cabinet has it (and the parent's one ends).
+    athlete = db.get(Athlete, aid)
+    assert athlete is not None
+    athlete.birth_date = _born(18)
+    db.commit()
+    assert PHONE in teen.get("/my").text and PHONE in teen.get("/my/training").text
+    assert _summary(teen, aid)["trainings"][0]["contact"]["phone"] == PHONE

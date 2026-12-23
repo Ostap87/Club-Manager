@@ -65,7 +65,7 @@ proposal of a coach and "all or nothing" are :mod:`app.modules.athletes.bulk`.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
@@ -440,8 +440,10 @@ class PortalTraining:
     note: str = ""  # translated: instead of when it is, why
     key: str = ""  # which training of a group it is (``Occurrence.key``); empty: of no group
     action: PortalAction | None = None  # filled by the portal from ``PortalCard.training``
-    # The coach of the group (not a substitute), when families may see the number.
-    contact: FamilyContact | None = None
+    # The user a family may call about it: the coach of the group, not a substitute; empty:
+    # nobody (it is cancelled). The portal alone turns it into ``contact``, for whom it may.
+    contact_of: str = ""
+    contact: FamilyContact | None = None  # filled by the portal
 
 
 @dataclass(frozen=True)
@@ -476,6 +478,10 @@ class PortalCard:
     training: (
         Callable[[Athlete, dict[str, Any], PortalTraining, Translator], PortalAction | None] | None
     ) = None
+    # What ``context`` returned -> the user ids of the athlete's coaches of today whom a family
+    # may call. The portal, which knows whose cabinet it is, answers with ``card.contacts``:
+    # user id -> ``FamilyContact``, for the template and ``out``; those left out are not shown.
+    coaches: Callable[[dict[str, Any]], Iterable[str | None]] | None = None
     # What ``context`` returned -> the same for the API, JSON-safe; without the staff's notes.
     out: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
