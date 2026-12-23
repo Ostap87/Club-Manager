@@ -157,7 +157,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
-| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only; `today_only`: on the coach's page «Сьогодні» only) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only; "Немає дійсної довідки", "Борг" and "День народження" on «Сьогодні» only |
+| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only; `today_only`: on the coach's page «Сьогодні» only; `holds`: a restriction, «Решта присутні» does not mark such an athlete, see `athletes/flags.py: held`) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only; "Немає дійсної довідки", "Борг" and "День народження" on «Сьогодні» only |
 | `training.day` | athletes | `DayTrainings` (`allowed(session, ctx)`, `find(session, ctx, day) -> list[DayTraining]`) | the viewer's own trainings outside the groups on «Сьогодні» (the private ones) |
 | `training.action` | athletes | `TrainingAction` (icon, label, permission, `href(TrainingRef) -> str \| None`) | a quick action on a training of the page «Сьогодні»: trials offer «Додати пробного» with the group, day and hour filled in. The page shows it while the module is on for the viewer, not hidden from them, and the permission is given |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
@@ -166,9 +166,11 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
-| `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address |
+| `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`) |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings` and `closed`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
 | `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
+| `attendance.absence_notice` | attendance | `AbsenceNotice` (`reasons(session, club id, source, day, time, athlete ids)`) | who said beforehand that they will not come to this training: «Повідомив(ла): хвороба» by the name on the marking sheet, and «Решта присутні» leaves them alone. Nobody is marked by it |
+| `attendance.tab` | attendance | `AttendanceTab` (key, label, href, order, `when`, `sheet`) | «Сьогодні» of the module today is the first tab of «Відвідуваність». `sheet(session, ctx, source, day, time)` names the tab's own address of a training, so one training has one marking page. Its menu entry says `NavItem(tab_of="/attendance")` and is shown only to whoever has «Відвідуваність» hidden |
 | `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool` or `range`) is also offered in the filter panel of the athlete list, with a chip and the CSV export, to those who may read its resource: the membership state |
@@ -556,6 +558,23 @@ for example, notifications subscribes to `ResultAdded` to send medal congratulat
 to `MessageSent`, `AnnouncementPublished` and `ChangeDecided` to tell the personal
 cabinets (below). Events carry ids only; a subscriber reads the rows itself, with its own
 access rules.
+
+### Marks of a training
+
+`app/modules/attendance/marking.py` is the one place that draws and writes a marking sheet;
+«Сьогодні» (`app/modules/today`) and any other day use the same service, template
+(`attendance/sheet.html`) and script (`static/js/attendance-marks.js`).
+
+* A tap writes one mark at once; the first one creates the record of the training. The same
+  button again removes the mark (`AttendanceService.unmark`).
+* An athlete nobody has marked has **no** row in `attendance_mark`. Statistics, memberships
+  and reports count rows only, so "not marked" is neither present nor absent.
+* «Решта присутні» skips whoever has a restriction or a notice of absence and says who. The
+  reason is shown only with the right to it; the name is listed anyway.
+* A past day of a person with the level "propose" is sent as one change request: the page
+  collects the marks and sends them together, a single mark is refused (422).
+* Tabs: `marking.tabs`. `/attendance` alone leads to the first of them; with `source`,
+  `club` or `session` it is the sheet. A list that belongs to no group is named by `club`.
 
 ### QR attendance and the entrance device
 

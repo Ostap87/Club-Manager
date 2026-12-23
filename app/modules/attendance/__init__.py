@@ -53,12 +53,12 @@ module = ModuleSpec(
         NavItem(
             "nav.attendance",
             "/attendance",
-            "calendar",
+            "check",
             permission=f"{ATTENDANCE}.read",
             order=30,
             group="athletes",
             # A coach marks attendance far more often than anything else.
-            role_order=(("coach", 5),),
+            role_order=(("coach", 1),),
         )
     ],
     widgets=[

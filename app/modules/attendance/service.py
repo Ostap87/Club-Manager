@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, time
 from typing import Any
 
@@ -434,6 +434,23 @@ class AttendanceService:
                 and not module_hidden(self.session, actor, module)
             ):
                 found += item.trainings(self.session, self.ctx, day)
+        if any(t.present == 0 for t in found):
+            # Every mark taken back: the record is there, the training is not marked.
+            empty = {
+                (s.source, s.start_time)
+                for s in self.session.scalars(
+                    select(AttendanceSession).where(
+                        AttendanceSession.club_id == self.ctx.club_id,
+                        AttendanceSession.held_on == day,
+                        AttendanceSession.deleted_at.is_(None),
+                        ~AttendanceSession.marks.any(),
+                    )
+                )
+            }
+            found = [
+                replace(t, present=None) if (t.source, parse_time(t.time)) in empty else t
+                for t in found
+            ]
         if not every:
             found = [t for t in found if t.href]
         return sorted(found, key=lambda t: (not t.own, t.time, t.label))
@@ -656,6 +673,10 @@ class AttendanceService:
         self.session.flush()
         if changes:
             record(self.session, "update", ENTITY, s.id, changes=changes)
+        self._recorded(s)
+        return s
+
+    def _recorded(self, s: AttendanceSession) -> None:
         present = tuple(sorted(m.athlete_id for m in s.marks if m.status == MarkStatus.PRESENT))
         bus.publish(
             self.session,
@@ -668,7 +689,20 @@ class AttendanceService:
                 present_ids=present,
             ),
         )
-        return s
+
+    def unmark(self, s: AttendanceSession, athlete_id: str) -> None:
+        """Take one mark back: the athlete is "not marked" again (a slip of the finger).
+        The change log keeps what it was."""
+        if self.decision(s) == Decision.DENY:
+            raise PermissionDenied(f"{ATTENDANCE}.update")
+        mark = next((m for m in s.marks if m.athlete_id == athlete_id), None)
+        if mark is None:
+            return
+        changes = {f"marks.{athlete_id}": [mark.status, None]}
+        s.marks.remove(mark)
+        self.session.flush()
+        record(self.session, "update", ENTITY, s.id, changes=changes)
+        self._recorded(s)
 
     def delete(self, s: AttendanceSession) -> None:
         self.repo.soft_delete(s)

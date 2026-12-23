@@ -1,0 +1,6 @@
+{# The pages of «Відвідуваність», the same on each of them. Needs: tabs (marking.tabs), tab. #}
+{% if tabs|length > 1 %}
+<nav class="tabs" aria-label="{{ _('attendance.tabs') }}" data-guide="attendance-tabs">
+  {% for x in tabs %}<a class="tab{% if x.key == tab %} tab-active{% endif %}" href="{{ x.href }}"{% if x.key == tab %} aria-current="page"{% endif %} data-attendance-tab="{{ x.key }}">{{ _(x.label_key) }}</a>{% endfor %}
+</nav>
+{% endif %}

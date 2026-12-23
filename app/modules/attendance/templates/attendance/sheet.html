@@ -1,0 +1,117 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_label with context %}
+{% from "attendance/_closed.html" import closed_text with context %}
+{# The marking sheet of one training or of a member club's list, today's and any other
+   day's (sheet_routes.sheet_page). #}
+{% set t = sheet.training %}
+{% block title %}{{ sheet.training.label }} · {{ sheet.training.time or fmt_date(sheet.day) }}{% endblock %}
+{% block head %}{{ super() }}<script src="{{ static('js/attendance-marks.js') }}" defer></script>{% if opens_athlete %}<script src="{{ static('js/athlete-quick.js') }}" defer></script>{% endif %}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ back_href }}">{{ icon("chevron-left", "size-4") }}{{ _(back_label, date=fmt_date(sheet.day)) }}</a>{% endblock %}
+{% block heading %}<span class="wrap-break-word" data-sheet-source>{{ sheet.training.label }}</span>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-muted tabular-nums wrap-break-word">{% if sheet.day != page.today() or not sheet.training.time %}{{ fmt_date(sheet.day) }}{% if sheet.training.time %} · {% endif %}{% endif %}{{ sheet.training.time }}{% if sheet.training.end %}–{{ sheet.training.end }}{% endif %}{% if sheet.training.note %} · {{ sheet.training.note }}{% endif %}</p>{% endblock %}
+{% block content %}
+<div class="max-w-2xl space-y-4">
+  {% if actions %}
+  <nav class="flex flex-wrap gap-2" aria-label="{{ _('attendance.actions') }}" data-sheet-actions>
+    {% for a in actions %}<a class="btn btn-secondary" href="{{ a.href }}" data-sheet-action="{{ a.key }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+  {% if t.closed %}
+  <div class="alert alert-warning wrap-break-word" role="status" data-sheet-closed>{{ icon("alert") }}<div class="min-w-0"><p class="font-medium">{{ _("attendance.error.training_moved") if t.closed.moved else _("attendance.error.cancelled") }}</p>{{ closed_text(t.closed) }}</div></div>
+  {% endif %}
+  {% if sheet.proposes and sheet.can_mark %}<p class="alert alert-info" role="status" data-sheet-proposes>{{ _("attendance.mark.will_propose") }}</p>{% endif %}
+  {% set batch = sheet.proposes and sheet.can_mark %}
+  {% if sheet.rows or not t.closed %}
+  {% if batch %}
+  <form method="post" action="/attendance" class="card p-0" aria-label="{{ _('attendance.mark.list') }}" data-guide="attendance-sheet" data-sheet data-batch>
+    {{ csrf() }}
+    {% if sheet.session %}<input type="hidden" name="session_id" value="{{ sheet.session.id }}">{% endif %}
+    <input type="hidden" name="held_on" value="{{ sheet.day.isoformat() }}">
+    <input type="hidden" name="source" value="{{ fields.source or '' }}">
+    <input type="hidden" name="start_time" value="{{ fields.time or '' }}">
+    <input type="hidden" name="member_club_id" value="{{ fields.club or '' }}">
+    <input type="hidden" name="discipline_id" value="{{ fields.discipline or '' }}">
+  {% else %}
+  <section class="card overflow-hidden p-0" aria-label="{{ _('attendance.mark.list') }}" data-guide="attendance-sheet" data-sheet{% if not sheet.can_mark %} data-sheet-read-only{% endif %}>
+  {% endif %}
+    {% if sheet.rows %}
+    <div class="border-b border-tint px-4 py-3">
+      {# static/js/attendance-marks.js counts the rows again after every mark. #}
+      <p class="text-sm text-muted tabular-nums" aria-live="polite" data-sheet-count><strong class="text-lg text-fg"><span data-count-present>{{ sheet.present }}</span> / {{ sheet.rows|length }}</strong> {{ _("attendance.count.came") }}<span data-count-left{% if not sheet.unmarked %} hidden{% endif %}> · {{ _("attendance.count.unmarked") }} <span data-count-unmarked>{{ sheet.unmarked }}</span></span></p>
+      {% if sheet.can_mark %}
+      <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" data-legend>
+        <span class="inline-flex items-center gap-1 md:hidden">{{ icon("check", "size-3.5") }}{{ _("attendance.legend.present") }}</span>
+        <span class="inline-flex items-center gap-1 md:hidden">{{ icon("x", "size-3.5") }}{{ _("attendance.legend.absent") }}</span>
+        <span class="inline-flex items-center gap-1 md:hidden">{{ icon("clipboard", "size-3.5") }}{{ _("attendance.legend.excused") }}</span>
+        <span class="w-full">{{ _("attendance.legend.batch") if batch else _("attendance.legend.saved") }}{% if opens_athlete %} {{ _("attendance.legend.name") }}{% endif %}</span>
+      </p>
+      {% elif not t.closed %}<p class="mt-1 text-xs text-muted" data-read-only>{{ _("attendance.mark.read_only") }}</p>{% endif %}
+    </div>
+    {% if sheet.rows|length > 10 %}
+    <div class="border-b border-tint px-4 py-2" data-sheet-filter>
+      <label class="sr-only" for="att-q">{{ _("attendance.mark.filter") }}</label>
+      <input class="input" id="att-q" type="search" autocomplete="off" placeholder="{{ _('attendance.mark.filter') }}">
+    </div>
+    {% endif %}
+    <ul id="att-rows" data-mark-url="{{ post_base }}/mark" data-failed="{{ _('attendance.error.not_written') }}" class="divide-y divide-tint" role="list">
+      {% for row in sheet.rows %}{% include "attendance/_row.html" %}{% endfor %}
+    </ul>
+    {% if sheet.can_mark and sheet.unmarked %}
+    {# Everybody without a mark at once, while there is somebody left. #}
+    {% if batch %}<div class="space-y-3 border-t border-tint p-4" data-sheet-rest>
+    {% else %}<form method="post" action="{{ post_base }}/rest" class="space-y-3 border-t border-tint p-4" data-sheet-rest>
+      {{ csrf() }}
+      {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      {% endif %}
+      <div class="flex flex-wrap gap-2" data-guide="attendance-rest">
+        {% if sheet.rest %}<button type="{{ 'button' if batch else 'submit' }}" class="btn btn-secondary flex-1" name="status" value="present" data-rest="present">{{ _("attendance.rest.present") }}</button>{% endif %}
+        <button type="{{ 'button' if batch else 'submit' }}" class="btn btn-secondary flex-1" name="status" value="absent" data-rest="absent">{{ _("attendance.rest.absent") }}</button>
+      </div>
+      {% if sheet.left %}
+      <div class="text-sm" id="marks-left" data-marks-left>
+        <p class="font-medium">{{ _("attendance.rest.left") if sheet.rest else _("attendance.rest.only_left") }}</p>
+        <ul class="mt-1 space-y-0.5" role="list">
+          {% for r in sheet.left %}<li data-left="{{ r.athlete.id }}">{{ r.athlete.full_name }}: <span class="text-muted">{{ r.why or _("attendance.rest.no_reason") }}</span></li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    {% if batch %}</div>{% else %}</form>{% endif %}
+    {% endif %}
+    {% if batch %}
+    <div class="border-t border-tint p-4">
+      {{ field_label("att-note", _("attendance.field.note")) }}
+      <input class="input" id="att-note" name="note" maxlength="500" value="{{ sheet.note }}">
+    </div>
+    <div class="save-bar max-sm:flex-wrap" data-save-bar>
+      <span class="text-xs text-warning-fg" data-unsaved hidden>{{ _("attendance.mark.unsaved") }}</span>
+      <button class="btn btn-primary ml-auto max-sm:flex-1" type="submit">{{ icon("send", "size-4") }}{{ _("attendance.mark.propose") }}</button>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state empty-state-inline m-4" data-sheet-nobody>{{ icon("users") }}<p>{{ _("attendance.mark.nobody") if t.source else _("attendance.mark.no_athletes") }}</p>
+      {% if t.source and in_menu("/schedule") %}<a class="btn btn-secondary" href="/schedule">{{ _("attendance.open_schedule") }}</a>{% endif %}
+    </div>
+    {% endif %}
+  {% if batch %}</form>{% else %}</section>{% endif %}
+  {% endif %}
+
+  {% if sheet.rows and not batch %}
+  {% if sheet.can_mark %}
+  {# The note belongs to the record, which the first mark starts. #}
+  <details class="card fold p-0" data-sheet-note{% if not sheet.session %} hidden{% endif %}{% if sheet.note %} open{% endif %}>
+    <summary class="fold-summary"><span class="min-w-0 flex-1">{{ _("attendance.field.note") }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+    <form method="post" action="{{ post_base }}/note" class="flex flex-wrap gap-2 p-4 pt-2">
+      {{ csrf() }}
+      {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <input class="input min-w-40 flex-1" name="note" maxlength="500" value="{{ sheet.note }}" aria-label="{{ _('attendance.field.note') }}">
+      <button class="btn btn-secondary" type="submit">{{ _("common.save") }}</button>
+    </form>
+  </details>
+  {% elif sheet.note %}
+  <dl class="card p-4 text-sm"><dt class="stat-label">{{ _("attendance.field.note") }}</dt><dd class="mt-1 whitespace-pre-line wrap-break-word">{{ sheet.note }}</dd></dl>
+  {% endif %}
+  {% endif %}
+</div>
+{% if opens_athlete %}{% include "athletes/_quick_shell.html" %}{% endif %}
+{% endblock %}

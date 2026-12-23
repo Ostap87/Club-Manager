@@ -1,0 +1,45 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{# One athlete of the marking sheet. Three buttons at the right: present, absent, a valid
+   reason; the pressed one again takes the mark back. The name opens the window with the
+   card and the phones. Needs: sheet, row, post_base, fields, opens_athlete.
+
+   A coach taps the next athletes before the first answer comes. Each button sends its own
+   request (a queued form forgets which button was pressed once the focus moves on), the
+   rows do not wait for each other (the server puts the writes in order), and a second tap
+   on a row still on its way is dropped. On a sheet that is sent as a whole (sheet.proposes)
+   the buttons only choose: static/js/attendance-marks.js keeps the choice in the form.
+
+   The name keeps to its longest word (min-w-min), so words are never broken: when the
+   buttons do not fit beside it, they go under it. #}
+{% set send = 'hx-post="' ~ post_base ~ '/mark" hx-target="closest li" hx-swap="outerHTML" hx-sync="closest li:drop"' %}
+{% set a = row.athlete %}
+{% set kinds = [("present", "check", "success"), ("absent", "x", "danger"), ("excused", "clipboard", "warning")] %}
+<li id="a-{{ a.id }}" class="px-4 py-2" data-row data-status="{{ row.status or '' }}" data-name="{{ row.search }}"{% if row.held %} data-held{% endif %}>
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <div class="max-w-full min-w-min flex-1 basis-0 wrap-break-word">
+      {% if opens_athlete %}<a class="flex min-h-11 items-center font-medium hover:underline" href="/athletes/{{ a.id }}" aria-haspopup="dialog" data-athlete-quick="/athletes/{{ a.id }}/quick"><span class="min-w-0" data-row-name>{{ a.full_name }}</span></a>
+      {% else %}<span class="flex min-h-11 items-center font-medium"><span class="min-w-0" data-row-name>{{ a.full_name }}</span></span>{% endif %}
+    </div>
+    {% if sheet.can_mark %}
+    {% if not sheet.proposes %}
+    <form class="mark-buttons" method="post" action="{{ post_base }}/mark">
+      {{ csrf() }}
+      {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <input type="hidden" name="athlete_id" value="{{ a.id }}">
+    {% else %}<div class="mark-buttons">{% endif %}
+      {% for status, ic, tone in kinds %}{% set on = row.status == status %}
+      <button type="{{ 'button' if sheet.proposes else 'submit' }}" id="m-{{ status }}-{{ a.id }}" name="status" value="{{ 'none' if on and not sheet.proposes else status }}" class="mark-btn mark-btn-{{ tone }}{% if status == 'excused' and row.notice and not row.status %} mark-btn-asked{% endif %}" aria-pressed="{{ 'true' if on else 'false' }}" aria-label="{{ _('attendance.status.' ~ status) }}: {{ a.full_name }}" title="{{ _('attendance.status.' ~ status) }}"{% if not sheet.proposes %} {{ send|safe }}{% endif %} data-mark="{{ status }}">{{ icon(ic, "size-5") }}<span class="max-md:sr-only" aria-hidden="true">{{ _("attendance.short." ~ status) }}</span></button>
+      {% endfor %}
+    {% if sheet.proposes %}<input type="hidden" name="mark.{{ a.id }}" value="{{ row.status or '' }}" data-mark-value></div>{% else %}</form>{% endif %}
+    {% elif row.status %}
+    <span class="badge badge-{{ {'present': 'success', 'absent': 'danger', 'excused': 'warning'}[row.status] }}">{{ _("attendance.status." ~ row.status) }}</span>
+    {% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1 pb-1 empty:hidden [&_.chip]:whitespace-normal">
+    {%- if not row.status %}<span class="text-xs text-muted" data-row-unmarked>{{ _("attendance.mark.unmarked") }}</span>{% endif -%}
+    {%- if row.notice %}<span class="chip chip-sky whitespace-normal wrap-break-word" data-absence-notice>{{ icon("message", "size-3.5") }}{{ _("attendance.notice.told", reason=row.notice) }}</span>{% endif -%}
+    {%- for f in row.flags %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon(f.icon, "size-3.5") }}{{ f.label }}</span>{% endfor -%}
+    {%- if row.scanned %}<span class="badge badge-muted" title="{{ _('attendance.qr.mark_title') }}" data-qr-mark>{{ _("attendance.qr.mark") }}</span>{% endif -%}
+  </div>
+</li>

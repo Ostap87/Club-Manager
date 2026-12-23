@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from app.modules.attendance.models import MarkStatus
+from app.modules.attendance.schemas import ClosedOut, FlagOut, RestOut
 
 
 class TrainingKey(BaseModel):
@@ -21,7 +22,7 @@ class TrainingKey(BaseModel):
 
 class MarkIn(TrainingKey):
     athlete_id: str = Field(max_length=26)
-    status: MarkStatus
+    status: MarkStatus | None = Field(description="null: take the mark back")
 
 
 class RestIn(TrainingKey):
@@ -30,15 +31,6 @@ class RestIn(TrainingKey):
 
 class ScanIn(TrainingKey):
     code: str = Field(max_length=200)
-
-
-class ClosedOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    moved: bool = Field(description="It takes place at another time; false: cancelled")
-    reason: str
-    day: date | None = Field(description="Where a moved training went")
-    time: str
 
 
 class TrainingOut(BaseModel):
@@ -51,13 +43,6 @@ class TrainingOut(BaseModel):
     total: int
     present: int | None = Field(description="null: not marked yet")
     closed: ClosedOut | None = Field(description="It does not take place: cannot be marked")
-
-
-class FlagOut(BaseModel):
-    label: str
-    color: str
-    title: str
-    icon: str
 
 
 class PersonOut(BaseModel):
@@ -86,30 +71,13 @@ class DayOut(BaseModel):
     )
 
 
-class AthleteOut(BaseModel):
-    id: str
-    name: str
-    status: MarkStatus | None = Field(description="null: not marked yet")
-    flags: list[FlagOut]
-
-
 class ActionOut(BaseModel):
     key: str
     label: str
     href: str
 
 
-class SheetOut(BaseModel):
-    source: str
-    time: str
-    label: str
-    day: date
-    session_id: str | None
-    can_mark: bool
-    closed: ClosedOut | None
-    present: int
-    unmarked: int
-    athletes: list[AthleteOut]
+class SheetOut(RestOut):
     actions: list[ActionOut]
 
 
