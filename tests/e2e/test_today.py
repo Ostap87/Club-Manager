@@ -148,6 +148,14 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     expect(page.locator(f"#a-{ids[0]}")).to_have_attribute("data-status", "present")
     page.unroute("**/today/mark")
 
+    # A failure of anything else on the page is not told as a lost mark.
+    told = page.locator("[data-toasts]").get_by_text("Відмітку не записано")
+    before = told.count()
+    page.route("**/today/other", lambda route: route.fulfill(status=500, body="broken"))
+    page.evaluate("() => htmx.ajax('GET', '/today/other', {swap: 'none'}).catch(() => 0)")
+    page.wait_for_timeout(300)
+    assert told.count() <= before
+
     # From the keyboard: the focus stays on the row that was marked.
     page.locator(f"#m-{ids[4]}").press("Enter")
     expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "present")
