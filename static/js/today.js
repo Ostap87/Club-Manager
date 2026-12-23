@@ -30,10 +30,10 @@
   document.body.addEventListener("htmx:afterRequest", function (e) {
     if (!isMark(e)) return;
     waiting -= 1;
-    if (!e.detail.successful) held = null;  // told below; the rest is for the coach to decide
+    if (!e.detail.successful) hold(null);  // told below; the rest is for the coach to decide
     if (held && waiting === 0) {
       var rest = held;
-      held = null;
+      hold(null);
       rest.form.requestSubmit(rest.button);
     }
   });
@@ -41,11 +41,16 @@
   // "The rest present" right after quick taps: it waits for them, or those just marked
   // would count as the rest, and leaving the page would lose their marks.
   var held = null;
+  function hold(next) {
+    if (held && held.button) held.button.removeAttribute("aria-busy");
+    held = next;
+    if (held && held.button) held.button.setAttribute("aria-busy", "true");
+  }
   var restForm = document.querySelector("[data-today-rest]");
   if (restForm) restForm.addEventListener("submit", function (e) {
     if (waiting === 0) return;
     e.preventDefault();
-    held = { form: restForm, button: e.submitter };
+    hold({ form: restForm, button: e.submitter });
   });
   window.addEventListener("beforeunload", function (e) {
     if (waiting > 0) e.preventDefault();
