@@ -1,0 +1,61 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, select, field_error, error_summary, invalid_attrs, field_label with context %}
+{% set heading = _("expenses.edit") if e else _("expenses.new") %}
+{% block title %}{{ heading }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("expenses.title") }}</a>{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block content %}
+<form method="post" action="{{ '/expenses/' ~ e.id ~ '/edit' if e else '/expenses/new' }}" enctype="multipart/form-data" novalidate class="card max-w-3xl p-0" data-expense-form>
+  {{ csrf() }}
+  <div class="grid gap-4 p-5">
+    {{ error_summary(errors, {
+      "spent_on": _("expenses.field.spent_on"),
+      "category_id": _("expenses.field.category_id"),
+      "amount": _("expenses.field.amount"),
+      "note": _("expenses.field.note"),
+      "receipt": _("expenses.receipt"),
+    }) }}
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ input("spent_on", _("expenses.field.spent_on"), v.get("spent_on"), type="date", errors=errors, required=True, attrs={"max": today}) }}
+      {{ input("amount", _("expenses.field.amount") ~ ", " ~ currency, v.get("amount"), errors=errors, required=True, maxlength=16, attrs={"inputmode": "decimal"}, classes="tabular-nums", autocomplete="off") }}
+    </div>
+    {{ select("category_id", _("expenses.field.category_id"), options, v.get("category_id"), errors=errors, required=True) }}
+    <div>
+      {{ field_label("f-note", _("expenses.field.note")) }}
+      <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="3" maxlength="{{ note_max }}"{{ invalid_attrs(errors, "note") }}>{{ v.get("note") or "" }}</textarea>
+      {{ field_error(errors, "note") }}
+    </div>
+    <div>
+      {{ field_label("f-receipt", _("expenses.receipt")) }}
+      <input class="input py-1 file:mr-3 file:rounded-lg file:border-0 file:bg-accent-500/10 file:px-3 file:py-1 file:text-sm file:font-medium file:text-accent-700 dark:file:text-accent-300{% if errors.receipt %} input-invalid{% endif %}" id="f-receipt" name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"{{ invalid_attrs(errors, "receipt", "f-receipt-hint") }}>
+      <p class="field-hint" id="f-receipt-hint">{{ _("expenses.receipt.hint", mb=settings.max_upload_mb) }}</p>
+      {{ field_error(errors, "receipt") }}
+      {% if kept %}
+      {# Unticked, the file chosen before the form came back with errors is not saved. #}
+      <label class="mt-2 flex items-center gap-2 text-sm">
+        <input type="checkbox" class="checkbox" name="receipt_held" value="{{ kept.token }}" checked>
+        {{ _("expenses.receipt.kept", kind=kept.ext|upper) }}
+      </label>
+      {% endif %}
+      {% if receipt_url %}
+      <p class="mt-2 text-sm text-muted">{{ _("expenses.receipt.attached") }}</p>
+      <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <a class="inline-flex items-center gap-1 font-medium hover:underline" href="{{ receipt_url }}" data-expense-receipt>{{ icon("paperclip", "size-4") }}{{ _("expenses.receipt.open") }}</a>
+        <label class="flex items-center gap-2"><input class="checkbox" type="checkbox" name="receipt_remove" value="1"{% if remove %} checked{% endif %}>{{ _("expenses.receipt.remove") }}</label>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="{{ back }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% if can_delete %}
+<form method="post" action="/expenses/{{ e.id }}/delete" class="mt-4 max-w-3xl" data-confirm="{{ _('expenses.delete.confirm', amount=money(e.amount, e.currency), date=fmt_date(e.spent_on)) }}" data-confirm-label="{{ _('common.delete') }}">
+  {{ csrf() }}
+  <button class="btn btn-danger" type="submit" data-expense-delete>{{ icon("trash", "size-4") }}{{ _("expenses.delete.title") }}</button>
+</form>
+{% endif %}
+{% endblock %}

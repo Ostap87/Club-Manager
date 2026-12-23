@@ -1,7 +1,9 @@
 """Groups module: training groups ("Kids 7-10") with their members and a weekly
 schedule. The schedule opens the attendance sheet with the group's own list, so the
 coach marks the people of this training, not the whole club. A plan of the week says
-what each group works on. A group may have a limit of places and a waiting list."""
+what each group works on. A group may have a limit of places and a waiting list. One
+training may be cancelled, moved or led by a substitute without touching the weekly
+schedule."""
 
 from pathlib import Path
 
@@ -11,9 +13,17 @@ from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
-from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    BULK_ACTIONS,
+    PORTAL_CARD,
+    PROFILE_SECTION,
+    ProfileSection,
+)
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
 from app.modules.groups.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.groups.bulk import GroupAction
+from app.modules.groups.change_routes import api as change_api
+from app.modules.groups.change_routes import web as change_web
 from app.modules.groups.plan_routes import api as plan_api
 from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
@@ -21,7 +31,13 @@ from app.modules.groups.portal import CARD as PORTAL
 from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.search import SEARCH
 from app.modules.groups.seed import seed
-from app.modules.groups.service import GROUP, SOURCE_KEY, day_trainings, resolve_roster
+from app.modules.groups.service import (
+    GROUP,
+    SOURCE_KEY,
+    day_trainings,
+    resolve_roster,
+    training_closed,
+)
 from app.modules.groups.summary import summary as block_summary
 from app.modules.groups.tours import TOURS
 from app.modules.groups.waitlist import on_startup
@@ -29,8 +45,10 @@ from app.modules.groups.waitlist import on_startup
 api_router = APIRouter()
 api_router.include_router(api)
 api_router.include_router(plan_api)
+api_router.include_router(change_api)
 web_router = APIRouter()
 web_router.include_router(plan_web)
+web_router.include_router(change_web)
 web_router.include_router(web)
 
 module = ModuleSpec(
@@ -39,7 +57,9 @@ module = ModuleSpec(
     label_key="module.groups",
     package_dir=Path(__file__).parent,
     resources=[
-        Resource(GROUP, "perm.training.group", "groups", supports_propose=False),
+        # "propose": the group of athletes changes after an approval (the bulk action);
+        # the pages of the groups themselves need "write".
+        Resource(GROUP, "perm.training.group", "groups"),
         Resource(PLAN, "perm.training.plan", "groups", supports_propose=False),
     ],
     nav=[
@@ -74,8 +94,13 @@ module = ModuleSpec(
     on_startup=on_startup,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        BULK_ACTIONS: [GroupAction()],
         PORTAL_CARD: [PORTAL],
-        ROSTER_SOURCE: [RosterSource(SOURCE_KEY, resolve_roster, trainings=day_trainings)],
+        ROSTER_SOURCE: [
+            RosterSource(
+                SOURCE_KEY, resolve_roster, trainings=day_trainings, closed=training_closed
+            )
+        ],
         SEARCH_EXTENSION_POINT: SEARCH,
         PROFILE_SECTION: [
             ProfileSection(

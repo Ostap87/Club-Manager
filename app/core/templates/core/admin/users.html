@@ -68,7 +68,7 @@
           {% endif %}
         </dl>
         <div class="mt-3 flex justify-end">
-          {% if u.deleted_at and (row.role.value != "admin" or actor.is_superadmin) %}
+          {% if u.deleted_at and u.id not in locked_accounts %}
           {% if admin_can("admin.users", "write") %}
           <form method="post" action="/admin/users/{{ u.id }}/restore">
             {{ csrf() }}

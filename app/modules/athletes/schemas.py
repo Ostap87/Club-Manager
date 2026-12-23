@@ -134,6 +134,26 @@ class AthleteOut(BaseModel):
     sport_passport_issued_on: str | None = None
 
 
+class DuplicateOut(BaseModel):
+    """An athlete the new or changed record may be a duplicate of."""
+
+    id: str
+    name: str
+    birth_date: date
+    member_club: str | None = Field(description="The member club's name")
+    matched_by: list[str] = Field(description="phone | email | name (with the birth date)")
+    deleted: bool = Field(description="Administrators only: POST /athletes/{id}/restore")
+    url: str
+
+
+class DuplicatesOut(BaseModel):
+    detail: str = Field(examples=["possible_duplicate"])
+    duplicates: list[DuplicateOut]
+    hidden_match: bool = Field(
+        description="There is a match the caller may not see: ask the administrator"
+    )
+
+
 class AthletePage(BaseModel):
     items: list[AthleteOut]
     total: int

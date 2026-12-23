@@ -153,7 +153,8 @@ def _born(admin: TestClient, last: str, born: date, member_club: str | None = No
         "emergency_phone": "+380671112233",
         "consent_given": True,
     }
-    r = admin.post("/api/v1/athletes", json=body)
+    # One family phone for everybody here, so the duplicate warning is answered.
+    r = admin.post("/api/v1/athletes", json=body, params={"confirm_duplicate": "true"})
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
@@ -245,7 +246,7 @@ def test_the_schedule_marks_the_clubs_today(
     assert {c["date"] for c in week} <= {eve.day(d).isoformat() for d in range(-6, 7)}
     assert {c["date"] for c in week if c["group_name"] == "Вечірня"} == {eve.iso()}
 
-    titles = [title for title, _href in home_today(db, _ctx(db, seed))]
+    titles = [fact.text for fact in home_today(db, _ctx(db, seed))]
     assert len(titles) == 1 and "Вечірня" in titles[0] and "18:00" in titles[0]
     # The page of a group says which slots are still to come by the same day.
     groups = admin_client.get("/api/v1/groups").json()

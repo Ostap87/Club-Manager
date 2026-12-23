@@ -1,0 +1,4 @@
+{# The answer of the selection checkboxes: the action bar and the header link, with the new
+   count. athletes-list.js puts both in place. #}
+{% include "athletes/_bulk_bar.html" %}
+{% if can_export %}{% with oob = true %}{% include "athletes/_basket_button.html" %}{% endwith %}{% endif %}

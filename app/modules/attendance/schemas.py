@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, time
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -69,6 +70,10 @@ class RosterAthlete(BaseModel):
 class RosterOut(BaseModel):
     session_id: str | None
     athletes: list[RosterAthlete]
+    closed: Literal["cancelled", "moved"] | None = Field(
+        default=None,
+        description="The training does not take place then: marks are refused (422)",
+    )
 
 
 class AthleteAttendanceOut(BaseModel):

@@ -36,7 +36,7 @@ from app.core.backup import mirror as backup_mirror
 from app.core.changes import router as changes_router
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, init_db
-from app.core.errors import ValidationFailed
+from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.events.bus import bus
 from app.core.invitations import router as invitations_router
 from app.core.invitations.links import install_log_mask
@@ -298,6 +298,8 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
     @app.exception_handler(ValidationFailed)
     async def _invalid(request: Request, exc: ValidationFailed) -> Response:
         if _is_api(request):
+            if isinstance(exc, NeedsConfirmation):
+                return JSONResponse({"detail": exc.code, **exc.payload}, 409)
             return JSONResponse({"detail": "validation_error", "errors": exc.errors}, 422)
         if isinstance(exc, StorageFull):
             # A form that does not show field errors itself: say why the file was refused.

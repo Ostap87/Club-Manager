@@ -1,0 +1,5 @@
+{# The fields of «Змінити статус». ctx.statuses. #}
+{% from "core/partials/_form.html" import select with context %}
+{% set options = [("", _("athletes.bulk.choose"))] %}
+{% for s in ctx.statuses %}{% set _x = options.append((s, _("athletes.status." ~ s))) %}{% endfor %}
+{{ select("status", _("athletes.bulk.status.new"), options, selected=values.get("status"), errors=errors, required=True, hint=_("athletes.bulk.status.hint")) }}

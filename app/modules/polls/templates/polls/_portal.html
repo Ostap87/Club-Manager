@@ -1,0 +1,10 @@
+{# The personal cabinet: the polls that wait for an answer. #}
+<ul class="grid gap-3 text-sm" data-portal-polls>
+  {% for p in card.polls %}
+  <li>
+    <p class="break-words font-medium">{{ p.poll.question }}</p>
+    <p class="text-xs text-muted tabular-nums">{{ _("polls.until", when=fmt_dt(p.poll.closes_at)) }}</p>
+  </li>
+  {% endfor %}
+</ul>
+<p class="mt-4"><a class="btn btn-primary btn-sm" href="/my/polls?a={{ card.athlete.id }}">{{ _("polls.portal.open") }}</a></p>

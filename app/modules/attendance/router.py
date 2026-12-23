@@ -41,6 +41,7 @@ from app.modules.attendance.service import (
     counts_by_session,
     parse_date,
     parse_time,
+    training_closed,
 )
 
 web = APIRouter(include_in_schema=False)
@@ -116,6 +117,11 @@ def _sheet_context(
     marks = {m.athlete_id: m.status for m in existing.marks} if existing else {}
     decision = svc.decision(existing)
     past = day < today
+    # Cancelled or moved: the sheet says so instead of the list (the marks that are
+    # there already stay readable).
+    closed = training_closed(svc.session, svc.ctx, source, day, start) if source else None
+    if closed is not None and existing is None:
+        athletes = []  # nobody was there: a list of "present" would mislead
     return {
         "clubs": clubs,
         "disciplines": disciplines,
@@ -144,7 +150,8 @@ def _sheet_context(
         "club_asked": bool(q.get("club")),
         "names": {a.id: name_key(a.full_name) for a in athletes},
         "club_label": next((c.label for c in clubs if c.id == club_id), ""),
-        "can_save": decision != Decision.DENY and day <= today,
+        "closed": closed,
+        "can_save": decision != Decision.DENY and day <= today and closed is None,
         # Attendance at "read": the marks as text, no form at all (owner's decision Q8-8).
         "read_only": decision == Decision.DENY,
         "will_propose": decision == Decision.PROPOSE and past,
@@ -442,7 +449,9 @@ def api_roster(
         discipline_id = existing.discipline_id
     only = svc.only_of(source, listed)
     marks = {m.athlete_id: m.status for m in existing.marks} if existing else {}
+    closed = training_closed(db, ctx, source, day, start_time)
     return RosterOut(
+        closed=None if closed is None else "moved" if closed.moved else "cancelled",
         session_id=existing.id if existing else None,
         athletes=[
             RosterAthlete(

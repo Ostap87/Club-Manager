@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import field_label with context %}
+{% from "attendance/_closed.html" import closed_text with context %}
 {% block title %}{{ _("nav.attendance") }}{% endblock %}
 {% block heading %}{{ _("nav.attendance") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.mark.subtitle_read" if read_only else "attendance.mark.subtitle") }}</p>{% endblock %}
@@ -16,17 +17,28 @@
   <summary class="fold-summary">{{ icon("clock", "size-5") }}<span class="min-w-0 flex-1">{{ _("attendance.trainings.today") if day == today else _("attendance.trainings.on", date=fmt_date(day)) }}</span><span class="badge badge-muted tabular-nums">{{ trainings|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
   <ul class="divide-y divide-tint">
     {% for t in trainings %}
+    {% if t.closed %}
+    {# It does not take place as planned: crossed out, with the reason, nothing to open. #}
+    <li class="flex min-h-14 items-center gap-3 px-4 py-3" data-training-closed="{{ 'moved' if t.closed.moved else 'cancelled' }}">
+      <s class="w-12 shrink-0 font-semibold tabular-nums">{{ t.time }}</s>
+      <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <span class="chip chip-{{ t.color }} whitespace-normal [overflow-wrap:anywhere] line-through">{{ t.label }}</span>
+        {{ closed_text(t.closed) }}
+      </div>
+    </li>
+    {% else %}
     <li>
       <a class="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-tint/55" href="{{ t.href }}" data-training>
         <span class="w-12 shrink-0 font-semibold tabular-nums">{{ t.time }}</span>
         <span class="min-w-0 flex-1">
-          <span class="chip chip-{{ t.color }}">{{ t.label }}</span>
+          <span class="chip chip-{{ t.color }} whitespace-normal [overflow-wrap:anywhere]">{{ t.label }}</span>
           {% if t.note %}<span class="block truncate pt-0.5 text-xs text-ink-500 dark:text-ink-400">{{ t.note }}</span>{% endif %}
         </span>
         {% if t.present is not none %}<span class="badge badge-success tabular-nums" title="{{ _('attendance.trainings.marked') }}">{{ icon("check", "size-3.5") }}{{ t.present }} / {{ t.total }}</span>{% else %}<span class="badge badge-muted tabular-nums">{{ icon("users", "size-3.5") }}{{ t.total }}</span>{% endif %}
         {{ icon("chevron-right", "size-4") }}
       </a>
     </li>
+    {% endif %}
     {% endfor %}
   </ul>
 </details>

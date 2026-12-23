@@ -1,0 +1,32 @@
+{# What can be done with the chosen athletes: at the bottom of the list, above the phone's
+   bottom bar. From 1024 px the actions stand in a row, under it in the menu «Дії». Nobody is
+   chosen: no bar. ``bulk_actions``, ``basket_count``, ``can_export``. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+<div id="bulk-bar" data-basket-count="{{ basket_count }}"{% if not basket_count %} hidden{% endif %}>
+{% if basket_count %}
+<section class="bulk-bar" aria-label="{{ _('athletes.bulk.actions') }}" data-bulk-bar>
+  <p class="bulk-bar-count" role="status">{{ _("athletes.bulk.selected", count=basket_count) }}</p>
+  <div class="bulk-bar-row">
+    {% for a in bulk_actions %}
+    <a class="btn btn-secondary btn-sm" href="/athletes/bulk/{{ a.key }}" data-bulk-action="{{ a.key }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</a>
+    {% endfor %}
+    {% if can_export %}<a class="btn btn-secondary btn-sm" href="/athletes/csv" data-bulk-action="export">{{ icon("download", "size-4") }}{{ _("athletes.bulk.export") }}</a>{% endif %}
+  </div>
+  <details class="bulk-menu" data-bulk-menu>
+    <summary class="btn btn-primary btn-sm">{{ _("athletes.bulk.actions_short") }}{{ icon("chevron-down", "size-4") }}</summary>
+    <ul class="bulk-menu-list">
+      {% for a in bulk_actions %}
+      <li><a class="bulk-menu-item" href="/athletes/bulk/{{ a.key }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</a></li>
+      {% endfor %}
+      {% if can_export %}<li><a class="bulk-menu-item" href="/athletes/csv">{{ icon("download", "size-4") }}{{ _("athletes.bulk.export") }}</a></li>{% endif %}
+    </ul>
+  </details>
+  <form method="post" action="/athletes/csv/clear" class="shrink-0" data-bulk-clear>
+    {{ csrf() }}
+    <input type="hidden" name="next" value="list">
+    <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('athletes.csv.clear') }}" aria-label="{{ _('athletes.csv.clear') }}">{{ icon("x", "size-4") }}<span class="max-sm:hidden">{{ _("athletes.bulk.clear") }}</span></button>
+  </form>
+</section>
+{% endif %}
+</div>

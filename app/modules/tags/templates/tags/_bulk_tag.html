@@ -1,0 +1,9 @@
+{# The fields of the bulk action «Додати мітку». ctx.tags. #}
+{% from "core/partials/_form.html" import select with context %}
+{% if ctx.tags %}
+{% set options = [("", _("tags.choose"))] %}
+{% for t in ctx.tags %}{% set _x = options.append((t.id, t.name)) %}{% endfor %}
+{{ select("tag_id", _("tags.tag"), options, selected=values.get("tag_id"), errors=errors, required=True, hint=_("tags.bulk.hint")) }}
+{% else %}
+<p class="text-sm text-muted">{{ _("tags.none_yet") }}{% if actor.is_admin %} <a class="link" href="/admin/tags">{{ _("tags.open_settings") }}</a>{% else %} {{ _("tags.ask_admin") }}{% endif %}</p>
+{% endif %}

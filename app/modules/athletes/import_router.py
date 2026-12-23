@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+from collections.abc import Collection
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, UploadFile
@@ -45,10 +46,15 @@ def _audit(db: Any, report: ImportReport) -> None:
 
 
 def _run(
-    importer: AthleteImporter, db: Any, data: bytes, default_club: str | None, commit: bool
+    importer: AthleteImporter,
+    db: Any,
+    data: bytes,
+    default_club: str | None,
+    commit: bool,
+    confirm: bool | Collection[int] = False,
 ) -> ImportReport:
     try:
-        report = importer.run(data, default_club=default_club or None)
+        report = importer.run(data, default_club=default_club or None, confirm=confirm)
     except ValidationFailed:
         db.rollback()
         raise
@@ -123,6 +129,9 @@ async def import_preview(
     form = await request.form()
     default_club = str(form.get("default_club") or "")
     commit = form.get("commit") == "1"
+    # The rows ticked as «Це інша людина» in the preview of the same file.
+    ticked = (v for v in form.getlist("confirm_line") if isinstance(v, str))
+    lines = {int(v) for v in ticked if v.isdecimal() and len(v) < 10}
     upload = form.get("file")
     if hasattr(upload, "read") and not commit:
         data: bytes = await upload.read(MAX_CSV_BYTES + 1)  # type: ignore[union-attr]
@@ -142,7 +151,7 @@ async def import_preview(
             status_code=422,
         )
     try:
-        report = _run(importer, db, data, default_club, commit)
+        report = _run(importer, db, data, default_club, commit, lines if commit else False)
     except ValidationFailed as exc:
         return _page(
             page, db, ctx, importer, errors=exc.errors, default_club=default_club, status_code=422
@@ -153,7 +162,7 @@ async def import_preview(
         ctx,
         importer,
         report=report,
-        payload="" if commit else base64.b64encode(data).decode("ascii"),
+        payload="" if report.committed else base64.b64encode(data).decode("ascii"),
         default_club=default_club,
     )
 
@@ -168,13 +177,23 @@ async def api_import(
     settings: SettingsDep,
     dry_run: Annotated[bool, Query()] = True,
     default_club: Annotated[str | None, Query()] = None,
+    confirm_duplicate: Annotated[
+        bool, Query(description="Import every possible duplicate as another person")
+    ] = False,
+    confirm_line: Annotated[
+        list[int] | None, Query(description="Lines of the file to import as another person")
+    ] = None,
 ) -> Response:
-    """Import athletes from CSV. ``dry_run=true`` (default) only validates."""
+    """Import athletes from CSV. ``dry_run=true`` (default) only validates. A row with the
+    phone, the e-mail or the name and birth date of an athlete of the club (a deleted one
+    too) or of an earlier row has the outcome ``duplicate`` and is left out, unless
+    ``confirm_line`` names its ``line`` or ``confirm_duplicate`` is true."""
     perms.require(f"{CORE}.create", allow_propose=True)
     t = get_translator(settings.default_locale)
     importer = _importer(db, ctx, perms, storage, t)
     data = await file.read(MAX_CSV_BYTES + 1)
-    report = _run(importer, db, data, default_club, commit=not dry_run)
+    confirm = confirm_duplicate or set(confirm_line or ())
+    report = _run(importer, db, data, default_club, commit=not dry_run, confirm=confirm)
     return JSONResponse(
         {
             "dry_run": dry_run,
@@ -191,6 +210,12 @@ async def api_import(
                     "outcome": r.outcome,
                     "errors": r.errors,
                     "athlete_id": r.athlete_id,
+                    "same_lines": r.same_lines,
+                    **(
+                        r.duplicates.payload()
+                        if r.duplicates is not None
+                        else {"duplicates": [], "hidden_match": False}
+                    ),
                 }
                 for r in report.rows
             ],

@@ -33,9 +33,20 @@
 
 {% include "athletes/_chips.html" %}
 
-<p id="results-count" class="results-count" role="status" data-results-count tabindex="-1">{{ ngettext("athletes.list.count", total) }}</p>
+{% set selecting = can_select and not f.deleted %}
+{% macro page_box() -%}
+<input type="checkbox" class="checkbox" form="csv-select-form" data-select-page value="{{ athletes|map(attribute='id')|join(' ') }}" aria-label="{{ _('athletes.select.page') }}"{% if athletes|rejectattr('id', 'in', selected)|list|length == 0 %} checked{% endif %}>
+{%- endmacro %}
+{% macro athlete_box(v) -%}
+<input type="checkbox" class="checkbox" form="csv-select-form" name="a" value="{{ v.id }}" data-select-athlete aria-label="{{ _('athletes.select.one', name=v.a.full_name) }}"{% if v.id in selected %} checked{% endif %}>
+{%- endmacro %}
+<div class="results-head">
+  <p id="results-count" class="results-count" role="status" data-results-count tabindex="-1">{{ ngettext("athletes.list.count", total) }}</p>
+  {% if selecting and athletes and view != "table" %}
+  <div class="flex items-center gap-1 print:hidden"><label class="select-page">{{ page_box() }}<span aria-hidden="true">{{ _("athletes.select.page") }}</span></label>{{ hint("athletes.hints.selection", about=_("athletes.select.column")) }}</div>
+  {% endif %}
+</div>
 
-{% set selecting = can_export and not f.deleted and view == "table" %}
 {% if not athletes %}
 {% if f.deleted %}
 <div class="card empty-state" data-empty="trash">
@@ -71,7 +82,7 @@
     <thead>
       <tr>
         {% if selecting %}
-        <th scope="col" class="w-0"><input type="checkbox" class="checkbox" form="csv-select-form" data-select-page value="{{ athletes|map(attribute='id')|join(' ') }}" aria-label="{{ _('athletes.select.page') }}"{% if athletes|rejectattr('id', 'in', selected)|list|length == 0 %} checked{% endif %}><span class="sr-only">{{ _("athletes.select.column") }}</span>{{ hint("athletes.hints.selection", about=_("athletes.select.column")) }}</th>
+        <th scope="col" class="w-0">{{ page_box() }}<span class="sr-only">{{ _("athletes.select.column") }}</span>{{ hint("athletes.hints.selection", about=_("athletes.select.column")) }}</th>
         {% endif %}
         {{ sort_head("name", _("athletes.field.full_name"), "name") }}
         {{ sort_head("age", _("athletes.field.age"), "age") }}
@@ -87,7 +98,7 @@
       {% for v in athletes %}
       <tr class="group">
         {% if selecting %}
-        <td class="w-0"><input type="checkbox" class="checkbox" form="csv-select-form" name="a" value="{{ v.id }}" data-select-athlete aria-label="{{ _('athletes.select.one', name=v.a.full_name) }}"{% if v.id in selected %} checked{% endif %}></td>
+        <td class="w-0">{{ athlete_box(v) }}</td>
         {% endif %}
         <td>
           <a href="/athletes/{{ v.id }}" class="flex items-center gap-3 font-medium hover:text-accent-700 dark:hover:text-accent-300">
@@ -124,7 +135,7 @@
 {% else %}
 <ul class="athlete-grid" role="list">
   {% for v in athletes %}
-  <li>{{ athlete_card(v, flags.get(v.id, []), can_weight, max_disciplines, max_flags) }}</li>
+  <li{% if selecting %} class="athlete-pick"{% endif %}>{% if selecting %}<label class="athlete-pick-box">{{ athlete_box(v) }}</label>{% endif %}{{ athlete_card(v, flags.get(v.id, []), can_weight, max_disciplines, max_flags) }}</li>
   {% endfor %}
 </ul>
 {% endif %}

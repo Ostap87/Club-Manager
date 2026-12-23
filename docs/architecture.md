@@ -163,11 +163,13 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
-| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
+| `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
+| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings` and `closed`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
+| `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
 | `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool` or `range`) is also offered in the filter panel of the athlete list, with a chip and the CSV export, to those who may read its resource: the membership state |
-| `summary.section` | summary | `SummarySection` (title key, template, `build(session, ctx, month)` returning the data or `None`, optional `lines(data, t)` for the monthly letter, `requires`; `app/modules/summary/extensions.py`) | a card on «Підсумок місяця»: the summary module itself gives athletes, attendance and money; trials will give the conversion of trial sessions. `build` scopes by `ctx` and checks the viewer's rights; a section of a module switched off for the club or the role is skipped |
+| `summary.section` | summary | `SummarySection` (title key, template, `build(session, ctx, month)` returning the data or `None`, optional `lines(data, t)` for the monthly letter, `requires`; `app/modules/summary/extensions.py`) | a card on «Підсумок місяця»: the summary module itself gives athletes, attendance and money; `expenses` adds «Доходи й витрати»; trials will give the conversion of trial sessions. `build` scopes by `ctx` and checks the viewer's rights; a section of a module switched off for the club or the role is skipped. A queued Telegram letter is checked again right before it goes: it is cancelled when the recipient may no longer see one of its figures (`summary.delivery.still_allowed`) |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
@@ -221,6 +223,27 @@ mark, and `app/core/web/branding.py` serves and changes the logo. One rule goes 
 a page or a file reached without a session shows a club only when the installation has
 exactly one (`branding.only_club`); `GET /branding/logo` never takes a club from the
 address, so one club's logo is never served for another.
+
+### Actions over many athletes
+
+The list keeps a personal selection (`athletes/basket.py`); what can be done with it are
+the `athlete.bulk_action` contributions plus the CSV file. `athletes/bulk.py` runs them:
+
+- **Confirmation.** `BulkService.preview` answers who changes how, who is left out and
+  why, and how many chosen athletes are out of the person's reach (a number, never a
+  name). Its `fingerprint` stands for all of it.
+- **Execution.** `execute` takes the write lock, makes the plan again and compares the
+  fingerprint: a difference changes nothing (`BulkStale`, 409) and shows the new plan. An
+  error in the middle rolls the savepoint back.
+- **Journal.** One `bulk_update` entry of `athlete_batch` and one entry per athlete with
+  the values before and after. Inside `audit_batch` (`app/core/audit/service.py`) every
+  entry is marked with the package and leads to it; `described_by_hand` replaces the
+  automatic entries of link tables (the membership of a group) of the chosen athletes
+  with that one; a row of anybody else keeps its own entry.
+- **Level "propose".** One change request about all the athletes (`BulkChangeHandler`,
+  a row per athlete through `ChangeHandler.rows`). The approval plans again with the state
+  of that moment: a deleted athlete, a full group or any other obstacle refuses the whole
+  request, which goes on waiting.
 
 ### What needs attention
 
@@ -604,7 +627,7 @@ by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
 
 Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15),
 `notifications.daily_scan` (every 15 min), `notifications.dispatch` (every 2 min),
-`notifications.telegram_poll` (every minute) and `shop.import_cleanup` (every 30 min: photo
+`notifications.telegram_poll` (every minute), `polls.tick` (every minute) and `shop.import_cleanup` (every 30 min: photo
 archives of an import nobody applied). Backups keep their own scheduler (see
 [backup-restore.md](backup-restore.md)).
 
@@ -798,6 +821,12 @@ flowchart TD
   rejects it in *Change requests* (a coach may decide the edits athletes send from the
   cabinet, see below); approval is applied through the module's `change.handler` and
   audited.
+* **Possible duplicates** of an athlete (same phone, e-mail, or name + birth date in the
+  club) have one rule, `app/modules/athletes/duplicates.py`: form, API, CSV import,
+  exchange, trials and approvals all use it. `AthleteService.save` raises
+  `PossibleDuplicates` (a core `NeedsConfirmation`, 409 in the API) until the caller
+  confirms. What the viewer may not see is only counted as a hidden match. The page
+  confirms with a token of the values it showed, so other values are asked about again.
 * Deletes are soft (`deleted_at`) and admin-only; restore and purge (hard delete, with
   confirmation) too. `TenantRepository` enforces this a second time.
 * Backups and backup downloads are super-admin only, because a backup holds every club.
@@ -881,11 +910,32 @@ choice of kinds and channels. Three sources feed it:
 | --- | --- |
 | a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, equipment to return, tournaments the athlete is entered for, custom dates |
 | `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
+| `SessionNoticeSent` (module `groups`) | a cancelled or moved training or a substitute, in the words the sender confirmed; never without that confirmation |
 | `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
 
 Notifications does not depend on `messages`: it subscribes to its events only when the
 module is installed, and reads its tables through guarded imports. Neither `messages`
 nor the core knows about notifications. Details: [notifications.md](notifications.md#personal-cabinets).
+
+## Changes of one training
+
+`training_session_change` (module `groups`) holds one change in force per slot and planned
+day: cancelled, moved or a substitute. The weekly slots stay as they are. Everything that
+shows or checks a training of a date reads `app/modules/groups/sessions.py`: `expand` lays
+the changes over the slots and gives `Occurrence`s, where a cancelled training and the
+planned day of a moved one are `struck`.
+
+* **Whose training.** `app.modules.groups.service.coach_trainings(session, ctx, day,
+  user_id=None)` returns the trainings a coach has on a day: with a substitute, theirs and
+  not the coach's. Use it wherever trainings are counted or listed per coach. It also
+  returns the struck ones, to be shown crossed out: skip `Cell.struck` when counting.
+* **Marks.** Attendance asks `RosterSource.closed` before it writes, approves or restores a
+  sheet, and a scan leaves closed trainings out. Memberships count marks by the day of the
+  sheet, so a cancelled training uses up nothing and a moved one counts on its new date. A
+  training that is marked already cannot be cancelled or moved.
+* **Events.** `SessionChanged` after a change is made, edited or withdrawn (ids and dates
+  only). `SessionNoticeSent` when somebody confirmed the notice: once per `version` of the
+  change, which `notified_version` remembers.
 
 ## Audit log
 
@@ -1009,7 +1059,7 @@ Designed for, not built yet:
 
 | Feature | What already exists |
 | --- | --- |
-| Telegram surveys | reminders, conversations with the bot, posts, broadcasts and the group commands `/events` and `/ask` already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A bot that collects survey answers can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
+| Telegram surveys | reminders, conversations with the bot, posts, broadcasts the group commands `/events` and `/ask` and polls (the module `polls`: a kind of broadcast answered in Telegram or in the cabinet) already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A survey that fills in the card of an athlete can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles, club options and the time zone are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
 | PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. Only SQLite is shipped and tested: the driver is not among the dependencies, and the built-in backups refuse another database (use `pg_dump`). |
 | S3-compatible storage | implement the `Storage` interface (`app/core/storage`) and select it in `configure_storage`. |

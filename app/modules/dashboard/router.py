@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -15,6 +15,7 @@ from app.core.models import Club, Role
 from app.core.modules.registry import (
     HOME_PAGE_EXTENSION_POINT,
     DashboardWidget,
+    FactItem,
     HomeAction,
     HomePage,
     ModuleAccess,
@@ -74,7 +75,7 @@ class RenderedFact:
     icon: str
     tone: str
     count: int
-    items: list[tuple[str, str | None]]  # the first few (text, link or None)
+    items: list[FactItem]  # the first few; a link the viewer cannot open is None
     more: int
 
 
@@ -141,9 +142,14 @@ def home_facts(
                 continue  # the administrator hid what the fact sums up
             if f.widget and f.widget in shown_widgets:
                 continue  # the block on the same page says it already
-            items = f.items(db, ctx) if f.items is not None else []
-            count = len(items) if f.items is not None else (f.count(db, ctx) if f.count else 0)
-            if count <= 0:
+            items = [
+                i if isinstance(i, FactItem) else FactItem(*i)
+                for i in (f.items(db, ctx) if f.items is not None else [])
+            ]
+            count = sum(not i.off for i in items)
+            if f.items is None and f.count:
+                count = f.count(db, ctx)
+            if count <= 0 and not items:
                 continue
             fact = RenderedFact(
                 f.key,
@@ -152,7 +158,7 @@ def home_facts(
                 f.icon,
                 f.tone,
                 count,
-                [(text, reachable(link)) for text, link in items[:FACT_NAMES]],
+                [replace(i, href=reachable(i.href)) for i in items[:FACT_NAMES]],
                 max(0, len(items) - FACT_NAMES),
             )
             out.append((f.order, fact))

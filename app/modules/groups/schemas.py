@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -146,6 +146,89 @@ class ScheduleCellOut(BaseModel):
     # read attendance.
     session_id: str | None
     present: int | None
+    slot_id: str
+    state: Literal["planned", "cancelled", "moved", "moved_away", "moved_here", "substitute"] = (
+        Field(
+            description=(
+                "planned: as in the weekly schedule. cancelled and moved_away: it does not "
+                "take place on this day. moved: this day, another time or place. moved_here: "
+                "moved from the day in change.held_on. substitute: somebody else leads it. "
+                "The times and the place are those of this day"
+            )
+        )
+    )
+    substitute_user_id: str | None = Field(
+        description="Who leads it instead of the coach of the group"
+    )
+    change: SessionChangeOut | None
+
+
+class SessionChangeIn(BaseModel):
+    """A change of one training. ``new_*`` count for ``moved`` only: what is left out stays
+    as planned, and without an end the training keeps its length."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["cancelled", "moved", "substitute"]
+    new_date: date | None = None
+    new_starts_at: str | None = Field(default=None, description="HH:MM")
+    new_ends_at: str | None = Field(default=None, description="HH:MM")
+    new_place: str | None = Field(default=None, description="An empty text takes the place off")
+    substitute_user_id: str | None = Field(
+        default=None,
+        description=(
+            "Required for substitute, possible for moved: a coach of the group's member "
+            "club or an administrator"
+        ),
+    )
+    reason: str | None = Field(
+        default=None,
+        description="Required for cancelled; the athletes and parents see it. Up to 300 characters",
+    )
+
+
+class SessionChangeOut(BaseModel):
+    id: str
+    group_id: str
+    slot_id: str
+    held_on: date = Field(description="The day by the weekly schedule")
+    kind: str
+    new_date: date | None
+    new_starts_at: str | None
+    new_ends_at: str | None
+    new_place: str | None
+    substitute_user_id: str | None
+    reason: str | None
+    withdrawn: bool
+    version: int = Field(description="Grows with every edit; the group is told about each once")
+    notified: bool = Field(description="The group was told about this version")
+    notified_at: datetime | None
+
+
+class NoticeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str | None = Field(
+        default=None, description="Up to 1000 characters; left out: the suggested text"
+    )
+    version: int | None = Field(
+        default=None, description="Refuse when the change was edited since this version"
+    )
+
+
+class NoticeOut(BaseModel):
+    change_id: str
+    version: int
+    text: str
+    sent: bool
+    can_send: bool
+    accounts: int = Field(description="Cabinets it reaches; each gets it in the application")
+    telegram: int = Field(description="... of them also in Telegram")
+    email: int = Field(description="... of them also by e-mail")
+    quiet_until: str | None = Field(
+        default=None,
+        description="HH:MM: it is quiet hours, any Telegram and e-mail wait until then",
+    )
 
 
 class TrainingPlanIn(BaseModel):

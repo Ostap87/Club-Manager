@@ -582,6 +582,32 @@ at most once per club (recorded in the audit log as `summary_auto` before it goe
 (`summary_send`). API: `GET /api/v1/summary?month=YYYY-MM`,
 `POST /api/v1/summary/send?month=YYYY-MM` (administrators).
 
+## Club expenses
+
+`/expenses` ("Витрати клубу", menu "Звіти й обмін"; module `expenses`, switchable) records
+what the club paid: the day (not in the future), a category, the amount in the
+installation's currency (`SCM_CURRENCY`), a note and a scan of the receipt (JPEG, PNG,
+WebP or PDF within the upload limit, stored under `uploads/<club>/expenses/`, so it is in
+every backup). The
+standard categories (оренда, обладнання, турніри, зарплати, інше) are created the first
+time somebody who may record expenses opens the section; the club renames them, orders
+them, switches them off and adds its own. The page shows one month: the total (the exact
+decimal sum of the records), the month before, the sums by category, the records and the
+CSV. Records in another currency (the setting was changed) are listed and not added up.
+
+Permission resource `expense`: administrators only by default, for every role and every
+ready-made set of rights; "read" shows, "write" records, changes and exports; deleting is
+an administrator's and soft. The module adds the card "Доходи й витрати" to the monthly
+summary and its letter (extension point `summary.section`) for viewers who may read
+expenses; the income (the payments received) and the difference are shown to
+administrators only, because a coach sees the payments of the coach's own member clubs
+while expenses belong to the whole club.
+
+API: `GET/POST /api/v1/expenses` (`?month=YYYY-MM&category_id=`),
+`GET/PATCH/DELETE /api/v1/expenses/{id}`, `GET/POST/DELETE /api/v1/expenses/{id}/receipt`,
+`GET/POST /api/v1/expenses/categories`, `PATCH /api/v1/expenses/categories/{id}`,
+`GET /api/v1/expenses/export.csv`.
+
 ## Medical certificates
 
 `/medical` shows certificates by tab (expiring within 30 days, expired, missing, all)
@@ -630,10 +656,22 @@ athlete profile. Details: [docs/teams.md](docs/teams.md).
 (UTF-8 or Windows-1251, `;` `,` or tab). Columns are matched by the Ukrainian labels used
 by the export, by field keys or by common aliases; a template is available at
 `/athletes/import/template.csv`. The preview shows for every row whether it will be
-created, sent for approval (coach with *propose*), skipped as a duplicate (same name and
-birth date) or rejected with the reason (for example a minor without an emergency
+created, sent for approval (coach with *propose*), left out as a possible duplicate
+(see below; a tick in the row imports it anyway) or rejected with the reason (for example a minor without an emergency
 contact). Nothing is written until "Import" is confirmed; the import is audited. API:
-`POST /api/v1/athletes/import?dry_run=true` (multipart `file`).
+`POST /api/v1/athletes/import?dry_run=true` (multipart `file`; `confirm_line` or
+`confirm_duplicate=true` for the rows that are other people).
+
+## Possible duplicates
+
+Creating, editing, importing or proposing an athlete looks for others in the club with
+the same phone (normalised), e-mail, or last name + first name + birth date (case,
+apostrophes, spaces and hyphens ignored); an edit checks only what it changed. The person
+opens the existing athlete or confirms "це інша людина". The API answers 409 with
+`duplicates` and saves with `confirm_duplicate=true`. Deleted athletes are matched too;
+only an administrator sees them, with a button to restore. A match the viewer may not see
+is only `hidden_match: true`, without any data. A confirmation is in the change log
+(`duplicate_confirmed`, ids and reasons only).
 
 ## Profiles and coaches
 
@@ -682,7 +720,8 @@ a half-finished login expires after 5 minutes (15 minutes when the user is setti
 up for the first time during sign-in). Disabling needs the password and a code;
 new recovery codes need a current app code. `SCM_REQUIRE_2FA_FOR_ADMINS=true` makes
 admins set it up right after signing in. Resets: the super-admin for anyone, a club
-admin for non-admin users of the club (`/admin/2fa`), and
+admin for users of the club without administrator rights (`/admin/2fa`; who may change
+an account's sign-in data is decided in `app/core/rbac/account_scope.py`), and
 `python -m app.cli reset-2fa --username NAME` for a locked-out super-admin (and
 `reset-password --username NAME` for a lost password, see [Password reset](#password-reset)). Secrets are
 stored encrypted with a key derived from the app secret key: keep `data/.secret_key`
@@ -709,7 +748,8 @@ an owner who gets several letters uses the newest one, or waits an hour. The onl
 administrator who cannot wait uses `python -m app.cli reset-password` (below). A link
 stops working as soon as the password, the address or the account changes (also a
 temporary password set by an administrator, deactivation or deletion). A person in
-several clubs gets the letter from the oldest club whose mail is set up. A reset sets the new password
+several clubs gets the letter from the oldest club whose mail is set up; an administrator
+only from a club they administer. A reset sets the new password
 (the usual rules), signs the account out on every device, clears the lockout after
 wrong passwords, is audited (`password_reset_by_link`; older entries say
 `password_reset_by_email`) and is confirmed by a letter and in Telegram.
@@ -1216,6 +1256,14 @@ The history shows the state of each recipient and repeats what was not delivered
 `broadcast` is separate from the messages; debtors and certificates also need the rights to
 payments and to certificates. API: `/api/v1/broadcasts`. How the sending works:
 [docs/notifications.md](docs/notifications.md#broadcasts).
+
+**Polls** (module `polls`) are a kind of broadcast: a question with 2-10 options, or a ready
+confirmation of participation in a training, a tournament or a gathering. People answer in
+Telegram or in the cabinet ("Опитування", `/my/polls`), one answer per athlete, until the
+deadline. The results (`/polls/{id}`: by option and channel, who has not answered, CSV)
+have the rights of the broadcast. An anonymous poll never shows who chose what, to anybody.
+API: `/api/v1/polls`, `/api/v1/my/athletes/{id}/polls`. How it works in Telegram:
+[docs/telegram.md](docs/telegram.md#polls).
 
 ## Video lessons
 

@@ -201,6 +201,31 @@ def test_what_is_asked_is_checked_and_can_be_taken_back(
     assert r.status_code == 404
 
 
+def test_a_coach_deciding_an_edit_is_not_told_who_the_hidden_match_is(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The new phone is that of an athlete of another member club: the athlete who asks
+    learns nothing at all, the coach that there is somebody, the administrator who."""
+    south = club(admin_client, "Південь", [seed.coach.id])
+    north = club(admin_client, "Північ")
+    mine = _athlete(admin_client, "Свій", _born(20), south)
+    other = _athlete(admin_client, "Таємний", _born(21), north)
+    r = admin_client.patch(f"/api/v1/athletes/{other}", json={"phone": NEW_PHONE})
+    assert r.status_code == 200, r.text
+    c = _join(app, _invite(admin_client, mine, "self")["url"], "sviy")
+    r = _edit(c, mine, phone=NEW_PHONE)
+    assert r.status_code == 303 and "data-duplicate" not in c.get(f"/my?a={mine}").text
+    assert set_level(admin_client, seed, "athlete.contacts", "write") == 204
+    [wanted] = _requests(db, mine)
+    page = coach_client.get(f"/changes/{wanted.id}").text
+    assert "data-duplicate-hidden" in page and other not in page and "Таємний" not in page
+    url = f"/api/v1/changes/{wanted.id}/approve"
+    r = coach_client.post(url, json={})
+    assert r.status_code == 409 and r.json()["duplicates"] == [] and r.json()["hidden_match"]
+    assert "Таємний" in admin_client.get(f"/changes/{wanted.id}").text
+    assert coach_client.post(url, json={"confirm": True}).status_code == 200
+
+
 def test_coach_decides_what_the_coach_could_edit(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:

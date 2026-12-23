@@ -32,7 +32,7 @@ from app.core.reports import (
 from app.core.ui import hidden_ui, module_hidden
 from app.core.web.templating import PageDep
 from app.modules.athletes import flags, queries
-from app.modules.athletes.basket import EXPORT, Basket
+from app.modules.athletes.basket import Basket, may_select, selection_context
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire
 from app.modules.athletes.reports import EXPORT_COLUMNS, report_filters
@@ -331,12 +331,8 @@ def _list_context(
     rows = svc_repo.repo.list(stmt.limit(PAGE_SIZE).offset((page_no - 1) * PAGE_SIZE))
     athletes = [AthleteView(a, today, perms, groups) for a in rows]
     base = f.to_params()
-    can_export = perms.can(EXPORT) and bool(ctx.actor.user_id)
-    selected: set[str] = set()
-    basket_count = 0
-    if can_export:
-        picked = Basket(db, ctx, perms).ids()
-        selected, basket_count = set(picked), len(picked)
+    can_select = may_select(db, ctx, perms)
+    selected = set(Basket(db, ctx, perms).ids()) if can_select else set()
 
     def address(params: list[tuple[str, str]]) -> str:
         return "/athletes?" + urlencode(params) if params else "/athletes"
@@ -383,7 +379,8 @@ def _list_context(
         "athletes": athletes,
         "flags": _flags(db, ctx, perms, t, athletes),
         "selected": selected,
-        "basket_count": basket_count,
+        "can_select": can_select,
+        **selection_context(db, ctx, perms, len(selected)),
         "total": total,
         "page_no": page_no,
         "pages": pages,
@@ -409,7 +406,6 @@ def _list_context(
         "can_weight": perms.can_read(WEIGHT),
         "can_contacts": perms.can_read(CONTACTS),
         "can_documents": perms.can_read(DOCUMENTS),
-        "can_export": can_export,
         "max_flags": MAX_FLAGS,
         "max_disciplines": MAX_DISCIPLINES,
         "oob": False,
