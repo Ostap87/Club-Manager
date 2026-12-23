@@ -218,7 +218,7 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
                 continue
             if item.permission and not perms.can(item.permission):
                 continue
-            if item.useful is not None and not item.useful(db, actor):
+            if item.useful is not None and not item.useful(db, actor, perms, access):
                 continue
             items.append(item)
     return items

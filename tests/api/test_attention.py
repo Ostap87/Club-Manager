@@ -22,10 +22,14 @@ from app.core.attention import (
     AttentionQuery,
     AttentionSource,
 )
+from app.core.context import Actor
 from app.core.db import get_db
 from app.core.models import AuditLog, ClubRole, Role, UserClub
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.service import PermissionService
+from app.core.ui import hidden_ui
 from app.modules.attention.models import AttentionMark
-from app.modules.attention.service import sweep
+from app.modules.attention.service import has_sources, sweep
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_medical import _cert
 from tests.api.test_membership import _membership, _plan
@@ -718,6 +722,31 @@ def test_the_menu_has_the_page_only_for_who_can_have_items(
     assert coach_client.get("/attention").status_code == 200  # an old link still answers
     set_level(admin_client, seed, "medical", "read")
     assert 'href="/attention"' in coach_client.get("/").text
+
+
+def test_the_menu_entry_costs_no_queries(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """The entry is on every page: it is decided by the rights and switches already read."""
+    for resource in ("membership", "medical", "insurance", "equipment.issue", "messages"):
+        set_level(admin_client, seed, resource, "none")
+    seen: list[str] = []
+
+    def watch(_c: Any, _cur: Any, statement: str, *_a: Any) -> None:
+        seen.append(statement)
+
+    for user, role in ((seed.coach, Role.COACH), (seed.admin, Role.ADMIN)):
+        actor = Actor(user.id, user.display_name, seed.club.id, role)
+        perms, access = PermissionService(db, actor), ModuleAccess(db, seed.club.id)
+        perms.can_read("medical")
+        access.is_enabled("medical", role)
+        hidden_ui(db, actor)
+        event.listen(get_db().engine, "before_cursor_execute", watch)
+        try:
+            has_sources(db, actor, perms, access)
+        finally:
+            event.remove(get_db().engine, "before_cursor_execute", watch)
+        assert seen == [], role
 
 
 def test_a_broken_source_takes_no_one_with_it(

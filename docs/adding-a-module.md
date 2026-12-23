@@ -775,7 +775,7 @@ need no permission carry `roles=STAFF_ROLES`.
 returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
 a failing counter is logged and shows nothing.
 `NavItem(..., useful=fn)` hides an entry that would open an empty page for this person
-although the rights allow it (`fn(session, actor)`; «Потребує уваги» for somebody none of
+although the rights allow it (`fn(session, actor, perms, access)`, with the rights and switches already read; «Потребує уваги» for somebody none of
 whose rights feeds it). It is a matter of convenience, never the check of a right.
 
 Declared for the shell of stage 2 and filled by its tasks (until then they change
