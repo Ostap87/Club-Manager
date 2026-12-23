@@ -140,3 +140,43 @@ def test_administrator_sends_a_link_from_a_phone(page: Page) -> None:
     badge = row.locator("[data-audit-badge]").bounding_box()
     what = row.locator("[data-audit-what]").bounding_box()
     assert badge and what and badge["x"] + badge["width"] <= what["x"]
+
+
+def test_a_new_administrator_gets_a_link_after_the_address_is_confirmed(page: Page) -> None:
+    _sign_in(page, ADMIN_USER, ADMIN_PASSWORD)
+    expect(page).not_to_have_url(re.compile(r"/login"))
+    page.goto("/admin/club-mail")
+    page.fill("#f-address", "club@example.com")
+    page.fill("#f-password", "abcd efgh ijkl mnop")
+    page.click("[data-club-mail-save]")
+    expect(page.locator("[data-club-mail-state=on]")).to_be_visible()
+    csrf = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    r = page.request.post(
+        "/api/v1/admin/users",
+        data={
+            "username": "e2e-new-admin",
+            "display_name": "New Admin",
+            "role": "coach",
+            "password": OLD,
+            "email": "new-admin@example.com",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status == 201, r.text()
+    user = f"/admin/users/{r.json()['id']}"
+    save = page.locator(f"form[action='{user}'] button[type=submit]")
+
+    page.set_viewport_size({"width": 360, "height": 780})
+    page.goto(user)
+    block = page.locator("[data-new-admin]")
+    expect(block).to_be_hidden()
+    page.select_option("#f-role", "admin")
+    expect(block).to_be_visible()
+    save.click()  # not confirmed: nothing is saved, the choice stays
+    expect(page.locator("#confirmed_email-error")).to_be_visible()
+    expect(page.locator("#f-role")).to_have_value("admin")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    block.locator("input[type=checkbox]").check()
+    save.click()
+    expect(page.get_by_text("людині надіслано посилання")).to_be_visible()
+    expect(block).to_have_count(0)

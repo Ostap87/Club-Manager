@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core.auth.account_lock import hold_account, hold_own_account, let_go
 from app.core.auth.passwords import verify_password
 from app.core.context import ClubContext
 from app.core.db import utcnow
@@ -402,6 +403,9 @@ class PrefService:
         return pref
 
     def save(self, raw: dict[str, Any]) -> NotificationPref:
+        user = self.session.get(User, self.user_id)
+        if user is not None:
+            hold_own_account(self.session, user)
         pref = self.get()
         errors: dict[str, str] = {}
         kinds = [k for k in _list(raw.get("kinds", pref.kinds)) if k]
@@ -421,6 +425,7 @@ class PrefService:
         if Channel.TELEGRAM.value in channels and not pref.telegram_chat_id:
             errors["channels"] = "notifications.error.telegram_not_linked"
         if errors:
+            let_go(self.session)
             raise ValidationFailed(errors)
         values = {
             "kinds": [k for k in KINDS if k in kinds],
@@ -443,7 +448,10 @@ class PrefService:
         not add a way to take the account over. An account without a password cannot
         link."""
         user = self.session.get(User, self.user_id)
+        if user is not None:
+            hold_account(self.session, user)
         if user is None or not verify_password(user.password_hash, current_password):
+            let_go(self.session)
             raise ValidationFailed({"current_password": "auth.password.current_wrong"})
         pref = self.get()
         pref.link_code = secrets.token_hex(4).upper()
@@ -457,12 +465,7 @@ class PrefService:
         pref = self.get()
         if pref.telegram_chat_id:
             cancel_resets(self.session, self.user_id)
-        pref.telegram_chat_id = None
-        pref.telegram_linked_at = None
-        pref.link_code = None
-        pref.link_code_expires_at = None
-        if Channel.TELEGRAM.value in (pref.channels or []):
-            pref.channels = [c for c in pref.channels if c != Channel.TELEGRAM.value]
+        pref.forget_telegram()
         if pref not in self.session:
             self.session.add(pref)
         self.session.flush()

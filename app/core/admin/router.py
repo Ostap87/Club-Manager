@@ -27,7 +27,7 @@ from app.core.invitations.links import stashed_link
 from app.core.invitations.service import InvitationService, state_of
 from app.core.models import ClubRole, Role
 from app.core.modules.registry import actor_role_label
-from app.core.rbac.account_scope import may_change_account
+from app.core.rbac.account_scope import is_protected, may_change_account
 from app.core.rbac.admin_rights import ADMIN_RIGHTS, BY_KEY
 from app.core.rbac.permissions import Level
 from app.core.web.templating import PageDep, redirect
@@ -176,8 +176,15 @@ def user_edit_page(
 
 
 def _user_page(
-    page: Any, svc: UserAdminService, user_id: str, errors: dict[str, str] | None = None
+    page: Any,
+    svc: UserAdminService,
+    user_id: str,
+    errors: dict[str, str] | None = None,
+    role: str | None = None,
+    typed: dict[str, str] | None = None,
 ) -> Response:
+    """``role`` and ``typed`` (name and address): what was chosen and typed in a form that
+    comes back with errors."""
     try:
         row = svc.get(user_id)
     except LookupError as e:
@@ -187,13 +194,28 @@ def _user_page(
         status_code=400 if errors else 200,
         row=row,
         roles=svc.roles(),
+        chosen_role=role if role in svc.roles() else row.club_role.value,
+        typed=typed or {},
         errors=errors or {},
         tab="users",
+        asks_address=svc.actor.is_superadmin and not is_protected(row.user),
         session_count=svc.session_count(user_id),
         powers_editable=_powers_editable(svc.actor, row),
         account_locked=not may_change_account(svc.actor, row.user, own=True),
         reset_route=svc.reset_link_route(user_id),
     )
+
+
+def _granted(svc: UserAdminService, user_id: str) -> tuple[str, str]:
+    """The person got the administrator's powers and their old password stopped working:
+    send the link to set a new one. The message says when a temporary password is needed."""
+    try:
+        sent = bool(svc.send_reset_link(user_id).sent)
+    except (ValidationFailed, ResetLimitReached):
+        sent = False
+    if sent:
+        return "success", "admin.users.new_admin.sent"
+    return "warning", "admin.users.new_admin.not_sent"
 
 
 def _powers_editable(actor: Actor, row: Any) -> bool:
@@ -220,6 +242,7 @@ def user_update(
     is_active: Annotated[bool, Form()] = False,
     email: Annotated[str, Form(max_length=300)] = "",
     email_field: Annotated[str, Form(max_length=1)] = "",
+    email_confirmed: Annotated[bool, Form()] = False,
 ) -> Response:
     svc = UserAdminService(db, actor, settings)
     try:
@@ -227,13 +250,22 @@ def user_update(
         # mistyped address changes nothing. A form without the address field (the page
         # marks it with "email_field") keeps the address; an empty field removes it.
         old = svc.set_email(user_id, email, commit=False) if email_field else None
-        svc.update(user_id, display_name=display_name, role=role, is_active=is_active)
+        svc.update(
+            user_id,
+            display_name=display_name,
+            role=role,
+            is_active=is_active,
+            confirmed_email=email if email_confirmed else None,
+        )
         _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
         db.rollback()
-        return _user_page(page, svc, user_id, e.errors)
+        typed = {"display_name": display_name} | ({"email": email} if email_field else {})
+        return _user_page(page, svc, user_id, e.errors, role, typed)
+    if svc.renewed:
+        return redirect(f"/admin/users/{user_id}", flash=_granted(svc, user_id))
     return redirect("/admin/users", flash=("success", "common.saved"))
 
 
@@ -378,6 +410,13 @@ class UserCreateIn(BaseModel):
     email: str | None = Field(default=None, max_length=300)
 
 
+CONFIRMED = (
+    "Needed when the person gets the administrator's powers and has an address: the "
+    "address, confirmed to be their own. Their old password, sessions and linked Telegram "
+    "stop working; send a link (`/users/{id}/reset-link`) or set a temporary password."
+)
+
+
 class UserUpdateIn(BaseModel):
     display_name: str = Field(max_length=200)
     role: str | None = Field(
@@ -392,6 +431,7 @@ class UserUpdateIn(BaseModel):
         default=None, description="The exact role; wins over `role` when both are sent"
     )
     is_active: bool
+    confirmed_email: str | None = Field(default=None, max_length=300, description=CONFIRMED)
     # Left out: the address stays as it is. Empty or null: no address.
     email: str | None = Field(default=None, max_length=300)
 
@@ -469,7 +509,13 @@ def api_user_update(
                 if body.role is None or body.role == row.role.value
                 else body.role
             )
-        svc.update(user_id, display_name=body.display_name, role=role, is_active=body.is_active)
+        svc.update(
+            user_id,
+            display_name=body.display_name,
+            role=role,
+            is_active=body.is_active,
+            confirmed_email=body.confirmed_email,
+        )
         _tell_old_address(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
@@ -642,17 +688,21 @@ def admin_rights_powers(
     settings: SettingsDep,
     actor: AdminActor,
     enabled: Annotated[bool, Form()] = False,
+    confirmed_email: Annotated[str, Form(max_length=300)] = "",
 ) -> Response:
     """Give a coach-tier person the administrator's powers in the club, or take them."""
     try:
-        AdminRightsService(db, actor, settings).set_admin_powers(user_id, enabled)
+        renewed = AdminRightsService(db, actor).set_admin_powers(
+            settings, user_id, enabled, confirmed_email
+        )
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
         db.rollback()
-        return redirect(
-            f"/admin/users/{user_id}", flash=("error", e.errors.get("_", "common.error"))
-        )
+        return redirect(f"/admin/users/{user_id}", flash=("error", next(iter(e.errors.values()))))
+    if renewed:
+        svc = UserAdminService(db, actor, settings)
+        return redirect(f"/admin/users/{user_id}", flash=_granted(svc, user_id))
     done = "admin.rights.powers.granted" if enabled else "admin.rights.powers.revoked"
     return redirect(f"/admin/users/{user_id}", flash=("success", done))
 
@@ -665,6 +715,7 @@ class AdminRightIn(BaseModel):
 
 class AdminPowersIn(BaseModel):
     enabled: bool
+    confirmed_email: str | None = Field(default=None, max_length=300, description=CONFIRMED)
 
 
 @api.get("/admin-rights")
@@ -720,7 +771,9 @@ def api_admin_powers(
     user_id: str, body: AdminPowersIn, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
     try:
-        AdminRightsService(db, actor, settings).set_admin_powers(user_id, body.enabled)
+        AdminRightsService(db, actor).set_admin_powers(
+            settings, user_id, body.enabled, body.confirmed_email
+        )
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
