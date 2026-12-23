@@ -1071,3 +1071,64 @@ def test_the_list_leaves_out_changes_of_a_slot_taken_off(admin_client: TestClien
     assert admin_client.delete(f"{url}/slots/{slot}").status_code == 204
     assert admin_client.patch(url, json={"is_active": True}).status_code == 200
     assert admin_client.get(f"{url}/changes").json() == []
+
+
+def test_a_move_of_a_slot_taken_off_does_not_hold_its_hour(admin_client: TestClient) -> None:
+    group = _group(admin_client, club(admin_client, "Оболонь"))["id"]
+    slot = _slot(admin_client, group)["id"]
+    day = TODAY + timedelta(days=1)
+    _change(
+        admin_client, group, slot, kind="moved", new_date=day.isoformat(), new_starts_at="15:00"
+    )
+    url = f"/api/v1/groups/{group}"
+    weekly = {"weekday": day.isoweekday(), "starts_at": "15:00"}
+    r = admin_client.post(f"{url}/slots", json=weekly)
+    assert r.status_code == 422 and "groups.error.slot_taken" in r.text
+    assert admin_client.patch(url, json={"is_active": False}).status_code == 200
+    assert admin_client.delete(f"{url}/slots/{slot}").status_code == 204
+    assert admin_client.patch(url, json={"is_active": True}).status_code == 200
+    r = admin_client.post(f"{url}/slots", json=weekly)
+    assert r.status_code == 201, r.text
+
+
+def test_a_sheet_without_an_hour_of_another_training_does_not_stop_a_move(
+    admin_client: TestClient, db: Session
+) -> None:
+    member_club = club(admin_client, "Оболонь")
+    kid = athlete(admin_client, "Тестовий", member_club)
+    group = _group(admin_client, member_club)["id"]
+    day = TODAY - timedelta(days=7)
+    slot = _slot(admin_client, group, started_on=day.isoformat())["id"]
+    _slot(
+        admin_client,
+        group,
+        weekday=YESTERDAY.isoweekday(),
+        starts_at="09:00",
+        started_on=day.isoformat(),
+    )
+    _members(admin_client, group, kid)
+    db.execute(update(TrainingGroupMember).values(joined_on=day))
+    db.commit()
+    status, text = _mark(admin_client, group, kid, YESTERDAY, "")
+    assert status in (200, 201), text
+    body = {"kind": "moved", "new_date": YESTERDAY.isoformat(), "new_starts_at": "12:00"}
+    _change(admin_client, group, slot, day, **body)
+
+
+def test_a_move_made_before_the_last_day_of_a_slot_still_counts(admin_client: TestClient) -> None:
+    """Yesterday's training was moved to tomorrow; the slot is taken off today."""
+    group = _group(admin_client, club(admin_client, "Оболонь"))["id"]
+    slot = _slot(
+        admin_client,
+        group,
+        weekday=YESTERDAY.isoweekday(),
+        started_on=YESTERDAY.isoformat(),
+    )["id"]
+    body = {"kind": "moved", "new_date": TOMORROW.isoformat(), "new_starts_at": "15:00"}
+    _change(admin_client, group, slot, YESTERDAY, **body)
+    url = f"/api/v1/groups/{group}"
+    assert admin_client.delete(f"{url}/slots/{slot}").status_code == 204
+    assert len(admin_client.get(f"{url}/changes").json()) == 1
+    weekly = {"weekday": TOMORROW.isoweekday(), "starts_at": "15:00"}
+    r = admin_client.post(f"{url}/slots", json=weekly)
+    assert r.status_code == 422 and "groups.error.slot_taken" in r.text

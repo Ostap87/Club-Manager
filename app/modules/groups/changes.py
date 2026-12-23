@@ -172,14 +172,7 @@ class ChangeService:
 
     def list(self, group: TrainingGroup, first: date, last: date) -> list[TrainingSessionChange]:
         self.perms.require(f"{GROUP}.read")
-        club_id = self.ctx.club_id
-        ended = {s.id: s.ended_on for s in sessions.slots_of(self.session, club_id, [group.id])}
-        # A slot taken off the schedule has no trainings after its last day.
-        return [
-            c
-            for c in sessions.changes_of(self.session, club_id, [group.id], first, last)
-            if (end := ended.get(c.slot_id)) is None or c.held_on <= end
-        ]
+        return sessions.live_changes_of(self.session, self.ctx.club_id, group.id, first, last)
 
     def hidden_substitute(self, change: TrainingSessionChange | None) -> bool:
         """The substitute is somebody the viewer may not see: the form says so by keeping
