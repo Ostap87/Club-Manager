@@ -504,10 +504,15 @@ def api_delete(expense_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Re
 
 @api.get("/expenses/{expense_id}/receipt", response_class=Response)
 def api_receipt(
-    expense_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
+    expense_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
 ) -> Response:
     """The scan of the receipt (404 when there is none)."""
-    return receipt(expense_id, db, ctx, perms, storage)
+    return receipt(expense_id, request, db, ctx, perms, storage)
 
 
 @api.post("/expenses/{expense_id}/receipt", response_model=ExpenseOut, status_code=201)
