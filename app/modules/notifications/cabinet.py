@@ -83,6 +83,15 @@ SESSION_CHANGE = "session_change"
 EVENT_KINDS: tuple[str, ...] = (SESSION_CHANGE, CLUB_REPLY, ANNOUNCEMENT, CHANGE_DECIDED)
 # What a cabinet account may choose on its settings page (all on by default).
 KINDS: tuple[str, ...] = RULE_KINDS + EVENT_KINDS
+# The page of the cabinet a reminder leads to; any other kind leads to the first page.
+PAGE_OF: dict[str, str] = {
+    RuleKind.MEMBERSHIP_EXPIRING: "/my/payment",
+    RuleKind.MEMBERSHIP_DEBT: "/my/payment",
+    RuleKind.MEDICAL_EXPIRING: "/my/documents",
+    RuleKind.INSURANCE_EXPIRING: "/my/documents",
+    RuleKind.TOURNAMENT_UPCOMING: "/my/results",
+    RuleKind.EQUIPMENT_RETURN: "/my/training",
+}
 PARENTS_ONLY = frozenset({RuleKind.MEMBERSHIP_DEBT.value})
 REPLY_WINDOW_MINUTES = 10
 
@@ -485,7 +494,7 @@ def queue_rule(
             athlete_id=item.athlete_id,
             key=(item.once_per(rule), item.entity_type, item.entity_id, item.occasion),
             context={k: v for k, v in item.context.items() if k in _CONTEXT_KEYS},
-            path="/my",
+            path=f"{PAGE_OF.get(rule.kind, '/my')}?a={item.athlete_id}",
             rule_id=rule.id,
         )
         q.add(notice, found)
@@ -700,7 +709,7 @@ def session_notice_reach(
 def session_change_path(athlete_id: str, change_id: str) -> str:
     """The cabinet's page at the changed training. The notice is found by its change
     again right before sending (``_session_change_up``)."""
-    return f"/my?a={athlete_id}#change-{change_id}"
+    return f"/my/training?a={athlete_id}#change-{change_id}"
 
 
 def on_session_notice(
@@ -765,7 +774,7 @@ def on_change_decided(
             athlete_id=cr.entity_id,
             key=(CHANGE_DECIDED, cr.id, cr.status),
             context={"approved": cr.status == "approved", "note": cr.decision_note or ""},
-            path="/my",
+            path=f"/my/profile?a={cr.entity_id}",
         ),
         [found],
     )

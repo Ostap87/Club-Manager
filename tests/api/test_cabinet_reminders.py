@@ -877,11 +877,13 @@ def test_tournament_reminder_only_for_those_still_entered(
     _scan(db)
     told = _mine(db, user)
     assert [(d.athlete_id, d.kind) for d in told] == [(first, "my.tournament_upcoming")]
-    assert told[0].title == "Оля: 🏆 Турнір: Кубок Дніпра" and told[0].link == "/my"
+    assert (
+        told[0].title == "Оля: 🏆 Турнір: Кубок Дніпра" and told[0].link == f"/my/results?a={first}"
+    )
     assert _mine(db, stranger) == []
     # The cabinet agrees: the tournament is on the first child's page only.
-    assert "Кубок Дніпра" in parent.get(f"/my?a={first}").text
-    assert "Кубок Дніпра" not in parent.get(f"/my?a={second}").text
+    assert "Кубок Дніпра" in parent.get(f"/my/results?a={first}").text
+    assert "Кубок Дніпра" not in parent.get(f"/my/results?a={second}").text
     del kid
 
 
