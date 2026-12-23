@@ -112,6 +112,8 @@ class UserAdminService:
         self._emails_removed: set[str] = set()
         # update() gave the administrator's powers and ended the old password.
         self.renewed = False
+        # set_email() changed the address, also from none: both addresses are told.
+        self.address_changed = False
 
     def roles(self) -> list[str]:
         """The staff roles this administrator may give: an administrator is made only by
@@ -441,6 +443,7 @@ class UserAdminService:
             raise ValidationFailed({"email": "admin.users.error.email_required"})
         old = row.user.email
         row.user.email = email
+        self.address_changed = True
         note(self.db, row.user, EMAIL, old, email)  # their own address, changed from here
         if email is None:
             self._emails_removed.add(row.user.id)

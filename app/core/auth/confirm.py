@@ -25,6 +25,7 @@ by its own: wrong passwords somebody else types are not in the way.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -36,7 +37,7 @@ from app.core.audit.service import record
 from app.core.auth import totp
 from app.core.auth.deps import ActorDep, Auth, DbSession, SettingsDep, client_ip
 from app.core.auth.passwords import verify_password
-from app.core.auth.service import AuthService, ResolvedSession
+from app.core.auth.service import Accept, AuthService, ResolvedSession
 from app.core.auth.twofactor import TwoFactorService
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
@@ -70,13 +71,15 @@ def confirmed_until(session: UserSession) -> datetime | None:
     return until if at <= utcnow() < until else None
 
 
-def _right(db: Session, settings: Settings, user: User, secret: str) -> bool:
+def _find(db: Session, settings: Settings, user: User, secret: str) -> Callable[[], bool] | None:
+    """What accepts the secret once the account is held; None: it is wrong."""
+    codes = TwoFactorService(db, settings)
     code = totp.normalize_code(secret)
     if user.totp_enabled and len(code) == totp.DIGITS and code.isdigit():
-        return TwoFactorService(db, settings).check_second_factor(user, code)
+        return codes.find_second_factor(user, code)
     if verify_password(user.password_hash, secret):
-        return True
-    return user.totp_enabled and TwoFactorService(db, settings).check_second_factor(user, secret)
+        return lambda: True
+    return codes.find_second_factor(user, secret)
 
 
 def confirm(
@@ -88,10 +91,16 @@ def confirm(
     service = AuthService(db, settings)
     who = Actor(user.id, user.display_name, auth.session.club_id, auth.role, ip=ip)
 
-    def check() -> str | None:
-        with acting_as(who):
-            right = bool(secret) and _right(db, settings, user, secret)
-        return None if right else "auth.confirm.wrong"
+    def check() -> str | Accept:
+        use = _find(db, settings, user, secret) if secret else None
+        if use is None:
+            return "auth.confirm.wrong"
+
+        def accept() -> str | None:
+            with acting_as(who):
+                return None if use() else "auth.confirm.wrong"
+
+        return accept
 
     problem = service.prove(user, check, ip, auth.session)
     if problem is not None:

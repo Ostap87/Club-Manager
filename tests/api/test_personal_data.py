@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core import watch
@@ -16,7 +16,7 @@ from app.core.audit.service import bind_actor
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import utcnow
-from app.core.models import AccessTally, AuditLog, Club, UserSession
+from app.core.models import AccessTally, AuditLog, Club, LoginAttempt, UserSession
 from app.core.retention import months_before
 from app.modules.athletes.models import Athlete
 from app.modules.insurance.models import InsurancePolicy
@@ -572,7 +572,7 @@ def test_only_the_superadmin(
 
 
 def test_a_session_left_open_is_asked_again(
-    admin_client: TestClient, db: Session, seed: Seed
+    admin_client: TestClient, db: Session, seed: Seed, settings: Settings
 ) -> None:
     old = person(db, seed.club, "Old", left=True)
     token = page_csrf(admin_client, PAGE)
@@ -603,6 +603,21 @@ def test_a_session_left_open_is_asked_again(
     stale()
     r = admin_client.post(f"{PAGE}/settings", data={**again, "cards": "1"})
     assert r.status_code == 422 and ADMIN_PASSWORD not in r.text
+    # The password was right: what else is wrong with the form does not count as a try.
+    failed = select(func.count()).select_from(LoginAttempt).where(~LoginAttempt.success)
+    counted = select(func.max(UserSession.failed_confirms))
+    assert (db.scalar(failed), db.scalar(counted)) == (0, 0)
+    # A wrong one counts and locks, whatever the form is like.
+    limit = settings.login_max_attempts
+    for n in range(1, limit + 1):
+        stale()
+        wrong = {**again, "cards": "1", "confirm_again_secret": "Wrong-Horse-77"}
+        assert admin_client.post(f"{PAGE}/settings", data=wrong).status_code == 400
+        db.expire_all()
+        assert (db.scalar(failed), db.scalar(counted)) == (n, n)
+    r = admin_client.post(f"{PAGE}/settings", data={**again, "cards": "60"})
+    assert r.status_code == 400 and "data-confirm-again-page" in r.text
+    assert admin_client.get(API).json()["limits"]["cards"] == 50
 
 
 def test_the_months() -> None:

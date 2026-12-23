@@ -96,8 +96,9 @@ All in `app/core/auth/`; the tables come with `core_0023`.
   `passw`, `secret`, `api_key`). Setting two-step sign-in up
   in an open session is confirmed too. Wrong answers are limited per
   session; `AuthService.prove` (`ask_password` for the password alone) is the check with that
-  limit for any other route: it holds the account from the count of the wrong tries until the
-  new one is written, so requests at the same moment get no more tries than the limit. In a test sign in first, or set `confirmed_at`.
+  limit for any other route: it counts the try while the account is held, compares the hashes with
+  nothing held, and takes the try back when it accepts, so requests at the same moment get no
+  more tries than the limit and nobody waits for the hashing. In a test sign in first, or set `confirmed_at`.
 - `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
   remembers the browser by a hash of a random cookie and tells the person about a new
   one. The link «Це не я» acts by POST only, once, and never shows the link for the new
@@ -107,8 +108,10 @@ All in `app/core/auth/`; the tables come with `core_0023`.
   and after with the device of the session. «Це не я» puts back what was changed from that
   device; a later change from a known device stays. A new way into the account needs a kind
   of its own there. A reset channel does it with `LinkedChannel` (`reset_channels.py`): the
-  earlier chat is linked again unless another account has it now or the bot is known to be
-  blocked there, and then the page says so.
+  earlier chat is linked again unless the bot is known to be blocked there, and then the page
+  says so. The link of a letter never touches the second step or the recovery codes: only an
+  answer in the program from a session on a known device puts them back. The job
+  `core.sign_in_changes` drops notes older than 30 days.
 - `twofactor.py`: a new phone has its key in `user.totp_next_secret` until its first right
   code. A code refused at the setup because of a wrong clock says by how much it is wrong.
 - `weak_passwords.py` with `common_passwords.txt`: passwords made of common words and of
@@ -739,8 +742,9 @@ access rules.
 ## Scheduled jobs
 
 `app/core/jobs.py` runs core's own jobs (`core_jobs()`: `core.trash_retention`, the
-removal for good of old deleted records, and `core.held_uploads`, hourly, the removal of
-files a form kept while it was shown again with errors, see "Files" below) and the `ScheduledJob` contributions of all
+removal for good of old deleted records, `core.held_uploads`, hourly, the removal of
+files a form kept while it was shown again with errors, see "Files" below, and
+`core.sign_in_changes`, daily, the notes of old changes of the sign-in data) and the `ScheduledJob` contributions of all
 installed modules (extension point `scheduler.job`) in one APScheduler background scheduler, using cron
 fields in `SCM_TIMEZONE` (the installation's zone; what "today" is inside a job is each
 club's own, see "Time: the club's today"). A job does not run twice at once:

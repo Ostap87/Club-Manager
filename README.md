@@ -766,7 +766,7 @@ more when the session has not confirmed it for 10 minutes; an API client gets 40
 ## Password reset
 
 Every account may have its own e-mail address: the person sets it on "Пароль і безпека"
-(`/account/password`, confirmed with the current password; the old address is told of
+(`/account/password`, confirmed with the current password; the old and the new address are told of
 the change), an administrator on the user's page, an invited person when creating the
 account. The address is lower-cased and may belong to several accounts (a coach who is
 also a parent).

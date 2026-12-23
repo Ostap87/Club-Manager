@@ -364,14 +364,14 @@ def test_parent_sets_own_address_and_resets(
             json={"email": "a@b.c, x@y.z", "current_password": "Mama-Pass-2026xx"},
         )
         assert bad.status_code == 400 and bad.json()["errors"] == {"email": "auth.email.invalid"}
-        # A new address: the old one is told.
+        # A new address: both are told.
         r = mama.post(
             "/account/email",
             data={"email": "mama2@example.com", "current_password": "Mama-Pass-2026xx"},
             follow_redirects=False,
         )
         assert r.status_code == 303
-    assert TEST_OUTBOX[-1][0] == "mama@example.com"
+    assert [m[0] for m in list(TEST_OUTBOX)[-2:]] == ["mama@example.com", "mama2@example.com"]
     with TestClient(app) as guest:
         _forgot(guest, "mama2@example.com")
         (token,) = _links(TEST_OUTBOX[-1][2])

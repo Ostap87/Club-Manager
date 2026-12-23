@@ -7,16 +7,16 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core import backup
 from app.core.backup import keys, mirror
 from app.core.config import Settings
 from app.core.db import utcnow
-from app.core.models import AuditLog, UserSession
+from app.core.models import AuditLog, LoginAttempt, UserSession
 from tests.api.test_backup_api import club_admin_client  # noqa: F401 - a fixture
-from tests.conftest import page_csrf
+from tests.conftest import ADMIN_PASSWORD, page_csrf
 
 API = "/api/v1/admin/backups/encryption"
 PAGE = "/admin/backups/encryption"
@@ -273,3 +273,9 @@ def test_a_session_left_open_is_asked_again(
         assert "Ключ відновлення: введіть" in r.text
     assert keys.load(settings) == before
     assert PAGE in admin_client.get(PAGE).text  # reading the state asks nothing
+    # The right password with a wrong key: only the key is refused, no try is counted.
+    form = {"csrf_token": token, "key_secret": "x", "confirm_again_secret": ADMIN_PASSWORD}
+    assert admin_client.post(f"{PAGE}/adopt", data=form).status_code == 422
+    failed = select(func.count()).select_from(LoginAttempt).where(~LoginAttempt.success)
+    assert db.scalar(failed) == 0
+    assert db.scalar(select(func.max(UserSession.failed_confirms))) == 0

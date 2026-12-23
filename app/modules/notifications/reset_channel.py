@@ -67,12 +67,8 @@ class TelegramResetChannel:
         pref.link_code, pref.link_code_expires_at = code  # maybe the owner's (stop_linking)
         if address is None:
             return True
-        elsewhere = session.scalar(
-            select(NotificationPref.id).where(
-                NotificationPref.telegram_chat_id == address, NotificationPref.user_id != user_id
-            )
-        )
-        if elsewhere is not None or chat_closed(session, address):
+        # A private chat may serve several accounts of one person (a coach who is a parent).
+        if chat_closed(session, address):
             return False
         pref.telegram_chat_id = address
         pref.telegram_linked_at = utcnow()

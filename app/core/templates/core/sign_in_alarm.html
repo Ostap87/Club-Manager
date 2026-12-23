@@ -11,6 +11,7 @@
   {% if state == "ask" %}
   <p>{{ _("auth.device.alarm.text", device=device.kind or _("auth.sessions.unknown_device"), at=fmt_dt(device.created_at)) }}</p>
   <p class="text-sm text-muted">{{ _("auth.device.alarm.what") }}</p>
+  <p class="text-sm" data-second-step-stays>{{ _("auth.device.second_step_stays") }}</p>
   <form method="post" action="/sign-in/not-me/{{ token }}">
     {{ csrf() }}
     <button type="submit" class="btn btn-danger w-full">{{ _("auth.device.not_mine") }}</button>
@@ -19,6 +20,7 @@
   {% else %}
   <p role="status">{{ _("auth.device.alarm." ~ state) }}</p>
   {% if lost %}<div class="alert alert-warning" data-chat-lost>{{ _("auth.device.chat_lost") }}</div>{% endif %}
+  {% if state in ("sent", "change") %}<p class="text-sm" data-second-step-stays>{{ _("auth.device.second_step_stays") }}</p>{% endif %}
   <a href="/" class="btn btn-secondary w-full">{{ _("auth.reset.back_to_login") if not user else _("auth.2fa.continue") }}</a>
   {% endif %}
 </div>

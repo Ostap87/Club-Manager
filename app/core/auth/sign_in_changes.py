@@ -5,7 +5,7 @@
 codes or another way that reaches the account (a reset channel, by its key: Telegram). It
 keeps the value before and after: the address, the chat, or the encrypted key of the
 authenticator, never a key or a code in the clear. None of it goes to a log or to the
-change log. The rows are dropped after ``KEEP_DAYS``.
+change log. ``undo`` looks at the last ``KEEP_DAYS`` days; older rows are dropped daily.
 
 ``undo`` goes back from the newest change while each one was made from a device in
 question and nothing was changed since. So what the person did from a device of their own
@@ -14,9 +14,10 @@ stays: an old link can end sessions, but not undo a later protection.
 * The address and the channels decide where the link for a new password goes. They go back
   also when the change came from a later device nobody has vouched for: a stranger who
   signs in twice is two devices.
-* Two-step sign-in and the recovery codes go back only for the very device the person
-  answers about, and for a later one that never had a message of its own. A later device
-  with its own message has its own button.
+* Two-step sign-in and the recovery codes go back only for an answer inside the program
+  (``second_step``): the link of a letter may be read by whoever has a former mailbox. They
+  go back for the very device the person answers about, and for a later one whose own link
+  does not work (``link_works``). A later device whose link works has its own notice.
 """
 
 from __future__ import annotations
@@ -60,12 +61,6 @@ def note(
     actor = actor_for(db)
     if actor.user_id != user.id:
         return
-    now = utcnow()
-    db.execute(
-        delete(SignInChange)
-        .where(SignInChange.created_at < now - timedelta(days=KEEP_DAYS))
-        .execution_options(synchronize_session=False)
-    )
     db.add(
         SignInChange(
             user_id=user.id,
@@ -73,8 +68,27 @@ def note(
             kind=kind,
             before=before,
             after=after,
-            created_at=now,
+            created_at=utcnow(),
         )
+    )
+
+
+def drop_old(db: Session) -> None:
+    """The daily job (``app.core.jobs.core_jobs``). Commits."""
+    db.execute(
+        delete(SignInChange)
+        .where(SignInChange.created_at < utcnow() - timedelta(days=KEEP_DAYS))
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+
+
+def link_works(row: KnownDevice) -> bool:
+    """The link «Це не я» of the message about this device can still be used."""
+    return (
+        row.alarm_hash is not None
+        and row.alarm_expires_at is not None
+        and _aware(row.alarm_expires_at) > utcnow()
     )
 
 
@@ -122,9 +136,11 @@ class Undone:
     kinds: tuple[str, ...] = ()
     # Channels linked before that could not be linked again (their keys).
     lost: tuple[str, ...] = ()
+    # Devices whose change of two-step sign-in or of the recovery codes stays.
+    kept: frozenset[str] = frozenset()
 
 
-def undo(db: Session, user: User, device: KnownDevice) -> Undone:
+def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> Undone:
     """Put back what was changed from ``device`` (see above); returns what was. The caller
     holds the account and ends the sessions. Not committed."""
     came = _aware(device.created_at)
@@ -134,7 +150,10 @@ def undo(db: Session, user: User, device: KnownDevice) -> Undone:
     rows = list(
         db.scalars(
             select(SignInChange)
-            .where(SignInChange.user_id == user.id)
+            .where(
+                SignInChange.user_id == user.id,
+                SignInChange.created_at >= utcnow() - timedelta(days=KEEP_DAYS),
+            )
             .order_by(SignInChange.created_at.desc(), SignInChange.id.desc())
         )
     )
@@ -153,10 +172,10 @@ def undo(db: Session, user: User, device: KnownDevice) -> Undone:
         return other.answered_at is None and _aware(other.created_at) > came
 
     def narrow(row: SignInChange) -> bool:
-        if not wide(row):
+        if not second_step or not wide(row):
             return False
         other = devices.get(row.device_id or "")
-        return row.device_id == device.id or other is None or other.alarm_hash is None
+        return row.device_id == device.id or other is None or not link_works(other)
 
     done: list[str] = []
     email = _back(of(EMAIL), user.email, wide)
@@ -193,7 +212,21 @@ def undo(db: Session, user: User, device: KnownDevice) -> Undone:
         user.totp_secret = None
     if done:
         record(db, "sign_in_restored", "user", user.id, summary=", ".join(done))
-    return Undone(tuple(done), tuple(lost))
+    kept = {
+        r.device_id for r in of(SECOND_STEP, CODES) if wide(r) and not narrow(r) and r.device_id
+    }
+    return Undone(tuple(done), tuple(lost), frozenset(kept))
 
 
-__all__ = ["CODES", "EMAIL", "SECOND_STEP", "adopt", "key_of", "link_made", "note", "undo"]
+__all__ = [
+    "CODES",
+    "EMAIL",
+    "SECOND_STEP",
+    "adopt",
+    "drop_old",
+    "key_of",
+    "link_made",
+    "link_works",
+    "note",
+    "undo",
+]

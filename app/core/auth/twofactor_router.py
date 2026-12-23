@@ -246,7 +246,7 @@ def account_2fa_confirm(
     club_id = auth.session.club_id
     try:
         with acting_as(actor):
-            codes = svc.confirm(auth.user, code)
+            codes = svc.confirm(auth.user, code, client_ip(request), auth.session)
     except TwoFactorError as e:
         return _render_account(
             page,
@@ -472,7 +472,7 @@ def api_confirm(
     forced = _pending_setup(auth) is not None  # decide before confirm() enables 2FA
     try:
         with acting_as(actor):
-            codes = svc.confirm(auth.user, body.code)
+            codes = svc.confirm(auth.user, body.code, client_ip(request), auth.session)
     except TwoFactorError as e:
         return _error(settings, e.key, **e.params)
     response = JSONResponse(CodesOut(recovery_codes=codes).model_dump())
