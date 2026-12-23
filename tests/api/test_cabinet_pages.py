@@ -26,7 +26,8 @@ from app.modules.groups.models import (
     TrainingSessionChange,
     TrainingSlot,
 )
-from app.modules.medical.models import DECLINED, CertificateUpload
+from app.modules.medical.models import CertificateUpload
+from app.modules.portal.models import DECLINED
 from app.modules.portal.pages import CHILD_COOKIE
 from app.modules.private_training.models import PrivateTraining, PrivateTrainingAthlete
 from tests.api.conftest_b import disable_module
