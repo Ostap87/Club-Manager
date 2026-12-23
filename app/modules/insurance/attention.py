@@ -61,6 +61,7 @@ SOURCES = [
         icon="camera",
         order=39,
         permissions=(INSURANCE,),
+        actions=(f"{INSURANCE}.create",),
     ),
     AttentionSource(
         "insurance.policy",

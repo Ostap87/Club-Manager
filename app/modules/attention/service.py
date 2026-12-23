@@ -45,6 +45,7 @@ from app.core.models import STAFF_ROLES, User
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.options import ClubOptions
 from app.core.rbac.admin_rights import has_admin_right
+from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_path, module_hidden
@@ -186,7 +187,9 @@ def _allowed(
         actor.is_admin and has_admin_right(session, actor, source.admin_right)
     ):
         return False
-    return all(perms.can_read(r) for r in source.permissions)
+    return all(perms.can_read(r) for r in source.permissions) and all(
+        perms.decision(a) == Decision.ALLOW for a in source.actions
+    )
 
 
 class AttentionService:
