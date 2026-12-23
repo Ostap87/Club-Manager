@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,14 +19,14 @@ from app.modules.athletes.service import AthleteService
 def _left(session: Session, ctx: ClubContext, before: date) -> list[RetentionRow]:
     """Nobody writes down the day an athlete left, so the period counts from the last
     change of the card: never earlier than the day the status became "left"."""
-    zone = ctx.local_now().tzinfo
+    start = datetime.combine(before, time.min, tzinfo=ctx.local_now().tzinfo)
     athletes = session.scalars(
         select(Athlete)
         .where(
             Athlete.club_id == ctx.club_id,
             Athlete.deleted_at.is_(None),
             Athlete.status == AthleteStatus.LEFT.value,
-            Athlete.updated_at < datetime.combine(before, time.min, tzinfo=zone),
+            Athlete.updated_at < start.astimezone(UTC),
         )
         .order_by(Athlete.updated_at, Athlete.id)
     )

@@ -20,7 +20,7 @@ from app.core.retention import months_before
 from app.modules.athletes.models import Athlete
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.medical.models import MedicalCertificate
-from app.modules.membership.models import Membership
+from app.modules.membership.models import Membership, MembershipPlan
 from app.modules.trials.models import Trial
 from tests.api.test_backup_api import club_admin_client  # noqa: F401 - a fixture
 from tests.conftest import Seed, club_day, page_csrf
@@ -251,7 +251,11 @@ def test_only_what_is_past_its_period_is_listed(
 
 def test_money_keeps_the_card(admin_client: TestClient, db: Session, seed: Seed) -> None:
     payer = person(db, seed.club, "Payer", left=True)
+    plan = MembershipPlan(club_id=seed.club.id, name="Month", price=500)
+    db.add(plan)
+    db.flush()
     membership = Membership(
+        plan_id=plan.id,
         club_id=seed.club.id,
         athlete_id=payer.id,
         start_date=date(2014, 1, 1),
