@@ -37,12 +37,15 @@ DEFAULT_MODULES = [
     "app.modules.shop",
     "app.modules.portal",
     "app.modules.messages",
+    "app.modules.broadcast",
     "app.modules.polls",
     "app.modules.lessons",
     "app.modules.trials",
+    "app.modules.private_training",
     "app.modules.summary",
     "app.modules.myteam",
     "app.modules.admin_contact",
+    "app.modules.attention",
 ]
 
 

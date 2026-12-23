@@ -35,8 +35,8 @@ def test_jobs_are_collected_from_installed_modules_only() -> None:
     assert "medical.daily_check" not in ids
     assert "membership.daily_check" in ids
 
-    # The polls are a kind of broadcast and go out through the notifications.
-    gone = ("app.modules.notifications", "app.modules.polls")
+    # The broadcasts use the notifications' queue and cannot be installed without it.
+    gone = ("app.modules.notifications", "app.modules.broadcast", "app.modules.polls")
     no_notify = [m for m in DEFAULT_MODULES if m not in gone]
     ids = {j.id for j in jobs.collect_jobs(_registry(no_notify))}
     assert not any(i.startswith("notifications.") for i in ids)

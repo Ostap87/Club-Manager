@@ -48,6 +48,12 @@ CABINET = [Depends(_cabinets_open)]
 # ---- the staff ------------------------------------------------------------------------------
 
 
+@web.get("/polls")
+def polls_page() -> Response:
+    """Polls have no list of their own: they are made and found among the broadcasts."""
+    return redirect("/broadcasts")
+
+
 @web.get("/polls/{poll_id}")
 def results_page(
     poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms

@@ -3,6 +3,7 @@ and debts."""
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import (
@@ -24,6 +25,7 @@ from app.modules.athletes.extensions import (
     ProfileSection,
 )
 from app.modules.membership import widgets
+from app.modules.membership.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.membership.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.membership.events import MembershipExpiring, PaymentRecorded
 from app.modules.membership.handlers import (
@@ -35,7 +37,13 @@ from app.modules.membership.options import OPTIONS
 from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.profile_summary import summary as block_summary
 from app.modules.membership.reports import EXTENSION
-from app.modules.membership.router import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB, api, web
+from app.modules.membership.router import (
+    UI_FILTER_CLUB,
+    UI_FILTER_PLAN,
+    UI_TAB,
+    api_router,
+    web_router,
+)
 from app.modules.membership.seed import seed
 from app.modules.membership.service import MEMBERSHIP, PAYMENT
 from app.modules.membership.trainings import sheet_flags
@@ -89,7 +97,17 @@ module = ModuleSpec(
             lead_key="membership.plans.hint",
             affects=("all",),
             affects_note_key="membership.plans.affects_note",
-        )
+        ),
+        AdminTab(
+            "membership_discounts",
+            "membership.discount.title",
+            "/admin/membership-discounts",
+            "wallet",
+            53,
+            lead_key="membership.discount.lead",
+            affects=("all",),
+            affects_note_key="membership.discount.affects_note",
+        ),
     ],
     ui_elements=[
         *(
@@ -99,12 +117,13 @@ module = ModuleSpec(
         UiElement(UI_FILTER_CLUB, "membership.filter.club"),
         UiElement(UI_FILTER_PLAN, "membership.ui.plan_filter"),
     ],
-    api_router=api,
-    web_router=web,
+    api_router=api_router,
+    web_router=web_router,
     models="app.modules.membership.models",
     seed=seed,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         JOB_EXTENSION_POINT: [

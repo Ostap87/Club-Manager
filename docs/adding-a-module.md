@@ -299,7 +299,9 @@ module = ModuleSpec(
   attendance sheet), `athlete.training_count` (trainings attended since a date, answered
   by attendance), `athlete.training_visits` (the single trainings attended between two
   days, for your own arithmetic: read it with `athletes.training.training_visits` and
-  show single visits only when `may_read_visits` allows), `athlete.portal_card` (a read-only
+  show single visits only when `may_read_visits` allows), `athlete.family_links` (what ties
+  athletes of one family besides the parents' contacts, for arithmetic only: read it with
+  `athletes.family.family_links`), `athlete.portal_card` (a read-only
   card in the personal cabinet of the athlete, see below), `athlete.files` (the documents
   your module keeps for an athlete, with the keys of their files: named in the warning of a
   deletion for good and removed with it), `attendance.roster_source` (the
@@ -311,7 +313,9 @@ module = ModuleSpec(
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
   `invitation.option` (a choice made when a person is invited, applied when they create
   the account; with `usable` it can declare a waiting invitation void), `club.option` (a
-  setting of the whole club, see "A setting of the club" below), `core.actor_role_label`
+  setting of the whole club, see "A setting of the club" below), `attention.source` (what
+  in your records waits for somebody to act, see "An item on «Потребує уваги»" below),
+  `core.actor_role_label`
   (a callable `(session, actor) -> locale key | None` that names the signed-in person's
   role in the user menu, on «Мій профіль» and in the administrator's list of users better than
   `role.<value>`: the portal names an athlete-role account «Спортсмен», «Батьки
@@ -615,6 +619,71 @@ default's value of today keeps it as its own, and "Скинути" makes it foll
 `create_app` refuses to start with a duplicate key or a key outside your module's
 namespace. `tests/api/test_club_options.py` checks every declared option: translated
 texts, a default the option itself accepts, unique keys.
+
+## An item on «Потребує уваги»
+
+When something in your module waits for a person (a thing not returned, a certificate
+running out), contribute a source; the page, the block of the home page and the API show
+it. In the module's own `attention.py`:
+
+```python
+from collections.abc import Iterator
+
+from app.core.attention import DANGER, AttentionItem, AttentionQuery, AttentionSource
+
+
+def overdue(q: AttentionQuery) -> Iterator[AttentionItem]:
+    # Only the records q.ctx may see, in a fixed number of queries.
+    for r in LoanService(q.session, q.ctx, q.perms).overdue(q.today):
+        yield AttentionItem(
+            key=r.id,  # unique within the source, at most 120 characters
+            occurrence=f"overdue:{r.due_on.isoformat()}",
+            title=q.t.gettext("loans.attention.overdue"),
+            subject=r.person_name,
+            due=r.due_on,
+            tone=DANGER,
+            href=f"/loans/{r.id}",
+            action_key="loans.return",  # the words of the button; default «Відкрити»
+        )
+
+
+SOURCES = [
+    AttentionSource(
+        "loans.overdue",
+        "loans.attention.title",
+        overdue,
+        icon="package",
+        order=50,
+        permissions=("loan",),
+    )
+]
+```
+
+and in the module spec `extensions={ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES}`. Do not
+add `attention` to `depends_on`: the contract is in core.
+
+* `permissions` are resources the viewer must *all* be able to read; name the money's
+  resource too when the item shows money. `admin_right="admin.options"` is for matters of
+  the club's settings, `superadmin_only=True` for those of the installation. Module
+  switches and hidden sections are checked for you; which *records* a coach sees is up to
+  `items`, as on your own pages.
+* `occurrence` decides when a postponed or solved item is shown again: put in the state,
+  the date, the amount; leave out what changes by itself every day.
+* An item that stands for several events (three failed notices, a conversation) has a
+  constant `occurrence` and a `moment`, the time of the newest event: a decision holds
+  until something newer happens, not until the group merely changes.
+* Leave out trouble that passes by itself (one failed connection): an item that comes and
+  goes several times a day teaches people to ignore the page.
+* `href` leads to where the person acts. Check the right the target needs and choose
+  another page when the viewer lacks it.
+* Two sources over the same records share them:
+  `q.once("loans.rows", lambda: service.rows(q.today))`.
+* A request nobody answered is an item when it is older than `q.unanswered_before` (the
+  club sets the hours); `q.day(moment)` turns a stored moment into the club's date for
+  `since`; something that failed for good is shown for `FAILURES_SHOWN`.
+* No raw server error in `title` or `detail`: say in words what to do.
+* Test the source both ways: the condition gives an item, the removed condition takes it
+  away; and that a coach without the right does not see it (`tests/api/test_attention.py`).
 
 ## A card in the monthly summary
 

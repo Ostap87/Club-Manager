@@ -22,9 +22,9 @@ receives many athlete ids at once.
 own (the attendance module answers; grading readiness asks).
 
 ``athlete.training_visits``: the single trainings athletes attended between two days (the
-attendance module answers; memberships count them against a number of trainings). The
-answer is for the asking module's own arithmetic and takes no viewer: what a person is
-shown of it is decided by :mod:`app.modules.athletes.training`.
+attendance and the private trainings answer; memberships count them against a number of
+trainings). The answer is for the asking module's own arithmetic and takes no viewer: what
+a person is shown of it is decided by :mod:`app.modules.athletes.training`.
 
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
@@ -33,6 +33,10 @@ registration). A provider may receive the id of the tournament the sheet is prin
 themselves in the personal cabinet: the schedule of their groups, attendance, the
 membership. The provider gets no viewer: it reads by club and athlete only and decides
 itself what is fit for the athlete's eyes.
+
+``athlete.family_links``: what else, besides the contacts of the parents, ties athletes
+of one family together (the portal: the accounts of the cabinet). It serves arithmetic
+only and takes no viewer: see :mod:`app.modules.athletes.family`.
 
 ``athlete.files``: the documents a module keeps for an athlete (medical certificates,
 insurance policies with their scans). When the athlete is deleted for good the page
@@ -65,6 +69,15 @@ TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
 ATHLETE_FILES = "athlete.files"
+FAMILY_LINKS = "athlete.family_links"
+
+
+@dataclass(frozen=True)
+class FamilyLinkSource:
+    """``links(session, club_id)`` -> ``(athlete id, key)``: athletes with the same key
+    belong to one family. The keys never leave the arithmetic."""
+
+    links: Callable[[Session, str], Sequence[tuple[str, str]]]
 
 
 @dataclass(frozen=True)
@@ -178,6 +191,10 @@ class TrainingVisit:
     member_club_id: str  # whose training it was: the coach scope of the page behind href
     label: str = ""  # what the training was: the member club, the discipline, the hour
     href: str = ""  # the page of the training, for those who may read it
+    # A private training: only a membership whose plan allows it is charged with it, and
+    # label and href are for administrators and the coach who held it.
+    private: bool = False
+    coach_user_id: str = ""  # who held a private training
 
 
 @dataclass(frozen=True)
@@ -187,6 +204,7 @@ class VisitSource:
     # oldest first. No viewer: the caller counts with it and shows nobody the visits
     # without athletes.training.may_read_visits.
     visits: Callable[[Session, str, Sequence[str], date, date], list[TrainingVisit]]
+    private: bool = False  # the source answers with private trainings only
 
 
 @dataclass(frozen=True)

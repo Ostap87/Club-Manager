@@ -8,8 +8,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-from app.modules.broadcast import engine
-from app.modules.broadcast.models import Broadcast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
@@ -18,6 +16,8 @@ from sqlalchemy.orm import Session
 from app.core.db import utcnow
 from app.core.i18n import get_translator
 from app.core.models import AuditLog
+from app.modules.broadcast import engine
+from app.modules.broadcast.models import Broadcast
 from app.modules.notifications.models import Delivery
 from app.modules.polls.domain import clean
 from app.modules.polls.models import Poll, PollAnswer, PollMessage
@@ -745,6 +745,12 @@ def test_nobody_is_invited_to_a_poll_closed_while_the_text_waited(
     shown = admin_client.get(f"{API}/{b}").json()
     assert shown["status"] == "done" and shown["counts"] == {"cancelled": 1}
     assert shown["payload"]["options"] == question()["options"]
+
+
+def test_the_help_about_polls_opens_a_page(admin_client: TestClient) -> None:
+    assert 'href="/polls"' in admin_client.get("/help/polls").text
+    r = admin_client.get("/polls")
+    assert r.status_code == 200 and r.url.path == "/broadcasts"
 
 
 def test_the_page_of_the_broadcast_links_the_results(

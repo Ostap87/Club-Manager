@@ -123,7 +123,7 @@ The athlete profile has a **Telegram** section with the athlete and the guardian
 A bot cannot find a person by a phone number and cannot write first: Telegram allows a
 bot to write only to people who started it. For that case the phone numbers on the
 profile have a **Telegram** link (`https://t.me/+380…`) that opens a chat in the
-user's own Telegram, and a **Viber** link. If no account has that number, Telegram says
+user's own Telegram, next to the **WhatsApp** and **Viber** icons ([contact-links.md](contact-links.md)). If no account has that number, Telegram says
 so itself. E-mail is written from the "Пошта" section of the profile.
 
 ## Who sees what

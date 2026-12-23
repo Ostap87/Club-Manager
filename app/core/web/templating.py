@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -48,6 +47,7 @@ from app.core.modules.registry import (
     registry,
 )
 from app.core.numbers import fmt_number
+from app.core.phones import compact_phone, messenger_links
 from app.core.rbac.admin_rights import admin_levels
 from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionService
@@ -72,18 +72,6 @@ def static_url(path: str) -> str:
     return f"/static/{path}?v={APP_VERSION}-{st.st_mtime_ns}-{st.st_size:x}"
 
 
-def clipboard_phone(value: str | None) -> str:
-    """Compact a displayed number; only infer Ukraine for local 0XX numbers."""
-    number = re.sub(r"[\s().-]", "", value or "")
-    if number.startswith("00"):
-        return "+" + number[2:]
-    if re.fullmatch(r"0[1-9]\d{8}", number):
-        return "+38" + number
-    if re.fullmatch(r"380\d{9}", number):
-        return "+" + number
-    return number
-
-
 def build_environment() -> Environment:
     dirs = [CORE_TEMPLATES] + [
         m.templates_dir for m in registry.all() if m.templates_dir is not None
@@ -97,7 +85,8 @@ def build_environment() -> Environment:
     env.filters["tojson_attr"] = lambda v: json.dumps(v, ensure_ascii=False)
     # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
     env.filters["num"] = fmt_number
-    env.filters["clipboard_phone"] = clipboard_phone
+    env.filters["clipboard_phone"] = compact_phone
+    env.filters["messenger_links"] = messenger_links
     env.globals["static"] = static_url
     env.globals["app_version"] = APP_VERSION
     # The phrase after "Affects:" of a settings page (``core/admin/_parts.html``).
@@ -142,6 +131,8 @@ class NavEntry:
     full: str = ""
     # The label in the phone's bottom bar, when the menu's one is too long for it.
     short: str = ""
+    # False: never in the phone's bottom bar.
+    bar: bool = True
 
 
 # Menu groups: key -> (label key, icon). Modules put their entries into a group with
@@ -306,7 +297,14 @@ def build_nav(
         full = t.gettext(i.label_key) if label_key != i.label_key else ""
         short = t.gettext(i.bar_label_key) if i.bar_label_key else ""
         return NavEntry(
-            t.gettext(label_key), i.href, i.icon, active, count(i), full=full, short=short
+            t.gettext(label_key),
+            i.href,
+            i.icon,
+            active,
+            count(i),
+            full=full,
+            short=short,
+            bar=i.bar,
         )
 
     top, grouped = _grouped(items)
@@ -368,7 +366,7 @@ def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
     seen: set[str] = set()
     for item in nav:
         for e in item.children or [item]:
-            if e.href in seen:
+            if e.href in seen or not e.bar:
                 continue
             seen.add(e.href)
             out.append(e)

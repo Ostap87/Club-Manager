@@ -1,0 +1,19 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "attention/_macros.html" import term with context %}
+<div class="mb-3 flex items-center justify-between gap-3">
+  <h2 id="{{ wid }}" class="card-title">{{ icon("inbox", "size-5") }}{{ _("attention.title") }}</h2>
+  <a href="/attention" class="block-link shrink-0 text-sm font-medium text-link hover:underline" data-attention-all>{{ _("attention.widget.all", n=ctx.total) }}</a>
+</div>
+{% if ctx.failed %}<p class="mb-3 text-sm text-warning-fg" data-attention-failed>{{ _("attention.failed", names=ctx.failed_names) }}</p>{% endif %}
+<ul class="divide-y divide-line-soft text-sm" data-attention-widget>
+  {% for e in ctx.entries %}
+  {% set i = e.item %}
+  <li class="flex items-start gap-3 py-2.5">
+    <span class="dot {{ 'dot-red' if i.tone == 'danger' else 'dot-amber' }} mt-1.5" aria-hidden="true"></span>
+    <div class="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-3">
+      <span class="max-w-full min-w-0 [overflow-wrap:anywhere]">{% if e.href %}<a class="font-medium text-link hover:underline" href="{{ e.href }}">{{ i.subject or i.title }}</a>{% else %}<span class="font-medium">{{ i.subject or i.title }}</span>{% endif %}{% if i.subject %}<span class="text-fg-muted"> · {{ i.title }}</span>{% endif %}</span>
+      {{ term(i, ctx.today) }}
+    </div>
+  </li>
+  {% endfor %}
+</ul>

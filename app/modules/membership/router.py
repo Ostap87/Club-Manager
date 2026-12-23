@@ -21,8 +21,9 @@ from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.training import may_read_visits
-from app.modules.membership import domain, freezes, summary, trainings
+from app.modules.membership import discount_routes, discounts, domain, freezes, summary, trainings
 from app.modules.membership.freezes import FreezeRefused, FreezeResult, FreezeService, Period
 from app.modules.membership.models import (
     Membership,
@@ -277,6 +278,7 @@ def _form_page(
         athlete=athlete,
         athletes=svc.choosable_athletes() if athlete is None else [],
         plans=svc.plans.all(active_only=True),
+        **discount_routes.offer_context(discount_routes.form_offer(svc, values), values),
         **_caps(perms),
     )
 
@@ -312,11 +314,15 @@ async def new_save(
 ) -> Response:
     svc = _svc(db, ctx, perms, settings.currency)
     values = _form(await request.form())
+    raw = dict(values)
+    if raw.get("discount_rule_id") and "price" in raw:
+        raw["base_price"] = raw.pop("price")  # the form asks for the price before it
     try:
-        result = svc.save(values, None)
+        result = svc.save(raw, None)
     except ValidationFailed as exc:
         db.rollback()
-        return _form_page(page, svc, perms, values, exc.errors, status=422)
+        errors = {("price" if k == "base_price" else k): v for k, v in exc.errors.items()}
+        return _form_page(page, svc, perms, values, errors, status=422)
     db.commit()
     if result.change:
         return redirect(
@@ -338,19 +344,31 @@ def _used_trainings(
     trainings; None for everybody else (they see the numbers only). A coach gets the
     label and the link of the trainings of the coach's member clubs (switched-off ones
     too: their history stays readable) and the date alone of the others; an
-    administrator gets them all."""
-    if usage is None or not usage.counted or not may_read_visits(svc.session, svc.ctx, perms):
+    administrator gets them all. A private training is named to administrators and to
+    the coach who held it; who may read private trainings only gets those of their own."""
+    if usage is None or not usage.counted:
+        return None
+    group = may_read_visits(svc.session, svc.ctx, perms)
+    private = may_read_visits(svc.session, svc.ctx, perms, private=True)
+    if not group and not private:
         return None
     actor = svc.ctx.actor
     own = None if actor.is_admin else svc.member_clubs.coach_clubs(actor.user_id)
+
+    def named(visit: TrainingVisit) -> bool:
+        if visit.private:
+            return private and (own is None or visit.coach_user_id == actor.user_id)
+        return own is None or visit.member_club_id in own
+
     return [
         {
             "on": x.visit.on,
-            "label": x.visit.label if own is None or x.visit.member_club_id in own else "",
-            "href": x.visit.href if own is None or x.visit.member_club_id in own else "",
+            "label": x.visit.label if named(x.visit) else "",
+            "href": x.visit.href if named(x.visit) else "",
             "over": x.over,
         }
         for x in usage.taken
+        if group or named(x.visit)
     ]
 
 
@@ -393,6 +411,7 @@ def _detail(
         paid=domain.paid(m),
         debt=domain.debt(m),
         money=domain.fmt_money,
+        percent=discounts.fmt_percent,
         payments=[p for p in m.payments if p.deleted_at is None],
         plans=svc.plans.all(),
         methods=METHODS,
@@ -498,6 +517,8 @@ async def detail_save(
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id)
     values = _form(await request.form())
+    if values.pop("discount_remove", "") == "true":
+        values["discount_rule_id"] = ""
     try:
         result = svc.save(values, m)
     except ValidationFailed as exc:
@@ -770,6 +791,7 @@ async def plan_update(
     plan = svc.repo.get(plan_id)
     values = _form(await request.form())
     values["is_active"] = values.get("is_active") == "true"
+    values["counts_private"] = values.get("counts_private") == "true"
     try:
         svc.update(plan, svc.clean(values, settings.currency))
     except ValidationFailed as exc:
@@ -799,6 +821,7 @@ def _plan_out(p: MembershipPlan) -> PlanOut:
         currency=p.currency,
         duration_months=p.duration_months,
         sessions_count=p.sessions_count,
+        counts_private=p.counts_private,
         is_active=p.is_active,
     )
 
@@ -841,6 +864,11 @@ def _out(
         start_date=m.start_date,
         end_date=m.end_date,
         price=m.price,
+        base_price=m.base_price,
+        discount_amount=m.discount_amount,
+        discount_name=m.discount_name,
+        discount_percent=m.discount_percent,
+        discount_people=m.discount_people,
         currency=m.currency,
         effective_end_date=fz.end,
         frozen_days=fz.days,
@@ -1209,3 +1237,12 @@ def api_freeze_delete(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms)
         return _api_refused(exc)
     db.commit()
     return Response(status_code=204)
+
+
+# The discounts first: /membership/{id} would take their addresses.
+web_router = APIRouter()
+web_router.include_router(discount_routes.web)
+web_router.include_router(web)
+api_router = APIRouter()
+api_router.include_router(discount_routes.api)
+api_router.include_router(api)

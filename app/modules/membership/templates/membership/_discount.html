@@ -1,0 +1,20 @@
+{# The discount offered in the form of a new membership, with its calculation. Loaded with
+   the form and again (htmx) when the athlete, the plan, the start or the price changes.
+   `discount_seen` tells the server which offer this person was shown; the box unticked is
+   a refusal, which `discount_refused` keeps while there is no offer for a moment.
+   Needs: offer (or none), declined, refused, money, percent. #}
+<input type="hidden" name="discount_seen" value="{{ offer.token if offer else '' }}">
+<input type="hidden" name="discount_refused" value="{{ refused }}">
+{% if offer %}
+{% set d = offer.money %}
+<input type="hidden" name="discount_amount" value="{{ d.amount }}">
+<div class="rounded-2xl border border-tint p-4" data-discount-offer>
+  <label class="flex items-center gap-3 font-medium">
+    <input class="checkbox shrink-0" id="ms-discount" type="checkbox" name="discount_rule_id" value="{{ offer.rule.id }}"{% if not declined %} checked{% endif %} aria-describedby="ms-discount-calc ms-discount-hint">
+    <span class="min-w-0 break-words">{{ _("membership.discount.apply", name=offer.rule.name) }}</span>
+  </label>
+  <p class="mt-2 text-sm">{{ _("membership.discount.because." ~ offer.rule.basis) }}: {{ ngettext("membership.discount.people", offer.people) }}{% if offer.others %} ({{ _("membership.discount.with") }} {% for a in offer.others %}{{ a.full_name }}{% if not loop.last %}, {% endif %}{% endfor %}{% if offer.hidden %} {{ _("membership.discount.and_more", n=offer.hidden) }}{% endif %}){% endif %}</p>
+  <p class="mt-1 text-sm tabular-nums" id="ms-discount-calc" data-discount-calc>{{ money(d.base, offer.currency) }} − {{ money(d.amount, offer.currency) }}{% if d.percent is not none %} ({{ percent(d.percent) }}){% endif %} = <strong>{{ money(d.total, offer.currency) }}</strong></p>
+  <p class="field-hint" id="ms-discount-hint">{{ _("membership.discount.decline_hint", price=money(d.base, offer.currency)) }}</p>
+</div>
+{% endif %}

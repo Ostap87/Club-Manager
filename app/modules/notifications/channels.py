@@ -17,7 +17,13 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.modules.notifications.models import Notification
-from app.modules.notifications.outgoing import SmtpConfig, SmtpFactory, env_config, send_mail
+from app.modules.notifications.outgoing import (
+    MAYBE_SENT,
+    SmtpConfig,
+    SmtpFactory,
+    env_config,
+    send_mail,
+)
 from app.modules.notifications.settings import NotifySettings
 
 log = logging.getLogger("scm.notifications")
@@ -32,6 +38,9 @@ def escape_md(text: str) -> str:
 
 def _escape_md_url(url: str) -> str:
     return url.replace("\\", "\\\\").replace(")", "\\)")
+
+
+NO_ANSWER = "no answer"
 
 
 @dataclass(frozen=True)
@@ -51,14 +60,17 @@ class DeliveryResult:
     ok: bool
     error: str | None = None
     retry: bool = True  # False: permanent failure (e.g. chat not found), do not retry
+    # The message left the application and no answer came back: it may have arrived. The
+    # queue does not repeat a broadcast then (see ``guard``); reminders are repeated.
+    unconfirmed: bool = False
 
     @classmethod
     def success(cls) -> DeliveryResult:
         return cls(True)
 
     @classmethod
-    def failed(cls, error: str, *, retry: bool = True) -> DeliveryResult:
-        return cls(False, error[:200], retry)
+    def failed(cls, error: str, *, retry: bool = True, unconfirmed: bool = False) -> DeliveryResult:
+        return cls(False, error[:200], retry, unconfirmed)
 
 
 class NotificationChannel(Protocol):
@@ -99,7 +111,8 @@ class TelegramChannel:
         return bool(self._token)
 
     def _call(self, method: str, payload: dict[str, Any]) -> tuple[bool, Any, str | None]:
-        """POST a Bot API method. Returns (ok, result, short error). Never raises."""
+        """POST a Bot API method. Returns (ok, result, short error). Never raises. The
+        result of a request that left without an answer is ``NO_ANSWER``."""
         if not self._token:
             return (
                 False,
@@ -114,8 +127,11 @@ class TelegramChannel:
                 with httpx.Client(timeout=self._timeout) as c:
                     resp = c.post(url, json=payload)
         except httpx.HTTPError as e:
+            # Of these Telegram heard nothing; of the others it may have.
+            unsent = isinstance(e, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout)
             # The exception text may contain the URL (with the token): never use it.
-            return False, None, f"Telegram is unreachable ({type(e).__name__})"
+            error = f"Telegram is unreachable ({type(e).__name__})"
+            return False, None if unsent else NO_ANSWER, error
         try:
             data = resp.json()
         except ValueError:
@@ -145,7 +161,9 @@ class TelegramChannel:
         # 400 (chat not found, bad request) and 403 (bot blocked/kicked) will not heal
         # by themselves; 429/5xx/network errors are retried with backoff.
         permanent = isinstance(status, int) and status in (400, 403)
-        return DeliveryResult.failed(error or "Telegram error", retry=not permanent)
+        return DeliveryResult.failed(
+            error or "Telegram error", retry=not permanent, unconfirmed=status == NO_ANSWER
+        )
 
     def send_plain(self, chat_id: str | int, text: str, *, preview: bool = True) -> bool:
         """A short service reply (linking confirmation); best effort. ``preview=False``
@@ -175,7 +193,10 @@ class TelegramChannel:
         if ok:
             return DeliveryResult.success(), result if isinstance(result, dict) else {}
         permanent = result in (400, 403)
-        return DeliveryResult.failed(error or "Telegram error", retry=not permanent), {}
+        failed = DeliveryResult.failed(
+            error or "Telegram error", retry=not permanent, unconfirmed=result == NO_ANSWER
+        )
+        return failed, {}
 
     def send_poll(
         self,
@@ -273,7 +294,7 @@ class EmailChannel:
             return DeliveryResult.failed("SMTP: recipient refused", retry=False)
         if error.startswith("auth"):
             return DeliveryResult.failed(f"SMTP authentication failed {error[5:]}".strip())
-        return DeliveryResult.failed(f"SMTP {error}")
+        return DeliveryResult.failed(f"SMTP {error}", unconfirmed=error.endswith(MAYBE_SENT))
 
 
 # ---- log and in-app -------------------------------------------------------------------------
