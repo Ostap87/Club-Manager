@@ -14,10 +14,10 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | Release 1.3.0: see "Release 1.3.0" below. Live checks of v1.2.x on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) are still open |
+| Task in progress | None: release 1.3.0 is done, see "Release 1.3.0" below. Live checks of v1.2.x and v1.3.0 on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) are still open |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
-| Last release | `v1.2.1` (22.12.2026); previously `v1.2.0` (21.12.2026) |
+| Last release | `v1.3.0` (23.12.2026); previously `v1.2.1` (22.12.2026) |
 | Branch protection | on for `main`: the checks `check` and `e2e` must pass before a merge |
 | CI | GitHub Actions on every pull request and on pushes to `main`: `lint`, `tests (1..8)` side by side, `check` (needs both) and `e2e`; about 10 minutes without a queue (#194, #199) |
 
@@ -74,22 +74,22 @@ the code named; each task re-checks its own part before it starts.
 |---|---|---|---|
 | 4.1 | Roles | partial | Roles: admin, coach, athlete (athlete or parent by the link's relation), plus the super-admin flag. "Head coach" and "assistant" are permission presets, not roles. Levels none / read / propose / write per resource; export follows read on exportable resources; delete is administrators only. The super-admin's reach into other clubs is not limited |
 | 4.2 | Creating and inviting users | done | Temporary password, invitation link with a role and 72 hours, club and rights checked |
-| 4.3 | Password reset | partial | By e-mail and, when linked, a private Telegram chat (Q1, `core.reset_channel`; 30 minutes, one link for all channels, limits, sessions revoked, audited). E-mail required for administrators and invitations; linking Telegram needs the password. No SMS (owner, 17.12). An administrator sets a temporary password; he cannot send the owner of the account a reset link |
+| 4.3 | Password reset | done | By e-mail and, when linked, a private Telegram chat (Q1, `core.reset_channel`; 30 minutes, one link for all channels, limits, sessions revoked, audited). E-mail required for administrators and invitations; linking Telegram needs the password. No SMS (owner, 17.12). An administrator sends the owner of the account a reset link and sees only where it went, or sets a temporary password (1.3.0, D1, #198) |
 
 ### 5–8. Trainings, QR, equipment, finance
 
 | ID | Requirement | Status | What exists, what is missing |
 |---|---|---|---|
-| 5.1 | Private trainings | absent | Only groups with weekly slots |
-| 5.2 | Schedule changes | absent | No cancellation, move or substitute coach for one date, no notice to the group |
+| 5.1 | Private trainings | done | Module `private_training` (1.3.0, A2, #204): coach, athletes, date, place, status; a held training is written off from a membership whose plan has «Рахується для приватних», computed and never stored; shown in the profile, the cabinet and on «Сьогодні» |
+| 5.2 | Schedule changes | done | One training is cancelled, moved or given a substitute without changing the weekly schedule; the group is told after the coach confirms the text (1.3.0, A1, #208, #221). Kept limits: see the log |
 | 5.3 | Newcomers and trial lessons | done (#133, #152) | Module `trials`: trial sessions, the public form «Записатися на пробне», decisions, conversion to a membership counted from the first contact (N1) |
-| 6 | Attendance by QR code | done (#132, #153) | QR of a training (`attendance/qr.py`): the athlete marks himself from the cabinet; the coach's sheet stays (N4) |
-| 7.1 | Equipment lent out | absent | — |
+| 6 | Attendance by QR code | done (#132, #153) | The athlete's personal code (`attendance/qr.py`), scanned at an entrance device or by the coach on «Сьогодні» (#197); there is no QR of a training; the coach's sheet stays (N4) |
+| 7.1 | Equipment lent out | done | Module `equipment` (1.3.0, C1, #206, #221): things of the club, issue and return, deposit as a note of its sum, profile and cabinet blocks, reminder kind, overdue returns on «Потребує уваги». The return of the deposit is not tracked |
 | 7.2 | Orders of goods | partial | Shop orders (item, athlete, price, status, `paid` flag, note; from staff and from cabinets); no amount handed over, no editable order date, no separate "received" state |
 | 8.1 | Fees for tournaments and trips | absent | Teams have trip legs without money |
 | 8.2 | Sponsors | absent | — |
-| 8.3 | Club expenses | absent | Membership payments only; the monthly summary (#135, N3) sets income against debts, but expenses are not recorded |
-| 8.4 | Family and group discounts | absent | — |
+| 8.3 | Club expenses | done | Module `expenses` (1.3.0, C2, #205): records with editable categories and receipts, month total against the previous month, CSV, the «Доходи й витрати» card of the monthly summary; administrators only unless the right `expense` is granted |
+| 8.4 | Family and group discounts | done | Rules by the number of people, percent or sum, plans and period; a family is found through the parents' contacts or joined by an administrator; the offer can be declined and is stored in the membership (1.3.0, C3, #200) |
 | 8.5 | No online payment | done | Payments are entered by hand |
 
 ### 9–12. Privacy, notices, competitions, profile
@@ -99,13 +99,13 @@ the code named; each task re-checks its own part before it starts.
 | 9.1 | Export and deletion of one person's data | partial | CSV of picked athletes with a choice of columns; purge of an athlete with a confirmation; no request procedure, no preview of related records, no retention rules |
 | 9.2 | Health data | partial | **Contradicts the code today:** an exchange package can carry the scan of a medical certificate and of an insurance policy; report columns and shares expose validity dates. Restrictions keep a title and a note. No "admitted / not admitted" status apart from the details |
 | 10.1 | Age threshold for parents' notices | partial | Fixed ages: own cabinet from 15, parent's link until 18; a debt notice goes to parents, not to an under-18 account. Not configurable per club or athlete |
-| 10.2 | Reminders | partial | Rule kinds for memberships, debts, medical, insurance, tournaments, custom dates, birthdays, medals, team departure; Telegram posts can be scheduled, edited, cancelled. No participation confirmation, no "equipment to return", no phone push, no one composer "text, recipients, date and time, confirm" |
-| 10.3 | Telegram polls | absent | — |
+| 10.2 | Reminders | partial | Rule kinds for memberships, debts, medical, insurance, tournaments, custom dates, birthdays, medals, team departure and equipment to return (C1); Telegram posts can be scheduled, edited, cancelled. One composer for text, recipients, channels, date and time with a confirmation: «Розсилки» (B2, #207); confirmation of participation as a poll (B4, #214). No phone push |
+| 10.3 | Telegram polls | done | Module `polls`, a kind of broadcast (1.3.0, B4, #214): named polls use Telegram's own polls, anonymous ones buttons or the cabinet; one answer per athlete, results by channel, CSV. Not tried with the club's real bot |
 | 11.1 | Competitions | partial | Tournaments (upcoming, past), registrations (registered / confirmed / withdrawn), results; the cabinet has a tournaments card. The four states of the requirement and "tournaments of other teams" are missing |
 | 11.2 | Smoothcomp | absent | A tournament has a `url` field; nothing is fetched. Official API to be researched first |
 | 11.3 | Teams | partial | Competition teams (name, discipline, roster, staff, trip); what an athlete's account sees of its teams and team-mates is not built |
 | 11.4 | Results | partial | Results on the profile, a `/results` page, a cabinet card; no team results |
-| 12.1 | Profile structure | partial | Tabs (overview, sport, health and documents, payment, contact, history) by role; equipment and orders blocks do not exist yet |
+| 12.1 | Profile structure | partial | Tabs (overview, sport, health and documents, payment, contact, history) by role; the equipment block is built (C1, #206); an orders block does not exist yet |
 | 12.2 | Documents and consents | partial | Identity documents, consent with a scan; blocks of different sizes; no single set of states (present / missing / expired / unconfirmed) |
 | 12.3 | Federations and sport level | partial | Federations, ranks, belts, titles; blocks are not collapsible; a federation does not narrow the lists |
 | 12.4 | Associations and annual fees | partial | `FederationMembership` keeps the fee per athlete and season; no fee and deadline on the association itself, no coach confirmation, no coloured badge |
@@ -125,9 +125,9 @@ the code named; each task re-checks its own part before it starts.
 | 14.4 | Shop | done | Catalogue, import, orders by staff and from cabinets (7.2 adds fields) |
 | 15.1 | Chat | partial | Threads between staff and a cabinet, announcements, unread counters; list and wording to be improved |
 | 15.2 | Club mail | partial | Mail module can be switched off per club and role; mailbox pages were reworked on 15.12 (#77); "Пошта клубу" for outgoing letters with a test letter |
-| 15.3 | Telegram | partial | Conversations, chats (channels and groups), posts, broadcasts, group commands; no polls; the tabs lack "what is this for" |
-| 15.4 | Messenger icons next to a phone | partial | `tel:` links on the profile, contacts and club page; no row of Telegram / WhatsApp / Viber icons |
-| 15.5 | Contacts to a phone | absent | No vCard, no QR of a contact |
+| 15.3 | Telegram | partial | Conversations, chats (channels and groups), posts, broadcasts, group commands; polls through «Розсилки» (B4, #214); the tabs lack "what is this for" |
+| 15.4 | Messenger icons next to a phone | done | Telegram, WhatsApp and Viber next to every mobile number the staff see (1.3.0, D2, #196, #211) |
+| 15.5 | Contacts to a phone | done | vCard 3.0 file and a QR page for an athlete, a parent, a coach and an entry of «Контакти» (1.3.0, D2, #196); not tried on real phones |
 | 16.1 | Structure of the settings | done (#175, #177, #180, #182) | Five groups of settings pages with their own navigation, «Діє на: …» on every page, «Загальні налаштування», help chapters |
 | 16.2 | Modules | done (#178, #111) | «Функції програми» and «Що бачать тренери» per club and audience with dependencies, enforced on the server; theme and hints are personal |
 | 16.3 | Audit log | done | «Журнал змін» for the super-admin only (others get the neutral refusal); entries and changed fields in words; passwords, tokens, message texts and medical values excluded (S2.SD) |
@@ -286,36 +286,49 @@ entries, CSV (13.x, 14.3) · 10 backups, storage, trash and mail retention of 90
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
 the stage starts.
 
-## Release 1.3.0 (in progress)
+## Release 1.3.0
 
-Each task: developer, separate QA, independent reviewer, green `check` and `e2e`.
+Each task: developer, separate QA, independent reviewer, green `check` and `e2e`. Every task
+is done. #216 joined A1, A3, A4, B3, B4, C1 and C2; #221 joined their follow-ups.
 
 | Task | What | State | Pull requests |
 |---|---|---|---|
-| A1 | Changes of trainings and notices about them | CI, QA | #208 |
-| A2 | Private trainings, written off from a membership | merged | #204 |
-| A3 | «Сьогодні» for coaches | QA, review; a second part follows | #197 |
-| A4 | Warning about possible duplicates of athletes | QA; small follow-up | #201 |
-| B1 | «Потребує уваги»: one list of what waits for action | merged | #195, #210 |
-| B2 | Broadcasts: one window, schedule, history, retry | merged | #207 |
-| B3 | Bulk actions in the list of athletes | CI; two follow-ups | #202 |
-| B4 | Polls | in development | |
-| C1 | Equipment, issues and returns | CI; attention item follows | #206 |
-| C2 | Expenses of the club | CI | #205 |
-| C3 | Family and group discounts, stored in the membership | merged | #200 |
-| D1 | Password reset link sent by an administrator | merged; follow-ups | #198 |
-| D2 | Messenger links, saving a contact to the phone (15.4, 15.5) | merged | #196, #211 |
-| R1 | Rehearsal of the upgrade from 1.2.1 | QA | #203 |
+| A1 | Changes of trainings and notices about them | done | #208 (#216), follow-up #221 |
+| A2 | Private trainings, written off from a membership | done | #204 |
+| A3 | «Сьогодні» for coaches | done | #197 (#216) |
+| A4 | Warning about possible duplicates of athletes | done | #201 (#216), follow-up #221 |
+| B1 | «Потребує уваги»: one list of what waits for action | done | #195, #210 |
+| B2 | Broadcasts: one window, schedule, history, retry | done | #207 |
+| B3 | Bulk actions in the list of athletes, tags | done | #202 (#216), follow-ups #221 |
+| B4 | Polls and confirmation of participation | done | #214 (#216) |
+| C1 | Equipment, issues and returns | done | #206 (#216), follow-up #221 |
+| C2 | Expenses of the club | done | #205 (#216) |
+| C3 | Family and group discounts, stored in the membership | done | #200 |
+| D1 | Password reset link sent by an administrator | done | #198 |
+| D2 | Messenger links, saving a contact to the phone (15.4, 15.5) | done | #196, #211 |
+| D3 | Who may change the sign-in data of an account | done | #212 |
+| D4 | A new administrator starts with a new password | done | #217 |
+| D5 | Club mail settings changed by the super-administrator only | done | #215 |
+| R1 | Rehearsal of the upgrade from 1.2.1 | done | #203 |
 
 Found and fixed on the way: notices sent twice around the edge of a ten-minute window, and
-merge marks in the help page «Часті питання» (#209). Migrations so far: `attention_0001`,
-`membership_0004`, `membership_0005`, `private_training_0001`, `broadcast_0001`.
+merge marks in the help page «Часті запитання» (#209); help links to chapters the reader does
+not have (#218). Twelve migrations: `attention_0001`, `broadcast_0001`, `equipment_0001`,
+`equipment_0002`, `expenses_0001`, `groups_0005`, `membership_0004`, `membership_0005`,
+`notifications_0006`, `polls_0001`, `private_training_0001`, `tags_0001`.
 
-Left for the release itself: the full run on `main`, the rehearsal with every feature in,
-the Docker images for amd64 and arm64, version, changelog and checklist.
+The rehearsal passed on `b8a5146f`, the code of the release: on the host with all
+twelve migrations, up, down and with a restored backup, and in the images for `linux/amd64`
+and `linux/arm64` (emulated).
+
+Not checked for this release: a real PostgreSQL server, real mail and Telegram, real phones
+and their cameras, a screen reader.
 
 ## Log
 
+- 23.12.2026: every task of 1.3.0 is done. After #213: D3 (#212), R1 (#203), D5 (#215), help links (#218), D4 (#217), then #216 with A1 (#208), A3 (#197), A4 (#201), B3 (#202), B4 (#214), C1 (#206) and C2 (#205), then #221 with the follow-ups: A1 (sheets without an hour, changes of removed trainings), A4 (four gaps of the import, exchange and public trial form), B3 («Написати» to the chosen athletes, long names, the phone bar), C1 (overdue returns on «Потребує уваги»).
+- 23.12.2026, decisions kept as defaults: the marks on «Потребує уваги» are personal; a debt of a previous membership is not shown after a renewal, as in «Боржники»; a family discount counts every relative in the club, the first child too, and its period is compared with the start of the membership; the scanner of «Сьогодні» reads the athletes' cards.
+- 23.12.2026, known limits of 1.3.0: a training moved to a day with a sheet at another hour cannot be corrected or withdrawn until that sheet is deleted, and the same with a sheet without an hour when the day's other training is cancelled later (a fix was dropped: it allowed a double charge); a moved training marked at another hour can be marked again at its own hour and is charged twice; a retried Telegram or e-mail notice may rarely arrive twice; a substitute gets no notification; overlapping trainings give no warning; a copy of an old broadcast may count athletes who left. `mypy` in CI covers `app/core`, `app/cli.py` and `app/main.py`; the modules have about 150 errors, left for after 1.3.0.
 - 23.12.2026: merged for 1.3.0: #194, #195, #196, #198, #199, #200, #204, #207, #209, #210, #211. #200, #207, #210 and #211 were tested together before the merge (1004 tests, ruff, mypy); `main` has exactly that tree.
 
 - 22.12.2026: release 1.2.1 from #189–192. See the release checklist for local checks and remaining live hardware checks.

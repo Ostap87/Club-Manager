@@ -34,6 +34,11 @@ release. Before tagging, an upgrade without Docker was checked on a copy: data m
 `v1.0.0` (`db upgrade`, `create-admin`, `seed-demo`) was upgraded by `db upgrade` of the
 release tree, and sign-in and the athletes were intact.
 
+**State at v1.3.0 (2026-12-23):** the hardware checks 1–5 were not re-run for this
+release. The upgrade from `v1.2.1` and both images (arm64 emulated) passed the rehearsal
+below with synthetic data. Not checked: live mail, Telegram and Google Drive, the owner's
+GEEKOM, a Synology, real phones and their cameras, a screen reader, a PostgreSQL server.
+
 **State at v1.2.1 (2026-12-22):** Copilot verified the 1.2.0 upgrade and clean restore
 with synthetic records, a photo, thumbnail and PDF. Local Docker images (amd64 and
 emulated arm64) passed offline startup and restart checks. A fake SMTP endpoint
@@ -58,7 +63,7 @@ Needs no owner's hardware and no real data; run it before every tag, on the comm
 tagged. It takes a few minutes, depending on what else the computer is doing.
 
 ```powershell
-python scripts/upgrade_rehearsal.py --old-ref v1.2.1 --work ..\rehearsal --report ..\rehearsal.md
+python scripts/upgrade_rehearsal.py --old-ref v1.3.0 --work ..\rehearsal --report ..\rehearsal.md
 ```
 
 `python` is the one of the project's environment (`uv run python ...`). Both versions run
@@ -111,17 +116,16 @@ sending after each start, and the letters. On a PC
 is already there. Remove the images afterwards: `docker image rm scm-rehearsal:amd64
 scm-rehearsal:arm64`.
 
-Result / notes: **2026-12-23,** `v1.2.1` → bc72b1fd, the branch of PR #203 with `main`
-8ff1c865 (Claude Code, owner's PC): pass, 317 s. 1166 rows in 110 tables and 41 files, five
-new migrations (`attention_0001`, `broadcast_0001`, `membership_0004`, `membership_0005`,
-`private_training_0001`). Not all of 1.3.0 was merged yet: **run it again when it is.**
+Result / notes: **2026-12-23,** `v1.2.1` → b8a5146f, the code of 1.3.0; after it only this
+file and `STATE.md` changed (Claude Code, owner's PC): pass, 126 s. 1366 rows in 110 tables
+and 37 files, twelve new migrations. The note "no longer linked: `/athletes/*/consent-doc`"
+is no loss: the link is in the profile as before, and the script opens one page of each kind.
+Images built from the same commit, `linux/amd64` and `linux/arm64` (emulated): pass; healthy
+without a network after 13 s and 167 s, the same after two restarts, no letter sent twice.
 To test the script itself, an earlier state of it upgraded the commit
 `0106ffe8` (17.12) over ten real migrations: tables and files came back exactly, and it named
 the columns those migrations rewrite on purpose (`audit_log.changes`, `invitation.preset`,
 the parents' confirmation moved to its own table).
-Images `linux/amd64` and `linux/arm64`: **to be repeated at the release.** `linux/arm64` was
-never run to the end, and the way `docker_rehearsal.py` tests the letters was changed after
-its only run on `linux/amd64`; the script as it is now has not been run in Docker yet.
 
 ---
 
