@@ -24,7 +24,7 @@
   {% endif %}
   {% if h.phone or h.telegram or h.email %}
   <ul class="mt-auto flex flex-wrap gap-x-4 gap-y-1 border-t border-tint pt-3 text-sm">
-    {% if h.phone %}<li class="copy-on-hover flex min-w-0 items-center max-sm:min-h-11">{{ phone_value(h.phone, _("helpers.field.phone") ~ " · " ~ h.full_name, text=fmt_phone(h.phone), lead="phone", cls="hit-area hover:underline") }}</li>{% endif %}
+    {% if h.phone %}<li class="copy-on-hover flex min-w-0 items-center max-sm:min-h-11">{{ phone_value(h.phone, _("helpers.field.phone") ~ " · " ~ h.full_name, text=fmt_phone(h.phone), lead="phone") }}</li>{% endif %}
     {% if h.telegram %}<li class="copy-on-hover inline-flex items-center max-sm:min-h-11"><a class="copy-value hit-area inline-flex items-center gap-1.5 hover:underline" href="https://t.me/{{ h.telegram }}" target="_blank" rel="noopener noreferrer">{{ icon("send", "size-4") }}@{{ h.telegram }}</a>{{ copy_btn("@" ~ h.telegram, _("helpers.field.telegram")) }}</li>{% endif %}
     {% if h.email %}<li class="copy-on-hover inline-flex min-w-0 items-center max-sm:min-h-11"><a class="copy-value hit-area inline-flex min-w-0 items-center gap-1.5 break-all hover:underline" href="{{ h.email|mailto }}">{{ icon("mail", "size-4") }}{{ h.email }}</a>{{ copy_btn(h.email, _("helpers.field.email")) }}</li>{% endif %}
   </ul>

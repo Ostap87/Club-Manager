@@ -8,7 +8,7 @@
   <div class="min-w-0 flex-1">
     <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
     <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]">
-      {% if phone %}{{ phone_value(text, label, cls="hit-area text-accent-600 hover:underline dark:text-accent-300") }}
+      {% if phone %}{{ phone_value(text, label, cls="text-accent-600 hover:underline dark:text-accent-300") }}
       {% elif href %}<a class="copy-value hit-area min-w-0 text-accent-600 [overflow-wrap:anywhere] hover:underline dark:text-accent-300" href="{{ href }}"{% if external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ text }}</a>{% else %}<span class="copy-value min-w-0 break-words">{{ text }}</span>{% endif %}
       {% if not phone %}{{ copy_btn(copy or text, label) }}{% endif %}
     </dd>
@@ -74,7 +74,7 @@
         <li class="py-3 first:pt-0 last:pb-0" data-club-person>
           <p class="font-medium">{{ c.name }}</p>
           {% if c.role %}<p class="text-sm text-muted">{{ c.role }}</p>{% endif %}
-          {% if c.phone %}<p class="mt-1 text-[0.95rem]">{{ phone_value(c.phone, _("clubinfo.field.contact_phone") ~ " · " ~ c.name, cls="hit-area text-accent-600 hover:underline dark:text-accent-300") }}</p>{% endif %}
+          {% if c.phone %}<p class="mt-1 text-[0.95rem]">{{ phone_value(c.phone, _("clubinfo.field.contact_phone") ~ " · " ~ c.name, cls="text-accent-600 hover:underline dark:text-accent-300") }}</p>{% endif %}
         </li>
         {% endfor %}
       </ul>

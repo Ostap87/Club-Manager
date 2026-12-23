@@ -149,7 +149,7 @@
       {% endfor %}
       <noscript><div class="filter-noscript"><button class="btn btn-secondary" type="submit">{{ _("athletes.filter.apply") }}</button></div></noscript>
     </div>
-    <div class="filter-sheet-foot">
+    <div class="filter-sheet-foot flex-wrap">
       <a class="btn btn-ghost" href="{{ reset_url }}" data-filter-reset>{{ _("athletes.filter.reset_all") }}</a>
       <button type="button" class="btn btn-primary flex-1" data-filter-close><span id="filter-apply-count">{{ _("athletes.filter.sheet_done", n=total) }}</span></button>
     </div>
