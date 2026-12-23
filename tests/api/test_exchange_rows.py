@@ -1087,17 +1087,31 @@ def test_the_same_import_running_elsewhere_is_no_new_duplicate(
         assert len(session.scalars(select(Athlete.id)).all()) == 4
 
 
+@pytest.mark.parametrize("takes", ["gives", "takes away"])
 def test_an_updated_athlete_is_no_new_duplicate_of_the_rows_after_it(
-    admin_client: TestClient, tmp_path: Path, template_db: Path, trouble: Trouble
+    admin_client: TestClient, tmp_path: Path, template_db: Path, trouble: Trouble, takes: str
 ) -> None:
-    """The first row gives an athlete who is there the phone of the next rows; the import
-    stops after it and goes on with the same request."""
+    """The first row gives an athlete who is there the phone of the next rows, or takes it
+    away; the import stops after it and goes on with the same request."""
     data = _siblings(admin_client)
+    old = "+380509998877"
+    if takes == "takes away":
+        old = "+380501112233"
+        ids = {
+            a["last_name"]: a["id"] for a in admin_client.get("/api/v1/athletes").json()["items"]
+        }
+        url = f"/api/v1/athletes/{ids[min(LASTS)]}"
+        assert admin_client.patch(url, json={"phone": "+380509998877"}).status_code == 200
+        data = _export(admin_client, [*ids.values()], columns=["full_name", "phone"], files=[])
     with other_installation(tmp_path, template_db) as (b, _session, _club_id):
         target = _club(b, "Філія")
         # The rows of a package go by the name.
-        there = {**ADULT, "last_name": min(LASTS), "phone": "+380509998877"}
+        there = {**ADULT, "last_name": min(LASTS), "phone": old}
         assert b.post("/api/v1/athletes", json=there).status_code == 201
+        if takes == "takes away":
+            relative = {**there, "last_name": "Родич"}
+            r = b.post("/api/v1/athletes", json=relative, params={"confirm_duplicate": "true"})
+            assert r.status_code == 201
         prev = _preview(b, data)
         assert [r["status"] for r in prev["rows"]] == ["duplicate", "new", "new"]
         body = _body(prev, target)

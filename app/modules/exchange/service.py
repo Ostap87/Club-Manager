@@ -321,8 +321,11 @@ class _Resemblance:
         self.handlers = [h for h in svc.handlers() if h.module == "athletes"]
         links = svc.linked(source)
         self.created = {links[r] for r, how in done.items() if how == "created" and r in links}
-        # key -> the earlier rows with it: (row, its name, the athlete it is about).
-        self.seen: dict[tuple[str, Any], list[tuple[str, str, str | None]]] = {}
+        # key -> the earlier rows with it: (row, its name).
+        self.seen: dict[tuple[str, Any], list[tuple[str, str]]] = {}
+        # The athletes the earlier rows are about. A token leaves them out: storing those
+        # rows may give them, or take from them, what they share with a later row.
+        self.about: set[str] = set()
 
     def of(self, entry: Mapping[str, Any], match: Athlete | None) -> _Likeness:
         """Every row is given, in the order of the package; one that is stored or cannot
@@ -341,12 +344,22 @@ class _Resemblance:
         earlier = {k: list(self.seen.get(k, ())) for k in MatchKeys.of(whole).items()}
         name = f"{whole.get('last_name') or ''} {whole.get('first_name') or ''}".strip() or "—"
         for k in earlier:
-            self.seen.setdefault(k, []).append((src, name, match.id if match else None))
-        if src in self.done:
-            return _Likeness()
+            self.seen.setdefault(k, []).append((src, name))
+        answer = _Likeness() if src in self.done else self._answer(src, data, match, earlier)
+        if match is not None:
+            self.about.add(match.id)
+        return answer
+
+    def _answer(
+        self,
+        src: str,
+        data: Mapping[str, Any],
+        match: Athlete | None,
+        earlier: Mapping[tuple[str, Any], list[tuple[str, str]]],
+    ) -> _Likeness:
         found, rows, ids = self._like(data, match, earlier)
         if match is None:
-            token = digest([src, None, ids, list(rows)]) if ids or rows else ""
+            token = digest([src, None, ids, list(rows)]) if found or rows else ""
             return _Likeness(found, list(rows.values()), token)
         created, create_rows, create_ids = self._like(data, None, earlier)
         shown = {match.id, *(h.athlete_id for h in found.hits)} if found else {match.id}
@@ -363,7 +376,7 @@ class _Resemblance:
         self,
         data: Mapping[str, Any],
         match: Athlete | None,
-        earlier: Mapping[tuple[str, Any], list[tuple[str, str, str | None]]],
+        earlier: Mapping[tuple[str, Any], list[tuple[str, str]]],
     ) -> tuple[Duplicates | None, dict[str, str], list[str]]:
         """``(athletes, {earlier row: its name}, ids for the token)`` of a row that
         updates ``match`` or creates an athlete (None)."""
@@ -372,13 +385,11 @@ class _Resemblance:
             if h.key in data and h.writable(self.xc, match is None):
                 incoming.update(data[h.key])
         keys = self.athletes.match_keys(match, incoming).items()
-        same = sorted({r for k in keys for r in earlier.get(k, ())}, key=lambda r: r[:2])
+        same = sorted({r for k in keys for r in earlier.get(k, ())})
         found = self.athletes.possible_duplicates(match, incoming)
-        # An athlete an earlier row is about stands in the token as that row: storing it
-        # may give them, or take from them, what the two rows share.
-        apart = self.created | {about for _, _, about in same if about}
+        apart = self.created | self.about
         ids = sorted({h.athlete_id for h in found.hits} - apart) if found else []
-        return found, {src: name for src, name, _ in same}, ids
+        return found, dict(same), ids
 
 
 @dataclass

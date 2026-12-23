@@ -1415,9 +1415,10 @@ is created by the athletes module with the user's own rights there).
   A request whose phone or e-mail and birth date are those of an athlete of the club
   becomes a new trial of that athlete with «Можливий дублікат» (what was typed is kept on
   the trial for those who read contacts; the athlete's record is not changed). The same
-  contact with another birth date (a parent's phone for a second child) creates its own
-  athlete, also marked «Можливий дублікат» with a link to the athlete it shares the
-  contact with. The answer is always
+  contact with another birth date (a parent's phone for a second child), only the same
+  name and birth date, or a deleted athlete creates its own athlete, also marked
+  «Можливий дублікат» with a link to the similar athlete for those who may open them.
+  The answer is always
   "Дякуємо, тренер зв'яжеться з вами".
 - **Abuse protection of the form:** CSRF (the pre-session cookie of core), a hidden
   field (`website`), 5 requests an hour per network address and 30 per link (429), a

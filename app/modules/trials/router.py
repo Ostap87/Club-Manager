@@ -18,7 +18,7 @@ from app.core.rbac.service import PermissionService
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.duplicates import PossibleDuplicates
 from app.modules.athletes.schemas import DuplicatesOut
-from app.modules.trials.models import Trial, TrialLink
+from app.modules.trials.models import SIMILAR_KEY, Trial, TrialLink
 from app.modules.trials.public import PUBLIC_PATH, LinkService
 from app.modules.trials.schemas import (
     LinkIn,
@@ -75,6 +75,10 @@ def _sync(db: Session, ctx: ClubContext) -> None:
 
 def _out(row: TrialRow, perms: PermissionService) -> TrialOut:
     t, a = row.trial, row.athlete
+    typed = t.request_data if perms.can_read(CONTACTS) else None
+    if typed and row.similar_id and not row.similar_visible:
+        # Somebody the viewer may not see: ``possible_duplicate`` says enough.
+        typed = {k: v for k, v in typed.items() if k != SIMILAR_KEY} or None
     return TrialOut(
         id=t.id,
         athlete_id=a.id,
@@ -91,7 +95,7 @@ def _out(row: TrialRow, perms: PermissionService) -> TrialOut:
         note=t.note,
         possible_duplicate=t.possible_duplicate,
         newcomer=row.newcomer,
-        request_data=t.request_data if perms.can_read(CONTACTS) else None,
+        request_data=typed,
         created_at=t.created_at,
     )
 
