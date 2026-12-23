@@ -324,14 +324,14 @@ def test_the_people_of_a_group_are_not_for_the_schedule_alone(
     keeper.email = "keeper@example.test"
     db.commit()
     gid = hall.group["id"]
-    body = {"responsible_user_id": keeper.id, "capacity": 1}
+    body = {"responsible_user_id": keeper.id, "capacity": 1, "note": "Нотатка тренера"}
     r = admin_client.patch(f"/api/v1/groups/{gid}", json=body)
     assert r.status_code == 200, r.text
     r = admin_client.post(
         f"/api/v1/groups/{gid}/waitlist", json={"athlete_ids": [waits], "note": "Дзвонити мамі"}
     )
     assert r.status_code == 201, r.text
-    secrets = ("Коваленко", "Чергова", "Дзвонити мамі", "keeper@example.test")
+    secrets = ("Коваленко", "Чергова", "Дзвонити мамі", "keeper@example.test", "Нотатка тренера")
     staff = {}
     for role in ("head_coach", "coach", "reception"):
         staff[role] = _staff(app, admin_client, db, f"at_{role}", role)
@@ -342,6 +342,9 @@ def test_the_people_of_a_group_are_not_for_the_schedule_alone(
         assert page.status_code == 200, role
         for text in secrets:
             assert (text in page.text) is sees, (role, text)
+        listed = client.get("/api/v1/groups")
+        assert listed.status_code == 200, role
+        assert ("Нотатка тренера" in listed.text) is sees, role
         for path in ("members", "waitlist"):
             got = client.get(f"/api/v1/groups/{gid}/{path}")
             assert got.status_code == (200 if sees else 403), (role, path)

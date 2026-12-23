@@ -492,6 +492,7 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
     counts = svc.member_counts([g.id for g in groups])
     places = svc.places(groups)
     slots = svc.slots(groups, svc.ctx.today())
+    sees_note = svc.sees_people()  # the coach's own words, not a part of the schedule
     return [
         GroupOut(
             id=g.id,
@@ -502,7 +503,7 @@ def _out(svc: GroupService, groups: list[TrainingGroup]) -> list[GroupOut]:
             responsible_user_id=g.responsible_user_id,
             unattended=g.unattended,
             color=g.color,
-            note=g.note,
+            note=g.note if sees_note else None,
             is_active=g.is_active,
             members=counts.get(g.id, 0),
             capacity=g.capacity,
