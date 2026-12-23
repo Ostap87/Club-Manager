@@ -99,7 +99,7 @@
       {% if reset_route.problem %}
       <div class="alert alert-warning" data-reset-link-problem>{{ _(reset_route.problem) }}</div>
       {% set mail_page = settings_href("club_mail") %}
-      {% if reset_route.problem.endswith(".no_mail") and not mail_page %}
+      {% if reset_route.problem.endswith(".no_mail") and not (mail_page and actor.is_superadmin) %}
       <p class="text-sm text-muted">{{ _("admin.users.reset_link.ask_mail") }}</p>
       {% elif reset_route.problem.endswith(".no_mail") %}
       <a href="{{ mail_page }}" class="btn btn-secondary">{{ _("admin.users.reset_link.open_mail") }}</a>
