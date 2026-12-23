@@ -87,7 +87,7 @@
             <span class="shrink-0 sm:hidden">{{ medal(r.place, label=true) }}</span>
             <span class="min-w-0">
               <a class="font-medium hover:text-link" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a>
-              <span class="line-clamp-1 text-xs text-muted sm:hidden">{{ fmt_date(r.event_date) }} · {{ r.event_name }}</span>
+              <span class="block wrap-break-word text-xs text-muted sm:hidden">{{ fmt_date(r.event_date) }} · {{ r.event_name }}</span>
             </span>
           </span>
           {{ row_toggle(r.athlete.full_name ~ ", " ~ r.event_name) }}

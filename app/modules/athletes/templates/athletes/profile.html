@@ -14,7 +14,7 @@
 {% macro kv(label, value, mono=False, field=None) -%}
 <div class="min-w-0">
   <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
-  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="copy-value min-w-0 break-words">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}{{ field_pending(field) }}</dd>
+  <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]{% if mono %} tabular-nums{% endif %}">{% if value %}<span class="copy-value min-w-0 {{ 'whitespace-nowrap' if mono else 'break-words' }}">{{ value }}</span>{{ copy_btn(value, label) }}{% else %}<span class="text-ink-400 dark:text-ink-500">—</span>{% endif %}{{ field_pending(field) }}</dd>
 </div>
 {%- endmacro %}
 {# card: the address of "save to the phone" for this contact (none: the contact has no page). #}
@@ -58,10 +58,11 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         <span class="badge {{ {'active': 'badge-success', 'paused': 'badge-warning'}.get(a.status, 'badge-muted') }} shadow-sm" data-athlete-status>{{ _("athletes.status." ~ a.status) }}</span>
       </div>
 
-      <div class="min-w-0 flex-1 space-y-3">
+      {# Never narrower than the longest word of the name: then it goes under the photo. #}
+      <div class="max-w-full min-w-min flex-1 space-y-3">
         <div>
           <p class="text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("athletes.entity") }}</p>
-          <h1 id="profile-name" class="mt-1 text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
+          <h1 id="profile-name" class="mt-1 text-2xl font-semibold leading-tight tracking-tight max-[359px]:text-xl sm:text-3xl">
             <span class="text-gradient">{{ a.last_name }}</span> {{ a.first_name }}{% if a.patronymic %} <span class="text-muted">{{ a.patronymic }}</span>{% endif %}{{ copy_btn(a.full_name, _("athletes.copy.full_name")) }}
           </h1>
           {% if a.nickname %}<p class="mt-1 text-muted">«{{ a.nickname }}»</p>{% endif %}
