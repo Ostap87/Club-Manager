@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.passwords import hash_password
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.models import Role, User, UserClub
 from app.modules.athletes.models import MemberClub
 from app.modules.athletes.service import DisciplineService, MemberClubService
@@ -73,7 +74,14 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
                     birth_date=date(
                         rnd.randint(1975, 1998), rnd.randint(1, 12), rnd.randint(1, 28)
                     ),
-                    preferred_channel=["telegram", "phone", "email", "in_app"][i],
+                    contact_ways=[
+                        ["telegram", "phone"],
+                        ["phone", "viber", "whatsapp"],
+                        ["email", "phone"],
+                        ["in_app"],
+                    ][i],
+                    # One of them has not agreed yet: the reminder and the list show it.
+                    shown_to_families_at=utcnow() if i != 2 else None,
                 )
             )
     first, second = clubs[0], clubs[1 % len(clubs)]

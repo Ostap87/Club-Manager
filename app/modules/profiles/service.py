@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.contact_ways import MAX_WAYS, WAYS, WAYS_ERROR, clean_ways, usable_ways
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import LEADING_CLUB_ROLES, STAFF_ROLES, User, UserClub
 from app.core.rbac.admin_rights import visible_users
@@ -23,18 +25,17 @@ from app.modules.athletes.domain import normalize_email, normalize_phone
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import MemberClubService
-from app.modules.profiles.models import CoachAssignment, ContactChannel, UserProfile
+from app.modules.profiles.models import CoachAssignment, UserProfile
 
 PROFILE = "profile"
 COACH = "coach"
-CHANNELS = tuple(c.value for c in ContactChannel)
 PROFILE_FIELDS = (
     "bio",
     "hobbies",
     "phone",
     "public_email",
     "birth_date",
-    "preferred_channel",
+    "contact_ways",
     "telegram_username",
 )
 MAX_GROUPS = 12
@@ -118,17 +119,45 @@ class ProfileService:
             values["birth_date"] = dob
         except ValueError:
             errors["birth_date"] = "profiles.error.date"
-        channel = str(raw.get("preferred_channel") or "").strip()
-        if channel and channel not in CHANNELS:
-            errors["preferred_channel"] = "profiles.error.choice"
-        values["preferred_channel"] = channel or None
         tg = str(raw.get("telegram_username") or "").strip().removeprefix("@")
         if tg and not (5 <= len(tg) <= 32 and tg.replace("_", "").isalnum() and tg.isascii()):
             errors["telegram_username"] = "profiles.error.telegram_username"
         values["telegram_username"] = tg or None
+        try:
+            values["contact_ways"] = usable_ways(
+                clean_ways(raw.get("contact_ways")),
+                phone=values.get("phone"),
+                email=values.get("public_email"),
+                telegram=values["telegram_username"],
+            )
+        except ValueError:
+            errors["contact_ways"] = WAYS_ERROR
         if errors:
             raise ValidationFailed(errors)
         return values
+
+    @staticmethod
+    def _preferred(channel: Any, profile: UserProfile) -> list[str] | None:
+        """``preferred_channel`` of the API before there were several ways: the first one."""
+        if not channel:
+            return None
+        if channel not in WAYS:
+            raise ValidationFailed({"preferred_channel": "profiles.error.choice"})
+        rest = [w for w in profile.contact_ways or [] if w != channel]
+        return [channel, *rest][:MAX_WAYS]
+
+    @staticmethod
+    def _shown(wish: Any, profile: UserProfile, phone: str | None) -> datetime | None:
+        """When the coach agreed to be shown to families, after this save. The agreement is
+        about a number: taken away, the number takes the agreement along."""
+        before = profile.shown_to_families_at
+        if wish is None:
+            return before if phone else None
+        if not wish:
+            return None
+        if not phone and before is None:
+            raise ValidationFailed({"shown_to_families": "profiles.error.families_phone"})
+        return (before or utcnow()) if phone else None
 
     def save(
         self,
@@ -140,11 +169,20 @@ class ProfileService:
         partial: bool = False,
     ) -> UserProfile:
         """Update the actor's own profile. ``partial`` (API PATCH): absent keys keep
-        their current values."""
+        their current values. ``shown_to_families`` (a coach agrees that families see the
+        number) is kept while it is not said, in a form too."""
         profile = self.mine()
+        sent = raw
         if partial:
             raw = {k: raw[k] if k in raw else getattr(profile, k) for k in PROFILE_FIELDS}
+            if "preferred_channel" in sent and "contact_ways" not in sent:
+                raw["contact_ways"] = self._preferred(sent["preferred_channel"], profile)
+        elif "contact_ways" not in raw:
+            raw = {**raw, "contact_ways": profile.contact_ways}
         values = self.clean(raw, today or self.ctx.today())
+        values["shown_to_families_at"] = self._shown(
+            sent.get("shown_to_families"), profile, values["phone"]
+        )
         old_files: list[str | None] = []
         if photo is not None:
             processed = square_photo(photo.data, crop=photo.crop, max_mb=self.max_upload_mb)

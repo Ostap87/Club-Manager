@@ -13,6 +13,7 @@ from starlette.datastructures import UploadFile as StarletteUpload
 
 from app.core.audit.service import record
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
+from app.core.contact_ways import FORM_FIELD, WayLink, way_links, ways_from_form
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import User
@@ -31,19 +32,20 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.domain import format_phone
 from app.modules.athletes.service import CORE as ATHLETE_CORE
 from app.modules.athletes.service import DisciplineService, MemberClubService
+from app.modules.profiles import families
 from app.modules.profiles.extensions import profile_tabs
 from app.modules.profiles.models import CoachAssignment, UserProfile
 from app.modules.profiles.schemas import (
     AssignmentIn,
     AssignmentOut,
     CoachCardOut,
+    CoachContactStateOut,
     CoachDetailOut,
     NamedRef,
     ProfileIn,
     ProfileOut,
 )
 from app.modules.profiles.service import (
-    CHANNELS,
     COACH,
     PROFILE,
     CoachCard,
@@ -97,6 +99,19 @@ def _can_see_contacts(perms: PermissionService, user_id: str) -> bool:
     return perms.actor.user_id == user_id or perms.can_read(PROFILE)
 
 
+def _ways(p: UserProfile | None) -> list[WayLink]:
+    """The ways to reach a colleague; the chat of the program is with the cabinets only."""
+    if p is None:
+        return []
+    return way_links(
+        p.contact_ways,
+        phone=p.phone,
+        email=p.public_email,
+        telegram=p.telegram_username,
+        in_app="",
+    )
+
+
 # ---- web: own profile ---------------------------------------------------------------------
 
 
@@ -115,7 +130,8 @@ def _me_page(
         "phone": format_phone(profile.phone),
         "public_email": profile.public_email or "",
         "birth_date": profile.birth_date.isoformat() if profile.birth_date else "",
-        "preferred_channel": profile.preferred_channel or "",
+        "contact_ways": profile.contact_ways or [],
+        "shown_to_families": profile.shown_to_families_at is not None,
         "telegram_username": profile.telegram_username or "",
     }
     return page.render(
@@ -125,7 +141,9 @@ def _me_page(
         errors=errors or {},
         profile=profile,
         photo=photo_url(ctx.actor.user_id or "", profile),
-        channels=CHANNELS,
+        families=families.asked(db, ctx, profile),
+        family_state=families.state_of(profile).value,
+        first=page.request.query_params.get("first") == "1",
         tabs=profile_tabs(db, ctx.actor, page.request.url.path),
     )
 
@@ -148,7 +166,15 @@ async def me_save(
 ) -> Response:
     svc = _profiles(db, ctx, storage, settings)
     form = await request.form()
-    values = {k: v for k, v in form.items() if isinstance(v, str) and k != "csrf_token"}
+    values: dict[str, Any] = {
+        k: v
+        for k, v in form.items()
+        if isinstance(v, str) and k not in ("csrf_token", "shown_to_families")
+    }
+    if form.get(f"{FORM_FIELD}1") is not None:
+        values["contact_ways"] = ways_from_form(form.get)
+    if form.get("families_asked") == "1":  # an unticked box sends nothing
+        values["shown_to_families"] = form.get("shown_to_families") == "1"
     data = await _file(form, "photo")
     try:
         svc.save(
@@ -214,6 +240,7 @@ def coach_page(user_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: 
         photo=photo_url(user_id, card.profile),
         contacts=_can_see_contacts(perms, user_id),
         phone=format_phone(card.profile.phone) if card.profile else "",
+        ways=_ways(card.profile) if _can_see_contacts(perms, user_id) else [],
         counts=svc.athlete_counts(clubs.values(), perms.can_read(ATHLETE_CORE)),
         clubs=list(clubs.values()),
         upcoming=card.upcoming,
@@ -292,6 +319,7 @@ def _admin_page(
         "profiles/admin_coaches.html",
         status_code=status,
         rows=rows,
+        family_states=families.states(db, ctx),
         users=users,
         user_names={**{u.id: u.display_name for u in users.values()}},
         clubs=MemberClubService(db, ctx).list(),
@@ -408,16 +436,21 @@ def _profile_out(user: User | None, p: UserProfile | None, *, contacts: bool) ->
         out.phone = p.phone
         out.public_email = p.public_email
         out.birth_date = p.birth_date
-        out.preferred_channel = p.preferred_channel
+        out.contact_ways = list(p.contact_ways or [])
+        out.preferred_channel = next(iter(out.contact_ways), None)
         out.telegram_username = p.telegram_username
+    return out
+
+
+def _own_out(db: Any, ctx: ClubContext, p: UserProfile | None) -> ProfileOut:
+    out = _profile_out(db.get(User, ctx.actor.user_id), p, contacts=True)
+    out.shown_to_families = p is not None and p.shown_to_families_at is not None
     return out
 
 
 @api.get("/profiles/me", response_model=ProfileOut)
 def api_me(db: DbSession, ctx: ClubCtx, storage: StorageDep, settings: SettingsDep) -> ProfileOut:
-    user = db.get(User, ctx.actor.user_id)
-    p = _profiles(db, ctx, storage, settings).of(ctx.actor.user_id or "")
-    return _profile_out(user, p, contacts=True)
+    return _own_out(db, ctx, _profiles(db, ctx, storage, settings).of(ctx.actor.user_id or ""))
 
 
 @api.patch("/profiles/me", response_model=ProfileOut)
@@ -427,7 +460,7 @@ def api_me_update(
     svc = _profiles(db, ctx, storage, settings)
     p = svc.save(body.model_dump(exclude_unset=True), partial=True)
     db.commit()
-    return _profile_out(db.get(User, ctx.actor.user_id), p, contacts=True)
+    return _own_out(db, ctx, p)
 
 
 @api.put("/profiles/me/photo", response_model=ProfileOut)
@@ -446,7 +479,7 @@ async def api_me_photo(
     crop = CropBox(crop_x, crop_y, crop_size) if crop_size > 0 else None
     p = svc.save({}, photo=PhotoUpload(data, crop), partial=True)
     db.commit()
-    return _profile_out(db.get(User, ctx.actor.user_id), p, contacts=True)
+    return _own_out(db, ctx, p)
 
 
 @api.delete("/profiles/me/photo", response_model=ProfileOut)
@@ -456,7 +489,7 @@ def api_me_photo_delete(
     svc = _profiles(db, ctx, storage, settings)
     p = svc.save({}, remove_photo=True, partial=True)
     db.commit()
-    return _profile_out(db.get(User, ctx.actor.user_id), p, contacts=True)
+    return _own_out(db, ctx, p)
 
 
 def _ref(id_: str, name: str) -> NamedRef:
@@ -521,7 +554,22 @@ def api_coach(user_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> CoachD
         out.phone = c.profile.phone
         out.public_email = c.profile.public_email
         out.telegram_username = c.profile.telegram_username
+        out.contact_ways = list(c.profile.contact_ways or [])
     return out
+
+
+@api.get("/coach-contacts", response_model=list[CoachContactStateOut])
+def api_coach_contacts(
+    db: DbSession, ctx: ClubCtx, _admin: AdminActor
+) -> list[CoachContactStateOut]:
+    """Whose number families see: the coaches of the groups and the private trainings ahead.
+    The numbers themselves are not in the answer."""
+    return [
+        CoachContactStateOut(
+            user_id=s.user.id, display_name=s.user.display_name, state=s.state.value
+        )
+        for s in families.states(db, ctx)
+    ]
 
 
 @api.get("/coaches/{user_id}/contact.{fmt}", response_class=Response, responses=CONTACT_RESPONSES)

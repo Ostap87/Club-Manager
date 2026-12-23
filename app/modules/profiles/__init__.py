@@ -3,17 +3,22 @@ history of coach assignments."""
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
+from app.core.invitations.service import FIRST_STEP
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import AdminTab, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.core.usermenu import USER_AVATAR_EXTENSION_POINT
-from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import COACH_CONTACTS, PROFILE_SECTION, ProfileSection
 from app.modules.profiles.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.profiles.avatar import AVATAR
 from app.modules.profiles.extensions import PROFILE_TAB, ProfileTab
+from app.modules.profiles.families import ATTENTION as ATTENTION_SOURCES
+from app.modules.profiles.families import contacts as coach_contacts
+from app.modules.profiles.families import first_step
 from app.modules.profiles.router import api, web
 from app.modules.profiles.search import SEARCH
 from app.modules.profiles.seed import seed
@@ -41,7 +46,7 @@ module = ModuleSpec(
             "id-badge",
             permission=f"{COACH}.read",
             order=70,
-            paths=("/api/v1/coach-assignments",),
+            paths=("/api/v1/coach-assignments", "/api/v1/coach-contacts"),
             group="club",
         ),
         # place="user": it is shown in the user menu of the top bar, not in the sidebar
@@ -75,7 +80,10 @@ module = ModuleSpec(
     models="app.modules.profiles.models",
     seed=seed,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        COACH_CONTACTS: [coach_contacts],
+        FIRST_STEP: [first_step],
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PROFILE_TAB: [ProfileTab("profile", "profiles.me.tab", "/me", "user", 10)],
         SEARCH_EXTENSION_POINT: SEARCH,

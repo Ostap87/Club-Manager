@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date
-from enum import StrEnum
+from datetime import date, datetime
 
-from sqlalchemy import JSON, Column, Date, ForeignKey, Index, String, Table, Text
+from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Index, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
 from app.modules.athletes.models import Discipline, MemberClub
-
-
-class ContactChannel(StrEnum):
-    PHONE = "phone"
-    TELEGRAM = "telegram"
-    EMAIL = "email"
-    IN_APP = "in_app"
 
 
 class UserProfile(BusinessModel, Base):
@@ -39,8 +31,13 @@ class UserProfile(BusinessModel, Base):
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)  # E.164
     public_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    preferred_channel: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Up to three ways to reach the person, the best first (app/core/contact_ways.py).
+    contact_ways: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     telegram_username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # When the coach read what families will see and agreed; empty: they see the name alone.
+    shown_to_families_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 coach_assignment_discipline = Table(
