@@ -436,11 +436,11 @@ def test_only_an_ip_address_is_written_into_a_letter(
     assert "evil.example" not in body and "fe80" not in body and "—" in body
 
 
-def test_the_old_address_is_told_through_the_club_that_has_mail(
+def test_both_addresses_are_told_through_the_club_that_has_mail(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     """An administrator of a club without mail changes the address of somebody who is
-    also in a club with mail: the old address must still hear about it."""
+    also in a club with mail: both addresses must still hear about it."""
     older = Club(name="Older Club", slug="older", created_at=utcnow() - timedelta(days=400))
     db.add(older)
     db.flush()
@@ -465,9 +465,9 @@ def test_the_old_address_is_told_through_the_club_that_has_mail(
         )
         assert r.status_code == 200, r.text
     sent = list(TEST_OUTBOX)[before:]
-    assert [to for to, _subject, _body in sent] == ["old@example.com"]
+    assert [to for to, _subject, _body in sent] == ["old@example.com", "new@example.com"]
     assert seed.club.name in sent[0][1]
-    # The person's own change, signed in to the club without mail, tells the old one too.
+    # The person's own change, signed in to the club without mail, tells both too.
     with TestClient(app) as c:
         web_login(c, "twoclubs", COACH_PASSWORD)
         before = len(TEST_OUTBOX)
@@ -476,7 +476,8 @@ def test_the_old_address_is_told_through_the_club_that_has_mail(
             json={"email": "newer@example.com", "current_password": COACH_PASSWORD},
         )
         assert r.status_code in (200, 204), r.text
-    assert [to for to, _subject, _body in list(TEST_OUTBOX)[before:]] == ["new@example.com"]
+    sent = list(TEST_OUTBOX)[before:]
+    assert [to for to, _subject, _body in sent] == ["new@example.com", "newer@example.com"]
 
 
 # ---- 6: downgrade and upgrade again on SQLite ----------------------------------------------
