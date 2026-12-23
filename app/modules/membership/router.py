@@ -181,19 +181,31 @@ def _with_pay_state(request: Request, response: Response) -> Response:
 
 # ---- interface elements the administrator can hide (Settings -> Interface) -----
 
+DEBTORS_TAB = "debtors"
 UI_TAB = "ui:membership.tab."  # + tab name; "active" always stays
 UI_FILTER_CLUB = "ui:membership.filter.club"
 UI_FILTER_PLAN = "ui:membership.filter.plan"
 
 
-def visible_tabs(hidden: frozenset[str], sessions: bool = True) -> tuple[str, ...]:
+def visible_tabs(
+    hidden: frozenset[str], sessions: bool = True, *, payments: bool
+) -> tuple[str, ...]:
     """The tabs offered to the viewer. ``sessions``: the club counts trainings (without
-    it there is nothing to be used up, so that tab is not offered)."""
+    it there is nothing to be used up, so that tab is not offered). ``payments``: the
+    viewer may read payments; who owes is itself about money."""
     return tuple(
         t
         for t in TABS
-        if (t == "active" or UI_TAB + t not in hidden) and (sessions or t != SESSIONS_TAB)
+        if (t == "active" or UI_TAB + t not in hidden)
+        and (sessions or t != SESSIONS_TAB)
+        and (payments or t != DEBTORS_TAB)
     )
+
+
+def _require_tab(perms: PermissionService, tab: str | None) -> None:
+    """The list of those who owe, asked for by its address, needs the right to payments."""
+    if tab == DEBTORS_TAB:
+        perms.require(f"{PAYMENT}.read")
 
 
 def _visible_filters(hidden: frozenset[str], club: str, plan: str) -> tuple[str, str]:
@@ -223,7 +235,8 @@ def list_page(
     q = request.query_params
     hidden = hidden_ui(db, ctx.actor)
     has_sessions = svc.has_sessions()
-    tabs = visible_tabs(hidden, has_sessions)
+    _require_tab(perms, q.get("tab"))
+    tabs = visible_tabs(hidden, has_sessions, payments=perms.can_read(PAYMENT))
     tab = str(q.get("tab")) if q.get("tab") in tabs else "active"
     club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
     today = page.today()
@@ -1019,7 +1032,8 @@ def api_list(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     hidden = hidden_ui(db, ctx.actor)
-    tabs = visible_tabs(hidden, svc.has_sessions())
+    _require_tab(perms, tab)
+    tabs = visible_tabs(hidden, svc.has_sessions(), payments=perms.can_read(PAYMENT))
     tab = tab if tab in TABS else "all"
     tab = tab if tab in tabs else "active"
     club, plan = _visible_filters(hidden, club, plan)

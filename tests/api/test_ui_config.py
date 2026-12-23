@@ -136,6 +136,7 @@ def test_hidden_membership_tab_and_plan_filter(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     set_level(admin_client, seed, "membership", "read")
+    set_level(admin_client, seed, "membership.payment", "read")  # for the tab of debtors
     ui_set(admin_client, "ui:membership.tab.expiring", False)
     ui_set(admin_client, "ui:membership.filter.plan", False)
     page = coach_client.get("/membership").text
