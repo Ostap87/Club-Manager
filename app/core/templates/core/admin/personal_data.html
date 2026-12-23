@@ -20,7 +20,7 @@
   {% if alerts %}
   <ul class="grid gap-3">
     {% for a in alerts %}
-    <li><div class="alert alert-warning block" data-watch-alert="{{ a.kind }}">
+    <li><div class="rounded-2xl border border-warning-dot/25 bg-warning-soft px-4 py-3 text-warning-fg" data-watch-alert="{{ a.kind }}">
       <p class="font-medium">{{ ngettext("watch.alert." ~ a.kind, a.count, name=a.name) }}</p>
       <p class="text-sm">{{ fmt_dt(a.at) }} · {{ _("watch.over", limit=a.limit) }}</p>
       <p><a class="inline-flex min-h-11 items-center text-sm underline" href="/admin/audit?actor={{ a.user_id }}">{{ _("watch.look") }}</a></p>
