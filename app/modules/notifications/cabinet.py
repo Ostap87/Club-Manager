@@ -783,7 +783,8 @@ def on_certificate_decided(
     """The staff confirmed or declined a photo of a certificate: tell the accounts that own
     the athlete. Why it was declined is read in the cabinet, not in the message. It goes
     under the kind of the club's other decisions."""
-    from app.modules.medical.models import ACCEPTED, DECLINED, CertificateUpload
+    from app.modules.medical.models import CertificateUpload
+    from app.modules.portal.models import ACCEPTED, DECLINED
 
     if not cabinets_ready(session, club_id):
         return 0

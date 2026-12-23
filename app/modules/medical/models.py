@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import Date, ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel
+from app.modules.portal.models import PENDING_SQL, DocumentUpload
 
 
 class MedicalCertificate(BusinessModel, Base):
@@ -26,35 +27,23 @@ class MedicalCertificate(BusinessModel, Base):
     file_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
-PENDING, ACCEPTED, DECLINED, WITHDRAWN = "pending", "accepted", "declined", "withdrawn"
-_PENDING = "status = 'pending' AND deleted_at IS NULL"
-
-
-class CertificateUpload(BusinessModel, Base):
+class CertificateUpload(DocumentUpload, Base):
     """A photo or a PDF of a new certificate sent from the personal cabinet. It is no
     certificate until somebody of the staff has looked at it and entered its dates: then
-    the file moves to the certificate. A declined or withdrawn one loses its file."""
+    the file moves to the certificate."""
 
     __tablename__ = "medical_certificate_upload"
-    __audit_private__ = frozenset({"file_key", "decision_note"})
     __table_args__ = (
         # One waiting photo per athlete: a new one takes the place of the old one.
         Index(
             "ux_medical_certificate_upload_pending",
             "athlete_id",
             unique=True,
-            sqlite_where=text(_PENDING),
-            postgresql_where=text(_PENDING),
+            sqlite_where=text(PENDING_SQL),
+            postgresql_where=text(PENDING_SQL),
         ),
     )
 
-    athlete_id: Mapped[str] = mapped_column(
-        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
-    )
-    file_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    status: Mapped[str] = mapped_column(String(12), default=PENDING)
-    # Kept as written: the account may be renamed or removed later.
-    author_name: Mapped[str] = mapped_column(String(200), default="")
     certificate_id: Mapped[str | None] = mapped_column(
         String(26),
         # Named by hand: the usual name is longer than PostgreSQL takes.
@@ -65,5 +54,3 @@ class CertificateUpload(BusinessModel, Base):
         ),
         nullable=True,
     )
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    decision_note: Mapped[str | None] = mapped_column(String(300), nullable=True)

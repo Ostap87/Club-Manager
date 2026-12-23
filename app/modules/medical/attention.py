@@ -16,9 +16,9 @@ from app.core.attention import (
 )
 from app.core.rbac.permissions import Decision
 from app.modules.medical.domain import Status
-from app.modules.medical.models import PENDING
 from app.modules.medical.service import MEDICAL, MedicalService
 from app.modules.medical.uploads import StaffUploads
+from app.modules.portal.models import PENDING
 
 
 def certificates(q: AttentionQuery) -> Iterator[AttentionItem]:
