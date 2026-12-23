@@ -53,6 +53,8 @@ PRESETS: tuple[Preset, ...] = (
         N,
         {
             "attendance": W,
+            # Without the groups there is no schedule, and «Сьогодні» stays empty.
+            "training.group": R,
             "athlete.core": R,
             "athlete.contacts": R,
             "athlete.restriction": R,
