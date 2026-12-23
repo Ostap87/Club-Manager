@@ -168,7 +168,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("contacts-list", "/helpers"),
     Shot("contacts-access", "/helpers/access", phone=True),
     # ---- messages, the cabinet, the system ----
-    Shot("my-cabinet-cards", "/my", role="cabinet", height=1100),
+    Shot("my-cabinet-cards", "/my", role="cabinet"),
     Shot("my-data-form", "/my/edit?a={child}", role="cabinet", phone=True),
     Shot("my-messages-thread", "/my/messages", role="cabinet"),
     Shot("my-lessons-list", "/my/lessons", role="cabinet"),
