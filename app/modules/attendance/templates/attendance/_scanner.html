@@ -1,0 +1,38 @@
+{# The parts every scanner page shares: the entrance device (device.html), one training on
+   «Сьогодні» (today/scan.html) and the scanner of a signed-in person (scan.html).
+   static/js/attendance-scan.js finds them by their data attributes; qr-read.js reads the
+   picture where the browser has no reader of its own. Import ``with context``. #}
+{% from "core/partials/_icons.html" import icon %}
+
+{% macro scan_scripts() %}<script src="{{ static('js/qr-read.js') }}" defer></script><script src="{{ static('js/attendance-scan.js') }}" defer></script>{% endmacro %}
+
+{# The words the script says itself, when the server did not answer or the camera did not start. #}
+{% macro scan_words(gone, camera="attendance.device.camera_error") %}data-scan-error="{{ _('attendance.scan.failed') }}" data-scan-gone="{{ gone }}" data-scan-retry="{{ _('attendance.scan.retry') }}" data-scan-camera-error="{{ _(camera) }}"{% endmacro %}
+
+{# The field for a scanner that types. inputmode none: a phone or a tablet does not open its
+   keyboard over the page; a scanner types into the field all the same. #}
+{% macro scan_field(label, hint, autofocus=false) %}
+<label class="label mb-0" for="scan-code">{{ label }}</label>
+<input class="input text-center tabular-nums" id="scan-code" name="code" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64"{% if autofocus %} autofocus{% endif %} data-scan-input aria-describedby="scan-hint">
+<p class="field-hint mt-0" id="scan-hint">{{ hint }}</p>
+{% endmacro %}
+
+{# The camera switched on and off by hand, below the field. #}
+{% macro scan_camera(button="btn-secondary", shape="aspect-video") %}
+<div class="flex flex-wrap items-center gap-2" data-scan-camera hidden>
+  <button type="button" class="btn {{ button }}" data-scan-camera-on>{{ icon("camera", "size-4") }}{{ _("attendance.device.camera_on") }}</button>
+  <button type="button" class="btn btn-ghost" data-scan-camera-off hidden>{{ icon("x", "size-4") }}{{ _("attendance.device.camera_off") }}</button>
+</div>
+<video class="{{ shape }} w-full rounded-xl bg-black object-cover" data-scan-video muted playsinline hidden aria-label="{{ _('attendance.device.camera_view') }}"></video>
+{% endmacro %}
+
+{# The answer to the last scan; it goes away by itself after a few seconds. ``name``,
+   ``message``, ``line``: the sizes of the text. #}
+{% macro scan_answer(cls, name, message="font-medium", line="") %}
+<div class="alert flex-col items-center gap-1 text-center {{ cls }}" data-scan-result hidden>
+  <p class="font-semibold break-words {{ name }}" data-scan-name hidden></p>
+  <p class="{{ message }}" data-scan-message></p>
+  <p class="{{ line }}" data-scan-training hidden></p>
+  <p class="font-semibold {{ line }}" data-scan-notice hidden></p>
+</div>
+{% endmacro %}
