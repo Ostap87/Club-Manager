@@ -296,7 +296,8 @@ module = ModuleSpec(
   `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `athlete.flags` (a short warning next to
   the athlete's name in lists of other modules; `training_only=True` keeps it to the
-  attendance sheet, `today_only=True` to the coach's page «Сьогодні»), `training.action`
+  attendance sheet, `today_only=True` to the coach's page «Сьогодні», `holds` names those who may not
+  train at all: «Решта присутні» leaves them alone, «Решта відсутні» marks them excused), `training.action`
   (a quick action on a training of that page), `training.day` (the viewer's own trainings
   of a day outside the groups, listed there too), `athlete.training_count` (trainings attended since a date, answered
   by attendance), `athlete.training_visits` (the single trainings attended between two
@@ -782,8 +783,10 @@ A page for accounts of athletes needs three things: the path in
 `PortalService.my_athlete` (declare `portal` in `depends_on`). Entries of the staff that
 need no permission carry `roles=STAFF_ROLES`.
 
-`NavItem(..., count=fn)` shows a number next to the menu entry: `fn(session, ctx)`
-returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
+`NavItem(..., tab_of="/path")` makes the entry a tab of another page: the menu shows that
+one instead. `NavItem(..., count=fn)` shows a number next to the menu entry:
+`fn(session, ctx)` returns it for the signed-in user (unread items, things to do). Keep it
+one cheap query;
 a failing counter is logged and shows nothing.
 
 Two hooks leave an entry out of the menu when its page would be empty. Both are a matter of

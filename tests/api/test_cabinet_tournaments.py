@@ -100,6 +100,8 @@ def test_only_what_everybody_may_know(family: Family) -> None:
         "registration_deadline",
         "member_club",
         "entered",
+        "request",
+        "may_ask",
     }
     assert row["entered"] is False
     for path in ("/my/results", "/my/tournaments"):

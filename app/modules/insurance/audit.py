@@ -2,7 +2,7 @@
 ``audit.entity``, settings specification 4.5): the labels of the forms, the words of
 the stored values and which record an entry is about."""
 
-from app.core.audit.labels import AuditEntity, owned
+from app.core.audit.labels import AuditEntity, choice, owned
 
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
@@ -10,5 +10,15 @@ ENTITIES: list[AuditEntity] = [
         "entity.insurance_policy",
         fields={"scan_key": "insurance.field.scan"},
         title=owned("insurance_policy", "athlete_id", "athlete", "policy_number"),
+    ),
+    AuditEntity(
+        "insurance_policy_upload",
+        "entity.insurance_policy_upload",
+        fields={
+            "policy_id": "insurance.entity.insurance_policy",
+            "valid_until": "insurance.field.valid_until",
+        },
+        values={"status": choice("insurance.upload.status.")},
+        title=owned("insurance_policy_upload", "athlete_id", "athlete"),
     ),
 ]

@@ -644,6 +644,16 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
         if d.kind == ABSENCE_BACK_KIND:
             return user_id in readers_back(session, notice, [user_id])
         return user_id in readers(session, notice)
+    if d.kind == REQUEST_KIND:
+        # Answered, taken back, the tournament hidden from this coach: nobody hears it.
+        if "competitions" not in registry:
+            return False
+        from app.modules.competitions.models import TournamentRequest
+        from app.modules.competitions.requests import deciders as answerers
+
+        request_id = (d.link or "").partition("#request-")[2]
+        row = session.get(TournamentRequest, request_id) if request_id else None
+        return row is not None and row.club_id == d.club_id and user_id in answerers(session, row)
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
         # (administrators only, or also coaches; the module on for coaches and not
@@ -1251,12 +1261,17 @@ def on_change_decided(session: Session, club_id: str, change_id: str) -> int:
     )
 
 
-def on_certificate_decided(session: Session, club_id: str, upload_id: str) -> int:
+def on_decided(session: Session, club_id: str, what: str, record_id: str) -> int:
     if not enabled_for(session, club_id, {}):
         return 0
     s = get_notify_settings()
-    return cabinet.on_certificate_decided(
-        session, club_id, upload_id, cap=s.cabinet_daily_cap, timezone=_timezone(session, club_id)
+    return cabinet.on_decided(
+        session,
+        club_id,
+        what,
+        record_id,
+        cap=s.cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
     )
 
 
@@ -1270,6 +1285,46 @@ SUMMARY_KIND = "summary_monthly"  # the monthly letter of the summary module (Te
 MESSAGE_WINDOW_MINUTES = 10
 ABSENCE_KIND = "absence_notice"
 ABSENCE_BACK_KIND = "absence_withdrawn"
+REQUEST_KIND = "tournament_request"
+
+
+def on_tournament_request(session: Session, club_id: str, request_id: str) -> int:
+    """A family asked to take part in a tournament: tell everybody who may answer it, on
+    the channels each chose. The family's own words stay in the application."""
+    from app.modules.competitions.models import Tournament, TournamentRequest
+    from app.modules.competitions.requests import deciders as answerers
+
+    if not enabled_for(session, club_id, {}):
+        return 0
+    row = session.get(TournamentRequest, request_id)
+    if row is None or row.club_id != club_id:
+        return 0
+    athlete = session.get(Athlete, row.athlete_id)
+    tournament = session.get(Tournament, row.tournament_id)
+    if athlete is None or tournament is None:
+        return 0
+    rendered = render(
+        REQUEST_KIND, name=athlete.short_name, title=tournament.name, day=tournament.starts_on
+    )
+    n = 0
+    for user_id in answerers(session, row):
+        role = member_role(session, club_id, user_id)
+        if role is None:
+            continue
+        for channel, address in user_channels(pref_of(session, user_id)):
+            recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
+            if queue(
+                session,
+                club_id=club_id,
+                kind=REQUEST_KIND,
+                recipient=recipient,
+                rendered=rendered,
+                key=dedup_key(REQUEST_KIND, row.id, channel, recipient.address),
+                path=f"/tournaments/{tournament.id}#request-{row.id}",
+            ):
+                n += 1
+    session.commit()
+    return n
 
 
 def on_absence(session: Session, club_id: str, notice_id: str) -> int:

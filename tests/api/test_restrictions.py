@@ -83,7 +83,7 @@ def test_flags_on_attendance_sheet_and_team_picker(admin_client: TestClient) -> 
     _add(admin_client, hurt, until=_d(5))
     sheet = admin_client.get("/attendance", params={"club": home}).text
     assert sheet.count("data-athlete-flag") == 1
-    row = sheet.split('font-medium">Травменко')[1].split("</label>")[0]
+    row = sheet.split(f'id="a-{hurt}"')[1].split("</li>")[0]
     assert "Не тренується до" in row and "Розтягнення коліна" in row
     # The team picker warns too, and the roster row keeps the warning after adding.
     t = admin_client.post(

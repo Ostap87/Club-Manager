@@ -72,6 +72,45 @@ def family(
     return Family(app, admin_client, seed)
 
 
+def test_the_marking_sheet_shows_it_and_the_rest_leaves_them(
+    family: Family, admin_client: TestClient, coach_client: TestClient, db: Session
+) -> None:
+    other = _athlete(admin_client, "Друга", _born(9), family.club)
+    _members(admin_client, family.group, other)
+    where = {"source": f"group:{family.group}", "time": "18:00"}
+    pages = (
+        ("/today/training", where),
+        ("/attendance", {**where, "date": TODAY.isoformat()}),
+    )
+
+    def chips() -> list[int]:
+        found = []
+        for path, params in pages:
+            page = coach_client.get(path, params=params)
+            assert page.status_code == 200, path
+            found.append(page.text.count("data-absence-notice"))
+        return found
+
+    def rest(status: str) -> dict[str, str]:
+        body = {**where, "day": TODAY.isoformat(), "status": status}
+        r = coach_client.post("/api/v1/attendance/rest", json=body)
+        assert r.status_code == 200, r.text
+        db.expire_all()
+        return {m.athlete_id: m.status for m in db.scalars(select(AttendanceMark))}
+
+    assert chips() == [0, 0]
+    notice = family.skip()
+    assert chips() == [1, 1]
+    assert "Хвороба: застуда" in coach_client.get("/today/training", params=where).text
+    assert rest("present") == {other: "present"}
+    assert rest("absent") == {other: "present"}  # nobody is marked by their own word
+    # Taken back in time, it holds nobody any more.
+    r = family.parent.post(f"{family.api}/absences/{notice['id']}/withdraw")
+    assert r.status_code == 200, r.text
+    assert chips() == [0, 0]
+    assert rest("present") == {other: "present", family.child: "present"}
+
+
 def test_the_parent_says_it_and_the_coach_reads_it(
     family: Family, coach_client: TestClient, db: Session
 ) -> None:

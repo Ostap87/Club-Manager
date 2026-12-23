@@ -147,7 +147,7 @@ def test_preset_levels_are_clamped_to_the_resource() -> None:
     proposing = Preset("x", Level.PROPOSE)
     assert level_for(proposing, Resource("a", "a", "m")) == Level.PROPOSE
     assert level_for(proposing, Resource("a", "a", "m", supports_propose=False)) == Level.READ
-    assert [p.key for p in PRESETS] == ["none", "viewer", "assistant", "coach", "head"]
+    assert [p.key for p in PRESETS] == ["none", "viewer", "assistant", "reception", "coach", "head"]
 
 
 def _levels(admin: TestClient, seed: Seed) -> dict[str, str]:
@@ -161,7 +161,7 @@ def test_apply_preset_replaces_all_levels(
     expected = {
         p["key"]: p["levels"] for p in admin_client.get("/api/v1/admin/permissions/presets").json()
     }
-    assert set(expected) == {"none", "viewer", "assistant", "coach", "head"}
+    assert set(expected) == {"none", "viewer", "assistant", "reception", "coach", "head"}
     assert set(expected["none"].values()) == {"none"}
     # No preset hands out the things an administrator should grant on purpose.
     for key in ("viewer", "assistant", "coach"):

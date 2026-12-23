@@ -24,8 +24,9 @@ from app.core.tenancy import NotFound
 from app.modules.athletes.models import member_club_coach
 from app.modules.cloud.areas import BY_KEY
 from app.modules.medical.models import CertificateUpload, MedicalCertificate
-from app.modules.medical.uploads import DAILY_LIMIT, CabinetUploads, StaffUploads
+from app.modules.medical.uploads import CabinetUploads, StaffUploads
 from app.modules.notifications.models import Delivery
+from app.modules.portal.uploads import DAILY_LIMIT
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_medical import PDF, _png

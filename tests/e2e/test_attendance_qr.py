@@ -133,7 +133,7 @@ def test_scanner_types_the_code_and_the_device_answers(
         f"/attendance?source=group:{group['id']}&date={now.date().isoformat()}"
         f"&time={start.strftime('%H:%M')}"
     )
-    expect(page.locator(f"#m-{athlete_id}")).to_be_checked()
+    expect(page.locator(f"#a-{athlete_id}")).to_have_attribute("data-status", "present")
     expect(page.locator("[data-qr-mark]")).to_have_count(1)
 
     # Leave the shared server as it was found: no device, no extra athlete.

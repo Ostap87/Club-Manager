@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.models import User, UserClub
+from app.core.models import LEADING_CLUB_ROLES, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.permissions import Role
@@ -243,7 +243,11 @@ class PrivateTrainingService:
         )
         if not actor.is_admin:
             return list(self.session.scalars(staff.where(User.id == actor.user_id)))
-        found = list(self.session.scalars(staff.where(visible_users(actor))))
+        found = list(
+            self.session.scalars(
+                staff.where(visible_users(actor), UserClub.club_role.in_(LEADING_CLUB_ROLES))
+            )
+        )
         own = training.coach_user_id if training is not None else None
         if own and own not in {u.id for u in found} and not self.coach_hidden(training):
             user = self.session.get(User, own)

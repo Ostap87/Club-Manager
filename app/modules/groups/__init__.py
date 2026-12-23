@@ -9,6 +9,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
@@ -21,6 +22,7 @@ from app.modules.athletes.extensions import (
     ProfileSection,
 )
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
+from app.modules.groups.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.groups.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.groups.bulk import GroupAction
 from app.modules.groups.change_routes import api as change_api
@@ -95,6 +97,7 @@ module = ModuleSpec(
     # An athlete who leaves the club gives up the places and the queues.
     on_startup=on_startup,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         BULK_ACTIONS: [GroupAction()],
         PORTAL_CARD: [PORTAL],

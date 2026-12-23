@@ -774,7 +774,7 @@ def on_change_decided(
             athlete_id=cr.entity_id,
             key=(CHANGE_DECIDED, cr.id, cr.status),
             context={
-                "certificate": False,
+                "what": "change",
                 "approved": cr.status == "approved",
                 "note": cr.decision_note or "",
             },
@@ -786,28 +786,61 @@ def on_change_decided(
     return q.queued
 
 
-def on_certificate_decided(
-    session: Session, club_id: str, upload_id: str, *, cap: int, timezone: str
-) -> int:
-    """The staff confirmed or declined a photo of a certificate: tell the accounts that own
-    the athlete. Why it was declined is read in the cabinet, not in the message. It goes
-    under the kind of the club's other decisions."""
-    from app.modules.medical.models import ACCEPTED, DECLINED, CertificateUpload
+# What the staff decides besides changes of data: the module it lives in, and the page of
+# the cabinet where the answer is read.
+DECIDED: dict[str, tuple[str, str]] = {
+    "certificate": ("medical", "/my/medical"),
+    "policy": ("insurance", "/my/insurance"),
+    "tournament": ("competitions", "/my/tournaments"),
+}
 
-    if not cabinets_ready(session, club_id):
+
+def _decided_row(session: Session, what: str, record_id: str) -> Any:
+    if what == "certificate":
+        from app.modules.medical.models import CertificateUpload
+
+        return session.get(CertificateUpload, record_id)
+    if what == "policy":
+        from app.modules.insurance.models import PolicyUpload
+
+        return session.get(PolicyUpload, record_id)
+    from app.modules.competitions.models import TournamentRequest
+
+    return session.get(TournamentRequest, record_id)
+
+
+def _tournament_name(session: Session, tournament_id: str) -> str:
+    from app.modules.competitions.models import Tournament
+
+    t = session.get(Tournament, tournament_id)
+    return t.name if t is not None else ""
+
+
+def on_decided(
+    session: Session, club_id: str, what: str, record_id: str, *, cap: int, timezone: str
+) -> int:
+    """The staff answered what a cabinet sent (``DECIDED``: a photo of a certificate or of
+    a policy, a request to take part in a tournament): tell the accounts that own the
+    athlete. Why it was declined is read in the cabinet, not in the message. It goes under
+    the kind of the club's other decisions."""
+    from app.modules.portal.models import ACCEPTED, DECLINED
+
+    module, page = DECIDED[what]
+    if module not in registry or not cabinets_ready(session, club_id):
         return 0
-    row = session.get(CertificateUpload, upload_id)
+    row = _decided_row(session, what, record_id)
     if row is None or row.club_id != club_id or row.status not in (ACCEPTED, DECLINED):
         return 0
     today = club_today(session, club_id)
     q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    name = _tournament_name(session, row.tournament_id) if what == "tournament" else ""
     q.add(
         Notice(
             kind=CHANGE_DECIDED,
             athlete_id=row.athlete_id,
             key=(CHANGE_DECIDED, row.id, row.status),
-            context={"certificate": True, "approved": row.status == ACCEPTED, "note": ""},
-            path=f"/my/medical?a={row.athlete_id}",
+            context={"what": what, "approved": row.status == ACCEPTED, "note": "", "name": name},
+            path=f"{page}?a={row.athlete_id}",
         ),
         owners_of(session, club_id, [row.athlete_id], today).get(row.athlete_id, []),
     )

@@ -994,6 +994,19 @@
   .manual-book { @apply mx-auto max-w-4xl; }
   .manual-contents a { @apply text-link hover:underline; }
 
+  /* ---- The marking sheet: three buttons per athlete, each a full touch target ---- */
+  .mark-buttons { @apply ml-auto flex shrink-0 gap-1; }
+  .mark-btn {
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-field-line bg-field
+      px-2 text-sm font-medium text-fg-soft transition-colors hover:bg-field-hover md:px-3;
+  }
+  .mark-btn[aria-pressed="true"] { @apply shadow-xs ring-2 ring-inset; }
+  .mark-btn-success[aria-pressed="true"] { @apply border-success-dot bg-success-badge text-success-on-badge ring-success-dot; }
+  .mark-btn-danger[aria-pressed="true"] { @apply border-danger-dot bg-danger-badge text-danger-on-badge ring-danger-dot; }
+  .mark-btn-warning[aria-pressed="true"] { @apply border-warning-dot bg-warning-badge text-warning-on-badge ring-warning-dot; }
+  /* The athlete said beforehand: this is the button to press. */
+  .mark-btn-asked { @apply border-dashed border-warning-dot text-warning-fg; }
+
   /* ---- Touch ---- */
   /* (Last in the layer: these must win over the definitions above.)
      A finger needs more than a mouse pointer: 44 px targets, and 16 px text in fields

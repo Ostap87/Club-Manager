@@ -102,6 +102,8 @@
   "medical.upload.declined": "Фото не підійшло",
   "medical.upload.review": "Нова довідка з кабінету",
   "medical.upload.from": "надсилає {name}, {when}",
+  "medical.upload.pdf": "Завантажити PDF",
+  "medical.upload.check": "Перевірити",
   "medical.upload.zoom": "Натисніть на фото, щоб відкрити його на весь екран.",
   "medical.upload.accept_title": "Дані з довідки",
   "medical.upload.accept": "Підтвердити довідку",

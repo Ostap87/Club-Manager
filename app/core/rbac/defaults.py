@@ -51,6 +51,7 @@ BUILT_IN: dict[ClubRole, presets.Preset] = {
     ClubRole.HEAD_COACH: _preset("head"),
     ClubRole.COACH: _preset("coach"),
     ClubRole.ASSISTANT: _preset("assistant"),
+    ClubRole.RECEPTION: _preset("reception"),
 }
 
 

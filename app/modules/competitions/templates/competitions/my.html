@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% from "competitions/_coming.html" import coming_list with context %}
+{% from "competitions/_coming.html" import coming_list, elsewhere_list with context %}
 {% block title %}{{ _("competitions.portal.upcoming") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/results?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.results") }}</a>{% endblock %}
 {% block heading %}{{ _("competitions.portal.upcoming") }}{% endblock %}
@@ -10,7 +10,8 @@
 {% set here = "/my/tournaments" %}{% include "portal/_switch.html" %}
 <div class="grid max-w-3xl gap-6">
   <section class="card p-5" aria-label="{{ _('competitions.portal.upcoming') }}">
-    {% if rows %}{{ coming_list(rows, today) }}{% else %}<p class="text-sm text-muted">{{ _("competitions.cabinet.empty") }}</p>{% endif %}
+    {% if rows %}{{ coming_list(rows, today, athlete.id, note_max) }}{% else %}<p class="text-sm text-muted">{{ _("competitions.cabinet.empty") }}</p>{% endif %}
+    {% if elsewhere %}{{ elsewhere_list(elsewhere, athlete.id) }}{% endif %}
   </section>
   {% if others %}
   <section class="card p-5" aria-labelledby="follow-h" data-follow-clubs>

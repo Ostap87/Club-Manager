@@ -1,15 +1,14 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import field_label with context %}
-{% block title %}{{ _("attendance.sessions.title") }}{% endblock %}
-{% block heading %}{{ _("attendance.sessions.title") }}{% endblock %}
-{% block actions %}
-{% if can_mark %}
-<a class="btn btn-primary" href="/attendance">{{ icon("check", "size-4") }}{{ _("attendance.sessions.mark") }}</a>
-{% endif %}
-{% endblock %}
+{% block title %}{{ _("nav.attendance") }} · {{ _("attendance.sessions.title") }}{% endblock %}
+{% block heading %}{{ _("nav.attendance") }}{% endblock %}
 {% block content %}
-<form method="get" action="/attendance/sessions" class="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+{% include "attendance/_tabs.html" %}
+{% set filtered = f.member_club_id or f.discipline_id or f.date_from or f.date_to %}
+<details class="card fold mb-4 p-0" open data-fold-narrow="1" data-guide="attendance-history">
+<summary class="fold-summary sm:hidden">{{ icon("filter", "size-5") }}<span class="min-w-0 flex-1">{{ _("attendance.sessions.filter") }}</span>{% if filtered %}<span class="badge badge-accent">{{ _("attendance.sessions.filtered") }}</span>{% endif %}<span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+<form method="get" action="/attendance/sessions" class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
   <div>
     {{ field_label("f-club", _("attendance.field.member_club_id")) }}
     <select class="input" id="f-club" name="club">
@@ -39,6 +38,7 @@
     {% endif %}
   </div>
 </form>
+</details>
 
 {% if items %}
 <div class="card table-scroll p-0">

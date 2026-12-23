@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, time
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.attendance.models import MarkStatus
 
@@ -88,3 +88,99 @@ class AthleteAttendanceOut(BaseModel):
 class ProposalOut(BaseModel):
     change_id: str
     status: str = "pending"
+
+
+# ---- the marking sheet ----------------------------------------------------------------------
+
+
+class KeyIn(BaseModel):
+    """Which sheet: a recorded one by ``session``, the training of a group by ``source``
+    and ``time``, or the athletes of a member ``club`` (and a ``discipline``)."""
+
+    day: date
+    source: str | None = Field(default=None, max_length=64, description='"group:<id>"')
+    time: str | None = Field(default=None, max_length=5, description='When it starts: "18:00"')
+    club: str | None = Field(default=None, max_length=26)
+    discipline: str | None = Field(default=None, max_length=26)
+    session: str | None = Field(default=None, max_length=26)
+
+
+WAS = (
+    "The mark the user saw, null for none. When it is another one by now, nothing is "
+    "written (422, `was`). Leave the field out to write regardless"
+)
+
+
+class TapIn(BaseModel):
+    athlete_id: str = Field(max_length=26)
+    status: MarkStatus | None = Field(description="null: take the mark back")
+    was: MarkStatus | None = Field(default=None, description=WAS)
+
+    @property
+    def shown(self) -> str:
+        """``was`` for ``MarkingService.mark``: empty when the client did not tell."""
+        return (self.was or "none") if "was" in self.model_fields_set else ""
+
+
+class SheetMarkIn(KeyIn, TapIn):
+    pass
+
+
+class SheetRestIn(KeyIn):
+    status: MarkStatus
+
+
+class ClosedOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    moved: bool = Field(description="It takes place at another time; false: cancelled")
+    reason: str
+    day: date | None = Field(description="Where a moved training went")
+    time: str
+
+
+class FlagOut(BaseModel):
+    label: str
+    color: str
+    title: str
+    icon: str
+
+
+class SheetAthleteOut(BaseModel):
+    id: str
+    name: str
+    status: MarkStatus | None = Field(description="null: not marked yet")
+    flags: list[FlagOut]
+    notice: str = Field(
+        default="", description="Why the athlete will not come, as told beforehand; empty: nothing"
+    )
+
+
+class SheetOut(BaseModel):
+    source: str
+    time: str
+    label: str
+    day: date
+    session_id: str | None
+    can_mark: bool
+    closed: ClosedOut | None
+    present: int
+    unmarked: int
+    athletes: list[SheetAthleteOut]
+
+
+class SkippedOut(BaseModel):
+    id: str
+    name: str
+    reason: str = Field(description="Empty when the user has no right to it")
+
+
+class RestOut(SheetOut):
+    skipped: list[SkippedOut] = Field(
+        default_factory=list,
+        description="Left without a mark: may not train now, or a notice of absence",
+    )
+    excused: list[SkippedOut] = Field(
+        default_factory=list,
+        description="Marked `excused` instead of `absent`: may not train now",
+    )

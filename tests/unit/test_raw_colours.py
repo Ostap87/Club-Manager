@@ -75,11 +75,8 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
     ("app/core/templates/core/account_2fa.html", "text-black"): _QR,
     ("app/modules/attendance/templates/attendance/code_card.html", "bg-white"): _QR,
     ("app/modules/portal/templates/portal/_entry_code.html", "bg-white"): _QR,
-    ("app/modules/attendance/templates/attendance/device.html", "bg-black"): (
+    ("app/modules/attendance/templates/attendance/_scanner.html", "bg-black"): (
         "letterbox behind the camera picture: black in every style and mode, as any video"
-    ),
-    ("app/modules/today/templates/today/scan.html", "bg-black"): (
-        "letterbox around the camera picture, as on the entrance device"
     ),
     # The scrim behind the phone menu is black @40 % in light and dark, darker than
     # --color-overlay (@30 %, under dialogs); no token carries it yet.

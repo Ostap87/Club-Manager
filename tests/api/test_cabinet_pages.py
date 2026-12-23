@@ -374,6 +374,7 @@ def test_the_pages_stay_cheap_with_three_children(
     [
         ("/my/absence", "training"),
         ("/my/medical", "documents"),
+        ("/my/insurance", "documents"),
         ("/my/tournaments", "results"),
     ],
 )

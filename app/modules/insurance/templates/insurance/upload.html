@@ -1,0 +1,30 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, select with context %}
+{% from "portal/_upload.html" import decline, picture with context %}
+{% block title %}{{ _("insurance.upload.review") }} · {{ athlete.full_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/insurance">{{ icon("chevron-left", "size-4") }}{{ _("nav.insurance") }}</a>{% endblock %}
+{% block heading %}{{ _("insurance.upload.review") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint"><a class="text-link" href="/athletes/{{ athlete.id }}#insurance">{{ athlete.full_name }}</a> · {{ _("insurance.upload.from", name=u.author_name, when=fmt_dt(u.created_at)) }}</p>{% endblock %}
+{% block content %}
+<div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]" data-insurance-review>
+  {{ picture("/insurance/uploads/" ~ u.id ~ "/file", is_image, "insurance.upload", _("insurance.scan")) }}
+  <div class="grid gap-6">
+    <form method="post" action="/insurance/uploads/{{ u.id }}/accept" class="card grid gap-4 p-5" novalidate>
+      {{ csrf() }}
+      <h2 class="card-title">{{ icon("check", "size-5") }}{{ _("insurance.upload.accept_title") }}</h2>
+      {{ input("provider", _("insurance.field.provider"), v.provider, errors=errors, required=True, maxlength=200) }}
+      {{ input("policy_number", _("insurance.field.policy_number"), v.policy_number, errors=errors, maxlength=80) }}
+      {{ input("valid_from", _("insurance.field.valid_from"), v.valid_from, type="date", errors=errors) }}
+      {{ input("valid_until", _("insurance.field.valid_until"), v.valid_until, type="date", errors=errors, hint=_("insurance.upload.said", date=fmt_date(u.valid_until)) if u.valid_until else none) }}
+      {% if tournaments %}
+      {% set options = namespace(list=[("", _("insurance.general"))]) %}
+      {% for t in tournaments %}{% set options.list = options.list + [(t.id, t.name ~ " · " ~ fmt_date(t.starts_on))] %}{% endfor %}
+      {{ select("tournament_id", _("insurance.field.tournament_id"), options.list, v.tournament_id or "", errors=errors, hint=_("insurance.tournament_hint")) }}
+      {% endif %}
+      <button class="btn btn-primary min-h-11" type="submit">{{ icon("check", "size-4") }}{{ _("insurance.upload.accept") }}</button>
+    </form>
+    {{ decline("/insurance/uploads/" ~ u.id ~ "/decline", "insurance.upload", note_max, v, errors) }}
+  </div>
+</div>
+{% endblock %}

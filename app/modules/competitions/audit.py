@@ -36,6 +36,16 @@ ENTITIES: list[AuditEntity] = [
         title=owned("tournament_registration", "athlete_id", "athlete"),
     ),
     AuditEntity(
+        "tournament_request",
+        "entity.tournament_request",
+        fields={
+            "tournament_id": "entity.tournament",
+            "registration_id": "entity.tournament_registration",
+        },
+        values={"status": choice("competitions.request.status.")},
+        title=owned("tournament_request", "athlete_id", "athlete"),
+    ),
+    AuditEntity(
         "competition_result",
         "entity.competition_result",
         title=owned("competition_result", "athlete_id", "athlete", "event_name"),

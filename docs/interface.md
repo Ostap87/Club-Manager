@@ -31,7 +31,7 @@ names its kind («меню», «блок», «частина сторінки»)
     - the member-club filter and the plan filter.
   - **Сьогодні:** «"Сьогодні" відкривається першою». On (the default): a coach who may read
     attendance and the schedule of the groups, or gives private trainings, starts on
-    `/today`, and «Головна» in the menu leads to `/?home=1`. Off: a coach starts on the home page and «Сьогодні» stays in the menu. Like every other row it
+    `/today`, and «Головна» in the menu leads to `/?home=1`. Off: a coach starts on the home page; «Сьогодні» stays the first tab of «Відвідуваність». Hiding «Відвідуваність» leaves «Сьогодні» as a menu entry of its own; hiding «Сьогодні» removes the tab. Like every other row it
     has a default for all the coaches and an exception for one.
 
 The selector "Налаштування для" has two modes:

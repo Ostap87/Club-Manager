@@ -1,5 +1,4 @@
-"""The marking page as a phone needs it: the day's trainings as shortcuts, a sheet with
-a search box, a save bar that stays in sight."""
+"""«Відвідуваність»: its tabs, the trainings of a day and the search box of a long sheet."""
 
 from __future__ import annotations
 
@@ -8,84 +7,101 @@ from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
-from app.modules.attendance.router import name_key
-from tests.api.conftest_b import athlete, club, disable_module
+from app.modules.attendance.marking import name_key
+from tests.api.conftest_b import athlete, club, disable_module, nav_hrefs
 from tests.api.test_admin import set_level
-from tests.api.test_groups import TODAY, WEEKDAY, _group, _members, _slot
+from tests.api.test_groups import TODAY, _group, _members, _slot
 from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed
 
+PAST = TODAY - timedelta(days=3)
+
 
 def _shortcuts(page: str) -> list[str]:
-    return [h.replace("&amp;", "&") for h in re.findall(r'href="([^"]+)" data-training', page)]
+    return [h.replace("&amp;", "&") for h in re.findall(r'href="([^"]+)" data-training=', page)]
 
 
-def test_the_days_trainings_open_their_sheets(admin_client: TestClient, seed: Seed) -> None:
+def test_a_day_lists_its_trainings_and_each_opens_its_sheet(
+    admin_client: TestClient, seed: Seed
+) -> None:
     south = club(admin_client, "Південь")
     a = athlete(admin_client, "Ранковий", south)
     b = athlete(admin_client, "Вечірній", south)
-    assert "data-trainings" not in admin_client.get("/attendance").text  # no schedule yet
+    day_page = f"/attendance/day?date={PAST.isoformat()}"
+    # No schedule yet: the list without a group stands open.
+    assert "data-by-club open" in admin_client.get(day_page).text
 
-    morning = _group(admin_client, south, "Ранкова", color="amber")
+    morning = _group(admin_client, south, "Ранкова")
     evening = _group(admin_client, south, "Вечірня")
+    since = {"started_on": (PAST - timedelta(days=14)).isoformat()}
     _members(admin_client, morning["id"], a)
     _members(admin_client, evening["id"], a, b)
-    _slot(admin_client, morning["id"], start="08:00", end="09:00", place="Зал 1")
-    _slot(admin_client, evening["id"], start="19:00", end="20:30")
-    _slot(admin_client, evening["id"], weekday=WEEKDAY % 7 + 1, start="10:00", end="11:00")
+    for g, start, end in ((morning, "08:00", "09:00"), (evening, "19:00", "20:30")):
+        _slot(admin_client, g["id"], weekday=PAST.isoweekday(), start=start, end=end, **since)
 
-    page = admin_client.get("/attendance").text
+    page = admin_client.get(day_page).text
     links = _shortcuts(page)
-    assert len(links) == 2 and "data-trainings" in page
+    assert len(links) == 2 and "data-by-club open" not in page
     assert page.index("08:00") < page.index("19:00")  # in the order of the day
-    assert "Ранкова" in page and "Зал 1" in page and "chip-amber" in page
-    # A shortcut is the sheet of that group at that time.
+    assert page.count("badge-warning") == 2  # a past training nobody has marked
+    # The member of a group from today on is not on a sheet of the past: the training is.
     sheet = admin_client.get(links[1])
-    assert sheet.status_code == 200 and sheet.text.count("<li data-row") == 2
-    assert "data-trainings" not in sheet.text  # the sheet is chosen: no list above it
-    assert 'data-fold-narrow="1"' in sheet.text and "data-pick-summary" in sheet.text
-    assert "data-save-bar" in sheet.text and "Вечірня" in sheet.text
-    assert sheet.text.count("data-sheet-count") == 1  # the save bar counts, not twice
+    assert sheet.status_code == 200 and "Вечірня" in sheet.text
+    assert f"{day_page}" in sheet.text  # the way back
+    # A training of today has one sheet: the address of old leads to it.
+    _slot(admin_client, evening["id"], start="19:00", end="20:30")
+    old = f"/attendance?source=group:{evening['id']}&date={TODAY.isoformat()}&time=19:00"
+    r = admin_client.get(old, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/today/training?")
+    assert admin_client.get(old).text.count("data-row data-status") == 2
 
-    # Once marked, the shortcut says how many came.
-    marks = {f"mark.{a}": "present", f"mark.{b}": "absent"}
-    form = {
-        "member_club_id": south,
-        "held_on": TODAY.isoformat(),
-        "start_time": "19:00",
-        "source": f"group:{evening['id']}",
-        **marks,
-    }
-    r = admin_client.post("/attendance", data=form, follow_redirects=False)
-    assert r.status_code == 303, r.text
-    page = admin_client.get("/attendance").text
-    assert "1 / 2" in page and len(_shortcuts(page)) == 2
-
-    # Another day has its own trainings; a day without any has no list.
-    tomorrow_like = (TODAY - timedelta(days=6)).isoformat()  # the weekday after today's
-    other = admin_client.get(f"/attendance?date={tomorrow_like}").text
-    assert len(_shortcuts(other)) == 1 and "10:00" in other
-    empty = admin_client.get(f"/attendance?date={(TODAY - timedelta(days=5)).isoformat()}").text
-    assert "data-trainings" not in empty
-
-    # The whole-club sheet still opens by hand, with the shortcuts folded above it.
-    whole = admin_client.get(f"/attendance?club={south}").text
-    assert whole.count("<li data-row") == 2 and len(_shortcuts(whole)) == 2
-    assert 'data-fold-narrow="1" data-trainings' in whole
-    # The only member club is chosen by itself: the trainings stay open above its sheet,
-    # also after somebody recorded the whole-club sheet of that day.
-    landing = admin_client.get("/attendance").text
-    assert 'data-fold-narrow="" data-trainings' in landing and "<li data-row" in landing
-    whole_club = {"member_club_id": south, "held_on": TODAY.isoformat(), **marks}
-    r = admin_client.post("/attendance", data=whole_club, follow_redirects=False)
-    assert r.status_code == 303, r.text
-    assert len(_shortcuts(admin_client.get("/attendance").text)) == 2
-    # A session opened by its id is its own page: no shortcuts above it.
-    session_id = r.headers["location"].rsplit("=", 1)[-1]
-    assert "data-trainings" not in admin_client.get(f"/attendance?session={session_id}").text
-
+    # The athletes of the whole member club, without a group.
+    whole = admin_client.get(f"/attendance?club={south}&date={PAST.isoformat()}").text
+    assert whole.count("data-row data-status") == 2
+    empty = admin_client.get(f"/attendance/day?date={(PAST - timedelta(days=1)).isoformat()}").text
+    assert "data-day-empty" in empty and "data-trainings" not in empty
     disable_module(admin_client, "groups")
-    assert "data-trainings" not in admin_client.get("/attendance").text
+    assert "data-trainings" not in admin_client.get(day_page).text
+
+
+def test_the_tabs_and_where_the_menu_leads(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    south = club(admin_client, "Південь", [seed.coach.id])
+    _slot(admin_client, _group(admin_client, south)["id"])
+    for resource, level in (("attendance", "write"), ("training.group", "read")):
+        assert set_level(admin_client, seed, resource, level) == 204
+
+    def lands(client: TestClient) -> tuple[str, list[str]]:
+        r = client.get("/attendance")
+        assert r.status_code == 200
+        return r.url.path, re.findall(r'data-attendance-tab="(\w+)"', r.text)
+
+    def menu(client: TestClient) -> set[str]:
+        nav = nav_hrefs(client)
+        return {h for h in ("/today", "/attendance") if f'href="{h}"' in nav}
+
+    every = ["today", "day", "journal"]
+    assert lands(coach_client) == ("/today", every) == lands(admin_client)
+    # One entry in the menu.
+    assert menu(coach_client) == {"/attendance"} == menu(admin_client)
+    # «Сьогодні» hidden from the coach: the tab goes, the rest stays.
+    ui_set(admin_client, "nav:/today", False, seed.coach.id)
+    assert lands(coach_client) == ("/attendance/day", ["day", "journal"])
+    assert f'value="{TODAY.isoformat()}"' in coach_client.get("/attendance").text
+    ui_set(admin_client, "nav:/today", None, seed.coach.id)
+    # «Відвідуваність» hidden: «Сьогодні» is an entry and a page of its own.
+    ui_set(admin_client, "nav:/attendance", False, seed.coach.id)
+    assert menu(coach_client) == {"/today"}
+    alone = coach_client.get("/today").text
+    assert "data-attendance-tab" not in alone and "/attendance/day" not in alone
+    assert coach_client.get("/attendance/day").status_code == 404
+    ui_set(admin_client, "nav:/attendance", None, seed.coach.id)
+    # The module «Сьогодні» switched off: marking works by itself.
+    disable_module(admin_client, "today")
+    assert lands(coach_client) == ("/attendance/day", ["day", "journal"])
+    today = _shortcuts(coach_client.get("/attendance").text)
+    assert len(today) == 1 and coach_client.get(today[0]).url.path == "/attendance"
 
 
 def test_a_coach_gets_the_trainings_the_coach_may_see(
@@ -93,47 +109,36 @@ def test_a_coach_gets_the_trainings_the_coach_may_see(
 ) -> None:
     south = club(admin_client, "Південь", [seed.coach.id])
     north = club(admin_client, "Північ")
-    mine = _group(admin_client, south, "Своя")
+    mine = _group(admin_client, south, "Своя", coach_user_id=seed.coach.id)
     foreign = _group(admin_client, north, "Чужа")
-    for g in (mine, foreign):
-        _members(admin_client, g["id"], athlete(admin_client, g["name"], g["member_club_id"]))
-        _slot(admin_client, g["id"])
-    assert set_level(admin_client, seed, "attendance", "write") == 204
-
-    # Without the right to see groups there are no shortcuts (the club sheet remains).
-    page = coach_client.get("/attendance")
-    assert page.status_code == 200 and "data-trainings" not in page.text
-    assert set_level(admin_client, seed, "training.group", "read") == 204
-    page = coach_client.get("/attendance").text
-    assert len(_shortcuts(page)) == 1 and "Своя" in page and "Чужа" not in page
-    # Every group the coach may see is offered, the coach's own first: a colleague's
-    # training can be covered.
     other = _group(admin_client, south, "Колеги")
-    _slot(admin_client, other["id"], start="06:00", end="07:00")
-    _slot(admin_client, mine["id"], start="20:00", end="21:00")
-    r = admin_client.patch(f"/api/v1/groups/{mine['id']}", json={"coach_user_id": seed.coach.id})
-    assert r.status_code == 200, r.text
-    page = coach_client.get("/attendance").text
-    assert len(_shortcuts(page)) == 3
-    assert page.index("18:00") < page.index("20:00") < page.index("06:00")
-    # Read-only attendance: the shortcut leads nowhere to mark, so it is not offered
-    # until the training is recorded.
-    assert set_level(admin_client, seed, "attendance", "read") == 204
-    assert "data-trainings" not in coach_client.get("/attendance").text
-    # Before the club's training is recorded a reader sees no made-up marks...
-    sheet = coach_client.get(f"/attendance?club={south}").text
-    assert "data-sheet-unmarked" in sheet and "data-sheet-count" not in sheet
-    # ...and once it is, the status in words on a phone (there is no button to show it).
-    recorded = {"member_club_id": south, "held_on": TODAY.isoformat(), "marks": []}
-    assert admin_client.post("/api/v1/attendance/sessions", json=recorded).status_code == 201
-    sheet = coach_client.get(f"/attendance?club={south}").text
-    assert "data-save-bar" not in sheet and '<span class="badge"' in sheet
-    assert '<span class="badge max-sm:hidden"' not in sheet
-    assert sheet.count("data-sheet-count") == 1  # without the save bar the head counts
-    # The schedule hidden from the coach hides its shortcuts too.
+    when = {
+        "weekday": PAST.isoweekday(),
+        "started_on": (PAST - timedelta(days=14)).isoformat(),
+    }
+    for g, start in ((mine, "18:00"), (foreign, "18:00"), (other, "06:00")):
+        _slot(admin_client, g["id"], start=start, end="21:00", **when)
     assert set_level(admin_client, seed, "attendance", "write") == 204
+    url = f"/attendance/day?date={PAST.isoformat()}"
+
+    # Without the right to see groups there are no trainings (the club's list remains).
+    page = coach_client.get(url)
+    assert page.status_code == 200 and "data-trainings" not in page.text
+    assert "data-by-club" in page.text
+    assert set_level(admin_client, seed, "training.group", "read") == 204
+    page = coach_client.get(url).text
+    # The coach's own first: a colleague's training can be covered.
+    assert len(_shortcuts(page)) == 2 and "Чужа" not in page
+    assert page.index("Своя") < page.index("Колеги")
+    # A training of a member club that is not the coach's: back to the day.
+    r = coach_client.get(
+        f"/attendance?source=group:{foreign['id']}&date={PAST.isoformat()}&time=18:00",
+        follow_redirects=False,
+    )
+    assert (r.status_code, r.headers["location"]) == (303, url)
+    # The schedule hidden from the coach hides its trainings too.
     ui_set(admin_client, "nav:/schedule", False, seed.coach.id)
-    assert "data-trainings" not in coach_client.get("/attendance").text
+    assert "data-trainings" not in coach_client.get(url).text
 
 
 def test_a_long_list_gets_a_search_box(admin_client: TestClient) -> None:
@@ -141,7 +146,7 @@ def test_a_long_list_gets_a_search_box(admin_client: TestClient) -> None:
     for n in range(10):
         athlete(admin_client, f"Спортсмен{n:02d}", south)
     page = admin_client.get(f"/attendance?club={south}").text
-    assert page.count("<li data-row") == 10 and "data-sheet-filter" not in page
+    assert page.count("data-row data-status") == 10 and "data-sheet-filter" not in page
     athlete(admin_client, "Одинадцятий", south, first="Іван")
     page = admin_client.get(f"/attendance?club={south}").text
     assert "data-sheet-filter" in page
@@ -151,8 +156,3 @@ def test_a_long_list_gets_a_search_box(admin_client: TestClient) -> None:
     page = admin_client.get(f"/attendance?club={south}").text
     assert 'data-name="дем&#39;яненко мар&#39;яна"' in page
     assert name_key("  ІВАН   Дем`ян ") == "іван дем'ян"
-    # Nothing is chosen (with two member clubs none is picked by itself): the choice is
-    # a plain form, not a folded line.
-    club(admin_client, "Північ")
-    blank = admin_client.get("/attendance").text
-    assert "data-pick-summary" not in blank and 'name="club"' in blank

@@ -12,8 +12,9 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.modules.athletes.extensions import PORTAL_RESULTS, PortalBrief, PortalCard
 from app.modules.athletes.models import Athlete
-from app.modules.competitions.cabinet import coming, other_clubs
+from app.modules.competitions.cabinet import coming, elsewhere, other_clubs
 from app.modules.competitions.models import Result
+from app.modules.competitions.requests import NOTE_MAX
 from app.modules.competitions.service import summarize
 
 RECENT = 5
@@ -28,13 +29,17 @@ def coming_card(
     tournaments" shows them."""
     rows = coming(session, club_id, athlete, today)
     others = bool(other_clubs(session, club_id, athlete))
-    if not rows and not others:
+    asked = elsewhere(session, club_id, athlete, today, rows)
+    if not rows and not others and not asked:
         return None
     entered = [r for r in rows if r.entered]
-    rest = [r for r in rows if not r.entered]
+    waiting = [r for r in rows if r.asked]
+    rest = [r for r in rows if not r.entered and not r.asked]
     return {
         "athlete": athlete,
-        "rows": [*entered, *rest[:OPEN_ROWS]],
+        "rows": [*entered, *waiting, *rest[:OPEN_ROWS]],
+        "elsewhere": asked,
+        "note_max": NOTE_MAX,
         "today": today,
         "others": others,
     }
@@ -85,6 +90,7 @@ def coming_out(card: dict[str, Any]) -> dict[str, Any]:
                 "entries": [
                     {"weight_class": e.weight_class, "status": e.status} for e in r.entries
                 ],
+                "request": r.request.status if r.asked else None,
             }
             for r in card["rows"]
         ]

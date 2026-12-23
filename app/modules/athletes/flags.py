@@ -60,3 +60,35 @@ def athlete_flags(
         ).items():
             out.setdefault(athlete_id, []).extend(flags)
     return out
+
+
+def held(
+    session: Session,
+    ctx: ClubContext,
+    perms: PermissionService,
+    athlete_ids: Iterable[str],
+    t: Any,
+    day: date,
+) -> dict[str, str]:
+    """Who of these athletes may not train on ``day`` (``FlagProvider.holds``) and
+    why, in words. A viewer without the right to the reason learns only that the athlete
+    is to be marked by hand: the reason is empty."""
+    ids = list(dict.fromkeys(athlete_ids))
+    access = ModuleAccess(session, ctx.club_id)
+    out: dict[str, str] = {}
+    for module, item in registry.extensions(FLAGS):
+        if (
+            not isinstance(item, FlagProvider)
+            or item.holds is None
+            or not access.is_enabled(module)
+        ):
+            continue
+        told = (
+            access.is_enabled(module, ctx.actor.role)
+            and not module_hidden(session, ctx.actor, module)
+            and perms.can_read(item.resource)
+        )
+        for athlete_id, flags in item.holds(session, ctx, ids, t, day).items():
+            if flags and not out.get(athlete_id):
+                out[athlete_id] = flags[0].label if told else ""
+    return out

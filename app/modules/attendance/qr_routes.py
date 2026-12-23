@@ -70,7 +70,7 @@ SCAN_BODY_MAX = 2048  # bytes: a code is 40 digits
 # database's write lock; across processes ``qr.scan`` takes that lock itself. Only a
 # scan of a working device within its rate limit waits for it: an unknown link and a
 # scan over the limit are answered before, so a flood of them holds no worker here.
-_SCAN_LOCK = threading.Lock()
+SCAN_LOCK = threading.Lock()
 
 # The device page may use the camera of its own origin (the core's default forbids it).
 DEVICE_HEADERS = {
@@ -370,17 +370,24 @@ def device_delete(device_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCt
 # ---- the device itself: no account ---------------------------------------------------------
 
 
-def answer(t: Translator, outcome: qr.ScanOutcome) -> dict[str, Any]:
+# The person who scans is told about the visitor, not as the visitor.
+STAFF_WORDS = frozenset(
+    {qr.NO_TRAINING, qr.OTHER_CLUB, qr.INACTIVE, qr.UNKNOWN, qr.BY_COACH, qr.CANCELLED}
+)
+
+
+def answer(t: Translator, outcome: qr.ScanOutcome, *, staff: bool = False) -> dict[str, Any]:
     """What the device shows after a scan: a tone, the name (when there is one to show),
     one message, the training, and the neutral "see the coach". Nothing else about
-    anybody leaves the server."""
+    anybody leaves the server. ``staff``: the words for a person who scans."""
     if outcome.result == qr.ALREADY and outcome.marked_at:
         message = t.gettext("attendance.scan.already_at", time=outcome.marked_at)
     elif outcome.moved_to is not None:
         day, start = outcome.moved_to
         message = t.gettext("attendance.scan.moved", date=day.strftime("%d.%m.%Y"), time=start)
     else:
-        message = t.gettext(f"attendance.scan.{outcome.result}")
+        words = "scanner" if staff and outcome.result in STAFF_WORDS else "scan"
+        message = t.gettext(f"attendance.{words}.{outcome.result}")
     training = " · ".join(p for p in (outcome.training, outcome.start) if p)
     return {
         "result": outcome.result,
@@ -388,7 +395,9 @@ def answer(t: Translator, outcome: qr.ScanOutcome) -> dict[str, Any]:
         "name": outcome.name,
         "message": message,
         "training": training,
-        "notice": t.gettext("attendance.scan.notice") if outcome.notice else "",
+        "notice": t.gettext(f"attendance.{'scanner' if staff else 'scan'}.notice")
+        if outcome.notice
+        else "",
     }
 
 
@@ -437,7 +446,7 @@ def _device_scan(request: Request, code: object) -> Response:
                 headers={"Retry-After": str(int(qr.RATE_WINDOW))},
             )
         ip = client_ip(request)
-        with _SCAN_LOCK:
+        with SCAN_LOCK:
             # The device may have been switched off while this scan waited for the lock.
             db.rollback()
             device = qr.device_by_token(db, token)

@@ -18,7 +18,8 @@ from app.modules.athletes.records import Cleaner, RecordService, Saved
 from app.modules.restrictions.models import Restriction
 
 RESTRICTION = "athlete.restriction"
-LEVELS = ("limited", "no_training")
+NO_TRAINING = "no_training"
+LEVELS = ("limited", NO_TRAINING)
 LEVEL_COLOR = {"limited": "amber", "no_training": "rose"}
 
 
@@ -127,6 +128,17 @@ def list_flags(
     return {
         athlete_id: [AthleteFlag(short_label(r, t), LEVEL_COLOR.get(r.level, "amber"), r.title)]
         for athlete_id, r in active_by_athlete(session, ctx, athlete_ids, day).items()
+    }
+
+
+def not_training(
+    session: Session, ctx: ClubContext, athlete_ids: list[str], t: Translator, day: date
+) -> dict[str, list[AthleteFlag]]:
+    """Only those who may not train at all: whoever trains with limits is at the training."""
+    return {
+        athlete_id: [AthleteFlag(short_label(r, t), LEVEL_COLOR.get(r.level, "amber"), r.title)]
+        for athlete_id, r in active_by_athlete(session, ctx, athlete_ids, day).items()
+        if r.level == NO_TRAINING
     }
 
 

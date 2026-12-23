@@ -1,0 +1,22 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "attendance/_closed.html" import closed_text with context %}
+{# One training of the schedule in a list of the day; import it WITH CONTEXT. `href`: its
+   sheet, empty when it has none of its own (a closed training whose hour another one of
+   the group took). `overdue`: a past day, so "not marked" is said in words. #}
+{% macro training_row(t, href="", overdue=False) -%}
+<li>
+  <a class="flex min-h-16 items-center gap-3 px-4 py-3{{ ' hover:bg-tint/55' if href }}" {% if href %}href="{{ href }}" {% endif %}{% if t.closed %}data-training-closed="{{ 'moved' if t.closed.moved else 'cancelled' }}"{% else %}data-training="{{ t.source }}"{% endif %}>
+    <span class="w-12 shrink-0 tabular-nums{{ ' line-through' if t.closed }}"><span class="block font-semibold">{{ t.time }}</span>{% if t.end %}<span class="block text-xs text-muted">{{ t.end }}</span>{% endif %}</span>
+    <div class="min-w-0 flex-1">
+      <span class="block font-medium wrap-break-word{{ ' line-through' if t.closed }}">{{ t.label }}</span>
+      {% if t.closed %}<div class="wrap-break-word">{{ closed_text(t.closed) }}</div>{% endif %}
+      {% if t.note %}<span class="block text-xs text-muted wrap-break-word">{{ t.note }}</span>{% endif %}
+      {% if overdue and not t.closed and t.present is none %}<span class="badge badge-warning mt-1">{{ _("attendance.mark.unmarked") }}</span>{% endif %}
+    </div>
+    {% if t.closed %}
+    {% elif t.present is not none %}<span class="badge badge-success shrink-0 tabular-nums"><span class="sr-only">{{ _("attendance.day.present") }}: </span>{{ icon("check", "size-3.5") }}{{ t.present }} / {{ t.total }}</span>
+    {% else %}<span class="badge badge-muted shrink-0 tabular-nums"><span class="sr-only">{{ _("attendance.day.on_list") }}: </span>{{ icon("users", "size-3.5") }}{{ t.total }}</span>{% endif %}
+    {% if href %}{{ icon("chevron-right", "size-4") }}{% endif %}
+  </a>
+</li>
+{%- endmacro %}
