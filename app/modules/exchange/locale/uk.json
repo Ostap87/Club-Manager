@@ -137,6 +137,7 @@
   "exchange.export.step_what": "2. Що передати",
   "exchange.export.find": "Пошук і фільтри",
   "exchange.export.chosen": "Вибрано:",
+  "exchange.export.ticked_first": "Спочатку вибрано:",
   "exchange.export.nothing": "Поки нічого не вибрано.",
   "exchange.export.change_fields": "Змінити перелік даних",
   "exchange.export.files_lead": "Фото, скани й документи",

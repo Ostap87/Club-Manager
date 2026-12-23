@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_rows.html" import row_toggle with context %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, field_error, invalid_attrs with context %}
 {% block title %}{{ _("exchange.title") }}{% endblock %}
 {% block heading %}{{ _("exchange.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("exchange.subtitle") }}</p>{% endblock %}
@@ -36,7 +36,7 @@
 
   {# ---- 1. Whom: the list, or everybody it holds. Nobody is chosen beforehand: the file
      leaves the club. ---- #}
-  <section class="card grid gap-3 p-5" aria-labelledby="x-athletes" x-data="{ n: {{ v.athletes|length }} }" @change="n = $el.querySelectorAll('[data-athlete]:checked').length">
+  <section class="card grid gap-3 p-5" aria-labelledby="x-athletes" x-data data-ticks>
     <h2 id="x-athletes" class="card-title">{{ _("exchange.export.step_whom") }}</h2>
     <div class="phone-fold">
       <div class="phone-fold-head sm:hidden">
@@ -64,7 +64,7 @@
                @change="$root.querySelectorAll('[data-athlete]').forEach(e => e.checked = $el.checked)">
         {{ _("exchange.export.select_all", n=athletes|length) }}
       </label>
-      <span class="text-sm tabular-nums text-muted" role="status" data-chosen>{{ _("exchange.export.chosen") }} <span x-text="n">{{ v.athletes|length }}</span></span>
+      <span class="text-sm tabular-nums text-muted" role="status" data-chosen hidden data-ticks-shown>{{ _("exchange.export.chosen") }} <span data-ticks-count="athletes">{{ v.athletes|length }}</span></span>
     </div>
     <div class="grid max-h-60 gap-1.5 overflow-y-auto sm:max-h-96 sm:grid-cols-2 lg:grid-cols-3" tabindex="0" role="group" aria-label="{{ _('exchange.export.athletes') }}">
       {% for a in athletes %}
@@ -86,26 +86,29 @@
   </section>
 
   {# ---- 2. What: the name and the date of birth are chosen; the rest opens. ---- #}
+  {# The line under the title is what is ticked now (app.js, data-ticks); without scripts it
+     says only what was ticked when the page came. #}
   {% set labels = [] %}
   {% for g in groups %}{% for c in g.columns if c.key in v.columns %}{% set _x = labels.append(_(c.label_key)) %}{% endfor %}{% endfor %}
-  <section class="card p-0" aria-labelledby="x-fields">
+  {% for c in categories if c.key in v.files %}{% set _x = labels.append(_(c.label_key)) %}{% endfor %}
+  <section class="card p-0" data-ticks aria-labelledby="x-fields">
     <div class="px-5 pt-5 pb-3">
       <h2 id="x-fields" class="card-title">{{ _("exchange.export.step_what") }}</h2>
-      <p class="mt-2 text-sm" data-fields-chosen>{{ labels|join(", ") if labels else _("exchange.export.nothing") }}</p>
+      <p class="mt-2 text-sm" data-fields-chosen><span data-ticks-hidden>{{ _("exchange.export.ticked_first") }} </span><span data-ticks-names="columns files" data-none="{{ _('exchange.export.nothing') }}">{{ labels|join(", ") if labels else _("exchange.export.nothing") }}</span></p>
     </div>
     <div class="fold-list border-t border-line-soft">
-    {% call fold(_("exchange.export.change_fields"), id="x-columns", open=errors.columns) %}
+    {% call fold(_("exchange.export.change_fields"), id="x-columns", open=errors.columns or errors.preset_name) %}
       <p class="text-sm text-muted">{{ _("exchange.export.fields_hint") }}</p>
       <div class="divide-y divide-line-soft">
       {% for g in groups %}
       {% set chosen = g.columns|selectattr("key", "in", v.columns)|list|length %}
-      <details class="fold report-fold" data-export-group x-data="{ n: {{ chosen }} }" @change="n = $el.querySelectorAll('input:checked').length">
-        <summary class="fold-summary"><span class="min-w-0 flex-1">{{ _(g.label_key) }}</span><span class="text-xs font-normal text-fg-muted tabular-nums"><span x-text="n">{{ chosen }}</span> / {{ g.columns|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+      <details class="fold report-fold" data-export-group data-ticks>
+        <summary class="fold-summary"><span class="min-w-0 flex-1">{{ _(g.label_key) }}</span><span class="text-xs font-normal text-fg-muted tabular-nums"><span data-ticks-shown hidden><span data-ticks-count="columns">{{ chosen }}</span> / </span>{{ g.columns|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
         <fieldset class="flex flex-wrap gap-2 pt-1 pb-4">
           <legend class="sr-only">{{ _(g.label_key) }}</legend>
           {% for c in g.columns %}
           <label class="pill">
-            <input type="checkbox" name="columns" value="{{ c.key }}" class="sr-only"{% if c.key in v.columns %} checked{% endif %}>
+            <input type="checkbox" name="columns" value="{{ c.key }}" data-name="{{ _(c.label_key) }}" class="sr-only"{% if c.key in v.columns %} checked{% endif %}>
             {{ _(c.label_key) }}{% if c.key in importable %}<span class="badge badge-accent">{{ _("exchange.export.importable") }}</span>{% endif %}
           </label>
           {% endfor %}
@@ -117,18 +120,18 @@
       <div class="mt-2 flex flex-wrap items-end gap-2 border-t border-line-soft/75 pt-4">
         <div>
           <label class="label" for="x-preset-name">{{ _("exchange.export.preset_name") }}</label>
-          <input class="input" id="x-preset-name" name="preset_name" maxlength="80">
+          <input class="input{% if errors.preset_name %} input-invalid{% endif %}" id="x-preset-name" name="preset_name" maxlength="80"{{ invalid_attrs(errors, "preset_name") }}>
+          {{ field_error(errors, "preset_name") }}
         </div>
         <button class="btn btn-secondary" type="submit" name="action" value="save_preset" formnovalidate>{{ icon("save", "size-4") }}{{ _("exchange.export.preset_save") }}</button>
       </div>
     {% endcall %}
-    {% if errors.preset_name %}<div class="px-5 py-3">{{ field_error(errors, "preset_name") }}</div>{% endif %}
     {% call fold(_("exchange.export.files"), id="x-files", open=v.files, lead=_("exchange.export.files_lead") if categories else _("exchange.export.no_files")) %}
       <fieldset class="flex flex-wrap gap-2">
         <legend class="sr-only">{{ _("exchange.export.files") }}</legend>
         {% for c in categories %}
         <label class="pill">
-          <input type="checkbox" name="files" value="{{ c.key }}" class="sr-only"{% if c.key in v.files %} checked{% endif %}>
+          <input type="checkbox" name="files" value="{{ c.key }}" data-name="{{ _(c.label_key) }}" class="sr-only"{% if c.key in v.files %} checked{% endif %}>
           {{ _(c.label_key) }}{% if c.sensitive %}<span class="badge badge-warning">{{ _("exchange.export.sensitive") }}</span>{% endif %}
         </label>
         {% endfor %}
