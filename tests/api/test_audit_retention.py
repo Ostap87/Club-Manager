@@ -22,7 +22,15 @@ from app.core.audit.retention import AuditRetention, run_retention
 from app.core.context import Actor, ClubContext
 from app.core.ids import new_id
 from app.core.jobs import find_job
-from app.core.models import AuditLog, AuditRemoval, AuditRetentionRun, Club, ClubOptionValue, Role
+from app.core.models import (
+    AuditLog,
+    AuditRemoval,
+    AuditRetentionRun,
+    Club,
+    ClubOptionValue,
+    Role,
+    TrashRetentionRun,
+)
 from app.core.modules.registry import registry
 from app.core.trash import TrashService
 from app.modules.dashboard.widgets import recent_changes
@@ -404,15 +412,24 @@ def test_the_marks_of_the_trash_stay(admin_client: TestClient, db: Session, seed
         )
 
     superseded, present = hold(500, 90), hold(400, 365)
+    # A clock was ahead once: what it wrote does not take the place of the real marks.
+    for day in range(60):
+        notice(-100 - day)
+    db.merge(TrashRetentionRun(scope=club, last_day=club_day()))
+    db.commit()
     last_notice = notice(380)
     ctx = ClubContext(actor=_actor(seed), club_id=club)
     before = TrashService(db, ctx).hold_until()
-    told = TrashService(db, ctx)._last_notice("event")
+    told = TrashService(db, ctx)._last_notice("event", club_day())
     assert before == club_day() - timedelta(days=393)
     run_retention(db)
     assert _there(db, superseded, present, last_notice) == [False, True, True]
     assert TrashService(db, ctx).hold_until() == before
-    assert TrashService(db, ctx)._last_notice("event") == told == club_day() - timedelta(days=380)
+    assert (
+        TrashService(db, ctx)._last_notice("event", club_day())
+        == told
+        == club_day() - timedelta(days=380)
+    )
 
 
 def _actor(seed: Seed) -> Actor:

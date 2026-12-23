@@ -18,7 +18,7 @@ import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -267,6 +267,8 @@ def _viewed_today(session: Session, entity_type: str, entity_id: str | None) -> 
         AuditLog.actor_id == actor.user_id,
         AuditLog.club_id == actor.club_id,
         AuditLog.created_at >= start.astimezone(UTC),
+        # Not a view written by a clock that was ahead.
+        AuditLog.created_at < (start + timedelta(days=1)).astimezone(UTC),
     )
     return session.scalar(seen.limit(1)) is not None
 

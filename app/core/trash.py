@@ -35,6 +35,11 @@ club has no way to be told), the job removes nothing; as soon as a notice can go
 holds its hand again (a new mark for the same choice), announces them and removes them
 a week later.
 
+A hold and the notices given in it count only while the job runs day after day. After more
+than a week without it, a restored copy of the database or a clock that was ahead (the same
+rule as for the change log, ``app.core.audit.retention.trusted``) a new hold begins and
+everything is announced again. Marks of days that have not come are not looked at.
+
 The page says that a record is removed automatically only when that is true: the
 club's option is on, the kind has a purge, the job is known to the scheduler
 (``job_scheduled``) and the club's administrators can be told (``can_notify``).
@@ -56,7 +61,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import clock
-from app.core.audit.retention import AuditKeep
+from app.core.audit.retention import AuditKeep, ran, trusted
 from app.core.audit.service import bind_actor, record
 from app.core.config import Settings, get_settings
 from app.core.context import Actor, ClubContext, acting_as
@@ -66,7 +71,7 @@ from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import get_translator
 from app.core.jobs import ScheduledJob, find_job, session_job
 from app.core.mailer import mailer_for
-from app.core.models import AuditLog, Club, Role, User, UserClub
+from app.core.models import AuditLog, Club, Role, TrashRetentionRun, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.options import TRASH_DAYS, TRASH_PURGE, ClubOptions
 from app.core.purge import PurgeKept
@@ -326,7 +331,8 @@ class TrashService:
         """The first day the job removes anything for this club. The job holds its hand
         for ``NOTICE_DAYS`` days from the day it first sees the club's present choice
         (its first run ever, the option switched on again, other days chosen), so that
-        whatever that choice makes due at once is announced first.
+        whatever that choice makes due at once is announced first. A hold it cannot trust
+        (``trusted``) counts anew too.
 
         ``start`` (the job only): write the mark when the choice is new. Without it a
         choice the job has not seen yet counts from today: the earliest it can be.
@@ -338,11 +344,12 @@ class TrashService:
         keep = self.retention
         state = keep.days if keep.enabled else None
         mark = self.session.execute(
-            select(AuditLog.entity_id, AuditLog.changes)
+            select(AuditLog.entity_id, AuditLog.changes, AuditLog.created_at)
             .where(
                 AuditLog.club_id == self.ctx.club_id,
                 AuditLog.action == AUDIT_HOLD,
                 AuditLog.entity_type == AUDIT_ENTITY,
+                AuditLog.entity_id <= today.isoformat(),
             )
             .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
             .limit(1)
@@ -352,6 +359,13 @@ class TrashService:
             not (start and renew)
             and mark is not None
             and (mark.changes or {}).get("days", [None, None])[1] == state
+            # Switched off, nothing goes: the hold begins when it is switched on.
+            and (
+                state is None
+                or trusted(
+                    self.session, TrashRetentionRun, self.ctx.club_id, mark.created_at, today
+                )
+            )
         ):
             try:
                 began = date.fromisoformat(mark.entity_id or "")
@@ -494,6 +508,7 @@ class TrashService:
         keep = self.retention
         today = today or self.ctx.today()
         hold = self.hold_until(today, start=True)
+        ran(self.session, TrashRetentionRun, self.ctx.club_id, today)
         if not keep.enabled or today < hold:
             return PurgeReport()
         if self._unannounced(today):
@@ -501,7 +516,10 @@ class TrashService:
             # run for longer than a week, the mail failed, or nobody could be told. They
             # get their week too: a new hold begins (the page shows it) when a notice can
             # go out today and none went out within the week; otherwise the job waits.
-            if not self._told_since(today - timedelta(days=NOTICE_DAYS - 1)) and self.can_notify():
+            if (
+                not self._told_since(today - timedelta(days=NOTICE_DAYS - 1), today)
+                and self.can_notify()
+            ):
                 self.hold_until(today, start=True, renew=True)
             return PurgeReport()
         # Deleted on the day ``today - days`` or before: the first moment that stays is
@@ -524,7 +542,7 @@ class TrashService:
         # Days up to ``told`` were announced (or are past): a notice of the day D
         # covers what goes up to D + NOTICE_DAYS.
         told = today
-        said = self._last_notice(channel)
+        said = self._last_notice(channel, today)
         if said is not None:
             told = min(last - timedelta(days=1), max(said + timedelta(days=NOTICE_DAYS), today))
         hold = self.hold_until(today)
@@ -547,14 +565,16 @@ class TrashService:
         goes by D + ``NOTICE_DAYS`` and was not announced before (``expiring``), so the
         latest notice of a day up to ``today - NOTICE_DAYS`` covers all that may go
         today. Only a notice that reached somebody counts: the event is marked only when
-        a module receives it, the letter only when it went out. A hold is no notice."""
+        a module receives it, the letter only when it went out. A hold is no notice, and
+        a notice from before the present hold spoke of other records."""
+        began = self.hold_until(today) - timedelta(days=NOTICE_DAYS)
         said = [
             d
             for d in (
-                self._last_notice(c, until=today - timedelta(days=NOTICE_DAYS))
+                self._last_notice(c, today - timedelta(days=NOTICE_DAYS))
                 for c in (NOTICE_EVENT, NOTICE_MAIL)
             )
-            if d
+            if d and d >= began
         ]
         through = max(said) + timedelta(days=NOTICE_DAYS) if said else None
         if through is not None and through >= today:
@@ -589,7 +609,7 @@ class TrashService:
         notice would reach nobody (``notice_reach``). The caller commits; the event
         goes out then."""
         today = today or self.ctx.today()
-        if self._last_notice(NOTICE_EVENT) == today or not notice_reach(
+        if self._last_notice(NOTICE_EVENT, today) == today or not notice_reach(
             self.session, self.ctx.club_id
         ):
             return 0
@@ -617,7 +637,7 @@ class TrashService:
         today = today or self.ctx.today()
         try:
             mailer = mailer_for(self.session, settings, self.ctx.club_id)
-            if mailer is None or self._last_notice(NOTICE_MAIL) == today:
+            if mailer is None or self._last_notice(NOTICE_MAIL, today) == today:
                 return 0
             count = self.expiring(today, NOTICE_MAIL)
             if not count:
@@ -675,23 +695,23 @@ class TrashService:
             club_id=self.ctx.club_id,
         )
 
-    def _told_since(self, first: date) -> bool:
-        """Did a notice reach somebody on the day ``first`` or later?"""
+    def _told_since(self, first: date, today: date) -> bool:
+        """Did a notice reach somebody on the day ``first`` or later, up to ``today``?"""
         return any(
-            (d := self._last_notice(c)) is not None and d >= first
+            (d := self._last_notice(c, today)) is not None and d >= first
             for c in (NOTICE_EVENT, NOTICE_MAIL)
         )
 
-    def _last_notice(self, channel: str, until: date | None = None) -> date | None:
-        """The day of the club's latest notice of this channel (up to ``until``)."""
+    def _last_notice(self, channel: str, until: date) -> date | None:
+        """The day of the club's latest notice of this channel up to ``until`` (today or
+        before: a mark of a day to come was written by a clock that was ahead)."""
         stmt = select(AuditLog.entity_id, AuditLog.changes).where(
             AuditLog.club_id == self.ctx.club_id,
             AuditLog.action == AUDIT_NOTICE,
             AuditLog.entity_type == AUDIT_ENTITY,
-        )
-        if until is not None:
             # The mark's ``entity_id`` is the day in ISO form: it sorts as the day does.
-            stmt = stmt.where(AuditLog.entity_id <= until.isoformat())
+            AuditLog.entity_id <= until.isoformat(),
+        )
         rows = self.session.execute(stmt.order_by(AuditLog.entity_id.desc()).limit(4 * NOTICE_DAYS))
         for day_, changes in rows:
             if (changes or {}).get("channel", [None, None])[1] != channel:
@@ -934,11 +954,15 @@ def _club_retention(session: Session, settings: Settings, club_id: str) -> Purge
     return report
 
 
-def _audit_marks(session: Session, club_id: str, _today: date) -> ColumnElement[bool]:
+def _audit_marks(session: Session, club_id: str, today: date) -> ColumnElement[bool]:
     """The entries this module reads as its state (``hold_until``, ``_last_notice``): the
     latest hold, and the notices of the last weeks. Without the hold the job would begin a
     new one; without the notices it would take announced records for unannounced."""
-    of_trash = (AuditLog.club_id == club_id, AuditLog.entity_type == AUDIT_ENTITY)
+    of_trash = (
+        AuditLog.club_id == club_id,
+        AuditLog.entity_type == AUDIT_ENTITY,
+        AuditLog.entity_id <= today.isoformat(),
+    )
     hold = session.scalars(
         select(AuditLog.id)
         .where(*of_trash, AuditLog.action == AUDIT_HOLD)

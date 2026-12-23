@@ -441,7 +441,7 @@ def test_downgrade_undoes_only_what_the_old_version_does_not_know(
     migrate.upgrade(settings)
     found = inside.revisions()
     assert found["pending"] == []
-    new = {"core_0017", "core_0018", "cloud_0001", "cloud_0002"}
+    new = {"core_0017", "core_0018", "core_0022", "cloud_0001", "cloud_0002"}
     before = rehearsal.snapshot(tmp_path / "scm.db")
 
     undone = inside.downgrade_to(set(found["all"]) - new)

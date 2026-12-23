@@ -502,7 +502,10 @@ also removes for good, but never by a path of its own.
   the job waits. On its first run for a club, and whenever it finds the club's choice
   changed, the job holds its hand for 7 days (`TrashService.hold_until`) and
   announces the backlog first; so it does when it finds records nobody was told about
-  in time and a notice can go out. The marks are audit entries of the entity `trash`:
+  in time and a notice can go out. A hold and its notices count anew after a gap of more
+  than 7 days in the job's runs (`trash_retention_run`), a restore of the database or a run
+  dated in the future: the rule is the one of the audit log (`trusted`, see "Audit log").
+  The marks are audit entries of the entity `trash`:
   `retention` (a hold began) and `notice` (said that day, by event or by mail).
 - **The page promises only what happens:** `TrashService.automatic` is true when the
   option is on, some kind has a purge, the scheduler has the job and the

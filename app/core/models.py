@@ -584,3 +584,12 @@ class AuditRetentionRun(Base):
 
     scope: Mapped[str] = mapped_column(String(26), primary_key=True)
     last_day: Mapped[date] = mapped_column(Date)
+
+
+class TrashRetentionRun(Base):
+    """The day the job of ``app.core.trash`` last ran for a club (``scope``: its id)."""
+
+    __tablename__ = "trash_retention_run"
+
+    scope: Mapped[str] = mapped_column(String(26), primary_key=True)
+    last_day: Mapped[date] = mapped_column(Date)

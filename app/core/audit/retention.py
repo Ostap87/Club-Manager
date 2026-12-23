@@ -20,7 +20,7 @@ lowered by mistake can be put back before anything is lost.
 **A mark is trusted only while the job runs day after day.** ``audit_retention_run`` holds
 the day of its last run for each club. A server that was off, a clock that jumped, a database
 restored from a copy: the notice was not on the pages for the days before, so a new hold
-begins (``AuditRetention._trusted``).
+begins (``trusted``, also for the trash).
 
 **What the program itself reads from the log** stays while it is needed, whatever the
 terms: ``AuditKeep``, contributed under ``AUDIT_KEEP_EXTENSION_POINT`` (core's own: the marks
@@ -51,7 +51,7 @@ from app.core.context import Actor, acting_as
 from app.core.db import begin_write, utcnow
 from app.core.i18n import Translator, get_translator
 from app.core.jobs import ScheduledJob, session_job
-from app.core.models import AuditLog, AuditRemoval, AuditRetentionRun, Club
+from app.core.models import AuditLog, AuditRemoval, AuditRetentionRun, Club, TrashRetentionRun
 from app.core.modules.registry import registry
 from app.core.options import (
     AUDIT_DAYS,
@@ -123,6 +123,33 @@ def terms(session: Session, club_id: str) -> Terms:
     return Terms(days, important)
 
 
+RunDay = type[AuditRetentionRun] | type[TrashRetentionRun]
+
+
+def trusted(session: Session, run: RunDay, scope: str, since: datetime, today: date) -> bool:
+    """Whether the days since ``since``, when a hold began, were days on which the job
+    of ``run`` worked and the pages told what will go: no long gap since its last run (nor
+    a run in the future), and no copy of the database restored since."""
+    last = session.scalar(select(run.last_day).where(run.scope == scope))
+    if last is None or not 0 <= (today - last).days <= MAX_GAP_DAYS:
+        return False
+    restored = select(AuditLog.id).where(
+        AuditLog.club_id.is_(None),
+        AuditLog.entity_type == "backup",
+        AuditLog.action == "backup",
+        AuditLog.summary == "restored",
+        AuditLog.created_at >= since,
+        AuditLog.created_at <= utcnow(),
+    )
+    return session.scalar(restored.limit(1)) is None
+
+
+def ran(session: Session, run: RunDay, scope: str, today: date) -> None:
+    """The job of ``run`` worked today."""
+    session.merge(run(scope=scope, last_day=today))
+    session.flush()
+
+
 def _keeps() -> list[AuditKeep]:
     from app.core.trash import AUDIT_KEEP as TRASH_KEEP  # it imports the options and jobs
 
@@ -186,32 +213,9 @@ class AuditRetention:
             .limit(1)
         ).first()
 
-    def _trusted(self, mark: Any, today: date) -> bool:
-        """Whether the days since ``mark`` were days on which the job ran and the pages
-        told what will go: no long gap since its last run (nor a run in the future), and
-        no copy of the database restored since."""
-        last = self.session.scalar(
-            select(AuditRetentionRun.last_day).where(AuditRetentionRun.scope == self._scope)
-        )
-        if last is None or not 0 <= (today - last).days <= MAX_GAP_DAYS:
-            return False
-        restored = select(AuditLog.id).where(
-            AuditLog.club_id.is_(None),
-            AuditLog.entity_type == "backup",
-            AuditLog.action == "backup",
-            AuditLog.summary == "restored",
-            AuditLog.created_at >= mark.created_at,
-            AuditLog.created_at <= utcnow(),
-        )
-        return self.session.scalar(restored.limit(1)) is None
-
     @property
     def _scope(self) -> str:
         return self.club_id or ""
-
-    def _ran(self, today: date) -> None:
-        self.session.merge(AuditRetentionRun(scope=self._scope, last_day=today))
-        self.session.flush()
 
     def hold_until(self, today: date | None = None, *, start: bool = False) -> date:
         """The first day entries are removed under the terms chosen now. Terms the job has
@@ -222,7 +226,11 @@ class AuditRetention:
         mark = self._mark(today)
         changes = (mark.changes or {}) if mark is not None else {}
         before = [(changes.get(k) or [None, None])[1] for k in ("retention_days", "important_days")]
-        if mark is not None and before == chosen.state and self._trusted(mark, today):
+        if (
+            mark is not None
+            and before == chosen.state
+            and trusted(self.session, AuditRetentionRun, self._scope, mark.created_at, today)
+        ):
             try:
                 return date.fromisoformat(mark.entity_id or "") + timedelta(days=HOLD_DAYS)
             except ValueError:
@@ -297,7 +305,7 @@ class AuditRetention:
         today = today or self.today()
         begin_write(self.session)
         on = self.hold_until(today, start=True)
-        self._ran(today)
+        ran(self.session, AuditRetentionRun, self._scope, today)
         self.session.commit()
         if today < on:
             return 0

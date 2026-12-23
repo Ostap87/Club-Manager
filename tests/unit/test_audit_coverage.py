@@ -36,6 +36,7 @@ UNAUDITED = {
     "audit_log": LOG,
     "audit_removal": LOG,
     "audit_retention_run": "the last run of the job that removes old entries",
+    "trash_retention_run": "the last run of the job that removes deleted records",
     # Accounts: sign-in, sign-out, sessions ended, passwords, links and codes.
     "user_session": EXPLICIT,
     "password_reset": EXPLICIT,

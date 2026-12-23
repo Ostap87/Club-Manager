@@ -33,7 +33,7 @@ from app.core.db import get_db, utcnow
 from app.core.events.bus import bus
 from app.core.ids import new_id
 from app.core.jobs import find_job
-from app.core.models import AuditLog, Club, Role, User, UserClub
+from app.core.models import AuditLog, Club, Role, TrashRetentionRun, User, UserClub
 from app.core.modules.registry import registry
 from app.core.rbac.permissions import resources
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -131,6 +131,7 @@ def _settle(db: Session, club_id: str, days: int | None = 90) -> None:
             created_at=utcnow(),
         )
     )
+    db.merge(TrashRetentionRun(scope=club_id, last_day=club_day()))
     db.commit()
 
 
@@ -1335,3 +1336,140 @@ def test_purge_all_reads_the_moment_in_any_offset_as_the_same_moment(
     assert r.status_code == 200
     assert r.json() == {"purged": {"athlete": 1}, "failed": 0, "kept": 0}
     assert not _exists(db, seen) and _exists(db, later)
+
+
+# ---- when the notice of before counts for nothing --------------------------------------------
+
+
+def _hold_marks(db: Session) -> list[AuditLog]:
+    return _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
+
+
+def test_a_restored_copy_gives_a_week_again(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The copy brought back records that were announced, and removed, before: somebody
+    may have restored it for these very records."""
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    back = _deleted_athlete(admin_client, db, "Повернений", 91)
+    _announced(db, seed.club.id)
+    db.add(
+        AuditLog(
+            id=new_id(),
+            action="backup",
+            entity_type="backup",
+            summary="restored",
+            created_at=utcnow(),
+        )
+    )
+    db.commit()
+    assert _items(admin_client)[back]["days_left"] == 7
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert _exists(db, back) and [e.count for e in events] == [1]
+    for day_ in (1, 6):
+        _on_day(monkeypatch, day_)
+        assert _job(db, settings)[seed.club.id].total == 0
+    _on_day(monkeypatch, 7)
+    assert _job(db, settings)[seed.club.id].counts == {"athlete": 1}
+    assert len(_hold_marks(db)) == 2 and len(events) == 1
+
+
+@pytest.mark.parametrize(("off", "held"), [(7, False), (8, True), (200, True)])
+def test_an_announced_record_waits_when_the_program_was_off(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+    off: int,
+    held: bool,
+) -> None:
+    """Announced, but in the week that followed nobody could open the page and restore it."""
+    told = _deleted_athlete(admin_client, db, "Названий", 83)
+    _job(db, settings)
+    _on_day(monkeypatch, off)
+    assert _job(db, settings)[seed.club.id].total == (0 if held else 1)
+    assert _exists(db, told) is held
+    if held:
+        assert _items(admin_client)[told]["days_left"] == 7
+        _on_day(monkeypatch, off + 7)
+        assert _job(db, settings)[seed.club.id].total == 1
+
+
+def test_a_clock_that_was_ahead_neither_removes_nor_blocks(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[TrashPurgeSoon] = []
+    bus.subscribe(TrashPurgeSoon, events.append)
+    told = _deleted_athlete(admin_client, db, "Названий", 83)
+    _job(db, settings)
+    _on_day(monkeypatch, 400)
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert _exists(db, told)
+    # The clock is right again: the marks of days that have not come are not looked at.
+    _on_day(monkeypatch, 1)
+    assert _items(admin_client)[told]["days_left"] == 7
+    said = len(events)
+    assert _job(db, settings)[seed.club.id].total == 0
+    assert len(events) == said + 1
+    _on_day(monkeypatch, 7)
+    assert _job(db, settings)[seed.club.id].total == 0
+    _on_day(monkeypatch, 8)
+    assert _job(db, settings)[seed.club.id].total == 1
+
+
+def test_a_mark_of_a_day_to_come_does_not_stop_the_removal(
+    admin_client: TestClient, db: Session, settings: Settings, seed: Seed
+) -> None:
+    due = _deleted_athlete(admin_client, db, "Давній", 90)
+    _announced(db, seed.club.id)
+    ahead = (club_day() + timedelta(days=300)).isoformat()
+    marks = {
+        trash.AUDIT_HOLD: {"days": [90, 90]},
+        trash.AUDIT_NOTICE: {"channel": [None, trash.NOTICE_EVENT]},
+    }
+    for action, changes in marks.items():
+        db.add(
+            AuditLog(
+                id=new_id(),
+                club_id=seed.club.id,
+                action=action,
+                entity_type=trash.AUDIT_ENTITY,
+                entity_id=ahead,
+                changes=changes,
+                created_at=utcnow() + timedelta(days=300),
+            )
+        )
+    db.commit()
+    assert _items(admin_client)[due]["days_left"] == 0
+    assert _job(db, settings)[seed.club.id].total == 1
+
+
+def test_a_notice_from_before_the_hold_does_not_count(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shorter term, and nobody can be told about it: the notice given under the former
+    term did not speak of these records."""
+    young = _deleted_athlete(admin_client, db, "Молодий", 40)
+    _deleted_athlete(admin_client, db, "Названий", 83)
+    _job(db, settings)  # the notice is about the other one
+    assert _set(admin_client, "core.trash_days", 30) == 200
+    _nobody_receives(monkeypatch)
+    monkeypatch.setattr(trash, "mailer_for", lambda *_a: None)
+    for day_ in (1, 7, 8, 9):
+        _on_day(monkeypatch, day_)
+        assert _job(db, settings)[seed.club.id].total == 0
+    assert _exists(db, young)

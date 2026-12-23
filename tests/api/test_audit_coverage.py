@@ -253,6 +253,14 @@ def test_a_medical_scan_drawn_in_a_page_is_a_view_once_a_day(
     bind_actor(db, Actor(seed.admin.id, "Admin", seed.club.id, Role.ADMIN))
     record_download(db, request, Response(), "medical_certificate", "other", drawn=True)
     assert log().count("view") == 4
+    # A view written by a clock that was ahead does not stand for the one of today.
+    ahead = utcnow() + timedelta(days=30)
+    seen = {"action": "view", "entity_type": "medical_certificate", "entity_id": "third"}
+    who = {"id": new_id(), "club_id": seed.club.id, "actor_id": seed.admin.id}
+    db.add(AuditLog(**who, **seen, created_at=ahead))
+    db.commit()
+    record_download(db, request, Response(), "medical_certificate", "third", drawn=True)
+    assert log().count("view") == 6
     page = admin_client.get("/admin/audit?action=view").text
     assert "Перегляд зображення" in page
 
