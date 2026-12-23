@@ -28,12 +28,14 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
+from app.core.ui import module_hidden
 
 FilterKind = Literal["multi", "choice", "range", "bool", "text"]
 ColumnKind = Literal["text", "number", "date", "chips", "badge", "link"]
 
 DATASET_POINT = "report.dataset"
 EXTENSION_POINT = "report.extension"
+KIND_POINT = "report.kind"
 MAX_ROWS = 20_000
 PAGE_SIZE = 50
 PREVIEW_ALL = 0
@@ -113,6 +115,44 @@ class Dataset:
     prepare: PrepareFn | None = None
     row_url: Callable[[Any], str] | None = None
     icon: str = "table"
+
+
+@dataclass(frozen=True)
+class ReportKind:
+    """A ready report: a question in plain words, already answered with the columns and the
+    filters that belong to it. The start page of the reports lists the kinds; a person
+    opens one instead of building the same thing from every column there is.
+
+    ``filters`` stay in sight on its page, the other filters are folded. ``preset``: filter
+    values it opens with (the format of a saved report). ``needs``: columns or filters
+    without which it answers nothing; who may not read them is not offered the kind.
+    Columns the viewer may not read are simply left out."""
+
+    key: str
+    label_key: str
+    about_key: str
+    columns: tuple[str, ...]
+    filters: tuple[str, ...] = ()
+    needs: tuple[str, ...] = ()
+    preset: Mapping[str, Any] = field(default_factory=dict)
+    sort: str = "name"
+    desc: bool = False
+    dataset: str = "athletes"
+    icon: str = "table"
+    order: int = 100
+
+    def fits(self, ds: ResolvedDataset) -> bool:
+        have = {c.key for c in ds.columns} | {f.key for f in ds.filters}
+        return ds.key == self.dataset and have.issuperset(self.needs)
+
+    def state(self, ds: ResolvedDataset) -> ReportState:
+        data = {
+            "columns": self.columns,
+            "filters": self.preset,
+            "sort": self.sort,
+            "desc": self.desc,
+        }
+        return ReportState.from_dict(data, ds)
 
 
 @dataclass
@@ -291,7 +331,11 @@ class ReportEngine:
         self._access = ModuleAccess(session, ctx.club_id)
 
     def _module_on(self, module: str) -> bool:
-        return self._access.is_enabled(module, self.ctx.actor.role)
+        """On for the viewer and not hidden from them (Settings -> What coaches see)."""
+        actor = self.ctx.actor
+        return self._access.is_enabled(module, actor.role) and not module_hidden(
+            self.session, actor, module
+        )
 
     def datasets(self) -> list[ResolvedDataset]:
         out = []
@@ -304,6 +348,18 @@ class ReportEngine:
 
     def dataset(self, key: str) -> ResolvedDataset | None:
         return next((d for d in self.datasets() if d.key == key), None)
+
+    def kinds(self) -> list[tuple[ReportKind, ResolvedDataset]]:
+        """The ready reports of the modules on and shown, those the viewer may read."""
+        datasets = {d.key: d for d in self.datasets()}
+        out = []
+        for module, kind in registry.extensions(KIND_POINT):
+            if not isinstance(kind, ReportKind) or not self._module_on(module):
+                continue
+            ds = datasets.get(kind.dataset)
+            if ds is not None and kind.fits(ds):
+                out.append((kind, ds))
+        return sorted(out, key=lambda x: (x[0].order, x[0].key))
 
     def _resolve(self, ds: Dataset) -> ResolvedDataset | None:
         if not self.perms.can_read(ds.resource):

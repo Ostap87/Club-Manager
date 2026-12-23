@@ -1,4 +1,5 @@
-"""The personal cabinet: until when the medical certificate is valid."""
+"""The personal cabinet: until when the medical certificate is valid, and the photo of a
+new one on its way to the staff."""
 
 from __future__ import annotations
 
@@ -13,10 +14,11 @@ from app.core.i18n import Translator
 from app.modules.athletes.extensions import PORTAL_DOCUMENTS, PortalBrief, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.medical import domain
-from app.modules.medical.models import MedicalCertificate
+from app.modules.medical.models import PENDING, MedicalCertificate
+from app.modules.medical.uploads import latest
 
 
-def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any]:
     certs = session.scalars(
         select(MedicalCertificate).where(
             MedicalCertificate.club_id == club_id,
@@ -26,7 +28,13 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     )
     current = domain.current_by_athlete(certs).get(athlete.id)
     status = domain.status(current, today)
-    return {"cert": current, "status": status.value, "badge": domain.STATUS_BADGE[status]}
+    return {
+        "athlete": athlete,
+        "cert": current,
+        "status": status.value,
+        "badge": domain.STATUS_BADGE[status],
+        "upload": latest(session, club_id, athlete.id),
+    }
 
 
 # What is worth a line on the first page, and how pressing it is.
@@ -36,7 +44,12 @@ BRIEF = {"missing": "warning", "expired": "danger", "expiring": "warning"}
 def brief(
     session: Session, ctx: ClubContext, athlete: Athlete, card: dict[str, Any], t: Translator
 ) -> list[PortalBrief]:
-    status, cert = card["status"], card["cert"]
+    status, cert, photo = card["status"], card["cert"], card["upload"]
+    if photo is not None:
+        if photo.status == PENDING:  # done what the person can do: nothing alarming
+            return [PortalBrief(t.gettext("medical.portal.brief.photo_waiting"), "muted")]
+        tone = "danger" if status == "expired" else "warning"
+        return [PortalBrief(t.gettext("medical.portal.brief.photo_declined"), tone)]
     if status not in BRIEF:
         return []
     until = f"{cert.valid_until:%d.%m.%Y}" if cert else ""
@@ -48,6 +61,7 @@ def out(card: dict[str, Any]) -> dict[str, Any]:
     return {
         "status": card["status"],
         "valid_until": cert.valid_until.isoformat() if cert else None,
+        "photo": card["upload"].status if card["upload"] else None,
     }
 
 

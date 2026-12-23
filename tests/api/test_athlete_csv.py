@@ -41,7 +41,7 @@ def test_profile_has_copy_buttons_and_messenger_links(
     assert 'data-copy="Копієнко Петро Іванович"' in page  # the whole name at once
     assert 'data-copy="+380671112233"' in page and 'data-copy="petro@example.com"' in page
     assert 'aria-label="Копіювати: Електронна пошта"' in page
-    assert 'class="copy-value truncate text-accent-700' in page  # one click selects it
+    assert 'class="copy-value min-w-0 break-words text-accent-700' in page  # one click selects it
     assert 'href="https://t.me/+380671112233"' in page
     assert 'href="viber://chat?number=%2B380671112233"' in page
     assert 'href="https://t.me/+380501112233"' in page  # the guardian's number too

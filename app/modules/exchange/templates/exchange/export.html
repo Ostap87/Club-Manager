@@ -78,19 +78,23 @@
   <section class="card grid gap-4 p-5" aria-labelledby="x-fields">
     <h2 id="x-fields" class="card-title">{{ icon("columns", "size-5") }}{{ _("exchange.export.fields") }}</h2>
     <p class="text-sm text-muted">{{ _("exchange.export.fields_hint") }}</p>
+    <div class="divide-y divide-line-soft">
     {% for g in groups %}
-    <fieldset>
-      <legend class="mb-2 text-xs font-semibold tracking-wide text-ink-500 uppercase dark:text-ink-400">{{ _(g.label_key) }}</legend>
-      <div class="flex flex-wrap gap-2">
+    {% set chosen = g.columns|selectattr("key", "in", v.columns)|list|length %}
+    <details class="fold report-fold" data-export-group x-data="{ n: {{ chosen }} }" @change="n = $el.querySelectorAll('input:checked').length">
+      <summary class="fold-summary"><span class="min-w-0 flex-1">{{ _(g.label_key) }}</span><span class="text-xs font-normal text-fg-muted tabular-nums"><span x-text="n">{{ chosen }}</span> / {{ g.columns|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+      <fieldset class="flex flex-wrap gap-2 pt-1 pb-4">
+        <legend class="sr-only">{{ _(g.label_key) }}</legend>
         {% for c in g.columns %}
         <label class="pill">
           <input type="checkbox" name="columns" value="{{ c.key }}" class="sr-only"{% if c.key in v.columns %} checked{% endif %}>
           {{ _(c.label_key) }}{% if c.key in importable %}<span class="badge badge-accent">{{ _("exchange.export.importable") }}</span>{% endif %}
         </label>
         {% endfor %}
-      </div>
-    </fieldset>
+      </fieldset>
+    </details>
     {% endfor %}
+    </div>
     {{ field_error(errors, "columns") }}
 
     <fieldset>

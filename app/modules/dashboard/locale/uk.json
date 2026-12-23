@@ -50,6 +50,8 @@
   "dashboard.backup.mirror_error": "Не вдалося зберегти додаткову копію в обраній папці.",
   "dashboard.first_steps": "Перші кроки",
   "dashboard.first_steps.progress": "Виконано {done} з {total}",
+  "dashboard.first_steps.next": "Далі: {step}",
+  "dashboard.blocks.more": "Показати ще блоки: {n}",
   "dashboard.first_steps.dismiss": "Сховати",
   "dashboard.first_steps.go": "Перейти →",
   "dashboard.first_steps.done": "виконано",

@@ -212,6 +212,7 @@ def coming(
             else t.gettext(f"groups.change.state.{o.state}"),
             tone=TONES.get(o.state, "warning"),
             note=_note(o, t),
+            key=o.key,
         )
         for o in ahead
     ]

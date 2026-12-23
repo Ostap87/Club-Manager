@@ -163,7 +163,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
-| `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
+| `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
 | `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
@@ -172,6 +172,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
 | `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
+| `report.kind` | core reports | `ReportKind` | a ready report on the start page of the reports: a question, its columns and filters; offered to who may read what it `needs` |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool` or `range`) is also offered in the filter panel of the athlete list, with a chip and the CSV export, to those who may read its resource: the membership state |
 | `summary.section` | summary | `SummarySection` (title key, template, `build(session, ctx, month)` returning the data or `None`, optional `lines(data, t)` for the monthly letter, `requires`; `app/modules/summary/extensions.py`) | a card on «Підсумок місяця»: the summary module itself gives athletes, attendance and money; `expenses` adds «Доходи й витрати»; trials will give the conversion of trial sessions. `build` scopes by `ctx` and checks the viewer's rights; a section of a module switched off for the club or the role is skipped. A queued Telegram letter is checked again right before it goes: it is cancelled when the recipient may no longer see one of its figures (`summary.delivery.still_allowed`) |
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
@@ -937,6 +938,38 @@ who may decide (`app.core.changes.service.deciders`); `ChangeDecided` makes it t
 author of a request filed from a cabinet, with the decision note. The author may withdraw
 a pending request; a new edit from the cabinet withdraws the earlier ones first.
 
+### Absence notices, certificate photos and tournaments in the cabinets
+
+Three things a cabinet may do besides asking for a change; each belongs to its module and
+goes through `PortalService.my_athlete` (404 for anybody else's athlete).
+
+- **Absence notices** (module `absence`, table `absence_notice`): "will not come", for one
+  training (slot and planned day) or for a span of days, with a reason and an optional own
+  text. A notice about one training keeps the slot and the day by the schedule, so it
+  follows the training when that is moved, and is not listed while it is cancelled; it
+  may be withdrawn until the training starts. It marks nobody. The marking sheet reads it
+  through
+  `ABSENCE_NOTICE` (`app/modules/attendance/extensions.py`), the staff's list is
+  `/absences`. Only whoever may open the sheet of the athlete's group reads it; the reason
+  and the text are private data and stay out of the change log. `AbsenceReported` makes
+  the notifications module tell one person per training (the substitute, the group's
+  coach or the responsible person) once; `AbsenceWithdrawn` tells those the first notice
+  has reached that the athlete comes after all.
+- **Certificate photos** (module `medical`, table `medical_certificate_upload`): one waiting
+  photo or PDF per athlete, stored as the scans are (type checked by content, metadata of
+  pictures removed). Whoever holds `medical.create` confirms it with the dates, which
+  creates the certificate with that file, or declines it with a note;
+  `CertificateUploadDecided` tells the sender. Until then the certificate's state does not
+  change. A photo waits in an upload area of its own (`medical_uploads`), which the cloud
+  copies leave alone, and moves to `medical` when it is confirmed. The waiting ones
+  are an `attention.source`.
+- **Coming tournaments** (module `competitions`, `cabinet.py`): those the athlete is entered
+  for, those of the own member club and for everybody (`tournament.member_club_id` empty),
+  and those of the clubs the account follows (preference `competitions.followed_clubs`).
+  `tournament.hidden` keeps a tournament out of the cabinets except for the entered.
+  Never the participants. When a member club is removed for good, its tournaments are
+  hidden first: without a club they would be for everybody.
+
 ### Reminders for the cabinets
 
 The notifications module depends on `portal` (`depends_on`: it does not load without
@@ -951,6 +984,7 @@ choice of kinds and channels. Three sources feed it:
 | a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, equipment to return, tournaments the athlete is entered for, custom dates |
 | `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
 | `SessionNoticeSent` (module `groups`) | a cancelled or moved training or a substitute, in the words the sender confirmed; never without that confirmation |
+| `CertificateUploadDecided` (module `medical`) | the photo of a certificate the account sent was confirmed or declined |
 | `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
 
 Notifications does not depend on `messages`: it subscribes to its events only when the

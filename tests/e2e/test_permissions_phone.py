@@ -9,6 +9,7 @@ import uuid
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
+from tests.e2e.conftest import open_folds
 from tests.e2e.test_smoke import login
 
 pytestmark = pytest.mark.e2e
@@ -77,6 +78,7 @@ def test_one_coach_list_on_a_phone(browser: Browser, base_url: str) -> None:
     assert page.evaluate(OVERFLOW) <= 1
 
     # A level changes in place: a toast, the same select keeps the focus; 44 px to tap.
+    open_folds(page)
     level = listing.locator("[data-coach-row] select.level-select").first
     select_id = level.get_attribute("id")
     assert select_id and select_id.startswith(f"lv-l-{coach}-")

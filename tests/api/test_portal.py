@@ -543,7 +543,7 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
     sections = {s: c.get(f"/my/{s}").text for s in ("training", "payment", "documents")}
     keys = {s: re.findall(r'data-portal-card="(\w+)"', html) for s, html in sections.items()}
     assert keys == {
-        "training": ["restrictions", "groups", "attendance"],
+        "training": ["restrictions", "absence", "groups", "attendance"],
         "payment": ["membership"],
         "documents": ["medical", "insurance"],
     }

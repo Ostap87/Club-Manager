@@ -1,0 +1,29 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "competitions/_coming.html" import coming_list with context %}
+{% block title %}{{ _("competitions.portal.upcoming") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/results?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.results") }}</a>{% endblock %}
+{% block heading %}{{ _("competitions.portal.upcoming") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("competitions.cabinet.lead") }}</p>{% endblock %}
+{% block content %}
+{% set here = "/my/tournaments" %}{% include "portal/_switch.html" %}
+<div class="grid max-w-3xl gap-6">
+  <section class="card p-5" aria-label="{{ _('competitions.portal.upcoming') }}">
+    {% if rows %}{{ coming_list(rows, today) }}{% else %}<p class="text-sm text-muted">{{ _("competitions.cabinet.empty") }}</p>{% endif %}
+  </section>
+  {% if others %}
+  <section class="card p-5" aria-labelledby="follow-h" data-follow-clubs>
+    <h2 id="follow-h" class="card-title mb-1">{{ icon("star", "size-5") }}{{ _("competitions.cabinet.follow") }}</h2>
+    <p class="mb-2 text-sm text-muted">{{ _("competitions.cabinet.follow_hint") }}</p>
+    <form method="post" action="/my/tournaments?a={{ athlete.id }}">
+      {{ csrf() }}
+      {% for m in others %}
+      <label class="flex min-h-11 items-center gap-3 text-sm"><input class="checkbox" type="checkbox" name="clubs" value="{{ m.id }}"{% if m.id in followed %} checked{% endif %}><span class="min-w-0 [overflow-wrap:anywhere]">{{ m.name }}</span></label>
+      {% endfor %}
+      <button class="btn btn-secondary mt-2 min-h-11" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

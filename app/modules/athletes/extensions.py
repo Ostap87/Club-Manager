@@ -339,6 +339,36 @@ class PortalBrief:
 
 
 @dataclass(frozen=True)
+class PortalAction:
+    """What can be done about a training of the first page: a button, or what was done."""
+
+    label: str  # translated: "I will not come"
+    href: str
+    # For a screen reader, instead of ``label``: which training it is about. When ``done``,
+    # the words of the link.
+    hint: str = ""
+    done: bool = False  # said already: ``label`` is a mark, ``href`` takes it back
+
+
+@dataclass(frozen=True)
+class PortalTraining:
+    """One training ahead of an athlete, as the first page of the cabinet names it."""
+
+    day: date
+    starts_at: str  # "18:00"
+    ends_at: str
+    title: str  # the group, or what kind of training it is
+    place: str = ""
+    coach: str = ""
+    off: bool = False  # it does not take place then: cancelled, or moved to another time
+    state: str = ""  # translated: "cancelled", "moved"...; empty: as planned
+    tone: str = "muted"  # of ``state``
+    note: str = ""  # translated: instead of when it is, why
+    key: str = ""  # which training of a group it is (``Occurrence.key``); empty: of no group
+    action: PortalAction | None = None  # filled by the portal from ``PortalCard.training``
+
+
+@dataclass(frozen=True)
 class PortalCard:
     """A block of the personal cabinet. ``context`` returns what the template shows as
     ``card`` (the template also gets ``athlete``), or None when there is nothing to
@@ -365,29 +395,17 @@ class PortalCard:
         Callable[[Session, ClubContext, Athlete, dict[str, Any], Translator], Sequence[PortalBrief]]
         | None
     ) = None
+    # (athlete, what ``context`` returned, the next training, translator) -> the button beside
+    # that training on the first page, None when there is nothing to do about it.
+    training: (
+        Callable[[Athlete, dict[str, Any], PortalTraining, Translator], PortalAction | None] | None
+    ) = None
     # What ``context`` returned -> the same for the API, JSON-safe; without the staff's notes.
     out: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
 
 # The trainings ahead, for the first page of the cabinet.
 PORTAL_TRAININGS = "athlete.portal_training"
-
-
-@dataclass(frozen=True)
-class PortalTraining:
-    """One training ahead of an athlete, as the first page of the cabinet names it."""
-
-    day: date
-    starts_at: str  # "18:00"
-    ends_at: str
-    title: str  # the group, or what kind of training it is
-    place: str = ""
-    coach: str = ""
-    off: bool = False  # it does not take place then: cancelled, or moved to another time
-    state: str = ""  # translated: "cancelled", "moved"...; empty: as planned
-    tone: str = "muted"  # of ``state``
-    note: str = ""  # translated: instead of when it is, why
-
 
 # (session, club id, athlete, the club's wall clock, translator) -> the trainings that are not
 # over yet, in time order, the cancelled ones too. By club and athlete only, no viewer.

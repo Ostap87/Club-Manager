@@ -30,7 +30,7 @@ module = ModuleSpec(
             "video",
             permission=f"{LESSON}.read",
             order=29,
-            group="athletes",
+            group="training",
             roles=STAFF_ROLES,
             paths=("/api/v1/lesson-sections",),
         ),

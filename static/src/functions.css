@@ -26,19 +26,15 @@
   .fn-table .fn-control { @apply flex flex-col items-center gap-1; }
   .fn-table .fn-more { @apply mt-1 block; }
   .fn-label { @apply hidden; }
-  .fn-group-title { @apply text-xs font-semibold; }
 
   /* ---- A phone (below 768 px): one card per function, a labelled row per switch ---- */
   @media (max-width: 767px) {
-    .fn-card { @apply border-0 bg-transparent shadow-none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     .fn-table, .fn-table tbody, .fn-table tr, .fn-table th, .fn-table td { display: block; }
     .fn-table thead { display: none; }
     .fn-table tbody tr:hover { background: transparent; }
-    .fn-table tr.matrix-group th { @apply bg-transparent px-0 pt-4 pb-0; }
-    .fn-group-title { @apply mb-3 flex items-center gap-2 text-xs font-semibold tracking-wider text-fg-muted uppercase; }
-    .fn-table .fn-row {
-      @apply mb-3 rounded-[var(--radius-card)] border border-card-line bg-card p-4 shadow-[var(--shadow-soft)];
-    }
+    .fn-table .fn-row { @apply border-b-4 border-double border-line/60 py-4; }
+    .fn-table .fn-row:first-child { @apply pt-0; }
+    .fn-table .fn-row:last-child { @apply border-b-0 pb-0; }
     .fn-table .fn-row th, .fn-table .fn-row td { @apply border-0 px-0 py-0; }
     .fn-table .fn-name { @apply pb-2; }
     .fn-table .fn-cell {

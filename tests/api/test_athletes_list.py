@@ -7,6 +7,7 @@ import json
 import re
 from datetime import date
 from decimal import Decimal
+from html import unescape
 
 import pytest
 from fastapi.testclient import TestClient
@@ -50,6 +51,47 @@ def test_count_uses_plural_forms(admin_client: TestClient) -> None:
     assert "1 спортсмен<" in admin_client.get("/athletes").text
     athlete(admin_client, "Другий", None)
     assert "2 спортсмени<" in admin_client.get("/athletes").text
+
+
+def _left(admin: TestClient, last: str) -> str:
+    aid = athlete(admin, last, None)
+    r = admin.patch(f"/api/v1/athletes/{aid}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    return aid
+
+
+def test_who_left_is_shown_when_asked(admin_client: TestClient) -> None:
+    """The list and its file leave out who left; the link by the count brings them back
+    with the other filters kept. The API answers as before."""
+    athlete(admin_client, "Присутній", None)
+    _left(admin_client, "Минулий")
+    page = _results(admin_client.get("/athletes").text)
+    assert "Присутній" in page and "Минулий" not in page and "1 спортсмен<" in page
+    assert "Показати тих, хто вибув: 1" in page
+    file = admin_client.get("/athletes/export.csv").text
+    assert "Присутній" in file and "Минулий" not in file
+
+    href = re.search(r'href="([^"]+)" data-left-toggle="show"', page)
+    assert href is not None
+    page = _results(admin_client.get(unescape(href.group(1))).text)
+    assert "Присутній" in page and "Минулий" in page and "2 спортсмени<" in page
+    assert 'data-left-toggle="hide"' in page
+    # A filter changed after it does not hide them again: the form carries the choice.
+    assert 'name="left" value="1" form="athlete-filters"' in page
+    assert "Минулий" in admin_client.get("/athletes/export.csv?left=1").text
+
+    # A chosen status decides by itself; a search says that somebody is left out.
+    page = _results(admin_client.get("/athletes?status=left").text)
+    assert "Минулий" in page and "data-left-toggle" not in page
+    page = _results(admin_client.get("/athletes?q=Минулий").text)
+    assert "Показати тих, хто вибув: 1" in page
+    assert admin_client.get("/api/v1/athletes").json()["total"] == 2
+
+
+def test_only_people_who_left(admin_client: TestClient) -> None:
+    _left(admin_client, "Минулий")
+    page = _results(admin_client.get("/athletes").text)
+    assert 'data-empty="left"' in page and 'data-empty="none"' not in page
 
 
 def test_empty_filtered_offers_reset_and_trash_has_its_own_text(

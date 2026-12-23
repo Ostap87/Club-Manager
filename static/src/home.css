@@ -13,7 +13,18 @@
   .tile-icon-first { @apply text-white shadow-[var(--shadow-glow)]; background-image: var(--tile-brand-bg); }
   .tile-title { @apply line-clamp-2 text-sm font-semibold text-ink-900 dark:text-ink-100; }
   .tile-caption { @apply hidden truncate text-xs text-ink-500 md:block dark:text-ink-400; }
+  @media (max-width: 639px) {
+    .tile { @apply min-h-[5.25rem] gap-1.5 p-3; }
+    .tile-icon { @apply size-8 rounded-xl; }
+  }
   .tile-count { @apply absolute top-3 right-3 tabular-nums; }
+
+  /* The blocks: a phone starts with the first four (PHONE_BLOCKS of the page). */
+  .home-blocks-more { @apply sm:hidden; }
+  .home-blocks[data-all="true"] .home-blocks-more { display: none; }
+  @media (max-width: 639px) {
+    .home-blocks:not([data-all="true"]) > section:nth-child(n + 5) { display: none; }
+  }
 
   /* The link in the title row of a block: one look for every block. */
   .block-link { @apply text-sm font-medium text-accent-700 hover:underline dark:text-accent-400; }

@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.reports import Chip, DatasetExtension, ReportColumn, ReportFilter, RunContext
+from app.core.reports import (
+    Chip,
+    DatasetExtension,
+    ReportColumn,
+    ReportFilter,
+    ReportKind,
+    RunContext,
+)
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.reports import DATASET
 from app.modules.insurance.models import InsurancePolicy
@@ -110,3 +117,19 @@ EXTENSION = DatasetExtension(
     ],
     prepare=_prepare,
 )
+
+
+KINDS = [
+    ReportKind(
+        "insurance",
+        "insurance.report.kind.insurance",
+        "insurance.report.kind.insurance.about",
+        columns=("name", "insurance_status", "insurance_until", "insurance_policy", "phone"),
+        filters=("insurance", "club"),
+        needs=("insurance",),
+        preset={"status": ["active", "paused"]},
+        sort="insurance_until",
+        icon="shield",
+        order=55,
+    )
+]

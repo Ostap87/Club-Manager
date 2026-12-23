@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, RunContext
+from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain, trainings
 from app.modules.membership.models import Membership
@@ -160,3 +160,26 @@ EXTENSION = DatasetExtension(
     ],
     prepare=_prepare,
 )
+
+
+KINDS = [
+    ReportKind(
+        "memberships",
+        "membership.report.kind.memberships",
+        "membership.report.kind.memberships.about",
+        columns=(
+            "name",
+            "membership_status",
+            "membership_until",
+            "membership_sessions_left",
+            "membership_debt",
+            "phone",
+        ),
+        filters=("membership_state", "club"),
+        needs=("membership_state",),
+        preset={"status": ["active", "paused"]},
+        sort="membership_until",
+        icon="wallet",
+        order=40,
+    )
+]

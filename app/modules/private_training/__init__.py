@@ -52,7 +52,7 @@ module = ModuleSpec(
             permission=f"{PRIVATE}.read",
             # After the schedule (28): a phone keeps that one in its bottom bar.
             order=29,
-            group="athletes",
+            group="training",
             roles=STAFF_ROLES,
         )
     ],

@@ -99,7 +99,7 @@
   "portal.page.training": "Розклад, відвідування, обмеження",
   "portal.page.payment": "Абонемент, сума до сплати, реквізити",
   "portal.page.documents": "Медична довідка та страхування",
-  "portal.page.results": "Пояси, розряди, турніри",
+  "portal.page.results": "Турніри, пояси, розряди",
   "portal.page.profile": "Телефони, адреса, контакти батьків",
   "portal.more": "Сторінки кабінету",
   "portal.next.title": "Найближче тренування",
@@ -122,5 +122,6 @@
   "portal.now.pressing": "(є важливе)",
   "portal.brief.request.pending": "Ваш запит на зміну даних чекає на рішення клубу",
   "portal.brief.request.approved": "Клуб підтвердив зміну ваших даних",
-  "portal.brief.request.rejected": "Клуб відхилив зміну даних: подивіться чому"
+  "portal.brief.request.rejected": "Клуб відхилив зміну даних: подивіться чому",
+  "portal.next.title_many": "Найближчі тренування"
 }

@@ -9,17 +9,22 @@
 {% block actions %}
 {% if can_customize %}<a class="btn btn-ghost btn-sm" href="/dashboard/customize" data-dashboard-customize data-guide="home-customize">{{ icon("grid", "size-4") }}{{ _("dashboard.customize") }}</a>{% endif %}
 {% endblock %}
+{% macro steps() %}
+{% if first_steps %}
+<section aria-labelledby="w-{{ first_steps.key }}" data-home-first-steps>
+  {% with ctx=first_steps.context, wid="w-" ~ first_steps.key %}{% include first_steps.template %}{% endwith %}
+</section>
+{% endif %}
+{% endmacro %}
+{# A club without athletes has nothing to do but the first steps: they come first, open.
+   Later the daily actions do, and the steps are one line under them. #}
 {% block content %}
 <div class="space-y-6">
 {% if no_access %}
 <div class="card empty-state" data-home-empty="no_access">{{ icon("lock") }}<p>{{ _("dashboard.empty.no_access") }}</p></div>
 {% endif %}
 
-{% if first_steps %}
-<section class="card p-5" aria-labelledby="w-{{ first_steps.key }}" data-home-first-steps>
-  {% with ctx=first_steps.context, wid="w-" ~ first_steps.key %}{% include first_steps.template %}{% endwith %}
-</section>
-{% endif %}
+{% if no_athletes %}{{ steps() }}{% endif %}
 
 {% if tiles %}
 <section class="print:hidden" aria-labelledby="home-actions-h">
@@ -30,6 +35,8 @@
   {{ tile_grid(tiles) }}
 </section>
 {% endif %}
+
+{% if not no_athletes %}{{ steps() }}{% endif %}
 
 {% if quiet %}
 <div class="card empty-state" data-home-empty="quiet">{{ icon("check") }}<p>{{ _("dashboard.empty.quiet") }}</p></div>
@@ -61,12 +68,17 @@
 {% if widgets %}
 <section aria-labelledby="home-blocks-h">
   <h2 id="home-blocks-h" class="sr-only">{{ _("dashboard.blocks") }}</h2>
-  <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+  {# A phone shows the first few; the rest come at a tap, without scripts by the link. #}
+  {% set rest = widgets|length - phone_blocks %}
+  <div class="home-blocks grid gap-4 md:grid-cols-2 xl:grid-cols-3"{% if rest > 1 and not all %} x-data="{ all: false }" :data-all="all"{% else %} data-all="true"{% endif %}>
     {% for w in widgets %}
     <section class="card p-5{% if w.width >= 2 %} md:col-span-2{% endif %}{% if w.width >= 3 %} xl:col-span-3{% endif %}" aria-labelledby="w-{{ w.key }}">
       {% with ctx=w.context, wid="w-" ~ w.key %}{% include w.template %}{% endwith %}
     </section>
     {% endfor %}
+    {% if rest > 1 and not all %}
+    <a class="btn btn-secondary home-blocks-more" href="/?home=1&all=1" @click.prevent="all = true; $nextTick(() => $root.children[{{ phone_blocks }}].scrollIntoView({ block: 'start' }))" data-home-more>{{ _("dashboard.blocks.more", n=rest) }}{{ icon("chevron-down", "size-4") }}</a>
+    {% endif %}
   </div>
 </section>
 {% endif %}

@@ -1,0 +1,43 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "absence/_macros.html" import coming_list, reason, when with context %}
+{% block title %}{{ _("absence.my.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/training?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.training") }}</a>{% endblock %}
+{% block heading %}{{ _("absence.my.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("absence.my.lead") }}</p>{% endblock %}
+{% block content %}
+{% set here = "/my/absence" %}{% include "portal/_switch.html" %}
+<div class="grid max-w-3xl gap-6">
+  {% if notices %}
+  <section class="card p-5" aria-labelledby="told-h" data-absence-notices>
+    <h2 id="told-h" class="card-title mb-3">{{ icon("check", "size-5") }}{{ _("absence.my.told") }}</h2>
+    <ul class="divide-y divide-tint">
+      {% for s in notices %}{% set n = s.notice %}
+      <li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0" data-absence-notice="{{ n.id }}">
+        <div class="min-w-40 flex-1 text-sm [overflow-wrap:anywhere]">
+          <p class="font-medium tabular-nums">{{ when(s, today) }}</p>
+          <p>{{ reason(n) }}</p>
+          <p class="text-xs text-muted">{{ _("absence.sent_by", name=n.author_name, when=fmt_dt(n.created_at)) }}</p>
+        </div>
+        <form method="post" action="/my/absence/{{ n.id }}/withdraw?a={{ athlete.id }}">{{ csrf() }}
+          <button class="btn btn-secondary min-h-11" type="submit">{{ _("absence.withdraw") }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  <section class="card p-5" aria-labelledby="next-h">
+    <h2 id="next-h" class="card-title mb-3">{{ icon("calendar", "size-5") }}{{ _("absence.portal.title") }}</h2>
+    {% if rows %}{{ coming_list(rows, athlete, today) }}{% else %}<p class="text-sm text-muted">{{ _("absence.my.empty" if in_group else "absence.error.group") }}</p>{% endif %}
+  </section>
+  {% if in_group %}
+  <section class="card p-5" aria-labelledby="days-h">
+    <h2 id="days-h" class="card-title mb-1">{{ icon("clock", "size-5") }}{{ _("absence.days") }}</h2>
+    <p class="mb-3 text-sm text-muted">{{ _("absence.days_hint") }}</p>
+    <a class="btn btn-secondary min-h-11" href="/my/absence/new?a={{ athlete.id }}">{{ _("absence.days_button") }}</a>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -21,7 +21,7 @@ def test_the_time_zone_is_chosen_and_reset_on_a_phone(browser: Browser, base_url
     )
     page = context.new_page()
     login(page)
-    page.goto("/admin/options")
+    page.goto("/admin/options#option-core-timezone")
     row = page.locator(ZONE)
     expect(row.get_by_text("Часовий пояс клубу")).to_be_visible()
     expect(row.locator("[data-option-default]")).to_be_visible()
@@ -42,7 +42,7 @@ def test_the_time_zone_is_chosen_and_reset_on_a_phone(browser: Browser, base_url
         expect(row.locator("select[name='value']")).to_have_value(other)
     finally:
         # The club is shared by the tests of the session: back to the default.
-        page.goto("/admin/options")
+        page.goto("/admin/options#option-core-timezone")
         if page.locator(f"{ZONE} [data-option-reset]").count():
             page.locator(f"{ZONE} [data-option-reset]").tap()
     expect(row.locator("[data-option-default]")).to_be_visible()

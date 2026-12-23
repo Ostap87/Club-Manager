@@ -5,6 +5,7 @@
 {# What coaches see (settings.md 4.3): the parts of the functions the coaches have, for
    all of them or as exceptions for one coach. Whole functions are switched on «Функції
    програми» (core/admin/modules.html), never here. #}
+{% from "core/partials/_fold.html" import fold with context %}
 {% block settings_content %}
 {% with right="admin.interface" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set writable = admin_can("admin.interface", "write") %}
@@ -43,10 +44,13 @@
 <div class="card empty-state">{{ _("admin.interface.empty") }}</div>
 {% endif %}
 {% set functions_page = _("admin.tabs.modules") %}
-<div class="grid gap-4 2xl:grid-cols-2">
+{% if sections %}
+<div class="card fold-list max-w-4xl p-0">
   {% for s in sections %}
-  <section class="card" id="ui-{{ s.module }}" data-ui-section="{{ s.module }}"{% if s.off %} data-ui-off{% endif %}>
-    <h2 class="card-title mb-3">{{ _(s.label_key) }}</h2>
+  {% set hidden = s.elements|rejectattr("visible")|list|length %}
+  {% set state %}{% if s.off %}<span class="badge badge-muted shrink-0">{{ _("common.off") }}</span>{% elif hidden %}<span class="badge badge-warning shrink-0">{{ _("admin.interface.hidden_count", n=hidden, total=s.elements|length) }}</span>{% endif %}{% endset %}
+  {% call fold(_(s.label_key), id="ui-" ~ s.module, heading=True, after=state, muted=s.off, open=focus in s.elements|map(attribute="key")|list) %}
+  <section aria-label="{{ _(s.label_key) }}" data-ui-section="{{ s.module }}"{% if s.off %} data-ui-off{% endif %}>
     {% if s.off %}
     <p class="text-sm text-ink-600 dark:text-ink-400" data-ui-off-note>
       {{- _("admin.interface.off_for_coaches") | e | replace(functions_page | e, ('<a href="/admin/modules#fn-%s" class="text-accent-700 underline-offset-4 hover:underline dark:text-accent-300">%s</a>' | safe) % (s.module, functions_page)) -}}
@@ -77,11 +81,11 @@
           <span class="text-xs text-ink-500 dark:text-ink-400" data-ui-state>{{ _("admin.interface.shown" if e.default_visible else "admin.interface.hidden") }}</span>
           <label class="switch">
             <input type="checkbox" name="visible" value="true" class="peer sr-only"{% if e.default_visible %} checked{% endif %}
-                   aria-label="{{ _(e.label_key) }}">
+                   aria-label="{{ _(e.label_key) }}"{% if focus == e.key %} autofocus{% endif %}>
             <span class="switch-track"></span>
           </label>
           {% else %}
-          <select name="state" class="input input-sm w-full sm:w-56" aria-label="{{ _(e.label_key) }}">
+          <select name="state" class="input input-sm w-full sm:w-56" aria-label="{{ _(e.label_key) }}"{% if focus == e.key %} autofocus{% endif %}>
             <option value=""{% if e.override is none %} selected{% endif %}>{{ _("admin.interface.as_default." ~ ("shown" if e.default_visible else "hidden")) }}</option>
             <option value="show"{% if e.override is true %} selected{% endif %}>{{ _("admin.interface.show") }}</option>
             <option value="hide"{% if e.override is false %} selected{% endif %}>{{ _("admin.interface.hide") }}</option>
@@ -95,6 +99,8 @@
     </ul>
     {% endif %}
   </section>
+  {% endcall %}
   {% endfor %}
 </div>
+{% endif %}
 {% endblock %}

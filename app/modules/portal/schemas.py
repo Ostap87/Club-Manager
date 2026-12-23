@@ -21,6 +21,13 @@ class MyAthleteOut(BaseModel):
     photo_url: str | None
 
 
+class TrainingActionOut(BaseModel):
+    label: str
+    href: str
+    hint: str
+    done: bool = Field(description="Said already; the page of `href` takes it back")
+
+
 class NextTrainingOut(BaseModel):
     day: date
     starts_at: str
@@ -32,6 +39,8 @@ class NextTrainingOut(BaseModel):
     state: str = Field(description="In words; empty: as planned")
     tone: str
     note: str
+    key: str = Field(description="Of a group's training: what an absence notice names")
+    action: TrainingActionOut | None = Field(description="What can be done about it")
 
 
 class BriefOut(BaseModel):
@@ -42,7 +51,7 @@ class BriefOut(BaseModel):
 
 class CabinetSummaryOut(BaseModel):
     trainings: list[NextTrainingOut] = Field(
-        description="The next training last; before it, those that were to be earlier and are off"
+        description="The next one with the others of its day; before them, those that are off"
     )
     lines: list[BriefOut]
     sections: list[str] = Field(description="Pages with cards: see /cards/{section}")

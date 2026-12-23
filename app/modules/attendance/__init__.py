@@ -32,6 +32,7 @@ from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.portal import CARD as PORTAL
 from app.modules.attendance.qr_routes import DEVICES_PATH, install_log_mask
 from app.modules.attendance.reports import EXTENSION
+from app.modules.attendance.reports import KINDS as REPORT_KINDS
 from app.modules.attendance.router import api, web
 from app.modules.attendance.seed import seed
 from app.modules.attendance.service import ATTENDANCE, present_visits, trainings_since
@@ -55,7 +56,7 @@ module = ModuleSpec(
             "calendar",
             permission=f"{ATTENDANCE}.read",
             order=30,
-            group="athletes",
+            group="training",
             # A coach marks attendance far more often than anything else.
             role_order=(("coach", 5),),
         )
@@ -109,6 +110,7 @@ module = ModuleSpec(
         ENTRY_CODE: [ENTRY],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         TRAINING_COUNT: [TrainingCounter(ATTENDANCE, trainings_since)],
         TRAINING_VISITS: [VisitSource(ATTENDANCE, present_visits)],
         PROFILE_SECTION: [

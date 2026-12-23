@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, RunContext
+from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
 from app.modules.attendance.service import ATTENDANCE, attended_since, present_since
 
@@ -83,3 +83,19 @@ EXTENSION = DatasetExtension(
     ],
     prepare=_prepare,
 )
+
+
+KINDS = [
+    ReportKind(
+        "absent",
+        "attendance.report.kind.absent",
+        "attendance.report.kind.absent.about",
+        columns=("name", "attendance_last_visit", "phone", "parents_phone", "club"),
+        filters=("attendance_no_visits", "club"),
+        needs=("attendance_no_visits",),
+        preset={"attendance_no_visits": "14", "status": ["active"]},
+        sort="attendance_last_visit",
+        icon="calendar",
+        order=30,
+    )
+]

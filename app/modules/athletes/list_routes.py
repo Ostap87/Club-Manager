@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import urlencode
 
@@ -144,6 +144,7 @@ def list_filter(
     """The list filter of the address, without what the viewer may not use."""
     params = _params(request)
     f = queries.restrict(queries.AthleteFilter.from_params(params), hidden_ui(db, ctx.actor))
+    f.by_page = True
     queries.drop_unreadable(f, weight=perms.can_read(WEIGHT), documents=perms.can_read(DOCUMENTS))
     extra = module_filters(db, ctx, perms, t)
     f.extra = parse_extra(params, extra)
@@ -324,6 +325,10 @@ def _list_context(
     today = ctx.today()
     groups = AgeGroupService(db, ctx).groups()
     disciplines = _discipline_choices(db, ctx)
+    left_count = 0  # how many the page leaves out, for the link that shows them
+    if f.hides_left:
+        gone = replace(f, statuses=[AthleteStatus.LEFT.value])
+        left_count = svc_repo.repo.count(_apply(stmt, gone, extra, db, ctx, perms, t, groups))
     stmt = _apply(stmt, f, extra, db, ctx, perms, t, groups)
     total = svc_repo.repo.count(stmt)
     pages = max(1, math.ceil(total / PAGE_SIZE))
@@ -357,7 +362,7 @@ def _list_context(
     def without(drop: Callable[[str, str], bool]) -> str:
         return address(with_view([(n, v) for n, v in base if not drop(n, v)]))
 
-    keep = [(n, v) for n, v in base if n in ("deleted", "sort")]
+    keep = [(n, v) for n, v in base if n in ("deleted", "left", "sort")]
     show_chips = queries.UI_FILTERS not in hidden
     chips = (
         build_chips(f, t, without, clubs=clubs, disciplines=disciplines, groups=groups, extra=extra)
@@ -382,6 +387,8 @@ def _list_context(
         "can_select": can_select,
         **selection_context(db, ctx, perms, len(selected)),
         "total": total,
+        "left_count": left_count,
+        "left_url": address(with_view(f.to_params(left=not f.left))),
         "page_no": page_no,
         "pages": pages,
         "url": url,

@@ -1,5 +1,5 @@
-{# The "<18" mark pinned to a minor's photo or avatar: seen at a glance, no age reading
-   needed. Shown exactly where the "Minor" chip is shown (it follows ``v.minor``). #}
-{% macro minor_badge(v, variant="lg") -%}
-{% if v.minor %}{% set label = _("athletes.minor_badge.label", age=ngettext("athletes.years", v.age)) %}<span class="minor-badge minor-badge-{{ variant }}" title="{{ label }}" data-minor-badge><span aria-hidden="true">{{ _("athletes.minor_badge.text") }}</span><span class="sr-only">{{ label }}</span></span>{% endif %}
+{# The one mark of a minor, the same everywhere: «до 18» beside the age or, on a
+   card, among its marks; once per person. A screen reader hears the whole phrase with the age. #}
+{% macro minor_badge(v, cls="") -%}
+{% if v.minor %}{% set label = _("athletes.minor_badge.label", age=ngettext("athletes.years", v.age)) %}<span class="badge badge-accent whitespace-nowrap{% if cls %} {{ cls }}{% endif %}" title="{{ label }}" data-minor-badge><span aria-hidden="true">{{ _("athletes.minor_short") }}</span><span class="sr-only">{{ label }}</span></span>{% endif %}
 {%- endmacro %}

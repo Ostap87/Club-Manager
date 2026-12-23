@@ -12,7 +12,7 @@
   <div class="grid gap-4">
     {% if first.trainings %}
     <section class="card p-4 sm:p-5" aria-labelledby="next-h" data-portal-next>
-      <h2 id="next-h" class="card-title mb-2">{{ icon("clock", "size-5") }}{{ _("portal.next.title") }}</h2>
+      <h2 id="next-h" class="card-title mb-2">{{ icon("clock", "size-5") }}{{ _("portal.next.title" if first.trainings|rejectattr("off")|list|length < 2 else "portal.next.title_many") }}</h2>
       <ul class="grid gap-3">
         {% for x in first.trainings %}
         <li data-portal-training="{{ 'off' if x.off else 'on' }}">
@@ -22,6 +22,11 @@
           </p>
           <p class="mt-0.5 text-sm break-words">{{ [x.title, x.place, x.coach]|select|join(" · ") }}</p>
           {% if x.note %}<p class="mt-0.5 text-sm text-muted break-words">{{ x.note }}</p>{% endif %}
+          {% if x.action and x.action.done %}
+          <p class="mt-2 flex flex-wrap items-center gap-x-3 text-sm" data-portal-action="done"><span class="badge badge-warning">{{ x.action.label }}</span><a class="link inline-flex min-h-11 items-center" href="{{ x.action.href }}">{{ x.action.hint }}</a></p>
+          {% elif x.action %}
+          <a class="btn btn-secondary mt-3 min-h-11" href="{{ x.action.href }}" aria-label="{{ x.action.hint }}" data-portal-action="open">{{ x.action.label }}</a>
+          {% endif %}
         </li>
         {% endfor %}
       </ul>

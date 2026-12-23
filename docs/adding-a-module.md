@@ -772,7 +772,9 @@ The card disappears when the module is switched off for the athlete role.
 today (a debt, a certificate about to expire), never for "all is well". `out(data)` gives
 the same data to the API, JSON-safe. A module with a page of its own in the cabinet gives
 no template and no `context`, only `brief`. Trainings ahead come from the point
-`athlete.portal_training`.
+`athlete.portal_training`. `training(athlete, data, training, t)` returns a `PortalAction`
+beside the next training of a group on the first page («Не прийду»), or what was done
+already (`done`); `PortalTraining.key` says which training it is.
 
 A page for accounts of athletes needs three things: the path in
 `ModuleSpec.athlete_paths` (every other path is refused for the role), a menu entry with
@@ -782,9 +784,15 @@ need no permission carry `roles=STAFF_ROLES`.
 
 `NavItem(..., count=fn)` shows a number next to the menu entry: `fn(session, ctx)`
 returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
-a failing counter is logged and shows nothing. `NavItem(..., shown=fn)` leaves the entry
-out while `fn(session, ctx)` is false: a page with nothing on it. It is not a right, the
-page must check its own.
+a failing counter is logged and shows nothing.
+
+Two hooks leave an entry out of the menu when its page would be empty. Both are a matter of
+convenience, never the check of a right: the address still answers and checks its own.
+
+- `NavItem(..., useful=fn)`, `fn(session, actor, perms, access)`: decided from the rights and
+  switches already read («Потребує уваги» for somebody none of whose rights feeds it).
+- `NavItem(..., shown=fn)`, `fn(session, ctx)`: may look at the person's own data (a page of
+  the cabinet without a card). Asked last, on every page: keep what it reads for the request.
 
 Declared for the shell of stage 2 and filled by its tasks (until then they change
 nothing on a page): `NavItem(..., place="user")` moves an entry from the sidebar to the

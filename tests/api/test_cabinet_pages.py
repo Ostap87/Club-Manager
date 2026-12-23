@@ -15,15 +15,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
 from app.core.models import ChangeRequest, User
 from app.modules.athletes.extensions import PORTAL_CARD, PORTAL_SECTIONS, PortalCard
-from app.modules.athletes.models import MemberClub
+from app.modules.athletes.models import Athlete, MemberClub
+from app.modules.competitions.models import Registration, Tournament
 from app.modules.groups.models import (
     TrainingGroup,
     TrainingGroupMember,
     TrainingSessionChange,
     TrainingSlot,
 )
+from app.modules.medical.models import DECLINED, CertificateUpload
 from app.modules.portal.pages import CHILD_COOKIE
 from app.modules.private_training.models import PrivateTraining, PrivateTrainingAthlete
 from tests.api.conftest_b import disable_module
@@ -203,7 +206,10 @@ def test_a_private_training_may_be_the_next_one(
 ) -> None:
     parent, first, _second = family
     day = TODAY + timedelta(days=2)
-    _group(db, seed, first, day + timedelta(days=1))
+    slot = _group(db, seed, first, day + timedelta(days=1))
+    group, athlete = db.get(TrainingGroup, slot.group_id), db.get(Athlete, first)
+    assert group is not None and athlete is not None
+    athlete.member_club_id = group.member_club_id
     training = PrivateTraining(
         club_id=seed.club.id,
         held_on=day,
@@ -218,6 +224,14 @@ def test_a_private_training_may_be_the_next_one(
     [one] = _summary(parent, first)["trainings"]
     assert (one["day"], one["starts_at"], one["ends_at"]) == (day.isoformat(), "09:00", "10:30")
     assert "Лише для тренера" not in str(one)
+    assert one["key"] == "" and one["action"] is None  # an absence notice is about a group
+    training.held_on = day + timedelta(days=1)  # the day of the group: both are named
+    db.commit()
+    both = _summary(parent, first)["trainings"]
+    assert [(x["starts_at"], x["action"] is None) for x in both] == [
+        ("09:00", True),
+        ("18:00", False),
+    ]
     cards = parent.get(f"/api/v1/my/athletes/{first}/cards/training").json()
     assert "private_training" in {c["key"] for c in cards}
     assert "Лише для тренера" not in str(cards)
@@ -353,3 +367,65 @@ def test_the_pages_stay_cheap_with_three_children(
     print("queries", two, more)
     assert more.pop("/my") <= 40, two  # its lines are looked for, to mark the tab
     assert max(more.values()) <= 20, more
+
+
+@pytest.mark.parametrize(
+    ("path", "section"),
+    [
+        ("/my/absence", "training"),
+        ("/my/medical", "documents"),
+        ("/my/tournaments", "results"),
+    ],
+)
+def test_the_pages_of_the_modules_keep_the_child_and_lead_back_to_their_section(
+    family: tuple[Any, str, str], path: str, section: str
+) -> None:
+    parent, _first, second = family
+    parent.get(f"/my?a={second}")
+    page = parent.get(path).text
+    assert f'class="breadcrumb hit-area" href="/my/{section}?a={second}"' in page
+    assert f'href="{path}?a={second}" aria-current="page"' in page
+
+
+def test_a_photo_of_a_certificate_on_the_first_page(
+    family: tuple[Any, str, str], seed: Seed, db: Session
+) -> None:
+    parent, first, _second = family
+
+    def lines() -> list[tuple[str, str]]:
+        found = _summary(parent, first)["lines"]
+        return [(x["tone"], x["text"]) for x in found if "ото" in x["text"]]
+
+    assert lines() == []
+    photo = CertificateUpload(club_id=seed.club.id, athlete_id=first, author_name="Олена")
+    db.add(photo)
+    db.commit()
+    assert lines() == [("muted", "Фото довідки чекає на перевірку клубом")]  # nothing to do
+    photo.status, photo.decided_at, photo.decision_note = DECLINED, utcnow(), "Не видно дати"
+    db.commit()
+    assert lines() == [("warning", "Фото довідки не підійшло: надішліть інше")]
+    data = parent.get(f"/api/v1/my/athletes/{first}/cards/documents").json()
+    assert next(c["data"]["photo"] for c in data if c["key"] == "medical") == DECLINED
+
+
+def test_only_a_near_tournament_the_athlete_is_entered_for_is_on_the_first_page(
+    family: tuple[Any, str, str], seed: Seed, db: Session
+) -> None:
+    parent, first, second = family
+    for name, days, entered in (("Кубок", 10, True), ("Далекий", 60, True), ("Чужий", 5, False)):
+        t = Tournament(
+            club_id=seed.club.id, name=name, starts_on=TODAY + timedelta(days=days), hidden=False
+        )
+        db.add(t)
+        db.flush()
+        if entered:
+            db.add(Registration(club_id=seed.club.id, tournament_id=t.id, athlete_id=first))
+    db.commit()
+
+    def lines(aid: str) -> list[str]:
+        return [x["text"] for x in _summary(parent, aid)["lines"] if "/my/results" in x["href"]]
+
+    assert len(lines(first)) == 1 and "Кубок" in lines(first)[0]
+    assert lines(second) == []
+    html = parent.get(f"/my/results?a={second}").text  # all of them are on the page
+    assert "Кубок" in html and "Далекий" in html and "Чужий" in html

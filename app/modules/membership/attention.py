@@ -49,6 +49,7 @@ def debts(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=f"debt:{r.debt.normalize():f}",
             title=q.t.gettext("membership.attention.debt"),
             subject=_name(r),
+            athlete_id=m.athlete_id,
             detail=q.t.gettext(
                 "membership.attention.debt_amount", amount=domain.fmt_money(r.debt, m.currency)
             ),
@@ -82,6 +83,7 @@ def terms(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=f"{r.status.value}:{last.isoformat()}:{m.sessions_total}{why}",
             title=q.t.gettext(f"membership.attention.{r.status.value}"),
             subject=_name(r),
+            athlete_id=m.athlete_id,
             detail=detail,
             # Nobody knows the last day under such a freeze.
             due=None if any(s.end is None for s in domain.spans(m)) else r.ends,

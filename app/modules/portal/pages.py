@@ -133,7 +133,8 @@ def link(href: str, athlete: Athlete) -> str:
 
 @dataclass(frozen=True)
 class FirstPage:
-    trainings: list[PortalTraining]  # the next one last; before it, those that are off
+    # The next one with the others of its day; before them, those that are off.
+    trainings: list[PortalTraining]
     briefs: list[PortalBrief]
     sections: list[str]
 
@@ -167,26 +168,39 @@ def pressing(
 
 
 def first_page(session: Session, ctx: ClubContext, athlete: Athlete, t: Translator) -> FirstPage:
-    has = {c.card.section for c in cards(session, ctx, athlete) if c.card.template}
+    found = cards(session, ctx, athlete)
+    has = {c.card.section for c in found if c.card.template}
     return FirstPage(
-        _next(session, ctx, athlete, t),
+        [_with_action(x, found, athlete, t) for x in _next(session, ctx, athlete, t)],
         _briefs(session, ctx, athlete, t),
         [s for s in PORTAL_SECTIONS if s in has],
     )
 
 
+def _with_action(
+    training: PortalTraining, found: Sequence[Card], athlete: Athlete, t: Translator
+) -> PortalTraining:
+    """The training with what a module offers to do about it."""
+    if training.off:
+        return training
+    for c in found:
+        if c.card.training and (action := c.card.training(athlete, c.data, training, t)):
+            return replace(training, action=replace(action, href=link(action.href, athlete)))
+    return training
+
+
 def _briefs(
     session: Session, ctx: ClubContext, athlete: Athlete, t: Translator
 ) -> list[PortalBrief]:
-    found = cards(session, ctx, athlete)
     briefs = [
         replace(b, href=link(b.href, athlete)) for b in _request_lines(session, ctx, athlete, t)
     ]
-    for c in found:
-        if c.card.brief is None:
+    for item in _items(session, ctx.club_id):
+        # A card without lines is not drawn for the sake of the mark of another child.
+        if item.brief is None or (c := _drawn(session, ctx, athlete, item)) is None:
             continue
-        for b in c.card.brief(session, ctx, athlete, c.data, t):
-            briefs.append(replace(b, href=link(b.href or f"{HOME}/{c.card.section}", athlete)))
+        for b in item.brief(session, ctx, athlete, c.data, t):
+            briefs.append(replace(b, href=link(b.href or f"{HOME}/{item.section}", athlete)))
     briefs.sort(key=lambda b: TONES.index(b.tone))
     return briefs
 
@@ -205,7 +219,8 @@ def _next(
     at = next((i for i, x in enumerate(ahead) if not x.off), None)
     if at is None:
         return ahead[:OFF_SHOWN]
-    return [*ahead[:at][:OFF_SHOWN], ahead[at]]
+    # The rest of that day too: after a private training there may be one of the group.
+    return [*ahead[:at][:OFF_SHOWN], *(x for x in ahead[at:] if x.day == ahead[at].day)]
 
 
 def offered(section: str) -> Callable[[Session, ClubContext], bool]:

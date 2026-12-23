@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge, medal, record, result_fields, summary_stats with context %}
-{% set c = {"federations": federations, "levels": levels, "places": places, "disciplines": disciplines, "ranks": ranks, "tournaments": []} %}
+{% set c = {"federations": federations, "levels": levels, "places": places, "disciplines": disciplines, "ranks": ranks, "tournaments": [], "clubs": clubs} %}
 
 {% block title %}{{ t.name }}{% endblock %}
 {% block heading %}{{ t.name }}{% endblock %}
@@ -16,6 +16,12 @@
 {% endblock %}
 
 {% block content %}
+{% if unseen %}
+<div class="card mb-6 flex flex-wrap items-center gap-3 p-4" data-hidden-tournament>
+  <p class="flex min-w-40 flex-1 items-center gap-2 text-sm">{{ icon("alert", "size-5") }}<span><strong class="font-medium">{{ _("competitions.hidden.badge") }}</strong>. {{ _("competitions.hidden.one") }}</span></p>
+  {% if can_show %}<form method="post" action="/tournaments/{{ t.id }}/show">{{ csrf() }}<button class="btn btn-secondary min-h-11" type="submit">{{ _("competitions.hidden.show") }}</button></form>{% endif %}
+</div>
+{% endif %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
   <div class="grid content-start gap-6">
 
@@ -209,7 +215,7 @@
       <form method="post" action="/tournaments/{{ t.id }}" class="mt-4 grid gap-3">
         {{ csrf() }}
         {{ tournament_fields(t, v, c, "ed") }}
-        <div>{% for k in ["name", "starts_on", "ends_on", "url"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+        <div>{% for k in ["name", "starts_on", "ends_on", "url", "member_club_id"] %}{{ field_error(errors, k) }}{% endfor %}</div>
         <div><button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
       </form>
     </details>

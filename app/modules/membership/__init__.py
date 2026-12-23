@@ -42,6 +42,7 @@ from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
 from app.modules.membership.profile_summary import summary as block_summary
 from app.modules.membership.reports import EXTENSION
+from app.modules.membership.reports import KINDS as REPORT_KINDS
 from app.modules.membership.router import (
     UI_FILTER_CLUB,
     UI_FILTER_PLAN,
@@ -160,6 +161,7 @@ module = ModuleSpec(
         "change.handler": [MembershipChangeHandler(), MembershipFreezeChangeHandler()],
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         # Trainings left, on the attendance sheet only; a debt, on the page "Today" only.
         FLAGS: [
             FlagProvider(MEMBERSHIP, sheet_flags, training_only=True),

@@ -25,6 +25,7 @@ def policies(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=f"{status}:{policy.valid_until.isoformat()}",
             title=q.t.gettext(f"insurance.attention.{status}"),
             subject=f"{a.last_name} {a.first_name}",
+            athlete_id=a.id,
             due=policy.valid_until,
             tone=DANGER if status == InsuranceStatus.EXPIRED else WARNING,
             href=f"/athletes/{a.id}#insurance" if profile else f"/insurance?status={status}",

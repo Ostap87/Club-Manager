@@ -3,7 +3,7 @@
 {% from "attention/_macros.html" import term, which with context %}
 {% block title %}{{ _("attention.title") }}{% endblock %}
 {% block heading %}{{ _("attention.title") }}{% endblock %}
-{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-muted">{{ _("attention.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl{% if chosen %} max-sm:hidden{% endif %} text-sm text-fg-muted">{{ _("attention.lead") }}</p>{% endblock %}
 {% block content %}
 {% if not has_sources %}
 <div class="card empty-state" data-attention-empty>
@@ -21,28 +21,35 @@
   <a class="tab{% if s == state %} tab-active{% endif %}" href="{{ address(s) }}"{% if s == state %} aria-current="page"{% endif %} data-attention-tab="{{ s }}">{{ _("attention.state." ~ s) }} <span class="tabular-nums">{{ counts[s] }}</span></a>
   {% endfor %}
 </nav>
-{% if choices|length > 1 or chosen %}
-<nav class="mb-4 flex flex-wrap gap-2" aria-label="{{ _('attention.filter.source') }}">
-  <a class="badge {{ 'badge-muted' if chosen else 'badge-accent' }} px-3 py-2" href="{{ address(state) }}"{% if not chosen %} aria-current="true"{% endif %}>{{ _("attention.filter.all") }}</a>
-  {% for s, total in choices %}
-  {% set on = chosen and chosen.key == s.key %}
-  <a class="badge {{ 'badge-accent' if on else 'badge-muted' }} px-3 py-2" href="{{ address(state, s.key) }}"{% if on %} aria-current="true"{% endif %} data-attention-filter="{{ s.key }}">{{ _(s.label_key) }} <span class="tabular-nums">{{ total }}</span></a>
-  {% endfor %}
-</nav>
+{% if chosen and several %}
+<a class="mb-3 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-link hover:underline" href="{{ address(state) }}" data-attention-kinds-back>{{ icon("chevron-left", "size-4") }}{{ _("attention.filter.all") }}</a>
 {% endif %}
 
-{% if groups %}
+{% if kinds %}
+<ul class="card divide-y divide-line-soft p-0" data-attention-kinds aria-label="{{ _('attention.filter.source') }}">
+  {% for g in kinds %}
+  <li>
+    <a class="flex min-h-14 items-center gap-3 px-5 py-3 hover:bg-tint/40" href="{{ address(state, g.source.key) }}" data-attention-filter="{{ g.source.key }}">
+      <span class="shrink-0 text-icon" aria-hidden="true">{{ icon(g.source.icon, "size-5") }}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block font-medium break-words">{{ _(g.source.label_key) }}</span>
+        {% if g.urgent and g.urgent < g.entries|length %}<span class="block text-sm text-danger-fg tabular-nums">{{ _("attention.urgent", n=g.urgent) }}</span>{% endif %}
+      </span>
+      <span class="badge {{ 'badge-danger' if g.urgent == g.entries|length else 'badge-muted' }} shrink-0 tabular-nums">{{ g.entries|length }}</span>
+      <span class="shrink-0 text-icon" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% elif groups %}
 <div class="space-y-4" data-attention-list>
-  {% for g, limit in groups %}
+  {% for g in groups %}
   {% set gid = loop.index %}
   <section class="card p-5" aria-labelledby="att-{{ gid }}" data-attention-group="{{ g.source.key }}">
     <h2 id="att-{{ gid }}" class="card-title mb-3">{{ icon(g.source.icon, "size-5") }}{{ _(g.source.label_key) }}</h2>
     <ul class="divide-y divide-line-soft">
-      {% for e in g.entries[:limit] %}{% set n = gid ~ "-" ~ loop.index %}{% include "attention/_item.html" %}{% endfor %}
+      {% for e in g.entries %}{% set n = gid ~ "-" ~ loop.index %}{% include "attention/_item.html" %}{% endfor %}
     </ul>
-    {% if g.entries|length > limit %}
-    <a class="block-link mt-4 inline-block text-sm font-medium text-link hover:underline" href="{{ address(state, g.source.key) }}" data-attention-more>{{ _("attention.show_all", n=g.entries|length) }}</a>
-    {% endif %}
   </section>
   {% endfor %}
 </div>
