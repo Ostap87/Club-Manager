@@ -71,7 +71,7 @@ def test_read_coach_sees_the_marks_as_text_and_cannot_save(
     assert "Перший" in sheet.text and "Поважна причина" in sheet.text
     assert "Тестова нотатка" in sheet.text
     # The count is on the page without a script, and the reader is not told to mark.
-    assert "<span data-count-present>1</span> / 2" in sheet.text
+    assert "<span data-count-present>1</span> / <span data-count-all>2</span>" in sheet.text
     assert "лише переглядати" in sheet.text and "data-legend" not in sheet.text
     # The sheet of the club and the day shows the same session the same way.
     by_day = coach_client.get("/attendance", params={"club": home})
@@ -133,7 +133,7 @@ def test_read_coach_sees_no_made_up_marks_before_the_training_is_marked(
     page = coach_client.get("/attendance", params={"club": home})
     assert page.status_code == 200
     assert "data-row-unmarked" in page.text and "Присутній" not in page.text
-    assert "<span data-count-present>0</span> / 1" in page.text
+    assert "<span data-count-present>0</span> / <span data-count-all>1</span>" in page.text
     assert _editing_controls(page.text) == []
 
 

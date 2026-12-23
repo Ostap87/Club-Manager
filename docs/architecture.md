@@ -571,7 +571,12 @@ access rules.
   and reports count rows only, so "not marked" is neither present nor absent.
 * «Решта присутні» skips whoever may not train at all or gave a notice of absence and says
   who; a partial restriction is marked like the others. «Решта відсутні» gives "excused" to
-  those who may not train and skips those with a notice. The reason is shown only with the right to it; the name is listed anyway.
+  those who may not train and skips those with a notice. The reason is shown only with the
+  right to it; the name is listed anyway.
+* A tap tells the mark it was made on (`was`): when somebody has changed it since, nothing
+  is written and the fresh row comes back.
+* A record whose marks were all taken back stays (a scan of the entrance is remembered by
+  its id) but counts nowhere: every count of trainings asks `took_place()`.
 * A past day of a person with the level "propose" is sent as one change request: the page
   collects the marks and sends them together, a single mark is refused (422).
 * Tabs: `marking.tabs`. `/attendance` alone leads to the first of them; with `source`,
