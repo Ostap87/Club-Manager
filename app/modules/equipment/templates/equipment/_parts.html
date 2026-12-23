@@ -22,7 +22,7 @@
 {{ [_("equipment.deposit", amount=money(row.issue.deposit, row.issue.currency)) if row.issue.deposit else none, _("equipment.issued_by", name=row.issued_by) if row.issued_by else none]|select|join(" · ") }}
 {%- endmacro %}
 {% macro who(athlete, link) -%}
-{% if link and not athlete.deleted_at %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% else %}{{ athlete.full_name }}{% endif %}
+{% if link and not athlete.deleted_at %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% else %}{{ athlete.full_name }}{% endif %}{% if athlete.deleted_at %} <span class="text-muted">{{ _("equipment.athlete_deleted") }}</span>{% endif %}
 {%- endmacro %}
 {% macro actions(row, back="") -%}
 {% set q = "?back=" ~ back if back else "" %}

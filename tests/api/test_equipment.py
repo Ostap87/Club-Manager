@@ -866,6 +866,11 @@ def test_an_overdue_return_needs_attention_until_it_is_back(admin_client: TestCl
     assert _waiting(admin_client) == []
     admin_client.patch(f"{ISSUES}/{issue}", json={"due_on": _day(-1)})
     assert len(_waiting(admin_client)) == 1
+    # The club still wants the thing back from a deleted athlete, and every page says so.
+    assert admin_client.delete(f"/api/v1/athletes/{who}").status_code == 204
+    assert _waiting(admin_client)[0]["subject"] == "Ковальчук Тест (видалено)"
+    for page in ("/equipment/issues", f"/equipment/items/{item}", waiting["href"]):
+        assert "(видалено)" in admin_client.get(page).text, page
     _return(admin_client, issue)
     assert _waiting(admin_client) == []
 
