@@ -4,3 +4,4 @@
 *.jpg binary
 *.exe binary
 *.cmd text eol=crlf
+tests/support/backups/* binary

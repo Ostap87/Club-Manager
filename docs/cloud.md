@@ -337,6 +337,11 @@ The super-admin chooses on the cloud tab:
 | Лише останню   | only the newest backup is kept in Drive                      |
 | Усі            | the newest *N* backups are kept in Drive                     |
 
+With [encryption of the local backups](backup-restore.md#encrypted-backups) turned on, the
+encrypted file (`….scmenc`) goes to Drive as it is, without a second layer: the recovery key
+of the backups opens it, not `SCM_CLOUD_ENCRYPTION_KEY`. `fetch-backup` brings back both
+kinds; `decrypt` of this module is for `….enc` only.
+
 After each backup (scheduled, "Create backup now" or `backup create`), the zip is queued.
 The next `cloud.sync` run encrypts it and uploads it in 8 MiB chunks (resumable upload).
 Older copies beyond the retention are moved to the Drive trash by the **next**
