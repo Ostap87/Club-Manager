@@ -13,10 +13,14 @@ from tests.e2e.test_smoke import create_athlete, login
 pytestmark = pytest.mark.e2e
 
 LONG = "Надзвичайнодовгопрізвищенко-Перевіряльницька"
+SOLID = "Надзвичайнодовгопрізвищенкоперевіряльницька"  # nowhere to break it
+STYLES = ("classic", "minimal", "business", "contrast")
 
 
-@pytest.mark.parametrize("width", [360, 390])
-def test_a_long_surname_fits_a_phone(browser: Browser, base_url: str, width: int) -> None:
+@pytest.mark.parametrize(("width", "surname"), [(360, SOLID), (390, LONG)])
+def test_a_long_surname_fits_a_phone(
+    browser: Browser, base_url: str, width: int, surname: str
+) -> None:
     context = browser.new_context(
         base_url=base_url,
         viewport={"width": width, "height": 800},
@@ -26,26 +30,28 @@ def test_a_long_surname_fits_a_phone(browser: Browser, base_url: str, width: int
     )
     page = context.new_page()
     login(page)
-    profile = create_athlete(page, LONG, f"Олександра{width}", "1996-06-06")
+    profile = create_athlete(page, surname, f"Олександра{width}", "1996-06-06")
     athlete = profile.rsplit("/", 1)[1]
     name = page.locator("#profile-name")
-    expect(name).to_contain_text(LONG)
+    expect(name).to_contain_text(surname)
     box = name.bounding_box()
     assert box and box["x"] + box["width"] <= width
     wide: list[str] = []
 
     def look() -> None:
-        """Every page that is too wide is named, not only the first."""
-        try:
-            _fits(page)
-        except AssertionError as error:
-            wide.append(str(error))
+        """In every style; each page that is too wide is named, not only the first."""
+        for style in STYLES:
+            page.evaluate("name => { document.documentElement.dataset.style = name }", style)
+            try:
+                _fits(page)
+            except AssertionError as error:
+                wide.append(f"{style}: {error}")
 
     look()
     _clear(page)
     for address in (
-        f"/athletes?view=grid&q={LONG}",
-        f"/athletes?view=table&q={LONG}",
+        f"/athletes?view=grid&q={surname}",
+        f"/athletes?view=table&q={surname}",
         f"/athletes/{athlete}/edit",
         f"/athletes/{athlete}/progress",
         f"/messages/{athlete}",
@@ -55,7 +61,7 @@ def test_a_long_surname_fits_a_phone(browser: Browser, base_url: str, width: int
         answer = page.goto(address)
         assert answer and answer.ok, address
         look()
-    page.goto(f"/athletes?view=grid&q={LONG}")
+    page.goto(f"/athletes?view=grid&q={surname}")
     page.locator(".athlete-pick-box").first.click()
     expect(page.locator("[data-bulk-bar]")).to_be_visible()
     for address in ("/athletes/csv", "/athletes/bulk/status"):

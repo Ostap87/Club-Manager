@@ -162,8 +162,14 @@ def test_a_rejected_package_changes_nobody(
     ids = _team(admin_client, home, 3)
     set_level(admin_client, seed, "athlete.core", "propose")
     sent = _do(coach_client, "status", ids, 202, status="left")
+    address = f"/changes/{sent['change_id']}"
+    assert html.unescape(admin_client.get(address).text).count('<th scope="col">') == 4
     r = admin_client.post(f"/api/v1/changes/{sent['change_id']}/reject", json={"note": "Ні"})
     assert r.status_code == 200, r.text
+    # Decided: nothing "now" to compare with, so one column of what was, not two.
+    page = html.unescape(admin_client.get(address).text)
+    assert page.count('<th scope="col">Було</th>') == 1
+    assert page.count('<th scope="col">') == 3
     assert _statuses(db, ids) == {"active"}
 
 

@@ -33,6 +33,7 @@
           var follow = function () { if (self.items.length) liftToasts(); };
           window.addEventListener("scroll", follow, { passive: true });
           window.addEventListener("resize", follow);
+          window.addEventListener("app:bar", follow);
           var flash = document.getElementById("flash");
           if (flash) self.push({ level: flash.dataset.level, message: flash.dataset.message });
         },
