@@ -18,6 +18,9 @@ nothing about the reason; the mark is written all the same. A contribution is a
 ``ScanNotice`` or a plain function with the signature of ``ScanNotice.check``: a module
 that does not depend on attendance (membership) contributes the function under the
 string key and imports nothing of this module.
+
+``attendance.absence_notice``: who has said beforehand that they will not come to a
+training, and why. The marking sheets show it by the name; nobody is marked by it.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from app.core.context import ClubContext
 
 ROSTER_SOURCE = "attendance.roster_source"
 SCAN_NOTICE = "attendance.scan_notice"
+ABSENCE_NOTICE = "attendance.absence_notice"
 
 
 @dataclass(frozen=True)
@@ -102,3 +106,13 @@ class ScanNotice:
 
     # (session, club id, athlete id, day of the training) -> the athlete should see the coach
     check: Callable[[Session, str, str, date], bool]
+
+
+@dataclass(frozen=True)
+class AbsenceNotice:
+    """``attendance.absence_notice``: the athletes (or their parents) who have said they
+    will not come to one training. The caller has checked the right to the sheet."""
+
+    # (session, club id, source "group:<id>", day, start as "HH:MM", athlete ids)
+    # -> the reason in words by athlete id; an athlete who said nothing is absent
+    reasons: Callable[[Session, str, str, date, str, Sequence[str]], dict[str, str]]

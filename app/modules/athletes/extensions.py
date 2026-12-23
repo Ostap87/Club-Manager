@@ -313,6 +313,15 @@ class ProgressBlock:
     order: int = 100
 
 
+# The pages of the personal cabinet a card may be on. The first page of the cabinet is not
+# one of them: it is a short summary with links here.
+PORTAL_TRAINING = "training"
+PORTAL_PAYMENT = "payment"
+PORTAL_DOCUMENTS = "documents"
+PORTAL_RESULTS = "results"
+PORTAL_SECTIONS = (PORTAL_TRAINING, PORTAL_PAYMENT, PORTAL_DOCUMENTS, PORTAL_RESULTS)
+
+
 @dataclass(frozen=True)
 class PortalCard:
     """A block of the personal cabinet. ``context`` returns what the template shows as
@@ -328,6 +337,8 @@ class PortalCard:
     context: Callable[[Session, str, Athlete, date], dict[str, Any] | None]
     icon: str = "info"
     order: int = 100
+    # The page of the cabinet the card is on, one of ``PORTAL_SECTIONS``.
+    section: str = PORTAL_TRAINING
 
 
 # The code an athlete shows at the entrance, for the button of the personal cabinet.
