@@ -186,7 +186,7 @@ CORE_ADMIN_TABS: list[AdminTab] = [
         "admin.tabs.personal_data",
         "/admin/personal-data",
         "shield",
-        86,
+        87,
         "data",
         lead_key="personal.lead",
         affects=("admins",),
