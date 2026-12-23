@@ -124,6 +124,7 @@ def export_page(
     preset = next((p for p in svc.presets() if p.id == preset_id), None)
     v = {
         "athletes": [],
+        "everyone": False,
         "columns": preset.columns if preset else ["full_name", "birth_date"],
         "files": preset.file_categories if preset else [],
         "preset": preset_id,
@@ -135,11 +136,14 @@ def _export_submitted(page: Page, svc_args: tuple[Any, ...], form: Any) -> Respo
     svc = _svc(*svc_args)
     v = {
         "athletes": [str(x) for x in form.getlist("athletes")],
+        "everyone": form.get("everyone") == "1",
         "columns": [str(x) for x in form.getlist("columns")],
         "files": [str(x) for x in form.getlist("files")],
         "preset": "",
     }
     params = {k: str(form.get(k) or "") for k in ("q", "club", "discipline")}
+    if v["everyone"]:  # everybody the list holds, also without scripts
+        v["athletes"] = [a.id for a in svc.visible_athletes(**params)]
     if form.get("action") == "save_preset":
         try:
             svc.save_preset(str(form.get("preset_name") or ""), v["columns"], v["files"])
