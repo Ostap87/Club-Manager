@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.prefs import get_pref, set_pref
-from app.modules.athletes.models import Athlete, MemberClub
+from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.competitions.models import (
     Registration,
     RegistrationStatus,
@@ -184,6 +184,7 @@ def coming(
             request = asked.get(t.id)
             may_ask = (
                 t.starts_on > today
+                and athlete.status != AthleteStatus.LEFT.value
                 and not entering_closed(t, today)
                 and (request is None or request.status != PENDING)
             )

@@ -5,12 +5,15 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from app.core.attention import WARNING, AttentionItem, AttentionQuery, AttentionSource
+from app.core.ui import blocked_path
 from app.modules.competitions.requests import StaffRequests
 from app.modules.competitions.service import TOURNAMENT
 from app.modules.portal.models import PENDING
 
 
 def requests(q: AttentionQuery) -> Iterator[AttentionItem]:
+    if blocked_path(q.session, q.ctx.actor, "/tournaments"):
+        return  # answered on the page of the tournament, which is hidden from this person
     for w in StaffRequests(q.session, q.ctx, q.perms).waiting():
         yield AttentionItem(
             key=w.request.id,

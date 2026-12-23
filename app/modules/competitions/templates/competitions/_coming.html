@@ -4,8 +4,10 @@
 {% from "core/partials/_form.html" import csrf with context %}
 
 {# What became of the request; the waiting one can be taken back. #}
-{% macro request_state(q, tournament_id, athlete_id) -%}
-{% if q.status == "pending" %}
+{% macro request_state(q, tournament_id, athlete_id, begun=False) -%}
+{% if q.status == "pending" and begun %}
+<p class="mt-2 text-muted" data-asked="begun">{{ _("competitions.request.begun") }}</p>
+{% elif q.status == "pending" %}
 <div class="mt-2 rounded-xl border border-tint p-3" data-asked="pending">
   <p class="flex items-center gap-2 font-medium">{{ icon("clock", "size-5") }}{{ _("competitions.request.waiting") }}</p>
   {% if q.note %}<p class="mt-1 text-muted">{{ q.note }}</p>{% endif %}
@@ -27,7 +29,7 @@
     <p class="text-muted"><span class="tabular-nums">{{ fmt_date(t.starts_on) }}{% if t.ends_on and t.ends_on != t.starts_on %} – {{ fmt_date(t.ends_on) }}{% endif %}</span>{% if t.location %} · {{ t.location }}{% endif %}{% if r.club %} · {{ r.club.label }}{% endif %}</p>
     {% if r.only_listed %}<p class="mt-1" data-asked="accepted">{{ _("competitions.request.accepted") }}</p>{% endif %}
     {% if t.registration_deadline and not r.entered %}<p class="text-muted">{% if t.registration_deadline >= today %}{{ _("competitions.cabinet.deadline", date=fmt_date(t.registration_deadline)) }}{% else %}{{ _("competitions.cabinet.closed") }}{% endif %}</p>{% endif %}
-    {% if r.asked %}{{ request_state(r.request, t.id, athlete_id) }}{% endif %}
+    {% if r.asked %}{{ request_state(r.request, t.id, athlete_id, t.starts_on <= today) }}{% endif %}
     {% if r.may_ask %}
     <details class="mt-2" data-ask>
       <summary class="btn btn-secondary min-h-11 cursor-pointer list-none whitespace-normal">{{ _("competitions.request.ask") }}<span class="sr-only">: {{ t.name }}</span></summary>
