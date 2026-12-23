@@ -42,7 +42,7 @@ from app.modules.athletes.service import AthleteService, MemberClubService
 from app.modules.groups.models import TrainingGroup
 from app.modules.groups.service import GROUP, GroupService, parse_hhmm
 from app.modules.trials import memberships
-from app.modules.trials.models import Trial, TrialSource, TrialStatus
+from app.modules.trials.models import SIMILAR_KEY, Trial, TrialSource, TrialStatus
 from app.modules.trials.options import NEWCOMER_DAYS, PRICE
 
 TRIAL = "trial"  # permission resource: trial.read / .create / .update
@@ -150,6 +150,9 @@ class TrialRow:
     # The viewer may open the athlete's page (a coach of the member club the form
     # belongs to sees a request of an athlete filed under another member club).
     athlete_visible: bool
+    # Whom a request of the public form resembles, and whether the viewer may open them.
+    similar_id: str = ""
+    similar_visible: bool = False
     newcomer: bool = False
     group_name: str = ""
     member_club_name: str = ""
@@ -357,6 +360,20 @@ class TrialService:
             )
         return out
 
+    def _deleted(self, ids: Iterable[str]) -> set[str]:
+        """Those of ``ids`` who are deleted: only an administrator opens them."""
+        wanted = sorted({i for i in ids if i})
+        out: set[str] = set()
+        for i in range(0, len(wanted), 500):
+            out |= set(
+                self.session.scalars(
+                    select(Athlete.id).where(
+                        Athlete.id.in_(wanted[i : i + 500]), Athlete.deleted_at.is_not(None)
+                    )
+                )
+            )
+        return out
+
     def rows(self, f: TrialFilter) -> list[TrialRow]:
         self.perms.require(f"{TRIAL}.read")
         stmt = self._query().where(
@@ -402,7 +419,10 @@ class TrialService:
 
     def _rows(self, pairs: list[tuple[Trial, Athlete]]) -> list[TrialRow]:
         athlete_ids = [a.id for _t, a in pairs]
-        visible = self._visible_athletes(athlete_ids)
+        similar = {t.id: str((t.request_data or {}).get(SIMILAR_KEY) or "") for t, _a in pairs}
+        visible = self._visible_athletes([*athlete_ids, *filter(None, similar.values())])
+        if not self.ctx.actor.is_admin:
+            visible -= self._deleted(similar.values())
         fresh = newcomers(self.session, self.ctx.club_id, athlete_ids, self.ctx.today())
         groups = {
             g.id: g.name
@@ -419,6 +439,8 @@ class TrialService:
                 trial=t,
                 athlete=a,
                 athlete_visible=a.id in visible,
+                similar_id=similar[t.id],
+                similar_visible=similar[t.id] in visible,
                 newcomer=a.id in fresh,
                 group_name=groups.get(t.group_id or "", ""),
                 member_club_name=clubs.get(t.member_club_id or "", ""),

@@ -11,7 +11,9 @@ the phone or the e-mail and the birth date of an athlete of the club becomes a n
 of that athlete (``possible_duplicate``), and the answer is the same thanks either way.
 Parents often type their own phone for each of their children: a request whose contact
 matches an athlete born on another day is another person, so it gets its own athlete,
-still marked ``possible_duplicate`` with the athlete it resembles (``SIMILAR_KEY``).
+still marked ``possible_duplicate`` with the athlete it resembles (``SIMILAR_KEY``). So
+does one that has only the name and the birth date of an athlete, or that looks like a
+deleted one: the staff decide.
 """
 
 from __future__ import annotations
@@ -46,7 +48,7 @@ from app.modules.athletes import duplicates
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.service import AthleteService, MemberClubService
 from app.modules.groups.models import TrainingGroup
-from app.modules.trials.models import Trial, TrialLink, TrialSource, TrialStatus
+from app.modules.trials.models import SIMILAR_KEY, Trial, TrialLink, TrialSource, TrialStatus
 from app.modules.trials.options import PRICE, PRIVACY_URL
 from app.modules.trials.service import (
     MODULE,
@@ -70,8 +72,6 @@ COMMENT_MAX = 1000
 PREFERRED_AHEAD_DAYS = 180
 # Who the audit log names for what the form writes.
 PUBLIC_ACTOR_NAME = "public form"
-# ``request_data`` of a trial whose new athlete shares a contact with another athlete.
-SIMILAR_KEY = "similar_athlete_id"
 
 
 # One request at a time between the rate check and the commit, so parallel requests from
@@ -326,18 +326,22 @@ class PublicForm:
 
     def _matches(self, person: Mapping[str, Any]) -> tuple[Athlete | None, Athlete | None]:
         """``(same, similar)``: the athlete of the club (not deleted) with the same phone
-        or e-mail and the same birth date, else ``None`` and the first athlete with that
-        contact but another birth date (a brother or a sister on a parent's phone)."""
-        contacts = {k: person.get(k) for k in ("phone", "email")}
-        found = duplicates.hits(
-            self.session,
-            self.link.club_id,
-            duplicates.MatchKeys.of(contacts),
-            include_deleted=False,
-        )
+        or e-mail and the same birth date, else ``None`` and the first one who looks alike
+        by the rule for possible duplicates: that contact with another birth date (a
+        brother or a sister on a parent's phone), the same name and birth date with other
+        contacts, or an athlete who is deleted."""
+        found = duplicates.hits(self.session, self.link.club_id, duplicates.MatchKeys.of(person))
         birth = person.get("birth_date")
         born = date.fromisoformat(birth) if isinstance(birth, str) else birth
-        same = next((h for h in found if h.birth_date == born), None)
+        contact = {duplicates.PHONE, duplicates.EMAIL}
+        same = next(
+            (
+                h
+                for h in found
+                if h.birth_date == born and not h.deleted and contact.intersection(h.reasons)
+            ),
+            None,
+        )
         if same is not None:
             return self.session.get(Athlete, same.athlete_id), None
         return None, (self.session.get(Athlete, found[0].athlete_id) if found else None)

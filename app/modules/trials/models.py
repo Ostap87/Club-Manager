@@ -5,7 +5,8 @@ the public form of a member club (``source = public_form``) or written down by t
 (``source = staff``). The athlete is always a row of the athletes module: a request through
 the form creates one, or is attached to an athlete of the club with the same phone or
 e-mail and birth date (then ``possible_duplicate`` asks the staff to check; the same
-contact with another birth date creates an athlete and is marked as well).
+contact with another birth date, only the name and the birth date, or a deleted athlete
+creates an athlete and is marked as well).
 
 ``first_contact_on`` is the day the person first got in touch for this trial. The
 conversion into a membership is counted from the athlete's earliest trial: a membership
@@ -28,6 +29,9 @@ from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Numeric, Strin
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel
+
+# ``request_data`` of a trial whose new athlete resembles another athlete.
+SIMILAR_KEY = "similar_athlete_id"
 
 
 class TrialStatus(StrEnum):

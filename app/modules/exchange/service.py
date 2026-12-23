@@ -23,7 +23,7 @@ import logging
 import secrets
 import time
 import traceback
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -243,6 +243,10 @@ class RowPreview:
     duplicates: Duplicates | None = None
     same_rows: list[str] = field(default_factory=list)
     confirm_token: str = ""
+    # For a row that matches an athlete: whom else it looks like when a new athlete is
+    # created from it all the same (an update leaves what they share as it was).
+    create_duplicates: Duplicates | None = None
+    create_same_rows: list[str] = field(default_factory=list)
     # The outcome, when an earlier attempt at this parked package stored the row: it is
     # not a choice any more, a second attempt leaves it alone.
     done: str | None = None
@@ -259,15 +263,37 @@ class _Visible:
     """The athletes the importing person sees, by id and by who they are."""
 
     by_id: dict[str, Athlete]
-    by_name: dict[tuple[str, str, str], Athlete]
+    by_name: dict[tuple[str, str, str], list[Athlete]]
 
     @classmethod
     def of(cls, athletes: Iterable[Athlete]) -> _Visible:
         by_id = {a.id: a for a in athletes}
-        by_name: dict[tuple[str, str, str], Athlete] = {}
+        by_name: dict[tuple[str, str, str], list[Athlete]] = {}
         for a in by_id.values():
-            by_name.setdefault(_dup_key(a.last_name, a.first_name, a.birth_date.isoformat()), a)
+            key = _dup_key(a.last_name, a.first_name, a.birth_date.isoformat())
+            by_name.setdefault(key, []).append(a)
         return cls(by_id, by_name)
+
+    def named(self, entry: Mapping[str, Any], but: Container[str] = ()) -> Athlete | None:
+        """The first athlete with the name and the birth date of a row."""
+        core = (entry.get("data") or {}).get("athletes.core", {})
+        key = _dup_key(core.get("last_name"), core.get("first_name"), core.get("birth_date"))
+        if not key[0] or not key[2]:
+            return None
+        return next((a for a in self.by_name.get(key, ()) if a.id not in but), None)
+
+
+@dataclass
+class _Likeness:
+    """Whom one row looks like (``_Resemblance.of``)."""
+
+    found: Duplicates | None = None
+    rows: list[str] = field(default_factory=list)  # names of earlier rows
+    token: str = ""
+    # The same for a row that matches an athlete, when it is created all the same: only
+    # what the two above do not say.
+    create_found: Duplicates | None = None
+    create_rows: list[str] = field(default_factory=list)
 
 
 class _Resemblance:
@@ -277,50 +303,93 @@ class _Resemblance:
 
     A token does not depend on how far the import has come (``done``): the rows stored
     already count as earlier rows of the package, as before, and the athletes they
-    created are not news. So a stopped import goes on with the tokens it began with."""
+    created or updated are not news. So a stopped import goes on with the tokens it
+    began with."""
 
     def __init__(
-        self, svc: ExchangeService, xc: ExchangeContext, source: str, done: Mapping[str, str]
+        self,
+        svc: ExchangeService,
+        xc: ExchangeContext,
+        source: str,
+        done: Mapping[str, str],
+        visible: _Visible,
     ) -> None:
         self.athletes = AthleteService(xc.session, xc.ctx, xc.perms, xc.storage)
         self.xc = xc
         self.done = done
+        self.visible = visible
         self.handlers = [h for h in svc.handlers() if h.module == "athletes"]
         links = svc.linked(source)
         self.created = {links[r] for r, how in done.items() if how == "created" and r in links}
+        # key -> the earlier rows with it: (row, its name).
         self.seen: dict[tuple[str, Any], list[tuple[str, str]]] = {}
+        # The athletes the earlier rows are about. A token leaves them out: storing those
+        # rows may give them, or take from them, what they share with a later row.
+        self.about: set[str] = set()
 
-    def of(
-        self, entry: Mapping[str, Any], match: Athlete | None
-    ) -> tuple[Duplicates | None, list[str], str]:
-        """``(athletes, names of earlier rows, token)``. Every row is given, in the order
-        of the package; one that is stored or cannot be imported gets no answer."""
+    def of(self, entry: Mapping[str, Any], match: Athlete | None) -> _Likeness:
+        """Every row is given, in the order of the package; one that is stored or cannot
+        be imported gets no answer."""
         src = _src(entry)
         data = entry.get("data") or {}
         if match is not None and match.id in self.created:
-            match = None  # an earlier row of this very package
+            # Created by an earlier row of this very package, or by this one: then the
+            # athlete it matched before that.
+            match = self.visible.named(entry, self.created)
         if src not in self.done and match is None and _nameless(entry):
-            return None, [], ""
+            return _Likeness()
         whole: dict[str, Any] = {}
-        incoming: dict[str, Any] = {}
         for h in self.handlers:
             whole.update(data.get(h.key) or {})
-            if h.key in data and h.writable(self.xc, match is None):
-                incoming.update(data[h.key])
         earlier = {k: list(self.seen.get(k, ())) for k in MatchKeys.of(whole).items()}
         name = f"{whole.get('last_name') or ''} {whole.get('first_name') or ''}".strip() or "—"
         for k in earlier:
             self.seen.setdefault(k, []).append((src, name))
-        if src in self.done:
-            return None, [], ""
+        answer = _Likeness() if src in self.done else self._answer(src, data, match, earlier)
+        if match is not None:
+            self.about.add(match.id)
+        return answer
+
+    def _answer(
+        self,
+        src: str,
+        data: Mapping[str, Any],
+        match: Athlete | None,
+        earlier: Mapping[tuple[str, Any], list[tuple[str, str]]],
+    ) -> _Likeness:
+        found, rows, ids = self._like(data, match, earlier)
+        if match is None:
+            token = digest([src, None, ids, list(rows)]) if found or rows else ""
+            return _Likeness(found, list(rows.values()), token)
+        created, create_rows, create_ids = self._like(data, None, earlier)
+        shown = {match.id, *(h.athlete_id for h in found.hits)} if found else {match.id}
+        others = [i for i in create_ids if i != match.id]
+        return _Likeness(
+            found,
+            list(rows.values()),
+            digest([src, match.id, ids, list(rows), others, list(create_rows)]),
+            created.without(shown) if created else None,
+            [n for r, n in create_rows.items() if r not in rows],
+        )
+
+    def _like(
+        self,
+        data: Mapping[str, Any],
+        match: Athlete | None,
+        earlier: Mapping[tuple[str, Any], list[tuple[str, str]]],
+    ) -> tuple[Duplicates | None, dict[str, str], list[str]]:
+        """``(athletes, {earlier row: its name}, ids for the token)`` of a row that
+        updates ``match`` or creates an athlete (None)."""
+        incoming: dict[str, Any] = {}
+        for h in self.handlers:
+            if h.key in data and h.writable(self.xc, match is None):
+                incoming.update(data[h.key])
         keys = self.athletes.match_keys(match, incoming).items()
-        rows = sorted({r for k in keys for r in earlier.get(k, ())})
+        same = sorted({r for k in keys for r in earlier.get(k, ())})
         found = self.athletes.possible_duplicates(match, incoming)
-        ids = {h.athlete_id for h in found.hits} - self.created if found is not None else set()
-        if not ids and not rows and match is None:
-            return found, [], ""
-        about = [src, match.id if match else None, sorted(ids), [r for r, _ in rows]]
-        return found, [n for _, n in rows], digest(about)
+        apart = self.created | self.about
+        ids = sorted({h.athlete_id for h in found.hits} - apart) if found else []
+        return found, dict(same), ids
 
 
 @dataclass
@@ -696,11 +765,8 @@ class ExchangeService:
         )
         if link is not None and link.athlete_id in visible.by_id:
             return visible.by_id[link.athlete_id], "link"
-        core = entry.get("data", {}).get("athletes.core", {})
-        key = _dup_key(core.get("last_name"), core.get("first_name"), core.get("birth_date"))
-        if key[0] and key[2] and key in visible.by_name:
-            return visible.by_name[key], "name"
-        return None, None
+        same = visible.named(entry)
+        return (same, "name") if same is not None else (None, None)
 
     def linked(self, source_install: str) -> dict[str, str]:
         """{id of an athlete at the source: id of the athlete imported from it here}."""
@@ -743,13 +809,13 @@ class ExchangeService:
         visible: _Visible,
         tokens: set[str],
     ) -> bool:
-        like = _Resemblance(self, self.xc(), source, done)
+        like = _Resemblance(self, self.xc(), source, done, visible)
         for entry in entries:
             match, _how = self._match(source, entry, visible)
-            found, rows, token = like.of(entry, match)
+            row = like.of(entry, match)
             action = actions.get(_src(entry), "skip")
-            asks = bool(found or rows) or (match is not None and action == "create")
-            if action in ("create", "update") and token and asks and token not in tokens:
+            asks = bool(row.found or row.rows) or (match is not None and action == "create")
+            if action in ("create", "update") and row.token and asks and row.token not in tokens:
                 return False
         return True
 
@@ -764,7 +830,7 @@ class ExchangeService:
         all_handlers = {h.key: h for _, h in self.all_handlers()}
         xc = self.xc()
         before = _done(upload)
-        like = _Resemblance(self, xc, source, before)
+        like = _Resemblance(self, xc, source, before, visible)
         rows: list[RowPreview] = []
         present: set[str] = set()
         for entry in package.athletes:
@@ -801,7 +867,10 @@ class ExchangeService:
                     row.handlers.append(HandlerState(h, "no_permission"))
                     continue
                 row.handlers.append(HandlerState(h, "ok", h.preview(xc, match, data)))
-            row.duplicates, row.same_rows, row.confirm_token = like.of(entry, match)
+            alike = like.of(entry, match)
+            row.duplicates, row.same_rows = alike.found, alike.rows
+            row.create_duplicates, row.create_same_rows = alike.create_found, alike.create_rows
+            row.confirm_token = alike.token
             row.handlers.sort(key=lambda hs: hs.handler.order)
             importable = self.importable_keys()
             labels = {c["key"]: c.get("label") or c["key"] for c in manifest.get("columns", [])}

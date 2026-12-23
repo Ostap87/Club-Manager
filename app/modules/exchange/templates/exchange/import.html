@@ -67,11 +67,11 @@
     <h2 id="x-rows" class="card-title px-5 pt-5">{{ icon("users", "size-5") }}{{ _("exchange.import.rows") }} <span class="badge badge-muted">{{ preview.rows|length }}</span></h2>
     <ul class="mt-3 divide-y divide-line-soft/75">
       {% for r in preview.rows %}
-      <li class="grid gap-2 px-5 py-4" data-row="{{ r.source_id }}" x-data="{ open: false }">
+      <li class="grid gap-2 px-5 py-4" data-row="{{ r.source_id }}" x-data="{ open: false, action: '{{ r.default_action }}' }">
         <div class="flex flex-wrap items-center gap-3">
           <button type="button" class="flex min-w-0 items-center gap-2 text-left" @click="open = !open" :aria-expanded="open">
             {{ icon("chevron-right", "size-4") }}
-            <span class="font-medium">{{ r.name }}</span>
+            <span class="min-w-0 break-words font-medium">{{ r.name }}</span>
             <span class="text-sm tabular-nums text-muted">{{ r.birth_date }}</span>
           </button>
           {% if r.done %}
@@ -83,7 +83,7 @@
           {% if r.error %}<span class="text-xs text-danger-fg">{{ _(r.error) }}</span>{% endif %}
           <label class="ml-auto flex items-center gap-2 text-sm">
             <span class="sr-only">{{ _("exchange.import.action") }}</span>
-            <select class="input input-sm" name="action_{{ r.source_id }}">
+            <select class="input input-sm" name="action_{{ r.source_id }}" x-model="action">
               {% for a in ("create", "update", "skip") %}
               {% if r.status == "error" and a != "skip" %}{% elif r.status == "new" and a == "update" %}{% else %}
               <option value="{{ a }}"{% if a == r.default_action %} selected{% endif %}>{{ _("exchange.import.action." ~ a) }}</option>
@@ -98,6 +98,13 @@
           <p>{{ _("exchange.import.duplicates") }}</p>
           {% if r.duplicates %}{{ duplicate_list(r.duplicates) }}{% endif %}
           {% if r.same_rows %}<p data-same-rows>{{ _("exchange.import.same_rows", names=r.same_rows|join(", ")) }}</p>{% endif %}
+        </div></div>
+        {% endif %}
+        {% if not r.done and (r.create_duplicates or r.create_same_rows) %}
+        <div class="alert alert-warning" data-create-duplicates x-show="action === 'create'" x-cloak>{{ icon("alert") }}<div class="grid min-w-0 gap-2 text-sm">
+          <p>{{ _("exchange.import.create_duplicates") }}</p>
+          {% if r.create_duplicates %}{{ duplicate_list(r.create_duplicates) }}{% endif %}
+          {% if r.create_same_rows %}<p>{{ _("exchange.import.same_rows", names=r.create_same_rows|join(", ")) }}</p>{% endif %}
         </div></div>
         {% endif %}
         <div x-show="open" x-cloak class="grid gap-3 pl-6">
