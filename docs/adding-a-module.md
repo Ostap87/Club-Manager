@@ -299,7 +299,9 @@ module = ModuleSpec(
   attendance sheet), `athlete.training_count` (trainings attended since a date, answered
   by attendance), `athlete.training_visits` (the single trainings attended between two
   days, for your own arithmetic: read it with `athletes.training.training_visits` and
-  show single visits only when `may_read_visits` allows), `athlete.portal_card` (a read-only
+  show single visits only when `may_read_visits` allows), `athlete.family_links` (what ties
+  athletes of one family besides the parents' contacts, for arithmetic only: read it with
+  `athletes.family.family_links`), `athlete.portal_card` (a read-only
   card in the personal cabinet of the athlete, see below), `athlete.files` (the documents
   your module keeps for an athlete, with the keys of their files: named in the warning of a
   deletion for good and removed with it), `attendance.roster_source` (the
