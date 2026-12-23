@@ -10,6 +10,9 @@ A run that passed leaves an artifact named after the tree (job "record"). It cou
 when it comes from a run of ci.yml on a branch of this repository, never from a fork. A
 light run says nothing about the code under the documents, so it is recorded, and allowed
 on main, only when the tree it started from had passed too.
+
+``--wait-for-full`` is for a release (``docker.yml``): it ends well once a full run has
+been recorded for the tree that is checked out, and with an error when none comes.
 Standard library only: it runs before anything is installed.
 """
 
@@ -162,6 +165,31 @@ def _recorded(tree: str, modes: Iterable[str]) -> bool:
         return False
 
 
+def wait_for_full(
+    recorded: Callable[[Iterable[str]], bool],
+    *,
+    minutes: int = 80,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Asks once a minute whether the whole suite has passed; a light run is not enough."""
+    for minute in range(minutes):
+        if minute:
+            sleep(60)
+        if recorded((FULL,)):
+            return True
+    return False
+
+
+def release() -> int:
+    tree = _git("rev-parse", "HEAD^{tree}").strip()
+    print(f"waiting for the full run of CI on tree {tree}", flush=True)
+    if wait_for_full(lambda modes: _recorded(tree, modes)):
+        print("it has passed")
+        return 0
+    print("::error::CI has no full run that passed on these files: nothing is published")
+    return 1
+
+
 def main() -> int:
     event = os.environ["GITHUB_EVENT_NAME"]
     tree = _git("rev-parse", "HEAD^{tree}").strip()
@@ -197,4 +225,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(release() if sys.argv[1:] == ["--wait-for-full"] else main())

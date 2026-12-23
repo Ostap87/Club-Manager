@@ -113,6 +113,32 @@ def test_a_record_counts_only_from_our_own_run() -> None:
     assert not plan.has_passed(lambda _path: {"artifacts": []}, "o/r", "abc", ("full", "light"))
 
 
+def test_a_release_waits_for_the_full_run() -> None:
+    asked: list[tuple[str, ...]] = []
+    slept: list[float] = []
+
+    def after(times: int) -> Any:
+        def recorded(modes: Any) -> bool:
+            asked.append(tuple(modes))
+            return len(asked) > times
+
+        return recorded
+
+    assert plan.wait_for_full(after(0), sleep=slept.append) and not slept
+    asked.clear()
+    assert plan.wait_for_full(after(2), sleep=slept.append) and slept == [60, 60]
+    asked.clear()
+    assert not plan.wait_for_full(after(99), minutes=3, sleep=slept.append)
+    assert asked == [("full",)] * 3  # a light run never counts
+
+
+def test_a_release_without_a_record_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan, "_git", lambda *_args: "abc\n")
+    for found, code in ((True, 0), (False, 1)):
+        monkeypatch.setattr(plan, "wait_for_full", lambda _recorded, found=found: found)
+        assert plan.release() == code
+
+
 # A path of the light set written in a test: ``ROOT / "docs"``, "deploy/Caddyfile".
 NAMED = re.compile(
     r"(docs|deploy)(/[\w./-]+)?|Dockerfile|docker-compose[\w.]*\.yml|\.dockerignore|\.github"

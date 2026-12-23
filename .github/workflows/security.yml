@@ -10,6 +10,8 @@ on:
     paths:
       - uv.lock
       - Dockerfile
+      - .dockerignore
+      - deploy/**
       - .github/workflows/security.yml
   workflow_dispatch:
 

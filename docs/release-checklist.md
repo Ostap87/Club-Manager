@@ -53,7 +53,9 @@ were crawled with no errors.
 
 The compose file defaults to `:latest`, which the image workflow publishes for version
 tags (`v*`). To test `main` between releases set
-`SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`.
+`SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`. A tag is published only after the full suite
+has passed on the same files (job `tested` of the workflow "Docker image"). If that job
+fails, look at the run of CI for the tag first, then use "Re-run failed jobs".
 
 ---
 
