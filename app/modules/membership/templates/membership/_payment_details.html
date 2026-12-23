@@ -20,7 +20,7 @@
 {% if changed %}
 <div class="alert alert-warning mb-4 max-w-3xl" role="alert" data-pay-changed>{{ icon("alert") }}<div><p class="font-medium">{{ _("membership.error.pay_changed") }}</p><p class="text-sm">{{ _("membership.pay.changed_hint") }}</p></div></div>
 {% endif %}
-<form method="post" action="{{ page_url }}{% if club %}?club={{ club.id }}{% endif %}" class="grid max-w-3xl gap-5" data-pay-form novalidate>
+<form method="post" action="{{ page_url }}{% if club %}?club={{ club.id }}{% endif %}" class="grid max-w-3xl gap-5" data-pay-form data-confirm-again novalidate>
   {{ csrf() }}
   <input type="hidden" name="version" value="{{ version }}">
   {% set ns = namespace(labels={}) %}

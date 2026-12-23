@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core import mail_errors
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, SettingsDep
 from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.config import Settings
@@ -322,6 +323,7 @@ async def club_mail_save(
     ctx: ClubCtx,
     settings: SettingsDep,
     _admin: AdminActor,
+    _confirmed: Confirmed,
 ) -> Response:
     form = await request.form()
     values = {k: form.get(k) for k in ("preset", "host", "port", "security", "address")}
@@ -413,7 +415,12 @@ def api_club_mail(
 
 @api.put("/club-mail", response_model=ClubMailOut, responses={422: {}})
 def api_club_mail_set(
-    body: ClubMailIn, db: DbSession, ctx: ClubCtx, settings: SettingsDep, _admin: AdminActor
+    body: ClubMailIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    _admin: AdminActor,
+    _confirmed: Confirmed,
 ) -> Response:
     svc = ClubMailService(db, ctx, settings)
     try:

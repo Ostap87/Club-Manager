@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, SettingsDep, csrf_token_for
 from app.core.context import Actor, ClubContext
 from app.core.db import get_db
@@ -103,7 +104,13 @@ def connect_status(page: PageDep, db: DbSession, ctx: ClubCtx, actor: AdminActor
 
 
 @web.post("/admin/cloud/connect")
-def connect(db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: AdminActor) -> Response:
+def connect(
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
+) -> Response:
     try:
         CloudService(db, ctx).start_connect(cloud_env())
     except ValidationFailed as e:
@@ -122,7 +129,12 @@ def connect_cancel(db: DbSession, ctx: ClubCtx, actor: AdminActor) -> Response:
 
 
 @web.post("/admin/cloud/disconnect")
-def disconnect(db: DbSession, ctx: ClubCtx, actor: AdminActor) -> Response:
+def disconnect(
+    db: DbSession,
+    ctx: ClubCtx,
+    actor: AdminActor,
+    _confirmed: Confirmed,
+) -> Response:
     tokens = CloudService(db, ctx).disconnect()
     db.commit()
     revoke_in_background(tokens)
@@ -131,7 +143,11 @@ def disconnect(db: DbSession, ctx: ClubCtx, actor: AdminActor) -> Response:
 
 @web.post("/admin/cloud/settings")
 async def save_settings(
-    request: Request, db: DbSession, ctx: ClubCtx, actor: AdminActor
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    actor: AdminActor,
+    _confirmed: Confirmed,
 ) -> Response:
     form = await request.form()
     svc = CloudService(db, ctx)
@@ -156,7 +172,12 @@ async def save_settings(
 
 @web.post("/admin/cloud/areas/{area}/upload-all")
 def upload_all(
-    area: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: AdminActor
+    area: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
 ) -> Response:
     try:
         CloudService(db, ctx).bulk_upload(area, settings)
@@ -366,7 +387,13 @@ def api_get_settings(db: DbSession, ctx: ClubCtx, actor: AdminActor) -> Any:
 
 
 @api.put("/cloud/settings", response_model=SettingsOut)
-def api_put_settings(body: SettingsIn, db: DbSession, ctx: ClubCtx, actor: AdminActor) -> Any:
+def api_put_settings(
+    body: SettingsIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    actor: AdminActor,
+    _confirmed: Confirmed,
+) -> Any:
     svc = CloudService(db, ctx)
     raw = body.model_dump(exclude_none=True)
     raw["areas"] = {k: v.model_dump() for k, v in body.areas.items()}
@@ -418,7 +445,13 @@ def api_upload(body: UploadIn, db: DbSession, ctx: ClubCtx, storage: StorageDep)
 
 
 @api.post("/cloud/connect", response_model=StatusOut, status_code=202)
-def api_connect(db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: AdminActor) -> Any:
+def api_connect(
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
+) -> Any:
     acc = CloudService(db, ctx).start_connect(cloud_env())
     db.commit()
     start_connect_worker(ctx.club_id, settings)
@@ -426,7 +459,12 @@ def api_connect(db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: Admin
 
 
 @api.post("/cloud/disconnect", status_code=204)
-def api_disconnect(db: DbSession, ctx: ClubCtx, actor: AdminActor) -> Response:
+def api_disconnect(
+    db: DbSession,
+    ctx: ClubCtx,
+    actor: AdminActor,
+    _confirmed: Confirmed,
+) -> Response:
     tokens = CloudService(db, ctx).disconnect()
     db.commit()
     revoke_in_background(tokens)
@@ -439,7 +477,12 @@ class CountOut(BaseModel):
 
 @api.post("/cloud/areas/{area}/upload-all", response_model=CountOut, status_code=202)
 def api_upload_all(
-    area: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: AdminActor
+    area: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
 ) -> Any:
     n = CloudService(db, ctx).bulk_upload(area, settings)
     db.commit()

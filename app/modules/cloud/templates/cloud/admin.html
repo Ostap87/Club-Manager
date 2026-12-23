@@ -14,7 +14,7 @@
   <p class="text-sm" data-cloud-state="not_connected">{{ _("cloud.state.not_connected") }}</p>
   {% if acc and acc.last_error %}<p class="mt-1 text-sm text-rose-700 dark:text-rose-300">{{ _("cloud.error_code." ~ acc.last_error) if has_t("cloud.error_code." ~ acc.last_error) else _("cloud.error_code.other", code=acc.last_error) }}</p>{% endif %}
   <p class="field-hint mt-1">{{ _("cloud.connect.hint") }}</p>
-  {% if ow %}<form method="post" action="/admin/cloud/connect" class="mt-3">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.connect.button") }}</button></form>{% endif %}
+  {% if ow %}<form method="post" action="/admin/cloud/connect" data-confirm-again class="mt-3">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.connect.button") }}</button></form>{% endif %}
   {% elif acc.status == "connecting" %}
   {% include "cloud/_connecting.html" %}
   {% if ow %}<form method="post" action="/admin/cloud/connect/cancel" class="mt-3">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ _("common.cancel") }}</button></form>{% endif %}
@@ -37,16 +37,16 @@
   <div class="mt-4 flex flex-wrap gap-2">
     {% if acc.status == "reauth" %}
     {# A new device flow on the same account row: the queue, the e-mail and the Drive folder ids stay. #}
-    <form method="post" action="/admin/cloud/connect" data-cloud-reconnect>{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.reconnect") }}</button></form>
+    <form method="post" action="/admin/cloud/connect" data-confirm-again data-cloud-reconnect>{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.reconnect") }}</button></form>
     {% endif %}
-    <form method="post" action="/admin/cloud/disconnect" data-cloud-disconnect data-confirm="{{ _('cloud.disconnect.confirm') }}" data-confirm-label="{{ _('cloud.disconnect.label') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
+    <form method="post" action="/admin/cloud/disconnect" data-confirm-again data-cloud-disconnect data-confirm="{{ _('cloud.disconnect.confirm') }}" data-confirm-label="{{ _('cloud.disconnect.label') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
   </div>
   {% endif %}
   {% endif %}
   <p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>
 </section>
 
-{% if ow %}<form method="post" action="/admin/cloud/settings" class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas">
+{% if ow %}<form method="post" action="/admin/cloud/settings" data-confirm-again class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas">
   {{ csrf() }}
 {% else %}<section class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas" data-read-only>{% endif %}
   <div class="card-header block">

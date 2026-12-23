@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.config import Settings
 from app.core.context import ClubContext
@@ -109,7 +110,13 @@ def month_page(
 
 @web.get("/expenses/export.csv")
 def month_csv(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, month: str = "", category: str = ""
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    _confirmed: Confirmed,
+    month: str = "",
+    category: str = "",
 ) -> Response:
     svc = ExpenseService(db, ctx, perms)
     svc.require("read")
@@ -423,7 +430,13 @@ def api_month(
 
 @api.get("/expenses/export.csv", response_class=Response)
 def api_csv(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, month: str = "", category_id: str = ""
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    _confirmed: Confirmed,
+    month: str = "",
+    category_id: str = "",
 ) -> Response:
     """The month as CSV (UTF-8 with BOM, ``;``). Needs the write level."""
     svc = ExpenseService(db, ctx, perms)
