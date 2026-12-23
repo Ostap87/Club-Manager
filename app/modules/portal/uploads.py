@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -54,6 +54,10 @@ async def read_file(up: object, max_mb: int) -> bytes:
     return await up.read(max_mb * 1024 * 1024 + 1)
 
 
+def is_image(key: str | None) -> bool:
+    return bool(key) and str(key).rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp")
+
+
 def latest[U: DocumentUpload](
     session: Session, model: type[U], club_id: str, athlete_id: str
 ) -> U | None:
@@ -93,13 +97,13 @@ class CabinetUploads[U: DocumentUpload]:
     def _pending(self, athlete_id: str) -> U | None:
         """The waiting photo as it is now, held until the end of the transaction."""
         model = self.kind.model
-        found: U | None = self.session.scalars(
+        stmt = (
             self.repo.query()
             .where(model.athlete_id == athlete_id, model.status == PENDING)
             .with_for_update()
             .execution_options(populate_existing=True)
-        ).first()
-        return found
+        )
+        return cast("U | None", self.session.scalars(stmt).first())
 
     def _drop(self, row: U) -> None:
         delete_after_commit(self.session, self.storage, [row.file_key] if row.file_key else [])

@@ -1,5 +1,6 @@
 """Insurance policies on «Потребує уваги» (``app/core/attention.py``): running out or
-over, by the same overall status as the page «Страхування»."""
+over, by the same overall status as the page «Страхування», and photos of new ones waiting
+for a check."""
 
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ from app.core.ui import blocked_path
 from app.modules.athletes.service import CORE
 from app.modules.insurance.router import _overview
 from app.modules.insurance.service import INSURANCE, InsuranceStatus
+from app.modules.insurance.uploads import StaffUploads
+from app.modules.portal.models import PENDING
 
 
 def policies(q: AttentionQuery) -> Iterator[AttentionItem]:
@@ -31,7 +34,30 @@ def policies(q: AttentionQuery) -> Iterator[AttentionItem]:
         )
 
 
+def uploads(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """Photos of new policies that families sent and nobody has looked at yet."""
+    for w in StaffUploads(q.session, q.ctx, q.perms, None).waiting():
+        yield AttentionItem(
+            key=w.upload.id,
+            occurrence=PENDING,
+            title=q.t.gettext("insurance.attention.upload"),
+            subject=f"{w.athlete.last_name} {w.athlete.first_name}",
+            since=q.day(w.upload.created_at),
+            tone=WARNING,
+            href=f"/insurance/uploads/{w.upload.id}",
+            action_key="insurance.upload.check",
+        )
+
+
 SOURCES = [
+    AttentionSource(
+        "insurance.upload",
+        "insurance.attention.uploads",
+        uploads,
+        icon="camera",
+        order=39,
+        permissions=(INSURANCE,),
+    ),
     AttentionSource(
         "insurance.policy",
         "insurance.attention.title",
@@ -39,5 +65,5 @@ SOURCES = [
         icon="shield",
         order=40,
         permissions=(INSURANCE,),
-    )
+    ),
 ]

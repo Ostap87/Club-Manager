@@ -18,7 +18,6 @@ from app.core.models import Role
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
-from app.modules.medical import domain
 from app.modules.medical.models import CertificateUpload
 from app.modules.medical.portal import card
 from app.modules.medical.schemas import (
@@ -31,7 +30,7 @@ from app.modules.medical.schemas import (
 )
 from app.modules.medical.uploads import CabinetUploads, StaffUploads
 from app.modules.portal.service import PortalService, cabinets_on
-from app.modules.portal.uploads import NOTE_MAX, Waiting, read_file
+from app.modules.portal.uploads import NOTE_MAX, Waiting, is_image, read_file
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["medical"])
@@ -128,7 +127,7 @@ def _review(
         w=w,
         u=w.upload,
         athlete=w.athlete,
-        is_image=domain.is_image(w.upload.file_key),
+        is_image=is_image(w.upload.file_key),
         v=values or {},
         errors=errors or {},
         note_max=NOTE_MAX,
@@ -148,7 +147,7 @@ def upload_file(
     upload_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, storage: StorageDep
 ) -> Response:
     key = StaffUploads(db, ctx, perms, storage).get(upload_id).upload.file_key
-    name = None if domain.is_image(key) else f"medical-{upload_id}.pdf"
+    name = None if is_image(key) else f"medical-{upload_id}.pdf"
     return file_response(storage, key, download_name=name)
 
 
