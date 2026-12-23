@@ -11,6 +11,11 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+WAYS_HELP = (
+    "How it is convenient to reach the person, the best first, at most three of: phone, viber, "
+    "whatsapp, telegram, email, in_app. A way whose number or address is empty is dropped."
+)
+
 
 class ParentIn(BaseModel):
     """A parent or guardian. The coach's confirmation is not input: it is set only by
@@ -23,6 +28,10 @@ class ParentIn(BaseModel):
     phone: str | None = None
     email: str | None = None
     telegram: str | None = Field(default=None, description="Telegram username (without @)")
+    contact_ways: list[str] | None = Field(
+        default=None,
+        description=WAYS_HELP + " Left out: those of the parent with the same phone stay.",
+    )
 
 
 class ParentOut(BaseModel):
@@ -35,6 +44,7 @@ class ParentOut(BaseModel):
     phone: str | None = None
     email: str | None = None
     telegram: str | None = None
+    contact_ways: list[str] | None = None
     verified_at: datetime | None = Field(
         default=None, description="When a coach/admin confirmed the contact"
     )
@@ -57,6 +67,7 @@ class AthleteIn(BaseModel):
     member_club: str | None = Field(default=None, description="Member club id")
     phone: str | None = None
     email: str | None = None
+    contact_ways: list[str] | None = Field(default=None, description=WAYS_HELP)
     address: str | None = None
     emergency_name: str | None = None
     emergency_relationship: str | None = None
@@ -109,6 +120,7 @@ class AthleteOut(BaseModel):
     current_weight_kg: Decimal | None = None
     phone: str | None = None
     email: str | None = None
+    contact_ways: list[str] | None = None
     address: str | None = None
     emergency_name: str | None = None
     emergency_relationship: str | None = None

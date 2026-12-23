@@ -56,6 +56,9 @@ from app.core.rbac.appoint import (
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 INVITE_OPTION = "invitation.option"
+# (session, club id, the new user) -> the page the person starts with after joining ("fill in
+# your contacts"), or "". The first module with an answer wins; the page itself offers to skip.
+FIRST_STEP = "invitation.first_step"
 OPTION_FIELD = "opt_"  # form field prefix: opt_<key>
 
 
@@ -125,6 +128,17 @@ class InvitationService:
             and access.is_enabled(module)
             and (role is None or role in item.roles)
         ]
+
+    def first_step(self, user: User) -> str:
+        """Where somebody who has just joined goes first; "": the home page."""
+        for membership in user.memberships:
+            access = ModuleAccess(self.db, membership.club_id)
+            for module, step in registry.extensions(FIRST_STEP):
+                if access.is_enabled(module, membership.role):
+                    found = str(step(self.db, membership.club_id, user) or "")
+                    if found:
+                        return found
+        return ""
 
     def honoured(self, inv: Invitation) -> bool:
         """Can the invitation still give what it promises? A staff invitation always

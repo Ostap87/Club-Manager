@@ -2,7 +2,8 @@
 "Лише мої групи" also lists the groups a user answers for, not only those he coaches;
 the group's page shows the responsible person's e-mail and phone to the club's staff and
 nowhere else; a responsible person the viewer may not see (the super-administrator) is
-named to nobody else, with his contacts."""
+named to nobody else, with his contacts. (The coach of the group is another matter: see
+test_coach_contacts.)"""
 
 from __future__ import annotations
 

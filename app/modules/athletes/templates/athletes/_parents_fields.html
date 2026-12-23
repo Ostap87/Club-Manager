@@ -1,6 +1,7 @@
 {# The parents / guardians block of an edit form (staff form and the cabinet's edit):
    fields parent_<n>_<key>, at most two entries. The coach's mark is not a field. #}
 {% from "core/partials/_form.html" import field_error with context %}
+{% from "core/partials/_contact_ways.html" import ways_field with context %}
 {% macro parent_input(n, key, label, v, errors, type="text", maxlength=None, attrs="") -%}
 {% set name = "parent_" ~ n ~ "_" ~ key %}
 {% set invalid = errors.get(name) %}
@@ -31,6 +32,8 @@
     {{ parent_input(n, "phone", _("athletes.parents.phone"), v, errors, type="tel", maxlength=32, attrs=phone_attrs if n == 0 else "") }}
     {{ parent_input(n, "email", _("athletes.parents.email"), v, errors, type="email", maxlength=254) }}
     {{ parent_input(n, "telegram", _("athletes.parents.telegram"), v, errors, maxlength=64) }}
+    {% set p = "parent_" ~ n ~ "_" %}
+    <div class="sm:col-span-2 xl:col-span-3">{{ ways_field(v.get(p ~ "contact_ways"), "f-" ~ p ~ "phone", "f-" ~ p ~ "email", "f-" ~ p ~ "telegram", p, errors, _("common.ways.ask_them")) }}</div>
   </fieldset>
   {% endfor %}
 </div>

@@ -21,6 +21,15 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.changes.service import ChangeRequestService
+from app.core.contact_ways import FIELD as WAYS_FIELD
+from app.core.contact_ways import (
+    FORM_FIELD,
+    WAYS_ERROR,
+    clean_ways,
+    left_out,
+    usable_ways,
+    ways_from_form,
+)
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
@@ -86,6 +95,7 @@ FIELD_GROUPS: dict[str, tuple[str, ...]] = {
     CONTACTS: (
         "phone",
         "email",
+        "contact_ways",
         "address",
         "emergency_name",
         "emergency_relationship",
@@ -244,6 +254,7 @@ def snapshot(a: Athlete | None) -> dict[str, Any]:
         "photo": {"full": a.photo_key, "thumb": a.photo_thumb_key} if a.photo_key else None,
         "phone": a.phone,
         "email": a.email,
+        "contact_ways": list(a.contact_ways) if a.contact_ways else None,
         "address": a.address,
         "emergency_name": a.emergency_name,
         "emergency_relationship": a.emergency_relationship,
@@ -285,7 +296,7 @@ def validate_state(state: Mapping[str, Any], today: date) -> dict[str, str]:
 
 # ---- parents / guardians --------------------------------------------------------------
 
-PARENT_KEYS = ("name", "relation", "phone", "email", "telegram")
+PARENT_KEYS = ("name", "relation", "phone", "email", "telegram", WAYS_FIELD)
 # Fields whose change may make the emergency contact the first parent entry.
 PARENT_SOURCES = frozenset(
     {"birth_date", "emergency_name", "emergency_relationship", "emergency_phone", "parents"}
@@ -302,7 +313,9 @@ TELEGRAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{4,31}$")
 def parent_values(p: AthleteParent) -> dict[str, Any]:
     """Canonical values of a parent entry. The coach's mark is not among them: no input
     (form, API, self-edit, proposal) can set it."""
-    return {k: getattr(p, k) for k in PARENT_KEYS}
+    return {k: getattr(p, k) for k in PARENT_KEYS if k != WAYS_FIELD} | {
+        WAYS_FIELD: list(p.contact_ways) if p.contact_ways else None
+    }
 
 
 def relation_of(text: str | None) -> str | None:
@@ -332,7 +345,8 @@ def normalize_telegram(raw: str | None) -> str | None:
 
 def clean_parents(value: Any, errors: dict[str, str]) -> list[dict[str, Any]]:
     """Up to two entries of PARENT_KEYS; empty entries are dropped. Errors go under
-    ``parent_<n>_<key>`` (the form's field names) or ``parents``."""
+    ``parent_<n>_<key>`` (the form's field names) or ``parents``. An entry that says nothing
+    about the ways to reach the parent has no such key (``keep_parent_ways``)."""
     if value is None:
         return []
     if not isinstance(value, list | tuple):
@@ -345,6 +359,8 @@ def clean_parents(value: Any, errors: dict[str, str]) -> list[dict[str, Any]]:
             continue
         entry: dict[str, Any] = {}
         for key in PARENT_KEYS:
+            if key == WAYS_FIELD:
+                continue
             raw = item.get(key)
             text = " ".join(str(raw).split()) if raw is not None else ""
             err = f"parent_{n}_{key}"
@@ -373,18 +389,55 @@ def clean_parents(value: Any, errors: dict[str, str]) -> list[dict[str, Any]]:
             continue
         if not entry["name"]:
             errors[f"parent_{n}_name"] = "athletes.error.required"
+        if WAYS_FIELD in item:
+            try:
+                entry[WAYS_FIELD] = _reachable(clean_ways(item[WAYS_FIELD]), entry)
+            except ValueError:
+                errors[f"parent_{n}_{WAYS_FIELD}"] = WAYS_ERROR
         out.append(entry)
     if len(out) > MAX_PARENTS:
         errors["parents"] = "athletes.error.parents_max"
     return out
 
 
+def _reachable(ways: list[str] | None, contacts: Mapping[str, Any]) -> list[str] | None:
+    """The ways these contacts allow (``usable_ways``) of an athlete's or a parent's values."""
+    return usable_ways(
+        ways,
+        phone=contacts.get("phone"),
+        email=contacts.get("email"),
+        telegram=contacts.get("telegram"),
+    )
+
+
+def keep_parent_ways(
+    entries: Sequence[Mapping[str, Any]], current: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Entries that say nothing about the ways (a request or a file made before there were
+    any, a program that does not know them) keep those of the parent with the same phone."""
+    out = []
+    for entry in entries:
+        if WAYS_FIELD not in entry:
+            same = next(
+                (p for p in current if entry.get("phone") and p.get("phone") == entry["phone"]), {}
+            )
+            entry = {**entry, WAYS_FIELD: _reachable(same.get(WAYS_FIELD), entry)}
+        out.append(dict(entry))
+    return out
+
+
 def parents_from_form(get: Callable[[str], Any]) -> list[dict[str, Any]]:
     """The parents block of a submitted form (fields ``parent_<n>_<key>``)."""
-    return [
-        {key: str(get(f"parent_{n}_{key}") or "") for key in PARENT_KEYS}
-        for n in range(MAX_PARENTS)
-    ]
+    found: list[dict[str, Any]] = []
+    for n in range(MAX_PARENTS):
+        prefix = f"parent_{n}_"
+        entry: dict[str, Any] = {
+            key: str(get(prefix + key) or "") for key in PARENT_KEYS if key != WAYS_FIELD
+        }
+        if get(f"{prefix}{FORM_FIELD}1") is not None:
+            entry[WAYS_FIELD] = ways_from_form(get, prefix)
+        found.append(entry)
+    return found
 
 
 def form_parents(values: Mapping[str, Any]) -> dict[str, Any]:
@@ -394,6 +447,25 @@ def form_parents(values: Mapping[str, Any]) -> dict[str, Any]:
         for key in PARENT_KEYS:
             out[f"parent_{n}_{key}"] = entry.get(key)
     return out
+
+
+def messenger_left_out(raw: Mapping[str, Any]) -> bool:
+    """The submitted form chose a messenger for a number that is not a mobile one: the way is
+    not kept, and the answer has to say so."""
+    return left_out(raw.get(WAYS_FIELD), phone=raw.get("phone")) or any(
+        left_out(p.get(WAYS_FIELD), phone=p.get("phone"), telegram=p.get("telegram"))
+        for p in raw.get("parents") or ()
+    )
+
+
+def settle_ways(values: dict[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """Cleaned values with the ways to reach people as they can be kept: without those whose
+    number or address the record does not have (or loses now)."""
+    if "parents" in values:
+        values["parents"] = keep_parent_ways(values["parents"], current.get("parents") or [])
+    if WAYS_FIELD in values:
+        values[WAYS_FIELD] = _reachable(values[WAYS_FIELD], {**current, **values})
+    return values
 
 
 def with_emergency_parent(state: Mapping[str, Any], today: date) -> list[dict[str, Any]] | None:
@@ -411,6 +483,7 @@ def with_emergency_parent(state: Mapping[str, Any], today: date) -> list[dict[st
         "phone": state.get("emergency_phone"),
         "email": None,
         "telegram": None,
+        WAYS_FIELD: None,
     }
     return [first]
 
@@ -957,6 +1030,8 @@ class AthleteService:
                     if value is None:  # no change; [] clears the entries
                         continue
                     out[f] = clean_parents(value, errors)
+                elif f == WAYS_FIELD:
+                    out[f] = clean_ways(value)
                 elif f == "weight_kg":
                     out[f] = str(parse_kg(value)) if value not in (None, "") else None
                 else:
@@ -972,6 +1047,7 @@ class AthleteService:
                     "emergency_phone": "athletes.error.phone",
                     "email": "athletes.error.email",
                     "weight_kg": "athletes.error.weight",
+                    WAYS_FIELD: WAYS_ERROR,
                 }.get(f, "athletes.error.date")
         if errors:
             raise ValidationFailed(errors)
@@ -999,7 +1075,7 @@ class AthleteService:
         if create and decisions[CORE] == Decision.DENY:
             raise PermissionDenied(f"{CORE}.create")
         current = snapshot(athlete)
-        values = self.clean(raw)
+        values = settle_ways(self.clean(raw), current)
 
         if photo is not None:
             values["photo"] = "__photo__"  # placeholder; processed after validation
@@ -1194,7 +1270,11 @@ class AthleteService:
                 a.parent_rows.append(row)
             row.position = n
             for key in PARENT_KEYS:
-                setattr(row, key, entry.get(key))
+                if key != WAYS_FIELD:
+                    setattr(row, key, entry.get(key))
+            # A request made before there were ways says nothing about them.
+            ways = entry.get(WAYS_FIELD, row.contact_ways if n in matched else None)
+            row.contact_ways = _reachable(ways, entry)
         for row in live:
             row.deleted_at = utcnow()
             row.verified_at = None
@@ -1228,6 +1308,8 @@ class AthleteService:
                 setattr(a, f, _parse_date(v))
             else:
                 setattr(a, f, v)
+        # Also when only the number went (by hand, by an approved request): its way goes too.
+        a.contact_ways = usable_ways(a.contact_ways, phone=a.phone, email=a.email)
         rebuild_search(a)
 
     # ---- the coach's mark on a parent's contact ---------------------------------------

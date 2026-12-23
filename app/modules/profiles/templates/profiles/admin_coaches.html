@@ -8,6 +8,17 @@
 {% if a.deleted_at and may_restore() %}<form id="restore-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/restore" class="hidden">{{ csrf() }}</form>{% endif %}
 {% endfor %}
 
+{% if family_states %}
+<section class="card mb-6 p-5" aria-labelledby="families-h" data-coach-contacts>
+  <h2 id="families-h" class="card-title">{{ icon("phone", "size-5") }}{{ _("profiles.families.list") }}</h2>
+  <p class="mt-1 text-sm text-muted">{{ _("profiles.families.list_hint") }}</p>
+  <ul class="mt-3 divide-y divide-line text-sm">
+    {% for s in family_states %}
+    <li class="flex flex-wrap items-center justify-between gap-2 py-2" data-coach-contact-state="{{ s.state }}"><span class="min-w-0 [overflow-wrap:anywhere]">{{ s.user.display_name }}</span><span class="badge badge-{{ {'shown': 'success', 'unconfirmed': 'warning'}.get(s.state, 'muted') }}">{{ _("profiles.families.state." ~ s.state) }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
   <section class="card overflow-hidden" aria-labelledby="list-h">
     <h2 id="list-h" class="card-title px-5 pt-5">{{ icon("id-badge", "size-5") }}{{ _("profiles.admin.list") }}</h2>

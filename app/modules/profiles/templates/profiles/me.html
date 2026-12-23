@@ -1,8 +1,9 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_contact_ways.html" import ways_field with context %}
 {% block title %}{{ _("profiles.me.title") }}{% endblock %}
-{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script>{% endblock %}
+{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script><script src="{{ static('js/phone-kinds.js') }}" defer></script><script src="{{ static('js/contact-ways.js') }}" defer></script>{% endblock %}
 {% block heading %}{{ _("profiles.me.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ user.display_name }}{% set role = role_label(actor) %}{% if role %} · {{ role }}{% endif %}</p>{% endblock %}
 {% block actions %}
@@ -13,6 +14,11 @@
 {% include "profiles/_me_tabs.html" %}
 {% if errors %}
 <div class="alert alert-error mb-5" role="alert">{{ icon("alert") }}<p>{{ _("profiles.form.has_errors") }}</p></div>
+{% endif %}
+{% if first %}
+<div class="alert alert-info mb-5" role="status" data-first-step>{{ icon("info") }}<p>{{ _("profiles.first.lead") }} <a class="link hit-area" href="/">{{ _("profiles.first.later") }}</a></p></div>
+{% elif families and family_state != "shown" %}
+<div class="alert alert-warning mb-5" role="status" data-families-alert>{{ icon("phone") }}<p><span class="font-medium">{{ _("profiles.attention." ~ family_state) }}</span> {{ _("profiles.attention." ~ family_state ~ ".detail") }} <a class="link hit-area" href="#families">{{ _("profiles.attention.open") }}</a></p></div>
 {% endif %}
 <form method="post" action="/me" enctype="multipart/form-data" novalidate
       class="grid gap-6 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,3fr)]">
@@ -65,21 +71,6 @@
   </aside>
 
   <div class="space-y-6">
-    <section class="card p-5" aria-labelledby="about-h">
-      <h2 id="about-h" class="card-title mb-4">{{ icon("user", "size-5") }}{{ _("profiles.section.about") }}</h2>
-      <div class="grid gap-4">
-        <div>
-          <label class="label" for="bio">{{ _("profiles.field.bio") }}</label>
-          <textarea class="input min-h-28" id="bio" name="bio" maxlength="2000" rows="5">{{ v.bio }}</textarea>
-          <p class="field-hint">{{ _("profiles.hint.bio") }}</p>
-        </div>
-        <div>
-          <label class="label" for="hobbies">{{ _("profiles.field.hobbies") }}</label>
-          <input class="input" id="hobbies" name="hobbies" maxlength="500" value="{{ v.hobbies }}">
-        </div>
-      </div>
-    </section>
-
     <section class="card p-5" aria-labelledby="contacts-h">
       <h2 id="contacts-h" class="card-title mb-4">{{ icon("phone", "size-5") }}{{ _("profiles.section.contacts") }}</h2>
       <div class="grid gap-4 sm:grid-cols-2">
@@ -98,19 +89,41 @@
           <input class="input{% if errors.telegram_username %} input-invalid{% endif %}" id="telegram_username" name="telegram_username" value="{{ v.telegram_username }}" placeholder="{{ _('profiles.hint.telegram_placeholder') }}">
           {{ field_error(errors, "telegram_username") }}
         </div>
-        <div>
-          <label class="label" for="preferred_channel">{{ _("profiles.field.preferred_channel") }}</label>
-          <select class="input" id="preferred_channel" name="preferred_channel">
-            <option value="">{{ _("profiles.channel.none") }}</option>
-            {% for c in channels %}<option value="{{ c }}"{% if v.preferred_channel == c %} selected{% endif %}>{{ _("profiles.channel." ~ c) }}</option>{% endfor %}
-          </select>
-          {{ field_error(errors, "preferred_channel") }}
-        </div>
+        <div class="sm:col-span-2" id="ways">{{ ways_field(v.contact_ways, "phone", "public_email", "telegram_username", errors=errors) }}</div>
         <div>
           <label class="label" for="birth_date">{{ _("profiles.field.birth_date") }}</label>
           <input class="input{% if errors.birth_date %} input-invalid{% endif %}" id="birth_date" name="birth_date" type="date" value="{{ v.birth_date }}">
           <p class="field-hint">{{ _("profiles.hint.birth_date") }}</p>
           {{ field_error(errors, "birth_date") }}
+        </div>
+      </div>
+      {% if families %}
+      <div class="mt-5 scroll-mt-24 rounded-xl border border-line-strong p-4 text-sm" id="families" data-families="{{ family_state }}">
+        <input type="hidden" name="families_asked" value="1">
+        <h3 class="font-medium">{{ _("profiles.families.title") }}</h3>
+        <p class="mt-1">{{ _("profiles.families.what") }}</p>
+        <p class="mt-1 text-muted">{{ _("profiles.families.not") }}</p>
+        <label class="mt-3 flex items-start gap-3 font-medium">
+          <input type="checkbox" class="checkbox mt-0.5 shrink-0" name="shown_to_families" value="1"{% if v.shown_to_families %} checked{% endif %} aria-describedby="families-hint{% if errors.shown_to_families %} shown_to_families-error{% endif %}">
+          <span>{{ _("profiles.families.agree") }}</span></label>
+        <p class="field-hint" id="families-hint">{{ _("profiles.families.hint") }}</p>
+        {{ field_error(errors, "shown_to_families") }}
+      </div>
+      {% endif %}
+    </section>
+
+
+    <section class="card p-5" aria-labelledby="about-h">
+      <h2 id="about-h" class="card-title mb-4">{{ icon("user", "size-5") }}{{ _("profiles.section.about") }}</h2>
+      <div class="grid gap-4">
+        <div>
+          <label class="label" for="bio">{{ _("profiles.field.bio") }}</label>
+          <textarea class="input min-h-28" id="bio" name="bio" maxlength="2000" rows="5">{{ v.bio }}</textarea>
+          <p class="field-hint">{{ _("profiles.hint.bio") }}</p>
+        </div>
+        <div>
+          <label class="label" for="hobbies">{{ _("profiles.field.hobbies") }}</label>
+          <input class="input" id="hobbies" name="hobbies" maxlength="500" value="{{ v.hobbies }}">
         </div>
       </div>
     </section>

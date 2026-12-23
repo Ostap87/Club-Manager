@@ -329,6 +329,7 @@ module = ModuleSpec(
   tournament page), `scheduler.job` (background jobs on
   a cron schedule), `topbar.item` (an icon with an optional counter in the top bar),
   `topbar.panel` (a template beside the club's mark on every page),
+  `invitation.first_step` (the page a new person begins with),
   `invitation.option` (a choice made when a person is invited, applied when they create
   the account; with `usable` it can declare a waiting invitation void), `club.option` (a
   setting of the whole club, see "A setting of the club" below), `attention.source` (what
@@ -788,7 +789,10 @@ the same data to the API, JSON-safe. A module with a page of its own in the cabi
 no template and no `context`, only `brief`. Trainings ahead come from the point
 `athlete.portal_training`. `training(athlete, data, training, t)` returns a `PortalAction`
 beside the next training of a group on the first page («Не прийду»), or what was done
-already (`done`); `PortalTraining.key` says which training it is.
+already (`done`); `PortalTraining.key` says which training it is. To let a family call a coach,
+name the coach only: `coaches(data)` returns the user ids and `PortalTraining.contact_of` one of
+them. The portal answers with `card.contacts` (user id -> `FamilyContact`) for whom it may; see
+[contact-links.md](contact-links.md).
 
 A page for accounts of athletes needs three things: the path in
 `ModuleSpec.athlete_paths` (every other path is refused for the role), a menu entry with

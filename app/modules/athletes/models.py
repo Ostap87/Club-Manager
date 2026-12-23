@@ -7,6 +7,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     Date,
@@ -169,6 +170,8 @@ class Athlete(BusinessModel, Base):
 
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)  # E.164
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    # How the person likes to be reached, in the person's order (app/core/contact_ways.py).
+    contact_ways: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     address: Mapped[str | None] = mapped_column(String(500), nullable=True)
     emergency_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     emergency_relationship: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -269,6 +272,7 @@ class AthleteParent(BusinessModel, Base):
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)  # E.164
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     telegram: Mapped[str | None] = mapped_column(String(64), nullable=True)  # without "@"
+    contact_ways: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # Cleared automatically when the name or phone changes (see the listener below).
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verified_by: Mapped[str | None] = mapped_column(String(26), nullable=True)

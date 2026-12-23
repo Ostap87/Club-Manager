@@ -42,7 +42,7 @@ def _cabinet(page: Page, browser: Browser, base_url: str, last: str, username: s
     c.fill("[name=password]", PASSWORD)
     c.fill("[name=password2]", PASSWORD)
     c.locator("main form button[type=submit]").last.click()
-    expect(c).to_have_url(re.compile(r"/(my)?(\?.*)?$"))
+    expect(c).to_have_url(re.compile(r"/my/edit\?a=.*first=1"))
     return c
 
 

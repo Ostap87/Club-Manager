@@ -123,7 +123,7 @@
           </a>
           {% if can_contacts and v.phone %}
           <span class="cell-phone ml-12 text-xs tabular-nums text-ink-500">
-            {{ phone_value(v.a.phone, _("athletes.field.phone") ~ " · " ~ v.a.short_name, text=v.phone) }}
+            {{ phone_value(v.a.phone, _("athletes.field.phone") ~ " · " ~ v.a.short_name, text=v.phone, ways=v.ways, who=v.a.short_name) }}
           </span>
           {% endif %}
         </td>
@@ -134,7 +134,7 @@
         {% if clubs %}<td class="col-club whitespace-nowrap">{% if v.club %}<span class="inline-flex items-center gap-1.5 text-sm"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</span>{% else %}<span class="text-ink-400">—</span>{% endif %}</td>{% endif %}
         <td><div class="flex flex-nowrap gap-1">{{ discipline_chips(v, max_disciplines) }}</div></td>
         {% if can_weight %}<td class="col-weight whitespace-nowrap text-right tabular-nums">{{ _("athletes.kg", value=v.a.current_weight_kg|num) if v.a.current_weight_kg is not none else "—" }}</td>{% endif %}
-        {% if can_contacts %}<td class="col-phone copy-on-hover whitespace-nowrap tabular-nums">{% if v.phone %}{{ phone_value(v.a.phone, _("athletes.field.phone") ~ " · " ~ v.a.short_name, text=v.phone) }}{% else %}—{% endif %}</td>{% endif %}
+        {% if can_contacts %}<td class="col-phone copy-on-hover whitespace-nowrap tabular-nums">{% if v.phone %}{{ phone_value(v.a.phone, _("athletes.field.phone") ~ " · " ~ v.a.short_name, text=v.phone, ways=v.ways, who=v.a.short_name) }}{% else %}—{% endif %}</td>{% endif %}
         <td><div class="flex flex-wrap items-center gap-1">{{ athlete_status(v) }}{% if v.a.deleted_at %} <span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}{{ flag_badges(flags.get(v.id, []), max_flags) }}</div></td>
         <td class="w-0 text-right"><a class="btn-icon" href="/athletes/{{ v.id }}/progress" data-progress-open="/athletes/{{ v.id }}/progress" title="{{ _('athletes.progress.open_for', name=v.a.short_name) }}" aria-label="{{ _('athletes.progress.open_for', name=v.a.short_name) }}">{{ icon("chart", "size-4") }}</a></td>
       </tr>

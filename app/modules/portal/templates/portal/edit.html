@@ -1,12 +1,17 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, input, error_summary with context %}
+{% from "core/partials/_contact_ways.html" import ways_field with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
+{% block head %}<script src="{{ static('js/phone-kinds.js') }}" defer></script><script src="{{ static('js/contact-ways.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("portal.edit") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/profile?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.profile") }}</a>{% endblock %}
 {% block heading %}{{ _("portal.edit") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("portal.edit.lead", name=athlete.full_name) }}</p>{% endblock %}
 {% block content %}
+{% if request.query_params.get("first") == "1" %}
+<div class="alert alert-info mb-5 max-w-3xl" role="status" data-first-step>{{ icon("info") }}<p>{{ _("portal.first.lead_parent" if current.link.relation == "parent" else "portal.first.lead_self") }} <a class="link hit-area" href="/my?a={{ athlete.id }}">{{ _("portal.first.later") }}</a></p></div>
+{% endif %}
 <form method="post" action="/my/edit?a={{ athlete.id }}" class="grid max-w-3xl gap-6" data-portal-edit-form novalidate>
   {{ csrf() }}
   {% set ns = namespace(fields={}, labels={}) %}
@@ -14,7 +19,7 @@
   {% set ns.labels = {
     "last_name": _("athletes.field.last_name"), "first_name": _("athletes.field.first_name"),
     "patronymic": _("athletes.field.patronymic"), "phone": _("athletes.field.phone"),
-    "email": _("athletes.field.email"), "address": _("athletes.field.address"),
+    "email": _("athletes.field.email"), "contact_ways": _("athletes.field.contact_ways"), "address": _("athletes.field.address"),
     "emergency_name": _("athletes.field.emergency_name"),
     "emergency_relationship": _("athletes.field.emergency_relationship"),
     "emergency_phone": _("athletes.field.emergency_phone"),
@@ -22,7 +27,7 @@
   } %}
   {# Parent fields read «Батьки / опікун N · Field» so the two entries stay apart. #}
   {% for n in range(max_parents) %}
-  {% for key in ("name", "relation", "phone", "email", "telegram") %}
+  {% for key in ("name", "relation", "phone", "email", "telegram", "contact_ways") %}
   {% set ns.labels = dict(ns.labels, **{"parent_" ~ n ~ "_" ~ key: _("athletes.parents.entry", n=n + 1) ~ " · " ~ _("athletes.parents." ~ key)}) %}
   {% endfor %}
   {% endfor %}
@@ -39,6 +44,7 @@
     {{ input("phone", _("athletes.field.phone"), v.get("phone") or "", type="tel", errors=errors, autocomplete="tel", maxlength=32) }}
     {{ input("email", _("athletes.field.email"), v.get("email") or "", type="email", errors=errors, autocomplete="email", maxlength=254) }}
     <div class="sm:col-span-2">{{ input("address", _("athletes.field.address"), v.get("address") or "", errors=errors, autocomplete="street-address", maxlength=500) }}</div>
+    <div class="sm:col-span-2">{{ ways_field(v.get("contact_ways"), "f-phone", "f-email", errors=errors, legend=_("common.ways.ask") if current.link.relation == "self" else _("portal.edit.ways_child")) }}</div>
   </section>
   <section class="card grid gap-4 p-5 sm:grid-cols-3" aria-labelledby="e-emergency">
     <h2 id="e-emergency" class="card-title sm:col-span-3">{{ icon("heart", "size-5") }}{{ _("portal.field.emergency") }}</h2>

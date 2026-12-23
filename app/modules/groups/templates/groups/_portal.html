@@ -2,11 +2,13 @@
    athlete waits in, with the own position only. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "groups/_change.html" import change_badge, change_details, short_day with context %}
+{% from "athletes/_coach_contact.html" import coach_contact with context %}
 {% if card.groups %}
 <ul class="grid gap-4" data-portal-groups>
   {% for row in card.groups %}
   <li>
     <p class="flex flex-wrap items-center gap-2"><span class="chip chip-{{ row.group.color }} whitespace-normal [overflow-wrap:anywhere]">{{ row.group.name }}</span>{% if row.coach %}<span class="text-sm text-ink-500 dark:text-ink-400">{{ _("groups.portal.coach", name=row.coach) }}</span>{% endif %}</p>
+    {{ coach_contact(card.contacts.get(row.group.coach_user_id), name=False) }}
     {% if row.slots %}
     <ul class="mt-2 grid gap-1 text-sm">
       {% for s in row.slots %}

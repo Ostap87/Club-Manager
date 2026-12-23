@@ -3,6 +3,7 @@
    checks the right to see the phone: without it nothing of this is rendered. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
+{% from "core/partials/_contact_ways.html" import contact_ways with context %}
 {# The icons of the messengers (app/core/phones.py). "noreferrer": the messenger's site must
    not learn the address of the page, which names a person's record. #}
 {% macro messengers(raw, text="") -%}
@@ -13,9 +14,10 @@
 {%- endmacro %}
 {# raw: the stored number; text: how it is shown; what: what the copy button copies; cls: the
    classes of the link; lead: an icon before the number; title, attr: of the link. A number
-   stays on one line; longer free text («067… (Вайбер), 050…») wraps. #}
-{% macro phone_value(raw, what="", text="", cls="hover:underline", lead="", title="", attr="") -%}
-{% if raw %}{% set number = raw|clipboard_phone %}{% set long = (text or raw)|length > 20 %}<span class="phone-value"><span class="inline-flex min-w-0 items-center"><a class="{% if lead %}inline-flex items-center gap-1 {% endif %}{{ "min-w-0 [overflow-wrap:anywhere]" if long else "whitespace-nowrap" }} tabular-nums {{ cls }}" href="tel:{{ number }}"{% if title %} title="{{ title }}"{% endif %}{% if attr %} {{ attr }}{% endif %}>{% if lead %}{{ icon(lead, "size-4") }}{% endif %}<span class="copy-value">{{ text or raw }}</span></a>{{ copy_btn(number, what) }}</span>{{ messengers(raw, text) }}</span>{% endif %}
+   stays on one line; longer free text («067… (Вайбер), 050…») wraps. ways: the person's own
+   order (``way_links``), shown instead of the messengers when there is one; who: whose. #}
+{% macro phone_value(raw, what="", text="", cls="hover:underline", lead="", title="", attr="", ways=None, who="") -%}
+{% if raw %}{% set number = raw|clipboard_phone %}{% set long = (text or raw)|length > 20 %}<span class="phone-value"><span class="inline-flex min-w-0 items-center"><a class="{% if lead %}inline-flex items-center gap-1 {% endif %}{{ "min-w-0 [overflow-wrap:anywhere]" if long else "whitespace-nowrap" }} tabular-nums {{ cls }}" href="tel:{{ number }}"{% if title %} title="{{ title }}"{% endif %}{% if attr %} {{ attr }}{% endif %}>{% if lead %}{{ icon(lead, "size-4") }}{% endif %}<span class="copy-value">{{ text or raw }}</span></a>{{ copy_btn(number, what) }}</span>{% if ways %}{{ contact_ways(ways, who) }}{% else %}{{ messengers(raw, text) }}{% endif %}</span>{% endif %}
 {%- endmacro %}
 {# The number as a link alone, for paper and other places without the icons. #}
 {% macro phone_link(raw, text="", cls="") -%}

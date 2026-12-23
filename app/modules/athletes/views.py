@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import Request
 
+from app.core.contact_ways import way_links
 from app.core.context import ClubContext
 from app.core.models import User
 from app.core.modules.registry import ModuleAccess, registry
@@ -62,7 +63,10 @@ class AthleteView:
         today: date,
         perms: PermissionService,
         groups: Sequence[AgeGroup] = AGE_GROUPS,
+        chat: str | None = "",
     ) -> None:
+        """``chat``: where the viewer writes to the athlete's cabinet (``staff_chat``); a list
+        does not ask and only names that way."""
         self.a = a
         self.id = a.id
         self.today = today
@@ -84,6 +88,18 @@ class AthleteView:
         )
         self.parents = list(a.parents) if self.can_contacts else []
         self.parent_phones = {p.id: format_phone(p.phone) for p in self.parents if p.phone}
+        # The ways to reach them in their own order; empty without the right to see contacts.
+        self.ways = (
+            way_links(a.contact_ways, phone=a.phone, email=a.email, in_app=chat)
+            if self.can_contacts
+            else []
+        )
+        self.parent_ways = {
+            p.id: way_links(
+                p.contact_ways, phone=p.phone, email=p.email, telegram=p.telegram, in_app=chat
+            )
+            for p in self.parents
+        }
         self.parents_verified = any(p.verified_at for p in self.parents)
         # A minor without a parent's phone (the emergency contact is not one of them yet).
         self.parents_missing = (

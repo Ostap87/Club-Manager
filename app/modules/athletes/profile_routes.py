@@ -31,6 +31,7 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import documents
 from app.modules.athletes.basket import basket_state
 from app.modules.athletes.charts import LineChart, line_chart
+from app.modules.athletes.coach_contacts import staff_chat
 from app.modules.athletes.extensions import (
     HEADER_BADGES,
     PROFILE_SECTION,
@@ -322,7 +323,8 @@ def athlete_profile(
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
     a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
     today = ctx.today()
-    view = AthleteView(a, today, perms, AgeGroupService(db, ctx).groups())
+    chat = staff_chat(db, ctx, perms, a)
+    view = AthleteView(a, today, perms, AgeGroupService(db, ctx).groups(), chat)
     weights = list(svc.weight_history(a)) if view.can_weight else []
     chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
     changes = ChangeRequestService(db, ctx)

@@ -17,8 +17,24 @@ class ProfileIn(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     public_email: str | None = Field(default=None, max_length=254)
     birth_date: date | None = None
-    preferred_channel: str | None = None
+    contact_ways: list[str] | None = Field(
+        default=None,
+        description="How it is convenient to reach the person, the best first, at most three "
+        "of: phone, viber, whatsapp, telegram, email, in_app. A way whose number or address is "
+        "empty is dropped.",
+    )
+    preferred_channel: str | None = Field(
+        default=None,
+        deprecated=True,
+        description="The first of `contact_ways`; given alone, it is put first.",
+    )
     telegram_username: str | None = Field(default=None, max_length=40)
+    shown_to_families: bool | None = Field(
+        default=None,
+        description="The coach agrees that the parents and the adult athletes of the own groups "
+        "and private trainings see the name, the phone and `contact_ways`. Needs a phone; "
+        "nothing else of the profile is shown.",
+    )
 
 
 class ProfileOut(BaseModel):
@@ -30,8 +46,12 @@ class ProfileOut(BaseModel):
     phone: str | None = None
     public_email: str | None = None
     birth_date: date | None = None
-    preferred_channel: str | None = None
+    contact_ways: list[str] = []
+    preferred_channel: str | None = Field(default=None, deprecated=True)
     telegram_username: str | None = None
+    shown_to_families: bool | None = Field(
+        default=None, description="Of the own profile only; null for other people's."
+    )
     photo_url: str | None = None
     thumb_url: str | None = None
 
@@ -67,6 +87,12 @@ class AssignmentOut(BaseModel):
     deleted: bool = False
 
 
+class CoachContactStateOut(BaseModel):
+    user_id: str
+    display_name: str
+    state: str = Field(description="shown | unconfirmed | no_phone")
+
+
 class CoachCardOut(BaseModel):
     user_id: str
     display_name: str
@@ -86,6 +112,7 @@ class CoachDetailOut(CoachCardOut):
     phone: str | None = None
     public_email: str | None = None
     telegram_username: str | None = None
+    contact_ways: list[str] = []
     current: list[AssignmentOut]
     past: list[AssignmentOut]
     athlete_counts: dict[str, int]

@@ -1,0 +1,46 @@
+{# How a person likes to be reached (app/core/contact_ways.py). Import WITH CONTEXT. #}
+{% from "core/partials/_icons.html" import icon %}
+{% set way_icons = {"email": "mail", "in_app": "message"} %}
+{# The person's ways in the person's order: the number stands over the icon, the first one is
+   highlighted. links: ``way_links(...)``; who: whose they are, for a screen reader. The caller
+   checks the right to see the contacts. #}
+{% macro contact_ways(links, who="") -%}
+{% if links %}<span class="ways print:hidden" role="group" aria-label="{{ _('common.ways.of', name=who) if who else _('common.ways.title') }}" data-ways>
+{%- for w in links %}{% set label = _("common.way.n." ~ w.n, way=_("common.way.open." ~ w.key)) -%}
+{%- if w.href %}<a class="way{% if w.n == 1 %} way-first{% endif %}" href="{{ w.href }}"{% if w.external %} target="_blank"{% endif %} rel="noopener noreferrer" title="{{ label }}" aria-label="{{ label }}" data-way="{{ w.key }}"><span class="way-n" aria-hidden="true">{{ w.n }}</span>{{ icon(w.icon, "size-5") }}</a>
+{%- else %}{% set label = _("common.way.n." ~ w.n, way=_("common.way." ~ w.key)) %}<span class="way{% if w.n == 1 %} way-first{% endif %}" role="img" title="{{ label }}" aria-label="{{ label }}" data-way="{{ w.key }}"><span class="way-n" aria-hidden="true">{{ w.n }}</span>{{ icon(w.icon, "size-5") }}</span>{% endif %}
+{%- endfor %}</span>{% endif %}
+{%- endmacro %}
+{# The question of a form. value: the chosen ways; phone, email, telegram: the ids of the fields
+   the ways depend on ("" when the form has none); prefix: of the names (parent_0_). Without
+   scripts these are three selects; static/js/contact-ways.js shows the buttons instead. #}
+{% macro ways_field(value, phone="", email="", telegram="", prefix="", errors=None, legend="") -%}
+{% set name = prefix ~ "contact_ways" %}
+{% set invalid = errors and errors.get(name) %}
+{% set chosen = value or [] %}
+<fieldset class="ways-field min-w-0" id="f-{{ name }}" tabindex="-1" data-ways-field data-phone="{{ phone }}" data-email="{{ email }}" data-telegram="{{ telegram }}"
+          data-t-chosen="{{ _('common.ways.js.chosen') }}" data-t-off="{{ _('common.ways.js.off') }}" data-t-full="{{ _('common.ways.js.full') }}"
+          aria-describedby="{{ name }}-hint{% if invalid %} {{ name }}-error{% endif %}">
+  <legend class="label">{{ legend or _("common.ways.ask") }}</legend>
+  <div class="grid gap-3 sm:grid-cols-3" data-ways-selects>
+    {% for n in (1, 2, 3) %}
+    <div>
+      <label class="text-xs text-muted" for="f-{{ prefix }}contact_way_{{ n }}">{{ _("common.ways.place." ~ n) }}</label>
+      <select class="input{% if invalid %} input-invalid{% endif %}" id="f-{{ prefix }}contact_way_{{ n }}" name="{{ prefix }}contact_way_{{ n }}">
+        <option value="">{{ _("common.ways.none") }}</option>
+        {% for w in contact_way_keys %}<option value="{{ w }}"{% if chosen|length >= n and chosen[n - 1] == w %} selected{% endif %}>{{ _("common.way." ~ w) }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="flex flex-wrap gap-2 pt-2" data-ways-buttons hidden>
+    {% for w in contact_way_keys %}
+    <button type="button" class="way-pick" data-way-pick="{{ w }}" data-name="{{ _('common.way.' ~ w) }}" aria-pressed="false"><span class="way-n" aria-hidden="true" data-way-n></span>{{ icon(way_icons.get(w, w), "size-5") }}<span>{{ _("common.way." ~ w) }}</span><span class="sr-only" data-way-place></span></button>
+    {% endfor %}
+  </div>
+  <p class="field-hint" id="{{ name }}-hint"><span data-ways-plain>{{ _("common.ways.hint_plain") }}</span><span data-ways-tap hidden>{{ _("common.ways.hint_tap") }}</span></p>
+  <p class="field-hint" role="status" data-ways-mobile hidden>{{ _("common.ways.need_mobile") }}</p>
+  <p class="sr-only" aria-live="polite" data-ways-live></p>
+  {% if invalid %}<p class="field-error" id="{{ name }}-error">{{ _(errors[name]) }}</p>{% endif %}
+</fieldset>
+{%- endmacro %}

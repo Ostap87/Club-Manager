@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.athletes.schemas import ParentIn
+from app.modules.athletes.schemas import WAYS_HELP, ParentIn
 
 
 class MyAthleteOut(BaseModel):
@@ -28,6 +28,17 @@ class TrainingActionOut(BaseModel):
     done: bool = Field(description="Said already; the page of `href` takes it back")
 
 
+class ContactWayOut(BaseModel):
+    way: str = Field(description="phone | viber | whatsapp | telegram | email | in_app")
+    href: str
+
+
+class CoachContactOut(BaseModel):
+    name: str
+    phone: str
+    ways: list[ContactWayOut] = Field(description="In the coach's order, the best first")
+
+
 class NextTrainingOut(BaseModel):
     day: date
     starts_at: str
@@ -41,6 +52,10 @@ class NextTrainingOut(BaseModel):
     note: str
     key: str = Field(description="Of a group's training: what an absence notice names")
     action: TrainingActionOut | None = Field(description="What can be done about it")
+    contact: CoachContactOut | None = Field(
+        description="The coach of the group or of the private training, when the coach agreed "
+        "to be shown to families; never for an athlete under 18 with an account of their own"
+    )
 
 
 class BriefOut(BaseModel):
@@ -138,6 +153,7 @@ class OwnDataIn(BaseModel):
     patronymic: str | None = None
     phone: str | None = None
     email: str | None = None
+    contact_ways: list[str] | None = Field(default=None, description=WAYS_HELP)
     address: str | None = None
     emergency_name: str | None = None
     emergency_relationship: str | None = None

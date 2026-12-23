@@ -9,6 +9,7 @@ from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import ChangeHandler
+from app.core.contact_ways import WAY_LABELS
 from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
@@ -40,8 +41,14 @@ def _fmt_date(v: Any) -> str:
         return str(v)
 
 
+def ways_text(ways: Any, t: Translator) -> str:
+    """The ways to reach a person in their order: "1. Viber, 2. call"."""
+    return ", ".join(f"{n}. {t.gettext(WAY_LABELS + str(w))}" for n, w in enumerate(ways, 1))
+
+
 def parent_text(p: dict[str, Any], t: Translator) -> str:
-    """One parent's entry in words: "Name (relation) phone, e-mail, @telegram"."""
+    """One parent's entry in words: "Name (relation) phone, e-mail, @telegram, the ways
+    to reach them."""
     relation = p.get("relation")
     head = " ".join(
         part
@@ -55,6 +62,7 @@ def parent_text(p: dict[str, Any], t: Translator) -> str:
         format_phone(str(p["phone"])) if p.get("phone") else "",
         p.get("email") or "",
         f"@{p['telegram']}" if p.get("telegram") else "",
+        ways_text(p["contact_ways"], t) if p.get("contact_ways") else "",
     ]
     return " ".join([head, ", ".join(r for r in rest if r)]).strip()
 
@@ -103,6 +111,8 @@ class AthleteChangeHandler(ChangeHandler):
             return format_phone(str(value))
         if field == "parents":
             return "; ".join(parent_text(p, t) for p in value if isinstance(p, dict))
+        if field == "contact_ways":
+            return ways_text(value, t)
         if field == "photo":
             return t.gettext("athletes.photo_attached")
         if field == "consent_doc":

@@ -17,6 +17,8 @@ from starlette.datastructures import FormData, UploadFile
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.config import Settings
+from app.core.contact_ways import FIELD as WAYS_FIELD
+from app.core.contact_ways import FORM_FIELD, MOBILE_NEEDED, ways_from_form
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
@@ -65,6 +67,7 @@ from app.modules.athletes.service import (
     PhotoUpload,
     SaveResult,
     form_parents,
+    messenger_left_out,
     parents_from_form,
     snapshot,
 )
@@ -148,6 +151,9 @@ def _form_values(form: FormData, fields: set[str]) -> dict[str, Any]:
         elif f == "parents":
             if any(k.startswith("parent_") for k in form):
                 raw[f] = parents_from_form(form.get)
+        elif f == WAYS_FIELD:
+            if form.get(f"{FORM_FIELD}1") is not None:
+                raw[f] = ways_from_form(form.get)
         else:
             v = form.get(f)
             raw[f] = v if isinstance(v, str) else ""
@@ -282,14 +288,19 @@ def _refusal(exc: ValidationFailed) -> tuple[PossibleDuplicates | None, dict[str
     return None, dict(exc.errors)
 
 
-def _saved_redirect(result: SaveResult, fallback: str) -> Response:
-    if result.change is not None and not result.applied:
-        target = f"/athletes/{result.athlete.id}" if result.athlete is not None else "/changes"
-        return redirect(target, flash=("info", "athletes.flash.proposed"))
+def _saved_redirect(result: SaveResult, fallback: str, raw: dict[str, Any]) -> Response:
+    proposed = result.change is not None
     target = f"/athletes/{result.athlete.id}" if result.athlete is not None else fallback
-    if result.change is not None:
-        return redirect(target, flash=("info", "athletes.flash.partly_proposed"))
-    return redirect(target, flash=("success", "athletes.flash.saved"))
+    if proposed and not result.applied:
+        target = f"/athletes/{result.athlete.id}" if result.athlete is not None else "/changes"
+        flash = ("info", "athletes.flash.proposed")
+    elif proposed:
+        flash = ("info", "athletes.flash.partly_proposed")
+    else:
+        flash = ("success", "athletes.flash.saved")
+    if messenger_left_out(raw):
+        flash = ("warning", MOBILE_NEEDED)
+    return redirect(target, flash=flash)
 
 
 @web.get("/athletes/new")
@@ -340,7 +351,7 @@ async def athlete_create(
         )
     db.commit()
     _release(ctx, settings, uploads)
-    return _saved_redirect(result, "/athletes")
+    return _saved_redirect(result, "/athletes", raw)
 
 
 @web.get("/athletes/{athlete_id}/edit")
@@ -409,8 +420,13 @@ async def athlete_update(
     db.commit()
     _release(ctx, settings, uploads)
     if not result.applied and not result.proposed:
-        return redirect(f"/athletes/{a.id}", flash=("info", "athletes.flash.unchanged"))
-    return _saved_redirect(result, f"/athletes/{a.id}")
+        nothing = (
+            ("warning", MOBILE_NEEDED)
+            if messenger_left_out(raw)
+            else ("info", "athletes.flash.unchanged")
+        )
+        return redirect(f"/athletes/{a.id}", flash=nothing)
+    return _saved_redirect(result, f"/athletes/{a.id}", raw)
 
 
 # ---- web: disciplines admin tab -------------------------------------------------------

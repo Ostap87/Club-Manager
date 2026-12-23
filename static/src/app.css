@@ -423,6 +423,28 @@
     @apply inline-flex size-7 shrink-0 items-center justify-center rounded-md text-icon transition
       hover:bg-tint hover:text-fg-soft focus-visible:outline-2 focus-visible:outline-focus;
   }
+  /* The ways a person likes to be reached, in the person's order (core/partials/
+     _contact_ways.html): a light outline, the number over the icon, the first highlighted. */
+  .ways { @apply ml-1 inline-flex shrink-0 items-end gap-1.5 pt-2 align-middle; }
+  .way {
+    @apply relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line-strong text-icon transition;
+  }
+  a.way { @apply hover:bg-tint hover:text-fg-soft focus-visible:outline-2 focus-visible:outline-focus; }
+  .way-n {
+    @apply absolute -top-2 left-1/2 inline-flex h-4 min-w-4 -translate-x-1/2 items-center justify-center rounded-full border border-line-strong bg-raised px-1 text-[0.6875rem] font-semibold leading-none tabular-nums text-fg-soft;
+  }
+  .way-n:empty { display: none; }
+  .way-first { @apply border-accent-600 text-accent-700 dark:border-accent-400 dark:text-accent-300; }
+  .way-first .way-n { @apply border-accent-600 text-accent-700 dark:border-accent-400 dark:text-accent-300; }
+  /* The same as buttons of a form. */
+  .way-pick {
+    @apply relative inline-flex min-h-11 items-center gap-2 rounded-lg border border-line-strong px-3 text-sm text-fg-soft transition
+      hover:bg-tint focus-visible:outline-2 focus-visible:outline-focus;
+  }
+  .way-pick[hidden] { display: none; }
+  .way-pick[aria-pressed="true"] { @apply font-medium text-fg; }
+  .way-pick.way-first { @apply text-accent-700 dark:text-accent-300; }
+  .ways-field [hidden] { display: none; }
   /* A value to copy: one click selects all of it (core/partials/_copy.html). */
   .copy-value { @apply select-all; }
   .copyable { @apply inline-flex max-w-full min-w-0 items-center align-middle; }
@@ -1031,6 +1053,7 @@
     :where(label:has(input[type="checkbox"], input[type="radio"])) { min-height: var(--control-h-touch); }
     /* The messengers stand side by side: a real width, so the targets do not overlap. */
     .messenger-link { width: 2.75rem; height: 2.25rem; }
+    .way { @apply size-11; }
     /* Small things that keep their look but get a 44 px target: an invisible layer
        around them (".hit-area" adds it to anything else). A summary gets it only when it
        holds no control of its own, or the layer would swallow taps on that control. */

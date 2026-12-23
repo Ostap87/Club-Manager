@@ -9,7 +9,7 @@ menu."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
@@ -23,6 +23,7 @@ from app.core.models import ChangeStatus, Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.web.templating import Page
 from app.modules.athletes import selfedit
+from app.modules.athletes.coach_contacts import family_contacts
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PORTAL_DOCUMENTS,
@@ -31,12 +32,13 @@ from app.modules.athletes.extensions import (
     PORTAL_SECTIONS,
     PORTAL_TRAINING,
     PORTAL_TRAININGS,
+    FamilyContact,
     PortalBrief,
     PortalCard,
     PortalTraining,
 )
 from app.modules.athletes.models import Athlete
-from app.modules.portal.service import Mine, PortalService
+from app.modules.portal.service import Mine, PortalService, sees_coach_contacts
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +106,18 @@ def _items(session: Session, club_id: str) -> list[PortalCard]:
     return found
 
 
+def _contacts(
+    session: Session, ctx: ClubContext, athlete: Athlete, coach_ids: Iterable[str | None]
+) -> dict[str, FamilyContact]:
+    """Whom of these coaches this account may call, by user id: the one place that decides
+    it for the pages and the API, by whose cabinet it is and by the coach's agreement."""
+    today = ctx.today()
+    mine = next((m for m in children(session, ctx) if m.athlete.id == athlete.id), None)
+    if mine is None or not sees_coach_contacts(mine, today):
+        return {}
+    return family_contacts(session, ctx.club_id, athlete, coach_ids)
+
+
 def _drawn(session: Session, ctx: ClubContext, athlete: Athlete, item: PortalCard) -> Card | None:
     """The card of the athlete, None while it has nothing to say. The page, the marks of the
     other children and the menu ask for the same ones: drawn once a request."""
@@ -113,6 +127,8 @@ def _drawn(session: Session, ctx: ClubContext, athlete: Athlete, item: PortalCar
     key = (ctx.club_id, athlete.id, item.key)
     if key not in drawn:
         data = item.context(session, ctx.club_id, athlete, ctx.today())
+        if data is not None and item.coaches is not None:
+            data = {**data, "contacts": _contacts(session, ctx, athlete, item.coaches(data))}
         drawn[key] = None if data is None else Card(item, data)
     found: Card | None = drawn[key]
     return found
@@ -220,7 +236,9 @@ def _next(
     if at is None:
         return ahead[:OFF_SHOWN]
     # The rest of that day too: after a private training there may be one of the group.
-    return [*ahead[:at][:OFF_SHOWN], *(x for x in ahead[at:] if x.day == ahead[at].day)]
+    shown = [*ahead[:at][:OFF_SHOWN], *(x for x in ahead[at:] if x.day == ahead[at].day)]
+    contacts = _contacts(session, ctx, athlete, {x.contact_of for x in shown})
+    return [replace(x, contact=contacts.get(x.contact_of)) for x in shown]
 
 
 def offered(section: str) -> Callable[[Session, ClubContext], bool]:

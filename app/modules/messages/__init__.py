@@ -12,11 +12,13 @@ from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PROFILE_SECTION,
+    PROGRAM_CHAT,
     PortalCard,
     ProfileSection,
 )
 from app.modules.messages.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.messages.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.messages.chat import CHAT
 from app.modules.messages.router import (
     api,
     cabinet_count,
@@ -75,6 +77,7 @@ module = ModuleSpec(
     extensions={
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        PROGRAM_CHAT: [CHAT],
         PORTAL_CARD: [
             PortalCard(
                 key="messages",
