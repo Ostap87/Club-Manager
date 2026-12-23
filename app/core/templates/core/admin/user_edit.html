@@ -9,9 +9,10 @@
 {% block settings_content %}
 {% set protected = u.is_superadmin and not actor.is_superadmin %}
 {% set is_self = u.id == actor.user_id %}
-{# Only the super-administrator changes an administrator's account, or that of a coach
-   with the administrator's powers: role, activity, password, address, sessions, deletion. #}
-{% set admin_locked = row.is_admin_level and not actor.is_superadmin and not is_self %}
+{# Only the super-administrator changes the role of an administrator of this club, or of a
+   coach with the administrator's powers here. The account itself (activity, password,
+   address, sessions, deletion) may be protected for more people: rbac/account_scope.py. #}
+{% set role_locked = row.is_admin_level and not actor.is_superadmin and not is_self %}
 {# Level "read" of "Users": the account is shown, not edited. #}
 {% set writable = admin_can("admin.users", "write") %}
 
@@ -47,7 +48,7 @@
       <p class="font-mono text-sm"><span class="copy-value break-all">{{ u.username }}</span>{{ copy_btn(u.username, _("admin.users.username")) }}</p>
     </div>
     {{ input("display_name", _("admin.users.name"), u.display_name, errors=errors, required=True, maxlength=200) }}
-    {{ input("email", _("auth.email.address"), u.email or "", type="email", errors=errors, autocomplete="off", hint=_("admin.users.email_hint"), maxlength=254) }}
+    {{ input("email", _("auth.email.address"), u.email or "", type="email", errors=errors, autocomplete="off", hint=none if account_locked else _("admin.users.email_hint"), maxlength=254, attrs="readonly" if account_locked else "", classes="bg-tint/55" if account_locked else "") }}
     <input type="hidden" name="email_field" value="1">
     {# The super-administrator's role is never shown. #}
     {% if u.is_superadmin %}
@@ -59,17 +60,17 @@
       <p class="input bg-tint/55" id="f-role" data-fixed-role>{{ _("role." ~ row.club_role.value) }}</p>
       <input type="hidden" name="role" value="{{ row.club_role.value }}">
       {% else %}
-      <select class="input" id="f-role" name="role"{% if protected or is_self or admin_locked %} disabled{% endif %}>
+      <select class="input" id="f-role" name="role"{% if protected or is_self or role_locked %} disabled{% endif %}>
         {% for r in roles %}<option value="{{ r }}"{% if row.club_role.value == r %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
       </select>
-      {% if protected or is_self or admin_locked %}<input type="hidden" name="role" value="{{ row.club_role.value }}">{% endif %}
+      {% if protected or is_self or role_locked %}<input type="hidden" name="role" value="{{ row.club_role.value }}">{% endif %}
       {% endif %}
     </div>
     {% endif %}
     <label class="flex items-center gap-3">
-      <input type="checkbox" class="checkbox" name="is_active" value="true"{% if u.is_active %} checked{% endif %}{% if protected or is_self or admin_locked %} disabled{% endif %}>
+      <input type="checkbox" class="checkbox" name="is_active" value="true"{% if u.is_active %} checked{% endif %}{% if protected or is_self or account_locked %} disabled{% endif %}>
       <span class="text-sm">{{ _("admin.users.active") }}</span>
-      {% if protected or is_self or admin_locked %}<input type="hidden" name="is_active" value="{{ 'true' if u.is_active else 'false' }}">{% endif %}
+      {% if protected or is_self or account_locked %}<input type="hidden" name="is_active" value="{{ 'true' if u.is_active else 'false' }}">{% endif %}
     </label>
     <div class="flex justify-end">
       <button type="submit" class="btn btn-primary">{{ _("common.save") }}</button>
@@ -92,7 +93,7 @@
       </div>
     </form>
     {% endif %}
-    {% if writable and not protected and not admin_locked %}
+    {% if writable and not protected and not account_locked %}
     <section class="card space-y-3 p-6" data-reset-link aria-labelledby="reset-link-h">
       <h2 class="card-title" id="reset-link-h">{{ _("admin.users.reset_link.title") }}</h2>
       {% if reset_route.problem %}
@@ -120,8 +121,8 @@
       {% endif %}
     </section>
     {% endif %}
-    {% if admin_locked and not protected %}
-    <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.locked_hint") }}</div>
+    {% if account_locked and not protected %}
+    <div class="card p-6 text-sm text-ink-500 dark:text-ink-400">{{ _("admin.rights.locked_hint" if role_locked else "admin.users.error.protected") }}</div>
     {% elif not protected and not is_self and writable %}
     <form method="post" action="/admin/users/{{ u.id }}/password" class="card space-y-4 p-6">
       {{ csrf() }}
