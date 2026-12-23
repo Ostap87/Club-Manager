@@ -191,8 +191,11 @@ def nav_active(path: str, href: str) -> bool:
     return href != "/" and path.startswith(href.rstrip("/") + "/")
 
 
-def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> list[NavItem]:
-    """Menu entries of the enabled modules that this user may see, unordered."""
+def visible_nav_items(
+    db: Session, actor: Actor, perms: PermissionService, *, only: str | None = None
+) -> list[NavItem]:
+    """Menu entries of the enabled modules that this user may see, unordered. ``only``:
+    the entry of this address and no other."""
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
     hidden = hidden_ui(db, actor)
@@ -201,6 +204,8 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
         if not access.is_enabled(spec.name, actor.role):
             continue
         for item in spec.nav:
+            if only is not None and item.href != only:
+                continue
             if item.admin_only and not actor.is_admin:
                 continue
             if item.superadmin_only and not actor.is_superadmin:
@@ -215,8 +220,18 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
                 continue
             if item.permission and not perms.can(item.permission):
                 continue
+            if item.when is not None and not item.when(
+                db, clock.club_context(db, actor.club_id, actor)
+            ):
+                continue
             items.append(item)
     return items
+
+
+def menu_items(items: list[NavItem]) -> list[NavItem]:
+    """The entries the menu shows: a tab of another visible entry is found there."""
+    hrefs = {i.href for i in items}
+    return [i for i in items if i.tab_of not in hrefs]
 
 
 def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavItem]]]:
@@ -234,7 +249,7 @@ def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavIte
 
 def pinnable_hrefs(items: list[NavItem]) -> set[str]:
     """Entries the user can pin: those shown inside a group."""
-    _top, by_group = _grouped(items)
+    _top, by_group = _grouped(menu_items(items))
     return {i.href for members in by_group.values() if len(members) > 1 for i in members}
 
 
@@ -271,10 +286,13 @@ def build_nav(
     visible entry is shown as that entry."""
     role = actor.role or Role.COACH
     # The entries with place == "user" are in the user menu of the top bar instead.
-    items = sorted(
-        (i for i in visible_nav_items(db, actor, perms) if i.place != "user"),
-        key=lambda i: (i.order_for(role.value), i.href),
-    )
+    visible = [i for i in visible_nav_items(db, actor, perms) if i.place != "user"]
+    items = sorted(menu_items(visible), key=lambda i: (i.order_for(role.value), i.href))
+    # The pages an entry also stands for: its tabs.
+    tabs: dict[str, list[str]] = {}
+    for i in visible:
+        if i.tab_of:
+            tabs.setdefault(i.tab_of, []).append(i.href)
 
     counted: dict[str, int] = {}
 
@@ -294,7 +312,7 @@ def build_nav(
     def entry(i: NavItem, *, child: bool = False) -> NavEntry:
         label_key = i.child_label_key if child and i.child_label_key else i.label_key
         # "/my" is not the current page on "/my/messages" when that has its own entry.
-        active = nav_active(path, i.href) and not any(
+        active = any(nav_active(path, h) for h in (i.href, *tabs.get(i.href, ()))) and not any(
             len(o.href) > len(i.href) and nav_active(path, o.href) for o in items
         )
         full = t.gettext(i.label_key) if label_key != i.label_key else ""
@@ -484,7 +502,7 @@ class Page:
         if self.auth is None or actor is None or actor.club_id is None:
             return False
         perms = PermissionService(self.db, actor)
-        return any(i.href == href for i in visible_nav_items(self.db, actor, perms))
+        return bool(visible_nav_items(self.db, actor, perms, only=href))
 
     @property
     def is_htmx(self) -> bool:

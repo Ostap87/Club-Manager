@@ -322,6 +322,13 @@ def _in_force(mark: AttentionMark, item: AttentionItem, occurrence: str, today: 
     return mark.state == MarkState.RESOLVED.value
 
 
+def has_sources(session: Session, ctx: ClubContext) -> bool:
+    """``NavItem.when``: may the viewer read anything the page is made of?"""
+    perms = PermissionService(session, ctx.actor)
+    t = get_translator(get_settings().default_locale)
+    return bool(AttentionService(session, ctx, perms, t).sources())
+
+
 # ---- the job ------------------------------------------------------------------------------
 
 

@@ -15,7 +15,7 @@ from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.modules.attention.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.attention.options import OPTIONS
 from app.modules.attention.router import api, web, widget
-from app.modules.attention.service import MODULE, sweep
+from app.modules.attention.service import MODULE, has_sources, sweep
 from app.modules.attention.sources import SOURCES
 
 module = ModuleSpec(
@@ -24,8 +24,16 @@ module = ModuleSpec(
     package_dir=Path(__file__).parent,
     nav=[
         # Right under «Головна»; no permission: what is on the page depends on the rights
-        # of the sections it comes from.
-        NavItem("nav.attention", "/attention", "inbox", order=1, roles=STAFF_ROLES, bar=False)
+        # of the sections it comes from, and whoever has none of them has no entry.
+        NavItem(
+            "nav.attention",
+            "/attention",
+            "inbox",
+            order=1,
+            roles=STAFF_ROLES,
+            bar=False,
+            when=has_sources,
+        )
     ],
     widgets=[
         DashboardWidget(

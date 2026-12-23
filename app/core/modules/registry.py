@@ -73,6 +73,14 @@ class NavItem:
     # False: a top-level entry that takes no place in the phone's bottom bar (its four
     # places are for daily work); the menu shows it all the same.
     bar: bool = True
+    # ``href`` of another entry this page is a tab of ("/attendance" for "/today"). The menu
+    # shows that one instead, and marks it as the current page here too; the entry itself
+    # is shown only to those who do not have the other one. Its ``ui_key`` stays: hiding it
+    # takes the tab away.
+    tab_of: str = ""
+    # Asked for each person: False when the page could never have anything on it for them
+    # (no right to any of its sources). The page itself still opens and says why.
+    when: Callable[[Session, ClubContext], bool] | None = None
 
     @property
     def ui_key(self) -> str:
