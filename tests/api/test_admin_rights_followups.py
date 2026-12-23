@@ -232,6 +232,52 @@ def test_read_level_renders_no_forms(
             assert _posts(r.text) > read[path], path
 
 
+def test_only_the_super_administrator_changes_the_club_mail(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """An administrator with the settings right sees the values and sends a test letter;
+    the saved settings keep working."""
+    api = "/api/v1/notifications/club-mail"
+    body = {
+        "preset": "custom",
+        "host": "smtp.example.com",
+        "port": 587,
+        "security": "starttls",
+        "address": "club@example.com",
+        "password": "secret-app-pw",
+    }
+    assert admin_client.put(api, json=body).status_code == 200
+    before = admin_client.get(api).json()
+    deputy_id = _staff(admin_client, db, "deputy", "admin")
+    _give(admin_client, deputy_id, "admin.options", "write")
+    deputy = _signed_in(app, "deputy")
+    for change in (
+        {"host": "smtp.other.example"},
+        {"port": 2525},
+        {"username": "other"},
+        {"address": "other@example.com"},
+        {"password": "another-secret"},
+        {},
+    ):
+        r = deputy.put(api, json={**body, **change})
+        assert r.status_code == 403, change
+        assert r.json()["message"] == "notifications.mail.error.server_locked"
+        r = deputy.post("/admin/club-mail", data={**body, **change}, follow_redirects=False)
+        assert r.status_code == 403, change
+    assert admin_client.get(api).json() == before and before["configured"] is True
+
+    page = deputy.get("/admin/club-mail").text
+    assert "data-club-mail-locked" in page and "data-club-mail-save" not in page
+    assert "smtp.example.com" in page and "secret-app-pw" not in page
+    assert "data-club-mail-test" in page
+    assert deputy.post(f"{api}/test").status_code == 200
+    page = admin_client.get("/admin/club-mail").text
+    assert "data-club-mail-locked" not in page and "data-club-mail-save" in page
+    _give(admin_client, deputy_id, "admin.options", "read")
+    page = deputy.get("/admin/club-mail").text
+    assert "data-club-mail-locked" in page and "data-club-mail-test" not in page
+
+
 # ---- the super-administrator in the modules' counts and pickers ---------------------
 
 

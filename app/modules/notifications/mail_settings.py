@@ -1,5 +1,6 @@
 """Settings -> "Автоматичні листи" (`/admin/club-mail`): the club's outgoing mail,
-entered once by an administrator.
+entered once by the super-administrator: the settings serve the whole sign-in process. An
+administrator with the right "admin.options" sees them and sends a test letter.
 
 The password is write-only: the page and the API say only whether one is saved and how
 long it is. With ``SCM_NOTIFY_SMTP_*`` set on the server the page is read-only.
@@ -28,7 +29,7 @@ from app.core.i18n import get_translator
 from app.core.mailer import broken_mailboxes
 from app.core.models import Club, User
 from app.core.modules.registry import ModuleAccess
-from app.core.rbac.service import PermissionService
+from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.models import ClubMail
 from app.modules.notifications.outgoing import (
@@ -77,6 +78,8 @@ class ClubMailService:
         }
 
     def save(self, values: dict[str, Any]) -> ClubMail:
+        if not self.ctx.actor.is_superadmin:
+            raise PermissionDenied("admin.options", "notifications.mail.error.server_locked")
         if env_config(get_notify_settings()) is not None:
             raise ValidationFailed({"_": "notifications.mail.error.from_env"})
         errors: dict[str, str] = {}

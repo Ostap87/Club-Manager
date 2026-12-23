@@ -14,12 +14,12 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | 1.2.1 preflight (`feat/preflight-121`) after communications and copying (#189–191); live checks of v1.2.0 on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) with a second AI, brief `LIVE-v1.2-geekom-drive-telegram.md`; stage 2 history: S2.0, S2.T1, S2.B, S2.W, S2.A, S2.D, S2.AP0, S2.AD, S2.AL, S2.AP2, S2.AP3, S2.AP1, S2.AE merged (the athlete pages are complete); S2.T2 and S2.C (and C3, C4) with a second AI. See both task tables |
+| Task in progress | Release 1.3.0: see "Release 1.3.0" below. Live checks of v1.2.x on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) are still open |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.2.1` (22.12.2026); previously `v1.2.0` (21.12.2026) |
 | Branch protection | on for `main`: the checks `check` and `e2e` must pass before a merge |
-| CI | GitHub Actions `check` + `e2e` on every push and pull request; allow for queue time and the 75-minute check job limit. |
+| CI | GitHub Actions on every pull request and on pushes to `main`: `lint`, `tests (1..8)` side by side, `check` (needs both) and `e2e`; about 10 minutes without a queue (#194, #199) |
 
 ## Process (sections 1.2–1.5 of the requirements)
 
@@ -286,7 +286,37 @@ entries, CSV (13.x, 14.3) · 10 backups, storage, trash and mail retention of 90
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
 the stage starts.
 
+## Release 1.3.0 (in progress)
+
+Each task: developer, separate QA, independent reviewer, green `check` and `e2e`.
+
+| Task | What | State | Pull requests |
+|---|---|---|---|
+| A1 | Changes of trainings and notices about them | CI, QA | #208 |
+| A2 | Private trainings, written off from a membership | merged | #204 |
+| A3 | «Сьогодні» for coaches | QA, review; a second part follows | #197 |
+| A4 | Warning about possible duplicates of athletes | QA; small follow-up | #201 |
+| B1 | «Потребує уваги»: one list of what waits for action | merged | #195, #210 |
+| B2 | Broadcasts: one window, schedule, history, retry | merged | #207 |
+| B3 | Bulk actions in the list of athletes | CI; two follow-ups | #202 |
+| B4 | Polls | in development | |
+| C1 | Equipment, issues and returns | CI; attention item follows | #206 |
+| C2 | Expenses of the club | CI | #205 |
+| C3 | Family and group discounts, stored in the membership | merged | #200 |
+| D1 | Password reset link sent by an administrator | merged; follow-ups | #198 |
+| D2 | Messenger links, saving a contact to the phone (15.4, 15.5) | merged | #196, #211 |
+| R1 | Rehearsal of the upgrade from 1.2.1 | QA | #203 |
+
+Found and fixed on the way: notices sent twice around the edge of a ten-minute window, and
+merge marks in the help page «Часті питання» (#209). Migrations so far: `attention_0001`,
+`membership_0004`, `membership_0005`, `private_training_0001`, `broadcast_0001`.
+
+Left for the release itself: the full run on `main`, the rehearsal with every feature in,
+the Docker images for amd64 and arm64, version, changelog and checklist.
+
 ## Log
+
+- 23.12.2026: merged for 1.3.0: #194, #195, #196, #198, #199, #200, #204, #207, #209, #210, #211. #200, #207, #210 and #211 were tested together before the merge (1004 tests, ruff, mypy); `main` has exactly that tree.
 
 - 22.12.2026: release 1.2.1 from #189–192. See the release checklist for local checks and remaining live hardware checks.
 
