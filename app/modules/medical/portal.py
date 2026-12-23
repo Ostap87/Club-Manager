@@ -8,7 +8,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.athletes.extensions import PortalCard
+from app.core.context import ClubContext
+from app.core.i18n import Translator
+from app.modules.athletes.extensions import PORTAL_DOCUMENTS, PortalBrief, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.medical import domain
 from app.modules.medical.models import MedicalCertificate
@@ -27,6 +29,28 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     return {"cert": current, "status": status.value, "badge": domain.STATUS_BADGE[status]}
 
 
+# What is worth a line on the first page, and how pressing it is.
+BRIEF = {"missing": "warning", "expired": "danger", "expiring": "warning"}
+
+
+def brief(
+    session: Session, ctx: ClubContext, athlete: Athlete, card: dict[str, Any], t: Translator
+) -> list[PortalBrief]:
+    status, cert = card["status"], card["cert"]
+    if status not in BRIEF:
+        return []
+    until = f"{cert.valid_until:%d.%m.%Y}" if cert else ""
+    return [PortalBrief(t.gettext(f"medical.portal.brief.{status}", date=until), BRIEF[status])]
+
+
+def out(card: dict[str, Any]) -> dict[str, Any]:
+    cert = card["cert"]
+    return {
+        "status": card["status"],
+        "valid_until": cert.valid_until.isoformat() if cert else None,
+    }
+
+
 CARD = PortalCard(
     key="medical",
     label_key="medical.portal.title",
@@ -34,4 +58,7 @@ CARD = PortalCard(
     context=card,
     icon="heart",
     order=60,
+    section=PORTAL_DOCUMENTS,
+    brief=brief,
+    out=out,
 )

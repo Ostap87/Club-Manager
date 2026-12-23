@@ -610,7 +610,7 @@ def test_the_cabinet_shows_only_the_own_position(app: FastAPI, admin_client: Tes
     _wait(admin_client, gid, ahead, me)
     c = _join(app, _invite(admin_client, me, "self")["url"], "waiting")
 
-    page = c.get("/my").text
+    page = c.get("/my/training").text
     assert "data-portal-waitlist" in page and f'data-portal-waiting="{gid}"' in page
     assert "Дорослі вечір" in page and "Місце в черзі: 2" in page
     # Nobody else of the queue or of the group is named, and no staff page is linked.
@@ -623,9 +623,9 @@ def test_the_cabinet_shows_only_the_own_position(app: FastAPI, admin_client: Tes
 
     # The one ahead moves in: the position becomes the first; then the own turn comes.
     assert admin_client.delete(f"{API}/{gid}/members/{member}").status_code == 204
-    assert "Місце в черзі: 1" in c.get("/my").text
+    assert "Місце в черзі: 1" in c.get("/my/training").text
     assert admin_client.delete(f"{API}/{gid}/members/{ahead}").status_code == 204
-    page = c.get("/my").text
+    page = c.get("/my/training").text
     assert "data-portal-waitlist" not in page and "data-portal-groups" in page
     assert "Дорослі вечір" in page
 
@@ -664,7 +664,7 @@ def test_a_parent_sees_the_position_of_the_child_only(
     _wait(admin_client, gid, ahead, child, note="таємна нотатка тренера")
     parent = _join(app, _invite(admin_client, child, "parent")["url"], "mama_cherha")
 
-    page = parent.get("/my").text
+    page = parent.get("/my/training").text
     assert f'data-portal-waiting="{gid}"' in page and "Місце в черзі: 2" in page
     # Neither the others nor the note of the staff.
     assert "Попереду" not in page and "Назар" not in page and "Учасник" not in page

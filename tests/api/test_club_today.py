@@ -456,9 +456,13 @@ def test_a_membership_ends_with_the_clubs_day(
         ["Тиждень", expiring],
     ]
     # The cabinets of the two athletes say the same.
-    ended = _join(app, _invite(admin_client, over_athlete, "self")["url"], "uchora").get("/my")
+    ended = _join(app, _invite(admin_client, over_athlete, "self")["url"], "uchora").get(
+        "/my/payment"
+    )
     assert expired in ended.text
-    running = _join(app, _invite(admin_client, last_athlete, "self")["url"], "sohodni").get("/my")
+    running = _join(app, _invite(admin_client, last_athlete, "self")["url"], "sohodni").get(
+        "/my/payment"
+    )
     assert expiring in running.text and expired not in running.text
 
     # A payment is dated today at the latest, and today when no date is given; a
@@ -652,7 +656,7 @@ def test_the_cabinet_lives_by_the_clubs_day(
     for cabinet_client in (own, parent):
         got = cabinet_client.get("/api/v1/my/athletes").json()
         assert [(a["id"], a["age"]) for a in got] == [(me, 17)]
-    page = own.get("/my").text
+    page = own.get("/my/training").text + own.get("/my/documents").text
     # One training is today: the one of the club's weekday.
     assert page.count(T("groups.portal.today")) == 1
     assert T("medical.status.expired") in page

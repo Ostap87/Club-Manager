@@ -220,7 +220,8 @@ def test_cabinets_see_only_what_is_addressed_to_their_athlete(
     assert "Групі" in parent.get(f"/my/lessons?a={kid}&q=груп").text
     assert "Півдню" not in parent.get(f"/my/lessons?a={kid}&q=груп").text
     cabinet = parent.get(f"/my?a={kid}").text
-    assert 'data-portal-card="lessons"' in cabinet and 'href="/my/lessons"' in cabinet
+    assert f'href="/my/lessons?a={kid}" data-portal-brief' in cabinet  # a line of the first page
+    assert 'href="/my/lessons"' in cabinet  # and the menu
     # A section taken off takes its lessons out of the cabinets.
     admin_client.patch(f"/api/v1/lesson-sections/{section['id']}", json={"is_active": False})
     assert "Усім" not in _mine(parent, kid)
@@ -348,7 +349,7 @@ def test_module_off_for_the_cabinets_or_the_club(app: FastAPI, admin_client: Tes
     assert 'href="/my/lessons"' in c.get("/my").text
     disable_module(admin_client, "lessons", "athlete")
     page = c.get("/my")
-    assert 'href="/my/lessons"' not in page.text and 'data-portal-card="lessons"' not in page.text
+    assert 'href="/my/lessons"' not in page.text and "/my/lessons?a=" not in page.text
     assert c.get("/my/lessons").status_code == 404
     assert c.get(f"/api/v1/my/athletes/{kid}/lessons").status_code == 404
     assert admin_client.get("/lessons").status_code == 200
@@ -569,7 +570,7 @@ def test_lessons_follow_a_member_club_switched_off_deleted_and_restored(
     r = admin_client.post(f"/admin/member-clubs/{south}/delete", follow_redirects=False)
     assert r.status_code == 303
     assert _mine(cabinet, kid) == []
-    assert 'data-portal-card="lessons"' not in cabinet.get("/my").text
+    assert "/my/lessons?a=" not in cabinet.get("/my").text
     assert coach_client.patch(url, json={"title": "x"}).status_code == 403
     page = admin_client.get("/lessons").text
     assert "Адресата вже немає" in page and "Клуб: Південь" not in page

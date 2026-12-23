@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from dataclasses import asdict
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -20,20 +21,31 @@ from app.core.invitations.service import InvitationService
 from app.core.models import Invitation, Role
 from app.core.storage import StorageDep, file_response
 from app.core.tenancy import NotFound
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.domain import age_on, format_phone
+from app.modules.athletes.extensions import (
+    PORTAL_DOCUMENTS,
+    PORTAL_PAYMENT,
+    PORTAL_RESULTS,
+    PORTAL_SECTIONS,
+    PORTAL_TRAINING,
+)
 from app.modules.athletes.models import MAX_PARENTS, Athlete
 from app.modules.athletes.selfedit import SELF_FIELDS
 from app.modules.athletes.service import RELATIONS, form_parents, parents_from_form
-from app.modules.portal import entry_code
+from app.modules.portal import entry_code, pages
 from app.modules.portal.schemas import (
     AccountOut,
+    BriefOut,
+    CabinetCardOut,
+    CabinetSummaryOut,
     CandidateOut,
     InvitationCreatedOut,
     InviteIn,
     LinkIn,
     LinkOut,
     MyAthleteOut,
+    NextTrainingOut,
     OwnChangeOut,
     OwnDataIn,
     WaitingOut,
@@ -72,20 +84,80 @@ def photo_url(athlete: Athlete, size: str = "") -> str | None:
     return f"/my/photo/{athlete.id}?v={version}" + ("&size=thumb" if size else "")
 
 
+def _current(page: Page, db: Session, ctx: ClubContext, a: str) -> tuple[list[Mine], Mine | None]:
+    mine = PortalService(db, ctx).mine(ctx.today())
+    current = pages.choose(page, mine, a)
+    if current is not None:
+        entry_code.make(db, ctx, ctx.today())
+    return mine, current
+
+
 @web.get("/my")
 def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
     if not _is_athlete(ctx):  # the staff has the dashboard
         return redirect("/")
-    svc = PortalService(db, ctx)
-    today = ctx.today()
-    mine = svc.mine(today)
-    current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
+    mine, current = _current(page, db, ctx, a)
     if current is None:
         return page.render("portal/empty.html")
-    athlete = current.athlete
-    entry_code.make(db, ctx, today)
+    today = ctx.today()
     return page.render(
         "portal/cabinet.html",
+        mine=mine,
+        athlete=current.athlete,
+        first=pages.first_page(db, ctx, current.athlete, page.t),
+        icons=pages.ICONS,
+        today=today,
+        tomorrow=today + timedelta(days=1),
+    )
+
+
+def _section(page: Page, db: Session, ctx: ClubContext, a: str, section: str) -> Response:
+    if not _is_athlete(ctx):
+        return redirect("/")
+    mine, current = _current(page, db, ctx, a)
+    if current is None:
+        return redirect(pages.HOME)
+    return page.render(
+        "portal/section.html",
+        mine=mine,
+        athlete=current.athlete,
+        section=section,
+        cards=pages.cards(db, ctx, current.athlete, section),
+        icons=pages.ICONS,
+        today=ctx.today(),
+    )
+
+
+@web.get("/my/training")
+def cabinet_training(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
+    return _section(page, db, ctx, a, PORTAL_TRAINING)
+
+
+@web.get("/my/payment")
+def cabinet_payment(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
+    return _section(page, db, ctx, a, PORTAL_PAYMENT)
+
+
+@web.get("/my/documents")
+def cabinet_documents(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
+    return _section(page, db, ctx, a, PORTAL_DOCUMENTS)
+
+
+@web.get("/my/results")
+def cabinet_results(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
+    return _section(page, db, ctx, a, PORTAL_RESULTS)
+
+
+@web.get("/my/profile")
+def cabinet_profile(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
+    if not _is_athlete(ctx):
+        return redirect("/")
+    mine, current = _current(page, db, ctx, a)
+    if current is None:
+        return redirect(pages.HOME)
+    athlete, today = current.athlete, ctx.today()
+    return page.render(
+        "portal/profile.html",
         mine=mine,
         current=current,
         athlete=athlete,
@@ -94,9 +166,7 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
         phone=format_phone(athlete.phone),
         emergency_phone=format_phone(athlete.emergency_phone),
         parents=[(p, format_phone(p.phone)) for p in athlete.parents],
-        cards=svc.cards(athlete, today),
-        requests=svc.requests(athlete, page.t),
-        today=today,
+        requests=PortalService(db, ctx).requests(athlete, page.t),
     )
 
 
@@ -164,14 +234,14 @@ async def cabinet_edit_save(
         flash = ("info", "portal.flash.same")
     else:
         flash = ("info", "portal.flash.nothing")
-    return redirect(f"/my?a={current.athlete.id}", flash=flash)
+    return redirect(f"{pages.PROFILE}?a={current.athlete.id}", flash=flash)
 
 
 @web.post("/my/changes/{change_id}/withdraw")
 def cabinet_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
     cr = PortalService(db, ctx).withdraw(change_id, ctx.today())
     db.commit()
-    return redirect(f"/my?a={cr.entity_id}", flash=("success", "changes.withdrawn"))
+    return redirect(f"{pages.PROFILE}?a={cr.entity_id}", flash=("success", "changes.withdrawn"))
 
 
 @web.get("/my/photo/{athlete_id}")
@@ -375,6 +445,38 @@ def api_my_athletes(db: DbSession, ctx: ClubCtx) -> list[MyAthleteOut]:
     children of a parent. Empty for the staff."""
     today = ctx.today()
     return [_mine_out(m, today) for m in PortalService(db, ctx).mine(today)]
+
+
+@api.get("/my/athletes/{athlete_id}/summary", response_model=CabinetSummaryOut)
+def api_my_summary(athlete_id: str, db: DbSession, ctx: ClubCtx) -> CabinetSummaryOut:
+    """The first page of the cabinet: the next training (before it, those that are off), what
+    needs the person now, and which pages have something to show."""
+    athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
+    first = pages.first_page(db, ctx, athlete, get_translator("uk"))
+    return CabinetSummaryOut(
+        trainings=[NextTrainingOut(**asdict(x)) for x in first.trainings],
+        lines=[BriefOut(**asdict(b)) for b in first.briefs],
+        sections=first.sections,
+    )
+
+
+@api.get("/my/athletes/{athlete_id}/cards/{section}", response_model=list[CabinetCardOut])
+def api_my_cards(
+    athlete_id: str, section: str, db: DbSession, ctx: ClubCtx
+) -> list[CabinetCardOut]:
+    """The cards of one page of the cabinet: training, payment, documents or results."""
+    athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
+    if section not in PORTAL_SECTIONS:
+        raise NotFound(f"Section {section}")
+    t = get_translator("uk")
+    return [
+        CabinetCardOut(
+            key=c.card.key,
+            title=t.gettext(c.card.label_key),
+            data=c.card.out(c.data) if c.card.out else {},
+        )
+        for c in pages.cards(db, ctx, athlete, section)
+    ]
 
 
 def _payload_text(value: Any) -> str | None:

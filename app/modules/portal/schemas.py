@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,6 +19,39 @@ class MyAthleteOut(BaseModel):
     member_club: str | None
     disciplines: list[str]
     photo_url: str | None
+
+
+class NextTrainingOut(BaseModel):
+    day: date
+    starts_at: str
+    ends_at: str
+    title: str
+    place: str
+    coach: str
+    off: bool = Field(description="It does not take place then: cancelled or moved")
+    state: str = Field(description="In words; empty: as planned")
+    tone: str
+    note: str
+
+
+class BriefOut(BaseModel):
+    text: str
+    tone: str = Field(description="danger | warning | accent | muted")
+    href: str = Field(description="The page of the cabinet it is about")
+
+
+class CabinetSummaryOut(BaseModel):
+    trainings: list[NextTrainingOut] = Field(
+        description="The next training last; before it, those that were to be earlier and are off"
+    )
+    lines: list[BriefOut]
+    sections: list[str] = Field(description="Pages with cards: see /cards/{section}")
+
+
+class CabinetCardOut(BaseModel):
+    key: str
+    title: str
+    data: dict[str, Any]
 
 
 class LinkOut(BaseModel):

@@ -235,5 +235,6 @@
   "competitions.summary.no_results": "Виступів ще не записано",
   "competitions.results.reset_filters": "Скинути фільтри",
   "competitions.weight.stale_badge": "давно",
-  "competitions.status_of": "Статус: {name}"
+  "competitions.status_of": "Статус: {name}",
+  "competitions.portal.brief": "Турнір «{name}»: {date}"
 }

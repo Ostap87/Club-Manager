@@ -81,5 +81,8 @@
   "insurance.files.label": "страхові поліси: {count}",
   "insurance.page.empty_none": "Ще немає активних спортсменів",
   "insurance.page.show_all": "Показати всіх ({count})",
-  "insurance.page.add_athlete": "Додати спортсмена"
+  "insurance.page.add_athlete": "Додати спортсмена",
+  "insurance.portal.brief.none": "Немає страхування",
+  "insurance.portal.brief.expired": "Страхування закінчилося {date}",
+  "insurance.portal.brief.expiring": "Страхування діє до {date}"
 }

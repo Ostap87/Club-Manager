@@ -19,11 +19,15 @@ from app.core.modules.registry import (
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import (
     FAMILY_LINKS,
+    PORTAL_DOCUMENTS,
+    PORTAL_PAYMENT,
+    PORTAL_RESULTS,
+    PORTAL_TRAINING,
     PROFILE_SECTION,
     FamilyLinkSource,
     ProfileSection,
 )
-from app.modules.portal import entry_code
+from app.modules.portal import entry_code, pages
 from app.modules.portal.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.portal.family import links as family_links
 from app.modules.portal.router import api, profile_context, web
@@ -31,12 +35,44 @@ from app.modules.portal.service import ACCOUNT, INVITE_OPTION, role_label
 
 ATHLETE_ROLES = ("athlete",)
 
+
+def _page(section: str, order: int, group: str = "") -> NavItem:
+    """A page of the cabinet, in the menu while an athlete of the account has a card on it."""
+    return NavItem(
+        f"nav.my.{section}",
+        f"{pages.HOME}/{section}",
+        pages.ICONS[section],
+        order=order,
+        group=group,
+        hideable=False,
+        section=False,
+        roles=ATHLETE_ROLES,
+        shown=pages.offered(section),
+    )
+
+
 module = ModuleSpec(
     name="portal",
     label_key="module.portal",
     package_dir=Path(__file__).parent,
     resources=[Resource(ACCOUNT, "perm.athlete.account", "portal", supports_propose=False)],
-    nav=[NavItem("nav.portal", "/my", "user", order=0, hideable=False, roles=ATHLETE_ROLES)],
+    nav=[
+        NavItem("nav.portal", "/my", "user", order=0, hideable=False, roles=ATHLETE_ROLES),
+        _page(PORTAL_TRAINING, 1),
+        _page(PORTAL_PAYMENT, 2),
+        _page(PORTAL_DOCUMENTS, 11, group="mine"),
+        _page(PORTAL_RESULTS, 12, group="mine"),
+        NavItem(
+            "nav.my.profile",
+            pages.PROFILE,
+            "id-badge",
+            order=13,
+            group="mine",
+            hideable=False,
+            section=False,
+            roles=ATHLETE_ROLES,
+        ),
+    ],
     api_router=api,
     web_router=web,
     models="app.modules.portal.models",

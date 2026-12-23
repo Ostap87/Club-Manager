@@ -163,7 +163,8 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
-| `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
+| `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
+| `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
 | `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address |
@@ -858,6 +859,33 @@ rather than route by route:
   stops counting on the athlete's 18th birthday (computed, nothing is rewritten). Cards
   of other modules (`athlete.portal_card`) get the club and the athlete, never the
   viewer, and query their own tables by those two ids.
+
+**The pages** (`app/modules/portal/pages.py`). `/my` is short on purpose: the next training,
+the lines of `PortalCard.brief` (`danger`, `warning`, `accent`, `muted`, in this order) and
+the links to the other pages. The cards are on `/my/training`, `/my/payment`,
+`/my/documents` and `/my/results` by `PortalCard.section`; `/my/profile` has the personal
+data and the requests to change them. A page without a card for any athlete of the account
+is not in the menu (`NavItem.shown`); it still answers, with a sentence and the way back.
+Whose cabinet is shown: `?a=<athlete id>`, else the cookie `scm_child` with the last choice,
+else the first (`pages.choose`, also used by messages, polls, lessons and the shop; the
+dialog with the entry code reads the cookie). An id that is not the account's own is
+ignored. Notices sent before the pages existed lead to `/my?a=…#change-…`;
+`static/js/cabinet.js` forwards them. The API: `GET /api/v1/my/athletes/{id}/summary` and
+`GET /api/v1/my/athletes/{id}/cards/{section}`.
+
+### Payment details
+
+`membership_payment_details` keeps where people pay the club: a set for the club and, where
+needed, a set for a member club, which replaces the club's as a whole
+(`membership/payment_details.py`; two partial unique indexes allow one live row each). An
+IBAN is checked by its form and mod 97, a card number by Luhn, a payment link must be
+`https` without a user name. The purpose is a template with `{name}` and `{month}`, typed in
+the words of the locale. Only administrators read and change the settings (`AdminActor`,
+`/admin/payment-details`, `GET`/`PUT /api/v1/membership/payment-details`); the change log has
+the values before and after; `PaymentDetailsChanged` tells the other administrators in the
+application (`notifications/payment_details_notice.py`), without the values. The cabinet
+shows the set through a card, so only an account linked to an athlete sees it. The
+application takes no payments.
 
 Invitations to the cabinet reuse the core invitation service. A module vouches for the
 caller with `authorized=True` after its own check (`athlete.account` and the coach's

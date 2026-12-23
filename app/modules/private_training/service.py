@@ -127,9 +127,7 @@ class TrainingRow:
 
     @property
     def ends_at(self) -> str:
-        hour, minute = (int(x) for x in self.training.starts_at.split(":"))
-        end = (hour * 60 + minute + self.training.duration_min) % (24 * 60)
-        return f"{end // 60:02d}:{end % 60:02d}"
+        return self.training.ends_at
 
 
 def parse_day(raw: Any) -> date | None:

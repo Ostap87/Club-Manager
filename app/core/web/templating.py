@@ -146,13 +146,14 @@ NAV_GROUPS: dict[str, tuple[str, str]] = {
     "comms": ("nav.group.comms", "send"),
     "data": ("nav.group.data", "table"),
     "club": ("nav.group.club", "shield"),
+    "mine": ("nav.group.mine", "user"),  # the personal cabinet: what the club knows of me
 }
 # What a role opens most comes first. A coach works with people and competitions and
 # then talks to them; an administrator looks at reports before the messengers.
 NAV_GROUP_ORDER: dict[Role, tuple[str, ...]] = {
     Role.ADMIN: ("athletes", "competitions", "data", "comms", "club"),
     Role.COACH: ("athletes", "competitions", "comms", "data", "club"),
-    Role.ATHLETE: ("club", "competitions", "athletes", "comms", "data"),
+    Role.ATHLETE: ("mine", "club", "competitions", "athletes", "comms", "data"),
 }
 NAV_OPEN_COOKIE = "scm_nav_open"  # expanded groups, written by static/js/app.js
 NAV_PINS_COOKIE = "scm_nav_pins"  # pinned entries, written by POST /nav/pin
@@ -215,8 +216,19 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
                 continue
             if item.permission and not perms.can(item.permission):
                 continue
+            if item.shown is not None and not _has_something(db, actor, item):
+                continue
             items.append(item)
     return items
+
+
+def _has_something(db: Session, actor: Actor, item: NavItem) -> bool:
+    assert item.shown is not None and actor.club_id is not None
+    try:
+        return item.shown(db, clock.club_context(db, actor.club_id, actor))
+    except Exception:  # a broken question must not break every page
+        log.exception("The menu entry %s could not say whether it is shown", item.href)
+        return True
 
 
 def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavItem]]]:
@@ -362,6 +374,7 @@ def build_nav(
 
 
 BOTTOM_NAV_SLOTS = 4
+REMEMBER_FOR = 365 * 24 * 3600  # seconds, see ``Page.remember``
 
 
 def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
@@ -440,6 +453,7 @@ class Page:
         self.auth = auth
         self.t = get_translator(settings.default_locale)
         self._admin_levels: dict[str, Level] | None = None
+        self.remembered: dict[str, str] = {}  # cookies to set with the page: ``remember``
 
     def admin_can(self, key: str, level: str = "read") -> bool:
         """Whether the signed-in administrator holds the admin right ``key`` at ``level``
@@ -700,7 +714,22 @@ class Page:
         )
         if self.request.cookies.get(FLASH_COOKIE):
             response.delete_cookie(FLASH_COOKIE)
+        for key, value in self.remembered.items():
+            response.set_cookie(
+                key,
+                value,
+                max_age=REMEMBER_FOR,
+                path="/",
+                samesite="lax",
+                secure=self.settings.secure_cookies,
+            )
         return response
+
+    def remember(self, cookie: str, value: str) -> None:
+        """Keep a choice of this browser (no secret: scripts may read it) with the page
+        that is about to be rendered."""
+        if self.request.cookies.get(cookie) != value:
+            self.remembered[cookie] = value
 
     def toast(self, response: Response, key: str, level: str = "success", **kw: Any) -> Response:
         # Header values must be latin-1: keep the JSON ASCII (htmx decodes the escapes).

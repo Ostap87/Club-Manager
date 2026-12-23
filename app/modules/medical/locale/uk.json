@@ -88,5 +88,8 @@
   "medical.show_all": "Показати всіх ({count})",
   "medical.file.add": "Завантажити скан",
   "medical.empty_none": "Ще немає активних спортсменів.",
-  "medical.flag.invalid": "Немає дійсної довідки"
+  "medical.flag.invalid": "Немає дійсної довідки",
+  "medical.portal.brief.missing": "Немає медичної довідки",
+  "medical.portal.brief.expired": "Медична довідка закінчилася {date}",
+  "medical.portal.brief.expiring": "Медична довідка діє до {date}"
 }

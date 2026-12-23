@@ -75,6 +75,7 @@ Order is final. `order` is the value of `AdminTab.order`.
 | | 3 | «Права тренерів» | `/admin/permissions` | core | 20 |
 | | 4 | «Призначення тренерів» | `/admin/coaches` | `profiles` | 25 |
 | **«Довідники»** (`reference`) | 5 | «Клуби» | `/admin/member-clubs` | `athletes` | 45 |
+| | | «Реквізити для оплати» | `/admin/payment-details` | `membership` | 46 |
 | | 6 | «Дисципліни» | `/admin/disciplines` | `athletes` | 50 |
 | | 7 | «Вікові групи» | `/admin/age-groups` | `athletes` | 51 |
 | | 8 | «Тарифи абонементів» | `/admin/membership-plans` | `membership` | 52 |

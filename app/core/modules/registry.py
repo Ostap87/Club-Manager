@@ -73,6 +73,9 @@ class NavItem:
     # False: a top-level entry that takes no place in the phone's bottom bar (its four
     # places are for daily work); the menu shows it all the same.
     bar: bool = True
+    # Asked for the signed-in user: False leaves the entry out while its page has nothing
+    # to say (a page of the cabinet without a card). Not a right: the page still answers.
+    shown: Callable[[Session, ClubContext], bool] | None = None
 
     @property
     def ui_key(self) -> str:

@@ -16,6 +16,7 @@ from app.core.search import SEARCH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     BULK_ACTIONS,
     PORTAL_CARD,
+    PORTAL_TRAININGS,
     PROFILE_SECTION,
     ProfileSection,
 )
@@ -28,6 +29,7 @@ from app.modules.groups.plan_routes import api as plan_api
 from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
 from app.modules.groups.portal import CARD as PORTAL
+from app.modules.groups.portal import coming
 from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.search import SEARCH
 from app.modules.groups.seed import seed
@@ -96,6 +98,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         BULK_ACTIONS: [GroupAction()],
         PORTAL_CARD: [PORTAL],
+        PORTAL_TRAININGS: [coming],
         ROSTER_SOURCE: [
             RosterSource(
                 SOURCE_KEY,

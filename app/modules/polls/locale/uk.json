@@ -123,5 +123,5 @@
   "polls.my.empty": "Опитувань поки немає",
   "polls.my.empty_hint": "Коли клуб про щось запитає, питання з'явиться тут.",
   "polls.portal.title": "Опитування",
-  "polls.portal.open": "Відповісти"
+  "polls.portal.brief": "Дайте відповідь: {question}"
 }

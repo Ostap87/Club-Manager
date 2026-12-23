@@ -11,7 +11,7 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, PortalCard
 from app.modules.lessons.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.lessons.router import api, portal_card, web
+from app.modules.lessons.router import api, portal_brief, web
 from app.modules.lessons.seed import seed
 from app.modules.lessons.service import LESSON
 from app.modules.lessons.tours import TOURS
@@ -39,6 +39,7 @@ module = ModuleSpec(
             "/my/lessons",
             "video",
             order=6,
+            group="club",
             hideable=False,
             section=False,
             roles=("athlete",),
@@ -56,10 +57,9 @@ module = ModuleSpec(
             PortalCard(
                 key="lessons",
                 label_key="lessons.portal.title",
-                template="lessons/_portal.html",
-                context=portal_card,
                 icon="video",
-                order=15,
+                order=90,
+                brief=portal_brief,
             )
         ],
     },

@@ -30,7 +30,6 @@ from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.portal import CARD as PORTAL
-from app.modules.attendance.portal import CODE_CARD as PORTAL_CODE
 from app.modules.attendance.qr_routes import DEVICES_PATH, install_log_mask
 from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.router import api, web
@@ -106,7 +105,7 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
-        PORTAL_CARD: [PORTAL, PORTAL_CODE],
+        PORTAL_CARD: [PORTAL],
         ENTRY_CODE: [ENTRY],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],

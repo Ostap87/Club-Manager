@@ -59,13 +59,13 @@ def test_athlete_asks_and_the_administrator_approves(
 ) -> None:
     aid = _athlete(admin_client, "Старе", _born(20))
     c = _join(app, _invite(admin_client, aid, "self")["url"], "editor")
-    page = c.get("/my")
+    page = c.get("/my/profile")
     assert "data-portal-edit" in page.text and "data-portal-requests" not in page.text
     form = c.get(f"/my/edit?a={aid}")
     assert form.status_code == 200 and 'value="Старе"' in form.text
 
     r = _edit(c, aid, last_name="Нове", phone=NEW_PHONE, email="new@example.com")
-    assert r.status_code == 303 and r.headers["location"] == f"/my?a={aid}"
+    assert r.status_code == 303 and r.headers["location"] == f"/my/profile?a={aid}"
     # Nothing has changed in the record: two requests wait, one per group of fields.
     assert _row(db, aid).last_name == "Старе" and _row(db, aid).phone == "+380501112233"
     waiting = _requests(db, aid)
@@ -74,7 +74,7 @@ def test_athlete_asks_and_the_administrator_approves(
         ("athlete.contacts.update", ("email", "phone")),
     }
     assert all(w.status == "pending" and w.requested_by_name for w in waiting)
-    shown = c.get("/my").text
+    shown = c.get("/my/profile").text
     assert shown.count('data-portal-request="pending"') == 2
     assert "Нове" in shown and "new@example.com" in shown
     # The form now starts with what was asked for.
@@ -95,7 +95,7 @@ def test_athlete_asks_and_the_administrator_approves(
     row = _row(db, aid)
     assert (row.phone, row.email, row.last_name) == ("+380675554433", "new@example.com", "Старе")
 
-    shown = c.get("/my").text
+    shown = c.get("/my/profile").text
     assert 'data-portal-request="approved"' in shown and 'data-portal-request="rejected"' in shown
     assert "Потрібен паспорт" in shown and 'data-portal-request="pending"' not in shown
     api = c.get(f"/api/v1/my/athletes/{aid}/changes").json()
@@ -144,7 +144,7 @@ def test_a_parents_new_phone_voids_the_confirmed_contact(
     row = _parent(db, child)
     assert (row.phone, row.relation, row.telegram) == ("+380675554433", "mother", "olena_mama")
     assert row.verified_at is None and row.verified_by is None
-    cabinet = parent.get(f"/my?a={child}").text
+    cabinet = parent.get(f"/my/profile?a={child}").text
     assert "data-cabinet-parent" in cabinet
     assert 'data-copy="+380675554433"' in cabinet
     assert 'data-copy="@olena_mama"' in cabinet
@@ -191,10 +191,10 @@ def test_what_is_asked_is_checked_and_can_be_taken_back(
     stranger = _join(app, _invite(admin_client, other, "parent")["url"], "tato")
     assert stranger.delete(f"/api/v1/my/changes/{rows[1].id}").status_code == 404
     r = parent.post(f"/my/changes/{rows[1].id}/withdraw", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == f"/my?a={child}"
+    assert r.status_code == 303 and r.headers["location"] == f"/my/profile?a={child}"
     assert [x.status for x in _requests(db, child)] == ["withdrawn", "withdrawn"]
     assert parent.delete(f"/api/v1/my/changes/{rows[1].id}").status_code == 404  # not pending
-    assert "data-portal-requests" not in parent.get("/my").text
+    assert "data-portal-requests" not in parent.get("/my/profile").text
     assert _row(db, child).address is None
     # The administrator cannot approve what was taken back.
     r = admin_client.post(f"/api/v1/changes/{rows[1].id}/approve", json={"note": ""})
@@ -214,7 +214,7 @@ def test_a_coach_deciding_an_edit_is_not_told_who_the_hidden_match_is(
     assert r.status_code == 200, r.text
     c = _join(app, _invite(admin_client, mine, "self")["url"], "sviy")
     r = _edit(c, mine, phone=NEW_PHONE)
-    assert r.status_code == 303 and "data-duplicate" not in c.get(f"/my?a={mine}").text
+    assert r.status_code == 303 and "data-duplicate" not in c.get(f"/my/profile?a={mine}").text
     assert set_level(admin_client, seed, "athlete.contacts", "write") == 204
     [wanted] = _requests(db, mine)
     page = coach_client.get(f"/changes/{wanted.id}").text
@@ -273,7 +273,7 @@ def test_coach_decides_what_the_coach_could_edit(
     assert _row(db, mine).phone == "+380675554433" and _row(db, mine).last_name == "Свій"
     decided = next(w for w in _requests(db, mine) if w.id == contacts.id)
     assert (decided.status, decided.decided_by) == ("approved", seed.coach.id)
-    assert "Дякую" in a.get("/my").text
+    assert "Дякую" in a.get("/my/profile").text
 
     # A coach's own proposal is still the administrator's to decide.
     assert set_level(admin_client, seed, "athlete.core", "propose") == 204
@@ -345,7 +345,7 @@ def test_sending_the_same_again_changes_nothing(
     for _ in range(3):
         assert _edit(c, aid, last_name="Інший", phone=NEW_PHONE).status_code == 303
     assert {w.id for w in _requests(db, aid)} == first and _told(db) == told
-    assert "уже чекає підтвердження" in c.get("/my").text
+    assert "уже чекає підтвердження" in c.get("/my/profile").text
 
     # Through the API a field left out keeps its wish; an empty body keeps everything.
     r = c.post(f"/api/v1/my/athletes/{aid}/changes", json={"address": "Нова, 5"})
@@ -370,7 +370,7 @@ def test_sending_the_same_again_changes_nothing(
     assert [tuple(sorted(w.payload)) for w in _requests(db, aid) if w.status == "pending"] == [
         ("address", "phone")
     ]
-    assert "Запит скасовано" in c.get("/my").text
+    assert "Запит скасовано" in c.get("/my/profile").text
     # The trail has a readable name for it on the athlete's page of the staff.
     history = admin_client.get(f"/athletes/{aid}?tab=history").text
     assert "audit.action." not in history

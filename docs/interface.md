@@ -254,6 +254,18 @@ page without any code in the template. The styles are in `static/src/behaviour.c
 - Tabs with `data-tabs` / `data-tab` / `data-tab-panel` also show their panel and
   remember the choice, as with a click.
 
+## The personal cabinet (for template authors)
+
+- The first page (`/my`) stays within about one and a half screens of a phone: the next
+  training, one line for each thing that needs the person, links to the other pages. A new
+  module adds a line (`PortalCard.brief`), not a block.
+- Each other page has one subject and carries the cards of that `section`.
+- The phone's bar holds «Мій кабінет», «Тренування», «Оплата», «Повідомлення»: the first
+  four top-level entries by `NavItem.order`. The rest is in the menu: «Про спортсмена»
+  (`group="mine"`) for the athlete's papers, results and data, «Клуб» for what the club
+  offers to everybody.
+- The children's tabs are `portal/_switch.html`; set `here` to the page's own address.
+
 ## Settings pages (for template authors)
 
 Every page of the settings extends `core/admin/layout.html`. The header comes from the

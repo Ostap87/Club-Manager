@@ -757,13 +757,22 @@ out and not counted). A fact that is zero is not shown; both functions
 must scope by `ctx` (tenant and the coach's member clubs).
 
 `athlete.portal_card` shows something of your module to the athlete (or a parent) in
-the personal cabinet: `PortalCard(key, label_key, template, context, icon, order)`.
+the personal cabinet: `PortalCard(key, label_key, template, context, icon, order, section)`.
+`section` is the page it is on: `PORTAL_TRAINING`, `PORTAL_PAYMENT`, `PORTAL_DOCUMENTS` or
+`PORTAL_RESULTS`.
 `context(session, club_id, athlete, today)` returns the data the template gets as
 `card`, or `None` when there is nothing to say. It runs for a user without any
 permission, so it gets no viewer: query your tables by `club_id` and `athlete.id`
 yourself, do not call services that scope by the signed-in user, leave out what is
 written for the staff (notes), and do not link to pages of the staff from the template.
 The card disappears when the module is switched off for the athlete role.
+
+`brief(session, ctx, athlete, data, t)` puts lines on the first page of the cabinet:
+`PortalBrief(text, tone, href)`, only for what needs the person now or is worth knowing
+today (a debt, a certificate about to expire), never for "all is well". `out(data)` gives
+the same data to the API, JSON-safe. A module with a page of its own in the cabinet gives
+no template and no `context`, only `brief`. Trainings ahead come from the point
+`athlete.portal_training`.
 
 A page for accounts of athletes needs three things: the path in
 `ModuleSpec.athlete_paths` (every other path is refused for the role), a menu entry with
@@ -773,7 +782,9 @@ need no permission carry `roles=STAFF_ROLES`.
 
 `NavItem(..., count=fn)` shows a number next to the menu entry: `fn(session, ctx)`
 returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
-a failing counter is logged and shows nothing.
+a failing counter is logged and shows nothing. `NavItem(..., shown=fn)` leaves the entry
+out while `fn(session, ctx)` is false: a page with nothing on it. It is not a right, the
+page must check its own.
 
 Declared for the shell of stage 2 and filled by its tasks (until then they change
 nothing on a page): `NavItem(..., place="user")` moves an entry from the sidebar to the

@@ -32,7 +32,12 @@ registration). A provider may receive the id of the tournament the sheet is prin
 ``athlete.portal_card``: what a module shows to the athlete (or a parent) about
 themselves in the personal cabinet: the schedule of their groups, attendance, the
 membership. The provider gets no viewer: it reads by club and athlete only and decides
-itself what is fit for the athlete's eyes.
+itself what is fit for the athlete's eyes. A card is on one of the cabinet's pages
+(``section``); what of it needs the person now goes to the first page as short lines
+(``brief``).
+
+``athlete.portal_training``: the trainings ahead of an athlete, for the "next training" on
+the first page of the cabinet (the groups and the private trainings answer).
 
 ``athlete.family_links``: what else, besides the contacts of the parents, ties athletes
 of one family together (the portal: the accounts of the cabinet). It serves arithmetic
@@ -54,7 +59,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -323,22 +328,72 @@ PORTAL_SECTIONS = (PORTAL_TRAINING, PORTAL_PAYMENT, PORTAL_DOCUMENTS, PORTAL_RES
 
 
 @dataclass(frozen=True)
+class PortalBrief:
+    """One line of the first page of the cabinet: something to do or worth knowing now."""
+
+    text: str  # translated, one short sentence
+    tone: str = "muted"  # danger | warning | accent | muted: also the order on the page
+    # Where it leads ("/my/polls"); empty: the page of the card. The portal adds whose
+    # cabinet it is.
+    href: str = ""
+
+
+@dataclass(frozen=True)
 class PortalCard:
     """A block of the personal cabinet. ``context`` returns what the template shows as
     ``card`` (the template also gets ``athlete``), or None when there is nothing to
     say. It must read only this athlete's rows of this club, must not rely on the
     signed-in user (an athlete has no permissions) and its template must not link to
-    pages of the staff."""
+    pages of the staff.
+
+    A module with a page of its own in the cabinet (messages, polls) gives no template and
+    no ``context``: only ``brief``, for a line that leads there."""
 
     key: str
     label_key: str
-    template: str
+    template: str = ""
     # (session, club id, athlete, today) -> template data, or None for "nothing to show"
-    context: Callable[[Session, str, Athlete, date], dict[str, Any] | None]
+    context: Callable[[Session, str, Athlete, date], dict[str, Any] | None] | None = None
     icon: str = "info"
     order: int = 100
     # The page of the cabinet the card is on, one of ``PORTAL_SECTIONS``.
     section: str = PORTAL_TRAINING
+    # (session, ctx, athlete, what ``context`` returned, translator) -> the lines of the
+    # first page; [] when nothing is to be done. Not asked when ``context`` said None.
+    # ``ctx`` is the cabinet's: for what an account has not seen yet, never for rights.
+    brief: (
+        Callable[[Session, ClubContext, Athlete, dict[str, Any], Translator], Sequence[PortalBrief]]
+        | None
+    ) = None
+    # What ``context`` returned -> the same for the API, JSON-safe; without the staff's notes.
+    out: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+
+
+# The trainings ahead, for the first page of the cabinet.
+PORTAL_TRAININGS = "athlete.portal_training"
+
+
+@dataclass(frozen=True)
+class PortalTraining:
+    """One training ahead of an athlete, as the first page of the cabinet names it."""
+
+    day: date
+    starts_at: str  # "18:00"
+    ends_at: str
+    title: str  # the group, or what kind of training it is
+    place: str = ""
+    coach: str = ""
+    off: bool = False  # it does not take place then: cancelled, or moved to another time
+    state: str = ""  # translated: "cancelled", "moved"...; empty: as planned
+    tone: str = "muted"  # of ``state``
+    note: str = ""  # translated: instead of when it is, why
+
+
+# (session, club id, athlete, the club's wall clock, translator) -> the trainings that are not
+# over yet, in time order, the cancelled ones too. By club and athlete only, no viewer.
+PortalTrainingSource = Callable[
+    [Session, str, "Athlete", datetime, Translator], Sequence[PortalTraining]
+]
 
 
 # The code an athlete shows at the entrance, for the button of the personal cabinet.
