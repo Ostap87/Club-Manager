@@ -39,6 +39,7 @@ DEFAULT_MODULES = [
     "app.modules.portal",
     "app.modules.messages",
     "app.modules.broadcast",
+    "app.modules.polls",
     "app.modules.lessons",
     "app.modules.trials",
     "app.modules.private_training",

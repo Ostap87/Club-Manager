@@ -1,0 +1,88 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% block title %}{{ _("polls.results.title") }}{% endblock %}
+{% block heading %}{{ _("polls.results.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/broadcasts/{{ broadcast.id }}">{{ icon("chevron-left", "size-4") }}{{ _("polls.results.to_broadcast") }}</a>{% endblock %}
+{% macro shown(n) %}{% if n is none %}<span class="text-muted" title="{{ _('polls.results.not_shown') }}">—</span>{% else %}{{ n }}{% endif %}{% endmacro %}
+{% block content %}
+<section class="card mb-6 p-5" aria-labelledby="poll-h" data-poll="{{ poll.id }}">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h2 id="poll-h" class="break-words text-lg font-semibold">{{ poll.question }}</h2>
+      <p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+        <span class="badge {{ 'badge-success' if open else 'badge-muted' }}">{{ _("polls.status.open" if open else "polls.status.closed") }}</span>
+        {% if poll.anonymous %}<span class="badge badge-accent">{{ _("polls.anonymous") }}</span>{% endif %}
+        <span class="tabular-nums">{{ _("polls.until", when=fmt_dt(poll.closes_at)) }}</span>
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a class="btn btn-secondary btn-sm" href="/polls/{{ poll.id }}/results.csv" data-poll-csv>{{ icon("download", "size-4") }}{{ _("polls.results.csv") }}</a>
+      {% if can_close %}
+      <form method="post" action="/polls/{{ poll.id }}/close" data-confirm="{{ _('polls.close.confirm') }}">
+        {{ csrf() }}
+        <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("polls.close") }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if r.hidden != "people" %}<p class="mt-4 text-sm" data-poll-voted>{{ _("polls.results.voted_of", voted=r.voted, invited=r.invited) }}</p>{% endif %}
+  {% if r.not_in_telegram %}<p class="mt-1 text-sm text-muted" data-poll-not-in-telegram="{{ r.not_in_telegram }}">{{ _("polls.results.not_in_telegram", count=r.not_in_telegram) }}</p>{% endif %}
+  {% if r.hidden %}
+  <div class="alert alert-info mt-4" role="note" data-poll-hidden="{{ r.hidden }}">{{ icon("info", "size-5") }}<p>{{ _("polls.results.hidden." ~ r.hidden) }}</p></div>
+  {% else %}
+  <div class="table-scroll mt-4">
+    <table class="table" data-poll-table>
+      <thead><tr>
+        <th scope="col" class="tracking-normal! px-1! sm:px-4!">{{ _("polls.results.option") }}</th>
+        <th scope="col" class="tracking-normal! px-1! text-right sm:px-4!">{{ _("polls.results.total") }}</th>
+        <th scope="col" class="tracking-normal! px-1! text-right sm:px-4!">{{ _("polls.channel.cabinet") }}</th>
+        <th scope="col" class="tracking-normal! px-1! text-right sm:px-4!">{{ _("polls.channel.telegram") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for o in r.options %}
+        <tr>
+          <td role="rowheader" class="min-w-24 wrap-anywhere px-1! sm:px-4!">{{ o.text }}</td>
+          <td class="whitespace-nowrap px-1! text-right sm:px-4! font-semibold tabular-nums">{{ o.total }} <span class="block font-normal text-muted sm:inline">({{ o.percent }}%)</span></td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(o.cabinet) }}</td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(o.telegram) }}</td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <td role="rowheader" class="px-1! font-medium sm:px-4!">{{ _("polls.results.voted") }}</td>
+          <td class="px-1! text-right sm:px-4! font-semibold tabular-nums">{{ r.voted }}</td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(r.voted_cabinet) }}</td>
+          <td class="px-1! text-right sm:px-4! tabular-nums">{{ shown(r.voted_telegram) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  {% if r.voted_cabinet is none %}<p class="mt-2 text-xs text-muted">{{ _("polls.results.no_split") }}</p>{% endif %}
+  {% endif %}
+</section>
+{% if not poll.anonymous and not r.hidden %}
+<div class="grid items-start gap-6 lg:grid-cols-2">
+  <section class="card p-5" aria-labelledby="answers-h" data-poll-answers>
+    <h2 id="answers-h" class="card-title mb-4">{{ icon("check", "size-5") }}{{ _("polls.results.answers") }}</h2>
+    {% if r.answers %}
+    <ul class="divide-y divide-line-soft/75 text-sm">
+      {% for a in r.answers %}
+      <li class="py-2.5">
+        <p class="font-medium">{{ a.athlete }}</p>
+        <p class="break-words">{{ a.choices|join(", ") }}</p>
+        <p class="text-xs text-muted">{{ _("polls.channel." ~ a.channel) }} · <span class="tabular-nums">{{ fmt_dt(a.at) }}</span></p>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="text-sm text-muted">{{ _("polls.results.answers_empty") }}</p>{% endif %}
+  </section>
+  <section class="card p-5" aria-labelledby="waiting-h" data-poll-waiting>
+    <h2 id="waiting-h" class="card-title mb-4">{{ icon("clock", "size-5") }}{{ _("polls.results.no_answer") }}{% if r.waiting %} <span class="badge badge-muted">{{ r.waiting|length }}</span>{% endif %}</h2>
+    {% if r.waiting %}
+    <ul class="grid gap-1.5 text-sm">{% for _id, name in r.waiting %}<li>{{ name }}</li>{% endfor %}</ul>
+    {% else %}<p class="text-sm text-muted">{{ _("polls.results.waiting_empty") }}</p>{% endif %}
+  </section>
+</div>
+{% if r.unseen %}<p class="mt-4 text-sm text-muted" data-poll-unseen>{{ _("polls.results.unseen", count=r.unseen) }}</p>{% endif %}
+{% endif %}
+{% endblock %}
