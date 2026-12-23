@@ -184,6 +184,46 @@ def test_the_crawl_tells_refused_pages_from_broken_ones() -> None:
     assert refused == {"/gone": 404, "/closed": 403}
 
 
+def test_only_a_page_the_old_version_did_show_has_to_be_shown() -> None:
+    before = ({"/", "/a", "/b"}, {"/never": 404})
+
+    problems, notes = rehearsal.judge_pages(
+        before, ({"/", "/new"}, {"/a": 404, "/never": 404, "/dead": 404})
+    )
+
+    assert problems == ["/a: 404"]
+    assert notes == [
+        "new links that lead nowhere: /dead",
+        "pages of the old version no longer linked: /b",
+    ]
+
+
+def test_a_value_for_an_empty_column_changes_nothing_else() -> None:
+    from datetime import UTC, datetime
+
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+
+    from app.core.db import Base
+    from app.modules.notifications.models import Delivery
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    club = Base.metadata.tables["club"]
+    then = datetime(2020, 1, 1, tzinfo=UTC)
+    with Session(engine) as session:
+        row = {"id": "C1", "name": "One", "slug": "one", "created_at": then, "updated_at": then}
+        session.execute(club.insert().values(row))
+        inside._queue_letter(session, "C1")
+        inside._queue_letter(session, "C1", inside.CANCELLED_TITLE, "cancelled")
+        inside.fill_empty_columns(session)
+
+        assert session.scalar(select(club.c.updated_at)).replace(tzinfo=UTC) == then
+        links = dict(session.execute(select(Delivery.title, Delivery.link)).all())
+        assert links[inside.QUEUED_TITLE] is None
+        assert links[inside.CANCELLED_TITLE]
+
+
 @pytest.mark.parametrize(
     "statement",
     [
@@ -267,6 +307,7 @@ def test_files_are_compared_by_content(tmp_path: Path) -> None:
     [
         ([[SENT], [QUEUED, "a new reminder"], [], []], 0),
         ([[SENT], [QUEUED, SENT], [], []], 1),  # sent again by the new version
+        ([[SENT], [QUEUED, inside.CANCELLED_TITLE], [], []], 1),
         ([[SENT], [QUEUED, "news #1", "news #2"], [], []], 0),
         ([[SENT], [QUEUED, "news #1", "news #1"], [], []], 1),
         ([[SENT], [QUEUED], [QUEUED], []], 2),  # and again after a restart

@@ -38,6 +38,7 @@ MAIL_PASSWORD = "rehearsal-mail-password"  # noqa: S105
 LETTER_TO = "letters@example.org"
 SENT_TITLE = "rehearsal letter sent by the old version"
 QUEUED_TITLE = "rehearsal letter queued by the old version"
+CANCELLED_TITLE = "rehearsal letter cancelled in the old version"
 BLOCKED_LOG = "REHEARSAL_BLOCKED_LOG"
 
 
@@ -552,7 +553,7 @@ def build(count: int, smtp_port: int) -> dict[str, Any]:
     with _session(settings) as session:
         filled, failed = fill_empty_tables(session)
         files = _attach_files(session, club_id)
-        _queue_letter(session, club_id, "rehearsal letter nobody gets", "cancelled")
+        _queue_letter(session, club_id, CANCELLED_TITLE, "cancelled")
         empty = fill_empty_columns(session)
         _queue_letter(session, club_id)
     _cli("backup", "create")

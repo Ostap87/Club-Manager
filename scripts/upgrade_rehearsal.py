@@ -279,17 +279,18 @@ def read_letters(lines: Iterable[str]) -> list[str]:
 
 def letter_problems(rounds: list[list[str]]) -> list[str]:
     """``rounds[0]`` are the letters the old version sent, the others those of each start
-    of the new one. The sent letter never again, the queued one exactly once, no letter
-    twice, and nothing at all after the first round: a later one has no news to tell."""
+    of the new one. The sent letter never again, the queued one exactly once, the cancelled
+    one never, no letter twice, and nothing at all after the first round: a later one has no
+    news to tell."""
     problems = []
     everything = Counter(letter for letters in rounds for letter in letters)
-    known = (inside.SENT_TITLE, inside.QUEUED_TITLE)
-    for title in known:
+    known = {inside.SENT_TITLE: 1, inside.QUEUED_TITLE: 1, inside.CANCELLED_TITLE: 0}
+    for title, expected in known.items():
         n = sum(times for letter, times in everything.items() if letter.startswith(title))
-        if n != 1:
+        if n != expected:
             problems.append(f"{title!r}: sent {n} times")
     # Not by its subject: that may name a person.
-    twice = sum(n > 1 for letter, n in everything.items() if not letter.startswith(known))
+    twice = sum(n > 1 for letter, n in everything.items() if not letter.startswith(tuple(known)))
     if twice:
         problems.append(f"{twice} other letters sent more than once")
     if not any(letter.startswith(inside.SENT_TITLE) for letter in rounds[0]):
@@ -453,6 +454,22 @@ def crawl(client: Any) -> tuple[set[str], list[str], dict[str, int]]:
     return seen - refused.keys() - broken, problems, refused
 
 
+def judge_pages(
+    before: tuple[set[str], Collection[str]], after: tuple[set[str], Mapping[str, int]]
+) -> tuple[list[str], list[str]]:
+    """Problems and notes on the pages shown and refused, against those of the old version
+    at first. What it did show has to be shown; some of its own links lead nowhere (made-up
+    ids). New dead links and pages without a link are for a person to look at."""
+    (old_shown, old_refused), (shown, refused) = before, after
+    problems = [f"{k}: {v}" for k, v in refused.items() if k in old_shown]
+    notes = []
+    if dead := sorted(refused.keys() - old_shown - set(old_refused)):
+        notes.append(f"new links that lead nowhere: {', '.join(dead)}")
+    if gone := sorted(old_shown - shown - refused.keys()):
+        notes.append(f"pages of the old version no longer linked: {', '.join(gone)}")
+    return problems, notes
+
+
 def served_files(client: Any, shot: Snapshot, uploads: Path) -> list[str]:
     """A photo and a document through the web server, byte for byte."""
     problems = []
@@ -556,12 +573,9 @@ class Rehearsal:
         with server(version, data) as client:
             sign_in(client)
             shown, problems, refused = crawl(client)
-            # Only what the old version did show has to be shown: some of its links lead
-            # nowhere (made-up ids). A new link that does is worth a look, not a failure.
-            problems += [f"{k}: {v}" for k, v in refused.items() if k in self.shown]
-            dead = sorted(refused.keys() - self.shown - self.refused.keys())
-            if dead:
-                self.report.notes.append(f"New links that lead nowhere: {', '.join(dead)}")
+            lost, notes = judge_pages((self.shown, self.refused), (shown, refused))
+            problems += [p for p in lost if p not in problems]
+            self.report.notes += [f"{part}, {note}" for note in notes]
             if len(shown) < 20:
                 problems.append(f"only {len(shown)} pages found")
             problems += served_files(client, shot, data / "uploads")

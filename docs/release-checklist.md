@@ -89,7 +89,8 @@ the way up only. What a downgrade cannot bring back fails its own parts until it
 with `--allow-downgrade-loss table.column` (or `table` for rows it adds).
 
 The report also names the old columns that had no value in any row (a loss there would go
-unnoticed) and the old parts of tables the upgrade made different.
+unnoticed), the old parts of tables the upgrade made different, new links that lead
+nowhere and old pages nothing links to any more. These are notes, not failures: read them.
 
 **Going back.** The application has no downgrade command. The documented way back is the
 backup made before the upgrade, restored by the old version (part "Restore"). The script
@@ -110,13 +111,13 @@ sending after each start, and the letters. On a PC
 is already there. Remove the images afterwards: `docker image rm scm-rehearsal:amd64
 scm-rehearsal:arm64`.
 
-Result / notes: **2026-12-23,** `v1.2.1` → branch of PR #203 with `main` e94c1f8e (Claude
-Code, owner's PC): pass, 274 s. 1245 rows in 110 tables and 47 files, one new migration
-(`attention_0001`). Most of 1.3.0 was not merged yet: **run it again when all its features
-are.** To test the script itself, an earlier state of it upgraded the commit `0106ffe8`
-(17.12) over ten real migrations: tables and files came back exactly, and it named the
-columns those migrations rewrite on purpose (`audit_log.changes`, `invitation.preset`, the
-parents' confirmation moved to its own table).
+Result / notes: **2026-12-23,** `v1.2.1` → branch of PR #203 with `main` 3a1d9892 (Claude
+Code, owner's PC): pass, 263 s. 1394 rows in 110 tables and 39 files, three new migrations
+(`attention_0001`, `membership_0004`, `private_training_0001`). Most of 1.3.0 was not merged yet: **run it again when all its
+features are.** To test the script itself, an earlier state of it upgraded the commit
+`0106ffe8` (17.12) over ten real migrations: tables and files came back exactly, and it named
+the columns those migrations rewrite on purpose (`audit_log.changes`, `invitation.preset`,
+the parents' confirmation moved to its own table).
 Images `linux/amd64` and `linux/arm64`: **to be repeated at the release.** `linux/arm64` was
 never run to the end, and the way `docker_rehearsal.py` tests the letters was changed after
 its only run on `linux/amd64`; the script as it is now has not been run in Docker yet.
