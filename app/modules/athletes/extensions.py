@@ -39,6 +39,11 @@ itself what is fit for the athlete's eyes. A card is on one of the cabinet's pag
 ``athlete.portal_training``: the trainings ahead of an athlete, for the "next training" on
 the first page of the cabinet (the groups and the private trainings answer).
 
+``athlete.coach_contacts``, ``athlete.family_coaches``, ``athlete.program_chat``: whom a family
+may call (:mod:`app.modules.athletes.coach_contacts`). The profiles answer with the contacts of
+the coaches who agreed to be shown, the groups and the private trainings with the coaches
+families meet now, the messages with the address of the chat.
+
 ``athlete.family_links``: what else, besides the contacts of the parents, ties athletes
 of one family together (the portal: the accounts of the cabinet). It serves arithmetic
 only and takes no viewer: see :mod:`app.modules.athletes.family`.
@@ -68,9 +73,11 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.contact_ways import WayLink
 from app.core.context import ClubContext
 from app.core.db import BusinessModel
 from app.core.i18n import Translator
+from app.core.rbac.service import PermissionService
 
 if TYPE_CHECKING:
     from app.modules.athletes.models import Athlete, MemberClub
@@ -374,6 +381,49 @@ class PortalAction:
     done: bool = False  # said already: ``label`` is a mark, ``href`` takes it back
 
 
+# ---- whom a family may call (``athletes/coach_contacts.py``) ----------------------------
+
+# (session, club id, user ids) -> the contacts of those who agreed to be shown to families.
+COACH_CONTACTS = "athlete.coach_contacts"
+# (session, club id, today) -> the ids of the coaches families would see today.
+FAMILY_COACHES = "athlete.family_coaches"
+# A ``ProgramChat``: where one writes to the other side in the program.
+PROGRAM_CHAT = "athlete.program_chat"
+
+
+@dataclass(frozen=True)
+class CoachContact:
+    """What a coach agreed to show families: nothing else of the profile comes here."""
+
+    name: str
+    phone: str  # E.164
+    ways: Sequence[str] = ()  # in the coach's order (app/core/contact_ways.py)
+    # Only for the ways the coach chose; empty otherwise.
+    email: str = ""
+    telegram: str = ""
+
+
+@dataclass(frozen=True)
+class FamilyContact:
+    """A coach's contact as the cabinet draws it (``athletes/_coach_contact.html``)."""
+
+    name: str
+    phone: str
+    shown: str  # the number as people read it
+    ways: list[WayLink]
+
+
+@dataclass(frozen=True)
+class ProgramChat:
+    """The chat between the staff and the cabinets, one thread an athlete."""
+
+    # (athlete) -> the page of the cabinet
+    cabinet: Callable[[Athlete], str]
+    # (session, ctx, perms, athlete) -> the page of the staff; "": this person may not write
+    # or nobody reads the athlete's cabinet yet.
+    staff: Callable[[Session, ClubContext, PermissionService, Athlete], str]
+
+
 @dataclass(frozen=True)
 class PortalTraining:
     """One training ahead of an athlete, as the first page of the cabinet names it."""
@@ -390,6 +440,8 @@ class PortalTraining:
     note: str = ""  # translated: instead of when it is, why
     key: str = ""  # which training of a group it is (``Occurrence.key``); empty: of no group
     action: PortalAction | None = None  # filled by the portal from ``PortalCard.training``
+    # The coach of the group (not a substitute), when families may see the number.
+    contact: FamilyContact | None = None
 
 
 @dataclass(frozen=True)

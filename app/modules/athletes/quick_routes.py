@@ -3,18 +3,21 @@ to the card (``static/js/athlete-quick.js``, ``athletes/_quick_shell.html``)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fastapi import APIRouter
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
+from app.core.contact_ways import WayLink
 from app.core.i18n import Translator
 from app.core.phones import compact_phone
 from app.core.storage import StorageDep
 from app.core.ui import blocked_path
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import selection_links
+from app.modules.athletes.coach_contacts import staff_chat
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import CORE
 from app.modules.athletes.views import AthleteView, _service
@@ -28,13 +31,14 @@ class Call:
     who: str  # whose number it is
     phone: str  # as stored
     shown: str
+    ways: Sequence[WayLink] = ()  # how they like to be reached, in their order
 
 
 def calls(v: AthleteView, t: Translator) -> list[Call]:
     """The numbers to call, each once: of a minor the parents' first. Empty without the
     right to see contacts (``AthleteView`` gives none then)."""
     a: Athlete = v.a
-    own = [Call("athlete", t.gettext("athletes.quick.own"), a.phone or "", v.phone)]
+    own = [Call("athlete", t.gettext("athletes.quick.own"), a.phone or "", v.phone, v.ways)]
     parents = [
         Call(
             "parent",
@@ -46,6 +50,7 @@ def calls(v: AthleteView, t: Translator) -> list[Call]:
             ),
             p.phone or "",
             v.parent_phones.get(p.id, ""),
+            v.parent_ways[p.id],
         )
         for p in v.parents
     ]
@@ -81,7 +86,7 @@ def athlete_quick(
     if not page.is_htmx:  # opened as an address of its own
         return redirect(f"/athletes/{athlete_id}")
     a = _service(db, ctx, perms, storage, settings.max_upload_mb).repo.get(athlete_id)
-    v = AthleteView(a, ctx.today(), perms)
+    v = AthleteView(a, ctx.today(), perms, chat=staff_chat(db, ctx, perms, a))
     response = page.render(
         "athletes/_quick.html",
         a=a,

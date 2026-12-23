@@ -5,7 +5,8 @@ the stored values and which record an entry is about."""
 from typing import Any
 
 from app.core.audit.describe import Summary, contact_summary
-from app.core.audit.labels import AuditEntity, choice, named, number, owned, path
+from app.core.audit.labels import AuditEntity, choice, joined, named, number, owned, path
+from app.core.contact_ways import WAY_LABELS
 from app.core.i18n import Translator
 
 _ATHLETE = named("athlete", "last_name", "first_name")
@@ -110,6 +111,7 @@ ENTITIES: list[AuditEntity] = [
             "id_doc_type": choice("athletes.id_doc_type."),
             "current_weight_kg": _KG,
             "duplicate_by": _matched_by,
+            "contact_ways": joined(choice(WAY_LABELS)),
         },
         title=_ATHLETE,
         url=path("/athletes/{id}"),
@@ -123,10 +125,14 @@ ENTITIES: list[AuditEntity] = [
         fields={
             "relation": "athletes.parents.relation",
             "telegram": "athletes.parents.telegram",
+            "contact_ways": "athletes.field.contact_ways",
             "verified_at": "athletes.field.verified_at",
             "verified_by": "athletes.field.verified_by",
         },
-        values={"relation": choice("athletes.parents.relation.")},
+        values={
+            "relation": choice("athletes.parents.relation."),
+            "contact_ways": joined(choice(WAY_LABELS)),
+        },
         title=owned("athlete_parent", "athlete_id", "athlete", "name"),
         refs={"verified_by": "user"},
         summary=contact_summary,

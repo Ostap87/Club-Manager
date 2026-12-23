@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_contact_ways.html" import ways_field with context %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, input, invalid_attrs, required_mark, error_summary with context %}
 {% from "athletes/_parents_fields.html" import parents_fields with context %}
 {% macro field(name, label, type="text", required=False, autocomplete=None, maxlength=None, hint=None, attrs="") -%}
@@ -19,7 +20,7 @@
 {%- endmacro %}
 
 {% block title %}{{ _("athletes.new") if athlete is none else _("athletes.edit_title", name=athlete.short_name) }}{% endblock %}
-{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script>{% endblock %}
+{% block head %}<script src="{{ static('js/photo-crop.js') }}" defer></script><script src="{{ static('js/contact-ways.js') }}" defer></script>{% endblock %}
 {% block breadcrumbs %}
 <nav class="breadcrumb" aria-label="{{ _('common.breadcrumbs') }}">
   <a href="/athletes">{{ _("nav.athletes") }}</a>{{ icon("chevron-right") }}
@@ -194,6 +195,7 @@
         {{ field("phone", _("athletes.field.phone"), type="tel", autocomplete="off", hint=_("athletes.form.phone_hint")) }}
         {{ field("email", _("athletes.field.email"), type="email", autocomplete="off") }}
         {{ field("address", _("athletes.field.address"), autocomplete="off", maxlength=500) }}
+        <div class="sm:col-span-2 xl:col-span-3">{{ ways_field(v.get("contact_ways"), "f-phone", "f-email", errors=errors, legend=_("common.ways.ask_them")) }}</div>
       </div>
 
       <div class="mt-5 rounded-2xl border p-4 transition-colors"

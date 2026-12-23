@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
+from app.core.contact_ways import FIELD as WAYS_FIELD
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionDenied
@@ -114,7 +115,7 @@ class AthleteImporter:
     # ---- mapping ----------------------------------------------------------------------
 
     def fields(self) -> list[str]:
-        return [f for f in GROUP_OF if f not in FILE_FIELDS]
+        return [f for f in GROUP_OF if f not in FILE_FIELDS and f != WAYS_FIELD]
 
     def _lookup(self) -> dict[str, str]:
         out: dict[str, str] = {}

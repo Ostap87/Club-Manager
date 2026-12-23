@@ -17,6 +17,8 @@ from starlette.datastructures import FormData, UploadFile
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.config import Settings
+from app.core.contact_ways import FIELD as WAYS_FIELD
+from app.core.contact_ways import FORM_FIELD, ways_from_form
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
@@ -148,6 +150,9 @@ def _form_values(form: FormData, fields: set[str]) -> dict[str, Any]:
         elif f == "parents":
             if any(k.startswith("parent_") for k in form):
                 raw[f] = parents_from_form(form.get)
+        elif f == WAYS_FIELD:
+            if form.get(f"{FORM_FIELD}1") is not None:
+                raw[f] = ways_from_form(form.get)
         else:
             v = form.get(f)
             raw[f] = v if isinstance(v, str) else ""

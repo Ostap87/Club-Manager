@@ -3,6 +3,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_phone.html" import call_button, phone_value, save_contact with context %}
+{% from "core/partials/_contact_ways.html" import contact_ways with context %}
 {% from "athletes/_belt.html" import belt %}
 {% from "athletes/_block.html" import block with context %}
 {% from "athletes/_minor_badge.html" import minor_badge with context %}
@@ -17,10 +18,10 @@
 </div>
 {%- endmacro %}
 {# card: the address of "save to the phone" for this contact (none: the contact has no page). #}
-{% macro phone_kv(label, raw, shown, field, card="", name="") -%}
+{% macro phone_kv(label, raw, shown, field, card="", name="", ways=None) -%}
 <div class="min-w-0 max-sm:col-span-2">
   <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
-  <dd class="mt-0.5 text-[0.95rem]">{% if raw %}{{ phone_value(raw, label, text=shown, cls="text-accent-700 hover:underline dark:text-accent-300") }}{{ field_pending(field) }}{% if card and not a.deleted_at %}<span class="mt-1 block">{{ save_contact(card, name) }}</span>{% endif %}{% else %}<span class="flex items-center"><span class="text-ink-400">—</span>{{ field_pending(field) }}</span>{% endif %}</dd>
+  <dd class="mt-0.5 text-[0.95rem]">{% if raw %}{{ phone_value(raw, label, text=shown, cls="text-accent-700 hover:underline dark:text-accent-300", ways=ways, who=name) }}{{ field_pending(field) }}{% if card and not a.deleted_at %}<span class="mt-1 block">{{ save_contact(card, name) }}</span>{% endif %}{% else %}<span class="flex items-center"><span class="text-ink-400">—</span>{{ contact_ways(ways, name) if ways else "" }}{{ field_pending(field) }}</span>{% endif %}{{ field_pending("contact_ways") if field == "phone" }}</dd>
 </div>
 {%- endmacro %}
 {# Module blocks of one tab, in their order (ProfileBlock: section, ctx, open, summary). #}
@@ -173,7 +174,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
     {% if v.can_contacts %}
     {% call block("contacts", _("athletes.section.contacts"), "phone", False) %}
       <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
-        {{ phone_kv(_("athletes.field.phone"), a.phone, v.phone, "phone", "/athletes/" ~ a.id ~ "/contact", a.short_name) }}
+        {{ phone_kv(_("athletes.field.phone"), a.phone, v.phone, "phone", "/athletes/" ~ a.id ~ "/contact", a.short_name, v.ways) }}
         <div class="min-w-0 max-sm:col-span-2">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.field.email") }}</dt>
           <dd class="mt-0.5 flex min-w-0 items-center">{% if a.email %}<a class="copy-value min-w-0 break-words text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ a.email }}">{{ a.email }}</a>{{ copy_btn(a.email, _("athletes.field.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{{ field_pending("email") }}</dd>
@@ -200,7 +201,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
           <dl class="grid grid-cols-2 gap-x-6 gap-y-4">
             {{ kv(_("athletes.parents.name"), p.name, False, "parents" if loop.first else None) }}
             {{ kv(_("athletes.parents.relation"), _("athletes.parents.relation." ~ p.relation) if p.relation else "") }}
-            {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None, "/athletes/" ~ a.id ~ "/parents/" ~ p.id ~ "/contact", p.name or "") }}
+            {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None, "/athletes/" ~ a.id ~ "/parents/" ~ p.id ~ "/contact", p.name or "", v.parent_ways.get(p.id)) }}
             <div class="min-w-0">
               <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.email") }}</dt>
               <dd class="mt-0.5 flex min-w-0 items-center">{% if p.email %}<a class="copy-value min-w-0 break-words text-accent-700 hover:underline dark:text-accent-300" href="mailto:{{ p.email }}">{{ p.email }}</a>{{ copy_btn(p.email, _("athletes.parents.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
