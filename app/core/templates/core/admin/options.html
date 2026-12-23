@@ -1,17 +1,17 @@
 {% extends "core/admin/layout.html" %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
-<div class="grid max-w-3xl gap-4">
+<div class="card fold-list max-w-3xl p-0">
   {% include "core/admin/_logo.html" %}
   {% for g in option_groups %}
-  <section class="card" data-option-group>
-    <h2 class="card-title">{{ g.label }}</h2>
+  {% call fold(g.label, lead=g.rows|map(attribute="label")|join(" · "), heading=True, open=g.rows|selectattr("focus")|list|length > 0, attrs="data-option-group"|safe) %}
     <ul class="divide-y divide-ink-100 dark:divide-line">
       {% for opt in g.rows %}
       {% include "core/admin/_option.html" %}
       {% endfor %}
     </ul>
-  </section>
+  {% endcall %}
   {% endfor %}
 </div>
 {% endblock %}

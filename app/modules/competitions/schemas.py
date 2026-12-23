@@ -23,6 +23,10 @@ class TournamentIn(BaseModel):
     registration_deadline: str | None = Field(default=None, description="ISO date")
     url: str | None = None
     notes: str | None = None
+    member_club_id: str | None = Field(
+        default=None, description="Whose tournament it is; empty: for every member club"
+    )
+    hidden: bool = Field(default=False, description="Not shown in the personal cabinets")
 
 
 class TournamentOut(BaseModel):
@@ -37,6 +41,8 @@ class TournamentOut(BaseModel):
     registration_deadline: date | None
     url: str | None
     notes: str | None
+    member_club_id: str | None
+    hidden: bool
     registrations: int = 0
 
 
@@ -131,3 +137,26 @@ class ResultOut(BaseModel):
     wins_ko: int
     age_at_event: int | None
     notes: str | None
+
+
+class CabinetTournamentOut(BaseModel):
+    """A coming tournament as a personal cabinet shows it: nothing about participants."""
+
+    id: str
+    name: str
+    starts_on: date
+    ends_on: date | None
+    location: str | None
+    registration_deadline: date | None
+    member_club: str | None = Field(description="Empty: for every member club")
+    entered: bool = Field(description="The athlete is entered")
+
+
+class FollowedClubOut(BaseModel):
+    id: str
+    name: str
+    followed: bool
+
+
+class FollowIn(BaseModel):
+    club_ids: list[str] = Field(max_length=500)

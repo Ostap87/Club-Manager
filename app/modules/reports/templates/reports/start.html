@@ -1,0 +1,46 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{# The start of the reports: ready answers in plain words, then what people saved, then the
+   builder with everything. #}
+{% block title %}{{ _("nav.reports") }}{% endblock %}
+{% block heading %}{{ _("nav.reports") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-muted">{{ _("reports.start.lead") }}</p>{% endblock %}
+{% macro row(href, ic, title, about, attrs="") %}
+<a class="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-5 py-3 hover:bg-tint/40" href="{{ href }}" {{ attrs }}>
+  <span class="shrink-0 text-icon" aria-hidden="true">{{ icon(ic, "size-5") }}</span>
+  <span class="min-w-0 flex-1">
+    <span class="block font-medium break-words">{{ title }}</span>
+    {% if about %}<span class="mt-0.5 block text-sm text-fg-muted">{{ about }}</span>{% endif %}
+  </span>
+  <span class="shrink-0 text-icon" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+</a>
+{% endmacro %}
+{% block content %}
+<div class="max-w-3xl space-y-6">
+  <ul class="card divide-y divide-line-soft p-0" data-report-kinds aria-label="{{ _('nav.reports') }}">
+    {% for k in kinds %}<li class="flex">{{ row("/reports?k=" ~ k.key, k.icon, _(k.label_key), _(k.about_key), ('data-report-kind="' ~ k.key ~ '"')|safe) }}</li>{% endfor %}
+    <li class="flex">{{ row("/reports?ds=athletes", "sliders", _("reports.start.own"), _("reports.start.own_about"), "data-report-own"|safe) }}</li>
+  </ul>
+
+  <section aria-labelledby="saved-h">
+    <h2 id="saved-h" class="section-title mb-3">{{ icon("star", "size-4") }}{{ _("reports.templates") }}</h2>
+    {% if templates %}
+    <ul class="card divide-y divide-line-soft p-0" data-report-saved>
+      {% for t in templates %}
+      <li class="flex items-center">
+        {{ row("/reports?t=" ~ t.id, "table", t.name, t.description) }}
+        {% if actor.is_admin %}
+        <form method="post" action="/reports/templates/{{ t.id }}/delete" class="pr-3" data-confirm="{{ _('reports.template.delete_confirm', name=t.name) }}" data-confirm-label="{{ _('common.delete') }}">
+          {{ csrf() }}<button type="submit" class="btn-icon" title="{{ _('reports.template.delete') }}" aria-label="{{ _('reports.template.delete') }}: {{ t.name }}">{{ icon("trash", "size-4") }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-fg-muted" data-templates-empty>{{ _("reports.templates.empty") }}</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

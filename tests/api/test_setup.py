@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -111,6 +112,17 @@ def test_setup_is_gone_once_users_exist(client: TestClient, seed: Seed) -> None:
 def test_first_steps_widget_and_dismiss(admin_client: TestClient, coach_client: TestClient) -> None:
     html = admin_client.get("/").text
     assert "Перші кроки" in html and "Додайте спортсменів" in html
+    # No athletes yet: the list is open, above the daily actions.
+    steps = html[html.index("data-home-first-steps") :]
+    assert re.search(r'<details class="fold card p-0" open>', steps[: steps.index("<summary")])
+    body = {"last_name": "Перший", "first_name": "Тест", "birth_date": "1990-01-01"}
+    assert admin_client.post("/api/v1/athletes", json=body).status_code == 201
+    html = admin_client.get("/").text
+    # Later it is one closed line under them, with the progress and the next step.
+    assert html.index("data-home-actions") < html.index("data-home-first-steps")
+    steps = html[html.index("data-home-first-steps") :]
+    line = steps[: steps.index("</summary>")]
+    assert " open>" not in line and "Виконано" in line and "Далі: " in line
     assert "Перші кроки" not in coach_client.get("/").text
     assert coach_client.post("/dashboard/first-steps/dismiss").status_code == 403
 

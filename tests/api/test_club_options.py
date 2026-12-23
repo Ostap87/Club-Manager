@@ -104,7 +104,7 @@ def _row(html: str, key: str) -> str:
 
 def _headings(html: str) -> list[str]:
     """The headings the options stand under, in the order of the page."""
-    return re.findall(r"data-option-group>\s*<h2[^>]*>([^<]+)</h2>", html)
+    return re.findall(r"data-option-group>.*?<h2[^>]*>([^<]+)</h2>", html, re.S)
 
 
 # ---- declarations of the installed modules --------------------------------------------------

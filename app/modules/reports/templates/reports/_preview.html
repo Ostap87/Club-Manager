@@ -5,6 +5,7 @@
 {% if state.desc %}<input type="hidden" name="d" value="1">{% endif %}
 
 {% if oob %}
+{% include "reports/_filter_state.html" %}
 {% if can_export %}{% include "reports/_export_link.html" %}{% endif %}
 {% if can_save %}<input type="hidden" name="state" id="report-state" form="save-form" value="{{ save_query }}" hx-swap-oob="true">{% endif %}
 {% endif %}
@@ -12,17 +13,17 @@
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
   <p class="text-sm text-fg-soft">
     {{ ngettext("reports.found", result.total) }}
-    {% if active_filters %}<span class="text-muted">· {{ ngettext("reports.filters_active", active_filters) }}</span>{% endif %}
+    {% if changed %}<span class="text-muted">· {{ ngettext("reports.filters_active", active_filters) }}</span>{% endif %}
   </p>
   {% if result.truncated %}<span class="badge badge-warning">{{ icon("alert") }}{{ _("reports.truncated") }}</span>{% endif %}
 </div>
 
 {% if not result.total %}
-<div class="card empty-state" data-empty="{{ 'filtered' if active_filters else 'none' }}">
+<div class="card empty-state" data-empty="{{ 'filtered' if active_filters and changed else 'none' }}">
   {{ icon("search") }}
   <p class="font-medium text-fg">{{ _("reports.empty.title") }}</p>
-  {% if active_filters %}<p>{{ _("reports.empty.hint") }}</p>
-  <a href="/reports?ds={{ ds.key }}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("reports.reset_filters") }}</a>{% endif %}
+  {% if active_filters and changed %}<p>{{ _("reports.empty.hint") }}</p>
+  <a href="{{ start_url }}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("reports.reset_filters") }}</a>{% endif %}
 </div>
 {% else %}
 <div class="card table-scroll p-0" tabindex="0" role="region" aria-label="{{ _(ds.spec.label_key) }}" data-report-table>

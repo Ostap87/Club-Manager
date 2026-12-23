@@ -22,7 +22,13 @@ from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
-from app.modules.athletes.service import CORE, WEIGHT, AthleteService, DisciplineService
+from app.modules.athletes.service import (
+    CORE,
+    WEIGHT,
+    AthleteService,
+    DisciplineService,
+    MemberClubService,
+)
 from app.modules.competitions import weight
 from app.modules.competitions.extensions import TOURNAMENT_SECTION, TournamentSection
 from app.modules.competitions.models import (
@@ -84,6 +90,7 @@ def _form_common(db: Session, ctx: ClubContext) -> dict[str, Any]:
         "places": PLACES,
         "medal_colors": MEDAL_COLORS,
         "ranks": ranks,
+        "clubs": MemberClubService(db, ctx).visible(),
         "weight_classes": WeightCategoryService(db, ctx).names(),
     }
 
@@ -179,6 +186,7 @@ def _tournaments_page(
         past=past,
         counts=svc.registration_counts([t.id for t in upcoming + past]),
         can_write=svc.can_write(),
+        can_show=svc.can_show(),
         today=today,
         errors=errors,
         v=v,
@@ -294,6 +302,8 @@ def _detail_page(
         reg_edit_decision=reg_svc.decision("update").value,
         res_decision=res_svc.decision("create").value,
         is_past=t.starts_on <= today,
+        unseen=t.hidden and t.last_day >= today,
+        can_show=svc.can_show(),
         today=today,
         errors=errors,
         v={},
@@ -326,6 +336,19 @@ async def tournament_update(
     return redirect(
         f"/tournaments/{t.id}", flash=("success", "competitions.flash.tournament_saved")
     )
+
+
+@web.post("/tournaments/{tournament_id}/show")
+def tournament_show(
+    tournament_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, back: str = ""
+) -> Response:
+    """One tap: the personal cabinets show the tournament from now on."""
+    svc = TournamentService(db, ctx, perms)
+    t = svc.get(tournament_id)
+    svc.show(t)
+    db.commit()
+    url = "/tournaments" if back == "list" else f"/tournaments/{t.id}"
+    return redirect(url, flash=("success", "competitions.flash.shown"))
 
 
 @web.post("/tournaments/{tournament_id}/delete")
@@ -594,6 +617,8 @@ def _tournament_out(t: Tournament, n: int = 0) -> TournamentOut:
         registration_deadline=t.registration_deadline,
         url=t.url,
         notes=t.notes,
+        member_club_id=t.member_club_id,
+        hidden=t.hidden,
         registrations=n,
     )
 

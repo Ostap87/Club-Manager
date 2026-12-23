@@ -1,0 +1,34 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "groups/_change.html" import short_day with context %}
+
+{# The day in words a person says: today, tomorrow, or the weekday with the date. #}
+{% macro day_word(day, today) -%}
+{% if day == today %}{{ _("absence.today") }}{% elif (day - today).days == 1 %}{{ _("absence.tomorrow") }}{% else %}{{ short_day(day) }}{% endif %}
+{%- endmacro %}
+
+{# "Illness: a cold". #}
+{% macro reason(n) -%}
+{% if n.note and n.reason == "other" %}{{ n.note }}{% else %}{{ _("absence.reason." ~ n.reason) }}{% if n.note %}: {{ n.note }}{% endif %}{% endif %}
+{%- endmacro %}
+
+{# What a notice is about: one training or some days. #}
+{% macro when(n, today) -%}
+{% if not n.notice.days %}{{ day_word(n.first_on, today) }}, {{ n.starts_at }}{% elif n.first_on == n.last_on %}{{ day_word(n.first_on, today) }}{% else %}{{ _("absence.span", first=short_day(n.first_on), last=short_day(n.last_on)) }}{% endif %}
+{%- endmacro %}
+
+{# The trainings ahead, each with its button. #}
+{% macro coming_list(rows, athlete, today) -%}
+<ul class="divide-y divide-tint" data-absence-coming>
+  {% for c in rows %}
+  <li class="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
+    <div class="min-w-0 flex-1 text-sm">
+      <p class="font-medium tabular-nums">{{ day_word(c.training.day, today) }}, <span class="whitespace-nowrap">{{ c.training.starts_at }}–{{ c.training.ends_at }}</span></p>
+      <p class="text-muted [overflow-wrap:anywhere]">{{ c.group.name }}{% if c.training.place %} · {{ c.training.place }}{% endif %}</p>
+    </div>
+    {% if c.notice %}<span class="badge badge-warning shrink-0" data-absence-told>{{ _("absence.told") }}</span>
+    {% else %}<a class="btn btn-secondary min-h-11 shrink-0" href="/my/absence/new?a={{ athlete.id }}&amp;t={{ c.key }}" aria-label="{{ _('absence.skip_label', when=day_word(c.training.day, today) ~ ', ' ~ c.training.starts_at) }}">{{ _("absence.skip") }}</a>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}

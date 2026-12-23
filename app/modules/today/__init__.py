@@ -20,7 +20,7 @@ from app.modules.attendance.marking import ROOT
 from app.modules.attendance.service import ATTENDANCE
 from app.modules.attendance.tours import SHEET_STEPS
 from app.modules.today.router import api, web
-from app.modules.today.service import PATH, UI_START, starts_here, tab_sheet, tab_shown
+from app.modules.today.service import PATH, UI_START, starts_here, tab_sheet, tab_shown, useful
 
 module = ModuleSpec(
     tours=[
@@ -44,13 +44,13 @@ module = ModuleSpec(
             "check",
             permission=f"{ATTENDANCE}.read",
             order=29,
-            group="athletes",
+            group="training",
             roles=STAFF_ROLES,
             role_order=(("coach", 1),),
             # Found as the tab «Сьогодні»; an entry of the menu again for whoever has
             # «Відвідуваність» hidden.
             tab_of=ROOT,
-            when=tab_shown,
+            useful=useful,
         )
     ],
     # The start page is a part of the interface like any other: a default for all the
@@ -63,5 +63,5 @@ module = ModuleSpec(
         TAB: [AttendanceTab("today", "nav.today", PATH, when=tab_shown, sheet=tab_sheet)],
     },
     audiences=("coach",),
-    area="athletes",
+    area="training",
 )

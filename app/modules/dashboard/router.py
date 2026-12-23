@@ -54,6 +54,7 @@ def dismiss_first_steps(db: DbSession, ctx: ClubCtx) -> Response:
 PREF_KEY = "dashboard.widgets"
 FACT_NAMES = 3  # how many people a fact names before "and N more"
 MAX_TILES = 8
+PHONE_BLOCKS = 4  # a phone shows so many blocks before «Показати ще блоки»
 FIRST_STEPS = "first_steps"
 
 
@@ -225,9 +226,12 @@ def save_choices(
 
 
 @web.get("/")
-def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, home: str = "") -> Response:
+def dashboard(
+    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, home: str = "", all: str = ""
+) -> Response:
     """``?home=1``: the dashboard itself, for the staff who start on another page. An
-    athlete's account has no dashboard, whatever the address says."""
+    athlete's account has no dashboard, whatever the address says. ``?all=1``: every block
+    at once on a phone too."""
     start = start_page(db, ctx)
     if start is not None and not (home and ctx.actor.role != Role.ATHLETE):
         return redirect(start)
@@ -248,7 +252,7 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, home: st
             continue
         rendered = RenderedWidget(w.key, w.template, w.width, context)
         if w.key == FIRST_STEPS:
-            first_steps = rendered  # a full-width card above the tiles
+            first_steps = rendered  # one line by the tiles
         else:
             widgets.append(rendered)
             chosen += w.choice_label_key is not None or bool(context.get("warning"))
@@ -264,6 +268,8 @@ def dashboard(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, home: st
     return page.render(
         "dashboard/index.html",
         widgets=widgets,
+        phone_blocks=PHONE_BLOCKS,
+        all=bool(all),
         first_steps=first_steps,
         can_customize=selectable > 0,
         today=page.today(),

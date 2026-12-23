@@ -37,6 +37,7 @@ from app.modules.attendance.portal import CODE_CARD as PORTAL_CODE
 from app.modules.attendance.qr import SCAN
 from app.modules.attendance.qr_routes import DEVICES_PATH, install_log_mask
 from app.modules.attendance.reports import EXTENSION
+from app.modules.attendance.reports import KINDS as REPORT_KINDS
 from app.modules.attendance.router import api, web
 from app.modules.attendance.scan_routes import PANEL, SCANNER_PATH, starts_here
 from app.modules.attendance.seed import seed
@@ -73,7 +74,7 @@ module = ModuleSpec(
             "check",
             permission=f"{ATTENDANCE}.read",
             order=30,
-            group="athletes",
+            group="training",
             allow=(r"(/api/v1)?/attendance/scan(/clubs)?",),
             # A coach marks attendance far more often than anything else.
             role_order=(("coach", 1),),
@@ -86,7 +87,7 @@ module = ModuleSpec(
             "scan",
             permission=f"{SCAN}.create",
             order=31,
-            group="athletes",
+            group="training",
             role_order=(("coach", 6),),
             hideable=False,
             section=False,
@@ -145,6 +146,7 @@ module = ModuleSpec(
         ],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         TRAINING_COUNT: [TrainingCounter(ATTENDANCE, trainings_since)],
         TRAINING_VISITS: [VisitSource(ATTENDANCE, present_visits)],
         PROFILE_SECTION: [

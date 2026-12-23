@@ -772,10 +772,12 @@ A page for accounts of athletes needs three things: the path in
 `PortalService.my_athlete` (declare `portal` in `depends_on`). Entries of the staff that
 need no permission carry `roles=STAFF_ROLES`.
 
-`NavItem(..., when=fn)` hides an entry that would have nothing to show, `tab_of="/path"` makes
-it a tab of another page. `NavItem(..., count=fn)` shows a number next to the menu entry: `fn(session, ctx)`
-returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
+`NavItem(..., tab_of="/path")` makes the entry a tab of another page: the menu shows that
+one instead. `NavItem(..., count=fn)` shows a number next to the menu entry: `fn(session, ctx)` returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
 a failing counter is logged and shows nothing.
+`NavItem(..., useful=fn)` hides an entry that would open an empty page for this person
+although the rights allow it (`fn(session, actor, perms, access)`, with the rights and
+switches already read; «Потребує уваги» for somebody none of whose rights feeds it). It is a matter of convenience, never the check of a right.
 
 Declared for the shell of stage 2 and filled by its tasks (until then they change
 nothing on a page): `NavItem(..., place="user")` moves an entry from the sidebar to the

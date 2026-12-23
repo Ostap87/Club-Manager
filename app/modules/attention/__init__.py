@@ -24,7 +24,7 @@ module = ModuleSpec(
     package_dir=Path(__file__).parent,
     nav=[
         # Right under «Головна»; no permission: what is on the page depends on the rights
-        # of the sections it comes from, and whoever has none of them has no entry.
+        # of the sections it comes from.
         NavItem(
             "nav.attention",
             "/attention",
@@ -32,7 +32,7 @@ module = ModuleSpec(
             order=1,
             roles=STAFF_ROLES,
             bar=False,
-            when=has_sources,
+            useful=has_sources,
         )
     ],
     widgets=[

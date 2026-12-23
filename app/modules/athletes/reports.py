@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.reports import Chip, Dataset, Link, ReportColumn, ReportFilter, RunContext
+from app.core.reports import Chip, Dataset, Link, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes import queries
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_group, age_on, format_phone, is_minor
@@ -433,6 +433,42 @@ DATASET = Dataset(
 )
 
 
+KINDS = [
+    ReportKind(
+        "roster",
+        "athletes.report.kind.roster",
+        "athletes.report.kind.roster.about",
+        columns=("name", "age", "club", "disciplines", "weight", "status", "joined"),
+        filters=("q", "club", "discipline", "age_group", "status"),
+        preset={"status": ["active", "paused"]},
+        icon="users",
+        order=10,
+    ),
+    ReportKind(
+        "contacts",
+        "athletes.report.kind.contacts",
+        "athletes.report.kind.contacts.about",
+        columns=("name", "phone", "email", "parents", "parents_phone", "emergency_phone"),
+        filters=("q", "club", "minor"),
+        needs=("phone",),
+        preset={"status": ["active", "paused"]},
+        icon="phone",
+        order=20,
+    ),
+    ReportKind(
+        "documents",
+        "athletes.report.kind.documents",
+        "athletes.report.kind.documents.about",
+        columns=("name", "birth_date", "consent", "id_doc_type", "id_doc_valid_until"),
+        filters=("consent", "id_doc", "club"),
+        needs=("consent",),
+        preset={"status": ["active", "paused"]},
+        icon="document",
+        order=60,
+    ),
+]
+
+
 EXPORT_COLUMNS = frozenset(
     {
         "last_name",
@@ -473,6 +509,8 @@ def report_filters(f: queries.AthleteFilter) -> dict[str, Any]:
         out["minor"] = f.minor
     if f.statuses:
         out["status"] = list(f.statuses)
+    elif f.hides_left:
+        out["status"] = [s.value for s in AthleteStatus if s != AthleteStatus.LEFT]
     if f.weight_min is not None or f.weight_max is not None:
         out["weight"] = [
             None if f.weight_min is None else float(f.weight_min),

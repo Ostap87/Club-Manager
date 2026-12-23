@@ -1,0 +1,266 @@
+"""A photo of a new certificate from the personal cabinet: the family sends it, whoever
+may enter certificates confirms or declines it. Until then it is no certificate."""
+
+from __future__ import annotations
+
+import io
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import delete, select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import Session
+
+from app.core.context import Actor, ClubContext
+from app.core.models import AuditLog, Role
+from app.core.rbac.service import PermissionService
+from app.core.storage import current_storage, key_area
+from app.core.tenancy import NotFound
+from app.modules.athletes.models import member_club_coach
+from app.modules.cloud.areas import BY_KEY
+from app.modules.medical.models import CertificateUpload, MedicalCertificate
+from app.modules.medical.uploads import DAILY_LIMIT, CabinetUploads, StaffUploads
+from app.modules.notifications.models import Delivery
+from tests.api.conftest_b import club, disable_module
+from tests.api.test_admin import set_level
+from tests.api.test_medical import PDF, _png
+from tests.api.test_portal import _athlete, _born, _invite, _join
+from tests.conftest import Seed, club_day
+
+TODAY = club_day()
+DATES = {
+    "issued_on": (TODAY - timedelta(days=2)).isoformat(),
+    "valid_until": (TODAY + timedelta(days=300)).isoformat(),
+}
+SECRET = "camera of a private person"
+
+
+def _photo() -> bytes:
+    """A JPEG with metadata, like one from a phone."""
+    exif = Image.Exif()
+    exif[0x010E] = SECRET
+    out = io.BytesIO()
+    Image.new("RGB", (60, 80), (30, 90, 200)).save(out, "JPEG", exif=exif)
+    return out.getvalue()
+
+
+class Family:
+    def __init__(self, app: FastAPI, admin: TestClient, seed: Seed) -> None:
+        self.club = club(admin, "Клуб А", [seed.coach.id])
+        self.child = _athlete(admin, "Перша", _born(9), self.club)
+        self.parent = _join(app, _invite(admin, self.child, "parent")["url"], "mama", "Олена")
+
+    @property
+    def api(self) -> str:
+        return f"/api/v1/my/athletes/{self.child}/medical"
+
+    def send(self, data: bytes | None = None, expect: int = 201, name: str = "a.jpg") -> Any:
+        files = {"file": (name, _photo() if data is None else data, "image/jpeg")}
+        r = self.parent.post(f"{self.api}/upload", files=files)
+        assert r.status_code == expect, r.text
+        return r.json()
+
+
+@pytest.fixture
+def family(app: FastAPI, admin_client: TestClient, seed: Seed) -> Family:
+    return Family(app, admin_client, seed)
+
+
+def _key(db: Session, upload_id: str) -> str | None:
+    db.expire_all()
+    row = db.get(CertificateUpload, upload_id)
+    assert row is not None
+    return row.file_key
+
+
+def test_a_photo_becomes_a_certificate_only_when_confirmed(
+    family: Family, admin_client: TestClient, db: Session
+) -> None:
+    sent = family.send()
+    key = _key(db, sent["id"])
+    assert key is not None
+    stored = current_storage().get(key)
+    assert stored is not None and SECRET.encode() not in stored
+    mine = family.parent.get(family.api).json()
+    assert (mine["status"], mine["upload"]["status"]) == ("missing", "pending")
+    assert "Надіслано, очікує перевірки" in family.parent.get("/my").text
+    assert db.scalar(select(MedicalCertificate.id)) is None
+
+    # The staff finds it on both pages, opens the picture and confirms it.
+    assert f"/medical/uploads/{sent['id']}" in admin_client.get("/medical").text
+    assert f"/medical/uploads/{sent['id']}" in admin_client.get("/attention").text
+    assert "Дані з довідки" in admin_client.get(f"/medical/uploads/{sent['id']}").text
+    r = admin_client.get(f"/medical/uploads/{sent['id']}/file")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    accept = f"/api/v1/medical/uploads/{sent['id']}/accept"
+    bad = {**DATES, "valid_until": (TODAY - timedelta(days=9)).isoformat()}
+    assert admin_client.post(accept, json=bad).status_code == 422
+    over = {
+        "issued_on": (TODAY - timedelta(days=99)).isoformat(),
+        "valid_until": (TODAY - timedelta(days=1)).isoformat(),
+    }
+    r = admin_client.post(accept, json=over)
+    assert r.status_code == 422 and "medical.upload.error.expired" in r.text
+    r = admin_client.post(accept, json=DATES)
+    assert r.status_code == 201, r.text
+    # Only now the file is among the certificates; before, no copy went to the cloud.
+    assert key_area(key) not in BY_KEY and current_storage().get(key) is None
+    db.expire_all()
+    assert key_area(str(db.scalars(select(MedicalCertificate.file_key)).one())) == "medical"
+    assert r.json()["has_file"] and r.json()["status"] == "valid"
+    assert admin_client.get(r.json()["file_url"]).content == stored
+    assert admin_client.post(accept, json=DATES).status_code == 404  # decided once
+    mine = family.parent.get(family.api).json()
+    assert (mine["status"], mine["upload"]) == ("valid", None)
+
+    told = db.scalars(select(Delivery).where(Delivery.kind == "my.change_decided")).all()
+    assert [d.link for d in told] == [f"/my/medical?a={family.child}"]
+    assert "підтверджено" in told[0].title
+
+
+def test_declined_with_a_reason(family: Family, admin_client: TestClient, db: Session) -> None:
+    sent = family.send(PDF, name="scan.pdf")
+    key = _key(db, sent["id"])
+    path = f"/medical/uploads/{sent['id']}/decline"
+    token = {"csrf_token": admin_client.headers["X-CSRF-Token"]}
+    assert admin_client.post(path, data=token).status_code == 422  # say why
+    r = admin_client.post(path, data={**token, "decision_note": "Не видно дати"})
+    assert r.status_code == 200 and r.url.path == "/medical"
+    assert _key(db, sent["id"]) is None and current_storage().get(str(key)) is None
+    assert "Не видно дати" in family.parent.get("/my/medical").text
+    told = db.scalars(select(Delivery).where(Delivery.kind == "my.change_decided")).one()
+    assert "Не видно дати" not in told.title + told.body
+    logged = db.scalars(
+        select(AuditLog).where(AuditLog.entity_type == "medical_certificate_upload")
+    ).all()
+    assert logged and all("Не видно" not in str(e.changes) for e in logged)
+    # And another one may be sent.
+    family.send()
+
+
+def test_a_new_photo_replaces_the_waiting_one_and_can_be_taken_back(
+    family: Family, admin_client: TestClient, db: Session
+) -> None:
+    first, second = family.send(), family.send(_png(), name="b.png")
+    listed = admin_client.get("/api/v1/medical/uploads").json()
+    assert [u["id"] for u in listed] == [second["id"]]
+    assert _key(db, first["id"]) is None
+    key = str(_key(db, second["id"]))
+    token = {"csrf_token": family.parent.headers["X-CSRF-Token"]}
+    r = family.parent.post(f"/my/medical/withdraw?a={family.child}", data=token)
+    assert r.status_code == 200 and "Надіслати фото нової довідки" in r.text
+    assert current_storage().get(key) is None
+    assert admin_client.get("/api/v1/medical/uploads").json() == []
+
+
+def test_what_is_no_document_is_refused(family: Family, app: FastAPI, db: Session) -> None:
+    assert "bad_type" in str(family.send(b"MZ\x90\x00 not a picture", expect=422))
+    assert "bad_type" in str(family.send(b"<svg xmlns='x'></svg>", expect=422, name="a.jpg"))
+    assert "empty" in str(family.send(b"", expect=422))
+    big = b"\xff\xd8\xff\xe0" + b"0" * (app.state.settings.max_upload_mb * 1024 * 1024)
+    assert "too_large" in str(family.send(big, expect=422))
+    token = {"csrf_token": family.parent.headers["X-CSRF-Token"]}
+    r = family.parent.post(
+        f"/my/medical?a={family.child}",
+        data=token,
+        files={"file": ("a.jpg", b"text", "image/jpeg")},
+    )
+    assert r.status_code == 422 and 'id="file-error"' in r.text
+    assert db.scalar(select(CertificateUpload.id)) is None
+
+
+def test_a_day_has_a_limit(family: Family) -> None:
+    for _ in range(DAILY_LIMIT):
+        family.send()
+    assert "limit" in str(family.send(expect=422))
+
+
+def test_another_family_is_refused(app: FastAPI, family: Family, admin_client: TestClient) -> None:
+    sent = family.send()
+    other = _athlete(admin_client, "Чужа", _born(10), family.club)
+    stranger = _join(app, _invite(admin_client, other, "parent")["url"], "tato")
+    assert stranger.get(family.api).status_code == 404
+    files = {"file": ("a.jpg", _photo(), "image/jpeg")}
+    assert stranger.post(f"{family.api}/upload", files=files).status_code == 404
+    assert stranger.delete(f"{family.api}/upload").status_code == 404
+    for who in (stranger, family.parent):  # the staff's pages are closed to a cabinet
+        r = who.get(f"/medical/uploads/{sent['id']}/file", follow_redirects=False)
+        assert r.status_code in (303, 403, 404)
+        assert who.get("/api/v1/medical/uploads").status_code in (403, 404)
+
+
+def test_staff_without_the_right_or_the_club(
+    family: Family, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    sent = family.send()
+    page, uploads = f"/medical/uploads/{sent['id']}", "/api/v1/medical/uploads"
+    for level in ("read", "propose"):  # reads certificates, does not enter them alone
+        assert set_level(admin_client, seed, "medical", level) == 204
+        assert coach_client.get(uploads).status_code == 403
+        assert coach_client.get(page).status_code == 403
+        assert coach_client.get(f"{page}/file").status_code == 403
+        assert coach_client.post(f"{uploads}/{sent['id']}/accept", json=DATES).status_code == 403
+        assert page not in coach_client.get("/medical").text
+    assert set_level(admin_client, seed, "medical", "write") == 204
+    assert [u["id"] for u in coach_client.get(uploads).json()] == [sent["id"]]
+    db.execute(delete(member_club_coach))  # a coach of another club
+    db.commit()
+    assert coach_client.get(uploads).json() == []
+    assert coach_client.get(f"{page}/file").status_code == 404
+    assert coach_client.post(f"{uploads}/{sent['id']}/accept", json=DATES).status_code == 404
+    decline = f"{uploads}/{sent['id']}/decline"
+    assert coach_client.post(decline, json={"note": "Чужа"}).status_code == 404
+
+
+def test_two_photos_at_the_same_moment(
+    family: Family, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = family.send()
+    # The second request did not see the first one yet (PostgreSQL): the index decides.
+    monkeypatch.setattr(CabinetUploads, "_pending", lambda _self, _athlete: None)
+    assert "medical.upload.error.again" in str(family.send(expect=422))
+    key = str(_key(db, first["id"]))
+    folder = Path(current_storage().inner.root) / Path(key).parent  # type: ignore[attr-defined]
+    assert [p.name for p in folder.iterdir()] == [Path(key).name]  # no file without a row
+
+
+def test_a_decision_holds_the_row(seed: Seed, db: Session) -> None:
+    ctx = ClubContext(seed.club.id, Actor(seed.admin.id, None, seed.club.id, Role.ADMIN))
+    seen: list[str] = []
+
+    class Spy:
+        def execute(self, stmt: Any) -> Any:
+            seen.append(str(stmt.compile(dialect=postgresql.dialect())))
+            return db.execute(stmt)
+
+        def scalars(self, stmt: Any) -> Any:
+            seen.append(str(stmt.compile(dialect=postgresql.dialect())))
+            return db.scalars(stmt)
+
+    spy: Any = Spy()
+    with pytest.raises(NotFound):
+        StaffUploads(spy, ctx, PermissionService(db, ctx.actor), None).get("x", hold=True)
+    CabinetUploads(spy, ctx, current_storage())._pending("x")
+    assert "FOR UPDATE OF medical_certificate_upload" in seen[0] and "FOR UPDATE" in seen[1]
+
+
+def test_switched_off(family: Family, admin_client: TestClient) -> None:
+    disable_module(admin_client, "medical")
+    assert family.parent.get("/my/medical").status_code == 404
+    family.send(expect=404)
+
+
+def test_the_photo_goes_with_the_athlete(
+    family: Family, admin_client: TestClient, db: Session
+) -> None:
+    key = str(_key(db, family.send()["id"]))
+    assert admin_client.delete(f"/api/v1/athletes/{family.child}").status_code == 204
+    r = admin_client.delete(f"/api/v1/admin/trash/athlete/{family.child}")
+    assert r.status_code == 204, r.text
+    assert current_storage().get(key) is None
+    assert db.scalar(select(CertificateUpload.id)) is None

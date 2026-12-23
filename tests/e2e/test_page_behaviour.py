@@ -10,6 +10,7 @@ import re
 import pytest
 from playwright.sync_api import Page, Route, expect
 
+from tests.e2e.conftest import open_folds
 from tests.e2e.test_smoke import create_athlete, login
 
 pytestmark = pytest.mark.e2e
@@ -182,6 +183,7 @@ def test_an_invalid_athlete_form_takes_the_focus_to_its_errors(page: Page) -> No
 def test_a_failed_switch_goes_back_when_offline(page: Page) -> None:
     login(page)
     page.goto("/admin/options")
+    open_folds(page)
     switch = page.locator("[data-option] input[type=checkbox]").first
     before = switch.is_checked()
     page.route("**/admin/options", lambda route: route.abort("internetdisconnected"))
@@ -197,6 +199,7 @@ def test_a_failed_switch_goes_back_when_offline(page: Page) -> None:
 def test_a_slow_htmx_form_is_busy_until_it_fails(page: Page) -> None:
     login(page)
     page.goto("/admin/options")
+    open_folds(page)
     row = page.locator("[data-option]:has([data-option-save])").first
     save = row.locator("[data-option-save]")
     held = _hold_posts(page, "**/admin/options")

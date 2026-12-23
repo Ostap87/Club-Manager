@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit
@@ -96,6 +96,11 @@ class Group:
     source: AttentionSource
     entries: list[Entry]
 
+    @property
+    def urgent(self) -> int:
+        """How many are broken or overdue."""
+        return sum(e.item.tone == DANGER for e in self.entries)
+
 
 @dataclass
 class Overview:
@@ -104,6 +109,7 @@ class Overview:
     sources: list[AttentionSource] = field(default_factory=list)
     # The sources that could not answer just now.
     failed: list[AttentionSource] = field(default_factory=list)
+    _by_athlete: dict[str, list[Entry]] | None = field(default=None, repr=False)
 
     def in_state(self, state: str) -> list[Entry]:
         return sorted((e for e in self.entries if e.state == state), key=lambda e: e.order)
@@ -126,6 +132,21 @@ class Overview:
                 out.append(Group(s, mine))
         return out
 
+    def also(self, entry: Entry) -> list[Entry]:
+        """What else waits about the same athlete, one entry of each other kind."""
+        if not entry.item.athlete_id:
+            return []
+        if self._by_athlete is None:
+            self._by_athlete = {}
+            for e in self.in_state(OPEN):
+                if e.item.athlete_id:
+                    self._by_athlete.setdefault(e.item.athlete_id, []).append(e)
+        found: dict[str, Entry] = {}
+        for e in self._by_athlete.get(entry.item.athlete_id, []):
+            if e.source.key != entry.source.key:
+                found.setdefault(e.source.key, e)
+        return list(found.values())
+
 
 class MarkRepository(TenantRepository[AttentionMark]):
     model = AttentionMark
@@ -139,6 +160,33 @@ def installed_sources() -> list[tuple[str, AttentionSource]]:
             raise TypeError(f"{module}: {ATTENTION_EXTENSION_POINT} items must be AttentionSource")
         out.append((module, source))
     return sorted(out, key=lambda x: (x[1].order, x[1].key))
+
+
+def viewer_sources(
+    session: Session, actor: Actor, perms: PermissionService, access: ModuleAccess
+) -> Iterator[AttentionSource]:
+    """One by one, so that who needs only the first does not pay for the rest."""
+    if actor.role is None or actor.role.value not in STAFF_ROLES:
+        return
+    for module, source in installed_sources():
+        if (
+            access.is_enabled(module, actor.role)
+            and not module_hidden(session, actor, module)
+            and _allowed(session, actor, perms, source)
+        ):
+            yield source
+
+
+def _allowed(
+    session: Session, actor: Actor, perms: PermissionService, source: AttentionSource
+) -> bool:
+    if source.superadmin_only and not actor.is_superadmin:
+        return False
+    if source.admin_right and not (
+        actor.is_admin and has_admin_right(session, actor, source.admin_right)
+    ):
+        return False
+    return all(perms.can_read(r) for r in source.permissions)
 
 
 class AttentionService:
@@ -156,27 +204,8 @@ class AttentionService:
     def sources(self) -> list[AttentionSource]:
         """The sources of the modules that are on for the viewer, not hidden from them,
         whose records they may read."""
-        actor = self.ctx.actor
-        if actor.role is None or actor.role.value not in STAFF_ROLES:
-            return []
         access = ModuleAccess(self.session, self.ctx.club_id)
-        return [
-            s
-            for module, s in installed_sources()
-            if access.is_enabled(module, actor.role)
-            and not module_hidden(self.session, actor, module)
-            and self._allowed(s)
-        ]
-
-    def _allowed(self, source: AttentionSource) -> bool:
-        actor = self.ctx.actor
-        if source.superadmin_only and not actor.is_superadmin:
-            return False
-        if source.admin_right and not (
-            actor.is_admin and has_admin_right(self.session, actor, source.admin_right)
-        ):
-            return False
-        return all(self.perms.can_read(r) for r in source.permissions)
+        return list(viewer_sources(self.session, self.ctx.actor, self.perms, access))
 
     def _my_marks(self) -> dict[tuple[str, str], AttentionMark]:
         stmt = self.marks.query().where(
@@ -308,6 +337,13 @@ class AttentionService:
         return self._set(entry, MarkState.CLEARED, None)
 
 
+def has_sources(
+    session: Session, actor: Actor, perms: PermissionService, access: ModuleAccess
+) -> bool:
+    """Whether the page can ever show this person anything (``NavItem.useful``)."""
+    return next(viewer_sources(session, actor, perms, access), None) is not None
+
+
 def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
@@ -320,13 +356,6 @@ def _in_force(mark: AttentionMark, item: AttentionItem, occurrence: str, today: 
     if mark.state == MarkState.SNOOZED.value:
         return mark.until is not None and mark.until > today
     return mark.state == MarkState.RESOLVED.value
-
-
-def has_sources(session: Session, ctx: ClubContext) -> bool:
-    """``NavItem.when``: may the viewer read anything the page is made of?"""
-    perms = PermissionService(session, ctx.actor)
-    t = get_translator(get_settings().default_locale)
-    return bool(AttentionService(session, ctx, perms, t).sources())
 
 
 # ---- the job ------------------------------------------------------------------------------

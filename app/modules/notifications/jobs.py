@@ -115,6 +115,36 @@ def _on_message_sent(evt: object) -> None:
         )
 
 
+def _on_certificate_decided(evt: object) -> None:
+    """A photo of a certificate was confirmed or declined -> tell the family."""
+    with get_db().session() as session:
+        delivery.on_certificate_decided(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.upload_id,  # type: ignore[attr-defined]
+        )
+
+
+def _on_absence(evt: object) -> None:
+    """ "I will not come" from a cabinet -> tell whoever leads the training."""
+    with get_db().session() as session:
+        delivery.on_absence(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.notice_id,  # type: ignore[attr-defined]
+        )
+
+
+def _on_absence_withdrawn(evt: object) -> None:
+    """The athlete comes after all -> tell whoever heard that they would not."""
+    with get_db().session() as session:
+        delivery.on_absence_withdrawn(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.notice_id,  # type: ignore[attr-defined]
+        )
+
+
 def _on_announcement(evt: object) -> None:
     """A new announcement -> tell the cabinets of the athletes it is addressed to."""
     with get_db().session() as session:
@@ -171,6 +201,15 @@ def on_startup() -> None:
 
         bus.subscribe(ReturnQueued, _on_return_queued)
         bus.subscribe(SessionNoticeSent, _on_session_notice)
+    if "medical" in registry:
+        from app.modules.medical.events import CertificateUploadDecided
+
+        bus.subscribe(CertificateUploadDecided, _on_certificate_decided)
+    if "absence" in registry:
+        from app.modules.absence.events import AbsenceReported, AbsenceWithdrawn
+
+        bus.subscribe(AbsenceReported, _on_absence)
+        bus.subscribe(AbsenceWithdrawn, _on_absence_withdrawn)
     if "competitions" in registry:
         from app.modules.competitions.service import ResultAdded
 

@@ -266,5 +266,7 @@
   "attendance.scanner.by_coach": "Тренер уже поставив іншу позначку. Змінити її може лише тренер.",
   "attendance.scanner.cancelled": "Це тренування скасовано. Не відмічено.",
   "attendance.scanner.notice": "Попросіть підійти до тренера",
+  "attendance.report.kind.absent": "Хто давно не приходив",
+  "attendance.report.kind.absent.about": "Спортсмени без тренувань за 14 днів чи інший строк, з телефонами.",
   "attendance.sessions.reset": "Скинути фільтри"
 }

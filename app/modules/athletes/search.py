@@ -64,7 +64,7 @@ def _athletes(
                 initials=a.initials,
             )
         )
-    return SearchPage(rows, total, f"/athletes?q={quote(query)}")
+    return SearchPage(rows, total, f"/athletes?q={quote(query)}&left=1")
 
 
 def _clubs(

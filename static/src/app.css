@@ -515,6 +515,15 @@
   .fold-chevron { @apply text-icon transition-transform duration-150; }
   .fold[open] > .fold-summary .fold-chevron { @apply rotate-90; }
   .fold[open] > .fold-summary { @apply pb-2; }
+  /* A section of filters inside a card. */
+  .report-fold > .fold-summary { @apply min-h-11 px-0 py-2; }
+  /* A row of a list that opens (core/partials/_fold.html). */
+  .fold-list { @apply divide-y divide-line-soft; }
+  .fold-item > .fold-summary { @apply min-h-14 gap-3 px-5 py-2.5; }
+  .fold-item > .fold-summary:hover { @apply bg-tint/40; }
+  .fold-title { @apply block text-sm font-medium break-words text-fg; }
+  .fold-lead { @apply mt-0.5 block text-xs font-normal text-fg-muted; }
+  .fold-body { @apply px-5 pt-2 pb-5; }
   /* The bar with the save button stays in sight under a long list, above the phone's
      bottom bar. Inside a card it is the card's bottom edge; ".save-bar-page" stands on
      its own under a form. */

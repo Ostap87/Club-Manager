@@ -13,7 +13,8 @@ from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
-from app.core.context import ClubContext
+from app.core.clock import club_context
+from app.core.context import Actor, ClubContext
 from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
@@ -65,6 +66,12 @@ def training_href(source: str, time: str, page: str = "training") -> str:
 def tab_shown(session: Session, ctx: ClubContext) -> bool:
     """``AttendanceTab.when``: could the viewer have a training on this page at all?"""
     perms = PermissionService(session, ctx.actor)
+    return perms.can_read(ATTENDANCE) and TodayService(session, ctx, perms).has_trainings()
+
+
+def useful(session: Session, actor: Actor, perms: PermissionService, _access: ModuleAccess) -> bool:
+    """``NavItem.useful``: the same question for the menu."""
+    ctx = club_context(session, actor.club_id or "", actor)
     return perms.can_read(ATTENDANCE) and TodayService(session, ctx, perms).has_trainings()
 
 

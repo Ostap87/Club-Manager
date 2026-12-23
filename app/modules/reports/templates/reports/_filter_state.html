@@ -1,0 +1,13 @@
+{% from "core/partials/_icons.html" import icon %}
+{# What the filter panel says about the choice made: the way back, how many filters each
+   fold holds, how many columns are on. Drawn with the page, and sent again (``oob``) with
+   every new result, because the panel itself is not redrawn. ``part``: one of them. #}
+{% set swap %}{% if oob %} hx-swap-oob="true"{% endif %}{% endset %}
+{% if oob or part == "reset" %}<span id="report-reset"{{ swap }}>{% if changed %}<a href="{{ start_url }}" class="btn btn-ghost btn-sm" data-filters-reset>{{ icon("x", "size-4") }}{{ _("reports.reset") }}</a>{% endif %}</span>{% endif %}
+{% for group_key, filters in filter_groups %}
+{% if oob or part == loop.index0 %}
+{% set used = filters|selectattr("key", "in", state.filters)|list|length %}
+<span id="report-used-{{ loop.index0 }}" data-filters-used="{{ used }}"{{ swap }}>{% if used %}<span class="badge badge-accent tabular-nums">{{ used }}</span>{% endif %}</span>
+{% endif %}
+{% endfor %}
+{% if oob or part == "columns" %}<span id="report-columns-count"{{ swap }}>{{ _("reports.columns.selected", n=chosen_columns|length, total=ds.columns|length) }}</span>{% endif %}
