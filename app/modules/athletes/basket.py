@@ -32,6 +32,7 @@ from app.core.reports import (
     to_csv,
 )
 from app.core.tenancy import NotFound
+from app.core.watch import count_export
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import bulk_actions, selection_links
 from app.modules.athletes.models import Athlete, AthleteBasketItem
@@ -198,6 +199,7 @@ def _csv_response(
         result.rows[0][0].id if single and result.rows else None,
         summary=f"athletes-selection.csv rows={result.total} columns={len(result.columns)}",
     )
+    count_export(session, len(result.rows))
     session.commit()
     stamp = today.strftime("%Y%m%d")
     name = f"athlete-{stamp}.csv" if single else f"athletes-selection-{stamp}.csv"

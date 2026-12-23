@@ -21,6 +21,13 @@ from app.core.audit.labels import (
 from app.core.i18n import Translator
 
 
+def _in_words(_t: Translator, e: Any) -> Any:
+    """The summary was written as a sentence: shown as it is."""
+    from app.core.audit.describe import Summary  # it imports this module
+
+    return Summary(e.summary) if e.summary else None
+
+
 def _module_label(t: Translator, value: Any) -> str | None:
     from app.core.modules.registry import registry
 
@@ -230,6 +237,9 @@ CORE_ENTITIES: tuple[AuditEntity, ...] = (
         refs={"user_id": "user"},
     ),
     AuditEntity("backup", "entity.backup", important=True),
+    # The limits and periods of personal data, and a removal of records past their period
+    # (its records have their own entries): the summary is written in words.
+    AuditEntity("personal_data", "entity.personal_data", important=True, summary=_in_words),
     AuditEntity(
         "trash",
         "entity.trash",

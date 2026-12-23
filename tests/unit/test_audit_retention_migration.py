@@ -19,6 +19,8 @@ from app.core.audit.labels import entities
 from tests.conftest import make_settings
 
 OLD = "2020-01-01 00:00:00.000000"
+# Entities that came after the migration: an old log has no entry of theirs.
+NEWER = {"personal_data"}
 ROWS = {
     "A1": ("update", "athlete", {"phone": ["a", "b"]}, 0),
     "A2": ("update", "athlete", {"consent_given": [False, True]}, 1),
@@ -91,7 +93,7 @@ def test_the_rule_of_the_migration_is_the_rule_of_today(app: FastAPI) -> None:
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     known = entities()
-    assert {t for t, e in known.items() if e.important} == set(m.TABLES)
+    assert {t for t, e in known.items() if e.important} - NEWER == set(m.TABLES)
     assert {(t, f) for t, e in known.items() for f in e.important_fields} == set(m.FIELDS)
     listed = {a for g in kinds.GROUPS for a in g.actions} | kinds.IMPORTANT_ACTIONS
     actions = {a for a in listed if kinds.is_important("tournament", a)}

@@ -27,6 +27,7 @@ from app.core.storage import StorageDep
 from app.core.storage.held import held, hold, release
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.ui import hidden_ui
+from app.core.watch import count_card, count_cards
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import queries
 from app.modules.athletes.disciplines import expand_ids
@@ -368,7 +369,9 @@ def athlete_edit(
     a = svc.repo.get(athlete_id)
     if not svc.can_edit():
         raise PermissionDenied(f"{CORE}.update")
-    return page.render("athletes/form.html", **_form_context(db, ctx, svc, a, snapshot(a)))
+    response = page.render("athletes/form.html", **_form_context(db, ctx, svc, a, snapshot(a)))
+    count_card(db, athlete_id)
+    return response
 
 
 @web.post("/athletes/{athlete_id}/edit")
@@ -718,16 +721,19 @@ def api_list(
     )
     total = repo.count(stmt)
     rows = repo.list(stmt.limit(size).offset((page - 1) * size))
-    return AthletePage(
-        items=[_out(a, perms, today) for a in rows], total=total, page=page, size=size
-    )
+    items = [_out(a, perms, today) for a in rows]
+    if perms.can_read(CONTACTS):  # full cards; a list without contacts is like the web one
+        count_cards(db, [i.id for i in items])
+    return AthletePage(items=items, total=total, page=page, size=size)
 
 
 @api.get("/{athlete_id}", response_model=AthleteOut, response_model_exclude_unset=True)
 def api_get(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> AthleteOut:
     perms.require(f"{CORE}.read")
     repo = AthleteService(db, ctx, perms, None).repo  # type: ignore[arg-type]
-    return _out(repo.get(athlete_id), perms, ctx.today())
+    out = _out(repo.get(athlete_id), perms, ctx.today())
+    count_card(db, athlete_id)
+    return out
 
 
 _SAVE_RESPONSES: dict[int | str, dict[str, Any]] = {

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.models import AuditLog
+from app.core.models import AccessTally, AuditLog
 from app.core.rbac.permissions import Role
 from tests.api.test_admin import set_level
 from tests.api.test_member_clubs import _athlete, _club, _names
@@ -254,3 +254,27 @@ def test_recipient_needs_permission_and_csv_is_audited(
     _level(admin_client, coach2, "athlete.share", "none")
     assert coach2_client.get("/sharing").status_code == 403
     assert coach2_client.get(f"/api/v1/athlete-shares/{sid}/rows").status_code == 403
+
+
+def test_shared_contacts_read_through_the_api_are_counted(
+    world: dict[str, str],
+    admin_client: TestClient,
+    coach_client: TestClient,
+    coach2_client: TestClient,
+    db: Session,
+    seed: Seed,
+) -> None:
+    """``app.core.watch``: a table without contacts is not."""
+    set_level(admin_client, seed, "athlete.contacts", "read")  # to share them
+    for fields, counted in ((["full_name"], 0), (["full_name", "phone"], 2)):
+        _, sid = _share(
+            coach_client,
+            from_club=world["north"],
+            targets=[world["south"]],
+            athletes=[world["a1"], world["a2"]],
+            fields=fields,
+        )
+        rows = coach2_client.get(f"/api/v1/athlete-shares/{sid}/rows").json()["rows"]
+        assert len(rows) == 2
+        db.expire_all()
+        assert sum(db.scalars(select(AccessTally.cards))) == counted

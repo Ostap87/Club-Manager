@@ -18,8 +18,10 @@ from app.core.i18n import get_translator
 from app.core.rbac.permissions import resources
 from app.core.rbac.service import PermissionDenied
 from app.core.reports import format_value, to_cell, to_csv
+from app.core.watch import count_cards
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteShare
+from app.modules.athletes.service import CONTACTS
 from app.modules.athletes.sharing import SHARE, ShareService, share_summaries
 
 web = APIRouter(include_in_schema=False)
@@ -299,7 +301,8 @@ def api_share_rows(
     svc = _svc(db, ctx, perms, t)
     share = svc.get(share_id)
     table = svc.table(share)
-    return ShareRowsOut(
+    ids = [a.id for a, _vals in table.rows]
+    out = ShareRowsOut(
         share=_share_out(share, svc),
         columns=[
             ShareColumnOut(key=c.key, label=t.gettext(c.label_key), kind=c.kind)
@@ -310,3 +313,6 @@ def api_share_rows(
             for _a, vals in table.rows
         ],
     )
+    if any(c.resource == CONTACTS for c in table.columns):
+        count_cards(db, ids)
+    return out

@@ -200,6 +200,8 @@ non-admin users in *Settings → Система → Що бачать трене
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`, a `purge` for every kind (`app/core/purge.py`); `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
 | `attention.source` | core attention | `AttentionSource` (key, label, `items(query)` returning `AttentionItem`s, `permissions`, `actions`, `admin_right`, `superadmin_only`; `app/core/attention.py`) | debts and memberships that run out, medical certificates, insurance policies, equipment not returned in time, letters, notices, Telegram, cabinet messages and trial requests without an answer, the cloud, disk space on «Потребує уваги»; the attention module brings the core's backups (see "What needs attention") |
+| `retention.kind` | core retention | `RetentionKind` (key, label, months until the club chooses, `rows(session, ctx, before)`, `remove(session, ctx, id)` = the module's own deletion into the trash; `app/core/retention.py`) | athletes who left, expired certificates and policies, old trials on «Особисті дані» |
+| `retention.keep` | core retention | `RetentionKeep` (reason, `athletes(session, club_id, ids)`): whose card must stay | memberships and payments, federation fees, equipment, shop orders (open or unpaid), trials (open or newer than their period) |
 | `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Система → Загальні налаштування*, such as a switch of a module's function |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
@@ -473,6 +475,28 @@ The trials module reads memberships without depending on the membership module
 (`app/modules/trials/memberships.py`): only while the module is installed and on for
 the club, from its table as the loaded metadata describes it. It publishes
 `TrialRequested` and `TrialStatusChanged`.
+
+### Personal data: periods and unusual access
+
+`/admin/personal-data` (the super-administrator's alone; API `/api/v1/admin/personal-data`)
+has two halves. Their numbers are in `Club.settings["personal_data"]`.
+
+- **Periods** (`app/core/retention.py`). A module names what grows old (`retention.kind`)
+  and what must outlive a card (`retention.keep`). The page counts and lists; nothing goes
+  by itself. A removal names its records, needs the tick "I have looked at the list", is
+  checked against a fresh list, all or none, and is the module's ordinary deletion: into
+  the trash, where the trash's own days, notice and hold apply. A kind can keep a record
+  itself (`RetentionRow.kept_key`): the certificate and the policy that count for an
+  athlete who has not left, because the reminder rests on them.
+- **Unusual access** (`app/core/watch.py`). `count_card` (a card opened),
+  `count_cards` (an answer of the API with the contacts of many; the web list does not count) and
+  `count_export(session, people)` (next to every `record(session, "export", ...)` that
+  lets people's data out; `tests/unit/test_watch.py`) add to `access_tally`: numbers per
+  account and hour, never whose cards, for 14 days. Over the club's limit: an item of
+  "Needs attention" and one letter a day (`core.watch`). It warns and never blocks, and a
+  number that cannot be written never breaks the page or the export. Which cards were opened
+  within the hour is known to the memory of one process only: after a restart, or with
+  several workers, a card opened again may count once more. The numbers are common.
 
 ### Deleted records: retention and removal for good
 

@@ -16,6 +16,7 @@ from app.core.modules.registry import (
 )
 from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.core.rbac.permissions import Resource
+from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     FLAGS,
@@ -46,6 +47,7 @@ from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
 from app.modules.membership.profile_summary import summary as block_summary
 from app.modules.membership.reports import EXTENSION
 from app.modules.membership.reports import KINDS as REPORT_KINDS
+from app.modules.membership.retention import KEEP as RETENTION_KEEP
 from app.modules.membership.router import (
     UI_FILTER_CLUB,
     UI_FILTER_PLAN,
@@ -175,6 +177,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
+        KEEP_EXTENSION_POINT: RETENTION_KEEP,
         PORTAL_CARD: [PORTAL, PORTAL_DETAILS],
         MEMBER_CLUB_DATA: [CLUB_DETAILS],
         JOB_EXTENSION_POINT: [

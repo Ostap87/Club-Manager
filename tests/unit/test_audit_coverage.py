@@ -37,6 +37,7 @@ UNAUDITED = {
     "audit_removal": LOG,
     "audit_retention_run": "the last run of the job that removes old entries",
     "trash_retention_run": "the last run of the job that removes deleted records",
+    "access_tally": "numbers per account and hour for two weeks; every export is recorded",
     # Accounts: sign-in, sign-out, sessions ended, passwords, links and codes.
     "user_session": EXPLICIT,
     "password_reset": EXPLICIT,
@@ -163,6 +164,9 @@ DIRECT_WRITES = {
     ("core/auth/twofactor.py", "_new_recovery_codes"): CALLER,
     ("core/auth/twofactor.py", "_clear"): CALLER,
     ("core/invitations/service.py", "accept"): RECORDED,
+    ("core/watch.py", "_add"): UNAUDITED["access_tally"],
+    ("core/watch.py", "_tell"): UNAUDITED["access_tally"],
+    ("core/watch.py", "run"): UNAUDITED["access_tally"],
     ("modules/athletes/basket.py", "remove"): UNAUDITED["athlete_basket_item"],
     ("modules/athletes/basket.py", "clear"): UNAUDITED["athlete_basket_item"],
     ("modules/athletes/invite.py", "_apply"): RECORDED,
@@ -391,6 +395,7 @@ IMPORTANT = {
     "helper_share",
     "athlete_share",
     "club_mail",
+    "personal_data",
     # The log, the trash and the copies.
     "audit_log",
     "trash",

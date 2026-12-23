@@ -26,11 +26,13 @@ from app.core.reports import (
     to_cell,
     to_csv,
 )
+from app.core.watch import count_cards, count_export
 from app.core.web.templating import PageDep, redirect
 from app.modules.reports.models import ReportTemplate
 from app.modules.reports.service import ReportTemplateService
 
 RESOURCE = "report"
+CONTACTS = "athlete.contacts"  # a table with such a column is counted (app.core.watch)
 ROWS = 25  # rows on a page of the web table; the API has its own default
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/reports", tags=["reports"])
@@ -201,6 +203,8 @@ def reports_export(
         None,
         summary=f"{ds.key}.csv rows={result.total} cols={','.join(c.key for c in result.columns)}",
     )
+    # People, not lines: a report on attendance has a line per training.
+    count_export(db, len({getattr(r[0], "athlete_id", None) or r[0].id for r in result.rows}))
     db.commit()
     stamp = ctx.today().strftime("%Y%m%d")
     return Response(
@@ -364,7 +368,8 @@ def api_run(
     t = _api_t(settings)
     engine = _engine(t, db, ctx, perms)
     ds, result = _run_api(t, engine, body.model_dump(), body.page_size)
-    return {
+    people = {getattr(r[0], "athlete_id", None) or r[0].id for r in result.rows}
+    out = {
         "dataset": ds.key,
         "columns": [{"key": c.key, "label": t.gettext(c.label_key)} for c in result.columns],
         "rows": [
@@ -379,6 +384,9 @@ def api_run(
         "pages": result.pages,
         "truncated": result.truncated,
     }
+    if any(c.resource == CONTACTS for c in result.columns):
+        count_cards(db, people)
+    return out
 
 
 @api.get("/templates")

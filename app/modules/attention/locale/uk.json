@@ -66,5 +66,9 @@
   "attention.audit.detail.few": "{n} записи. Щоб зберегти їх, збільште строк зберігання.",
   "attention.audit.detail.many": "{n} записів. Щоб зберегти їх, збільште строк зберігання.",
   "attention.audit.detail.other": "{n} запису. Щоб зберегти їх, збільште строк зберігання.",
+  "attention.backup.encryption": "Копії не шифруються, хоча шифрування було увімкнено",
+  "attention.watch.title": "Доступ до особистих даних",
+  "attention.watch.cards": "Відкрито незвично багато карток",
+  "attention.watch.records": "Вивантажено незвично багато даних",
   "attention.widget.all": "Усі пункти: {n}"
 }

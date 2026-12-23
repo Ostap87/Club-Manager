@@ -332,7 +332,9 @@ module = ModuleSpec(
   `invitation.first_step` (the page a new person begins with),
   `invitation.option` (a choice made when a person is invited, applied when they create
   the account; with `usable` it can declare a waiting invitation void), `club.option` (a
-  setting of the whole club, see "A setting of the club" below), `attention.source` (what
+  setting of the whole club, see "A setting of the club" below), `retention.kind` / `retention.keep` (what
+  grows old, and whose card must stay; see "Personal data" in
+  [architecture.md](architecture.md)), `attention.source` (what
   in your records waits for somebody to act, see "An item on «Потребує уваги»" below),
   `core.actor_role_label`
   (a callable `(session, actor) -> locale key | None` that names the signed-in person's

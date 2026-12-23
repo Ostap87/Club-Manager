@@ -124,6 +124,9 @@
   "medical.attention.uploads": "Нові довідки на перевірку",
   "medical.attention.check": "Перевірити",
   "medical.trash.certificate": "Медична довідка",
+  "medical.retention.label": "Прострочені медичні довідки",
+  "medical.retention.hint": "Строк рахується від дня, до якого довідка діяла. Видаляється довідка разом зі сканом.",
+  "medical.retention.keep": "Новішої довідки немає: ця лишається, щоб програма нагадувала про нову.",
   "medical.files.label": "медичні довідки: {count}",
 
   "medical.open_cert": "Відкрити довідку, дійсну до {date}",

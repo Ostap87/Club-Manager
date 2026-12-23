@@ -38,6 +38,14 @@
   <p class="mt-2 text-sm"><a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/setup/storage">{{ _("setup.storage.link") }}</a></p>
 </section>
 
+<section class="card mb-4 flex flex-wrap items-center justify-between gap-3" aria-labelledby="backup-encryption" data-backup-encryption="{{ encryption }}">
+  <div class="min-w-0 max-w-2xl">
+    <h2 id="backup-encryption" class="card-title">{{ icon("lock", "size-5") }}{{ _("backup.enc.title") }}</h2>
+    <p class="mt-1 text-sm{% if encryption == 'missing' %} text-danger-fg{% endif %}">{{ _("backup.enc.card." ~ ("off" if encryption == "pending" else encryption)) }}</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="/admin/backups/encryption">{{ _("backup.enc.card.open") }}</a>
+</section>
+
 <div class="card overflow-hidden p-0" data-backup-list>
   <div class="card-header">
     <h2 class="card-title">{{ icon("download", "size-5") }}{{ _("backup.list.title") }}</h2>
@@ -57,7 +65,7 @@
         {% for b in backups %}
         <tr>
           <td class="tabular-nums">{{ fmt_dt(b.created_at) }}</td>
-          <td class="font-mono text-xs">{{ b.name }}</td>
+          <td class="font-mono text-xs">{{ b.name }}{% if b.encrypted %} <span class="badge badge-muted font-sans">{{ icon("lock", "size-3") }}{{ _("backup.list.encrypted") }}</span>{% endif %}{% if b.name in damaged %} <span class="badge badge-danger font-sans" data-backup-damaged>{{ _("backup.list.damaged") }}</span>{% endif %}</td>
           <td class="text-right tabular-nums">{% if b.size < 1048576 %}{{ (b.size / 1024)|num }} {{ _("backup.kb") }}{% else %}{{ (b.size / 1048576)|num }} {{ _("backup.mb") }}{% endif %}</td>
           <td class="text-right">
             <a class="btn btn-ghost btn-sm" href="/admin/backups/{{ b.name }}/download" download>{{ icon("download", "size-4") }}{{ _("backup.list.download") }}</a>

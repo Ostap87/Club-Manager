@@ -12,7 +12,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core import settings_nav
-from app.core.admin import audit, backups, functions, interface, options, permissions, trash
+from app.core.admin import (
+    audit,
+    backup_encryption,
+    backups,
+    functions,
+    interface,
+    options,
+    permissions,
+    personal_data,
+    trash,
+)
 from app.core.admin.common import _cell_error, _unprocessable
 from app.core.admin.service import (
     AdminRightsService,
@@ -786,7 +796,14 @@ def api_admin_powers(
 # ---- backups (routes live in app/core/admin/backups.py) ---------------------------------
 
 web.include_router(backups.web)
+web.include_router(backup_encryption.web)
 api.include_router(backups.api)
+api.include_router(backup_encryption.api)
+
+# ---- personal data: warnings and periods (app/core/admin/personal_data.py) ----------------
+
+web.include_router(personal_data.web)
+api.include_router(personal_data.api)
 
 # ---- trash (routes live in app/core/admin/trash.py) -------------------------------------
 

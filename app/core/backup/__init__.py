@@ -6,31 +6,42 @@ backup health through :func:`current_health`.
 
 from __future__ import annotations
 
+from app.core.backup import keys
 from app.core.backup.scheduler import start_backup_scheduler, stop_backup_scheduler
 from app.core.backup.service import (
     BACKUP_CREATED_EXTENSION_POINT,
+    BackupDamaged,
     BackupError,
     BackupHealth,
     BackupInfo,
+    BackupKeyNeeded,
     BackupLocked,
     UnsupportedDatabase,
     apply_retention,
     create_backup,
+    decrypt_backup,
+    find_key,
     get_backup,
     get_health,
+    is_damaged,
+    is_supported,
     is_valid_backup_name,
     list_backups,
+    needed_key,
     read_status,
     restore_backup,
     verify_backup,
 )
 from app.core.config import Settings
+from app.core.models import Club
 
 __all__ = [
     "BACKUP_CREATED_EXTENSION_POINT",
+    "BackupDamaged",
     "BackupError",
     "BackupHealth",
     "BackupInfo",
+    "BackupKeyNeeded",
     "BackupLocked",
     "UnsupportedDatabase",
     "apply_retention",
@@ -38,9 +49,15 @@ __all__ = [
     "create_backup",
     "current_health",
     "current_success",
+    "decrypt_backup",
+    "encryption_state",
+    "find_key",
     "get_backup",
     "get_health",
+    "is_damaged",
+    "is_supported",
     "list_backups",
+    "needed_key",
     "read_status",
     "restore_backup",
     "start_backup_scheduler",
@@ -60,6 +77,14 @@ def configure_backups(settings: Settings) -> None:
 def current_health() -> BackupHealth | None:
     """Backup health of the configured instance; ``None`` before ``configure_backups``."""
     return get_health(_settings) if _settings is not None else None
+
+
+def encryption_state(club: Club | None) -> str:
+    """The state of the encryption of the configured instance (``keys.state``), by its
+    first club (``mirror.primary_club``)."""
+    if _settings is None:
+        return keys.OFF
+    return keys.state(keys.load(_settings), club)
 
 
 def current_success(health: BackupHealth | None) -> BackupInfo | None:

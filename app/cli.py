@@ -7,7 +7,10 @@ Commands
   create-admin                        create an admin user (interactive; no defaults)
   seed-demo                           generate fake demo data (never real data)
   backup create | list                back up data/ now, or list existing backups
-  backup restore ZIP --yes            restore a backup (stop the server first)
+  backup restore FILE --yes           restore a backup (stop the server first)
+  backup check FILE                   check that a backup is whole and can be opened
+  backup decrypt FILE [--out ZIP]     write the plain zip of an encrypted backup
+                                      (the recovery key is asked, or --key-file PATH)
   jobs list | run JOB_ID              list module scheduled jobs, or run one now
   reset-2fa --username NAME           switch 2FA off for a locked-out user
   reset-password --username NAME      give a user a temporary password (printed once)
@@ -33,6 +36,8 @@ from app.core.audit.service import actor_for, bind_actor, install_audit_hooks, r
 from app.core.auth.email import InvalidEmail, normalize_email
 from app.core.auth.passwords import generate_password, hash_password, password_policy_errors
 from app.core.auth.service import normalize_username
+from app.core.backup import keys as backup_keys
+from app.core.backup import mirror
 from app.core.config import Settings, get_settings
 from app.core.context import Actor
 from app.core.db import get_db, init_db, utcnow
@@ -263,6 +268,72 @@ def _size(n: int) -> str:
     return f"{value:.1f} GB"
 
 
+def _backup_path(settings: Settings, name: str) -> Path:
+    """A path, or a bare file name from ``backup list``."""
+    path = Path(name)
+    if not path.exists() and backup.get_backup(settings, name):
+        path = settings.backups_dir / name
+    if not path.is_file():
+        raise backup.BackupError("Backup file not found.")
+    return path
+
+
+def _key_from_file(path: str) -> backup_keys.BackupKey:
+    """The first line of the file that is a recovery key: the saved file explains itself
+    in words around it."""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as e:
+        raise SystemExit(f"The key file cannot be read ({type(e).__name__}).") from None
+    for line in text.splitlines():
+        with contextlib.suppress(backup_keys.KeyMistyped):
+            return backup_keys.parse_recovery(line)
+    raise SystemExit("The key file holds no recovery key: 14 groups of 4 letters and digits.")
+
+
+def _typed_key(
+    settings: Settings, args: argparse.Namespace, path: Path
+) -> backup_keys.BackupKey | None:
+    """The recovery key for ``path``: from ``--key-file``, or asked without showing it when
+    the backup is encrypted with a key this server does not have. Never an argument: those
+    stay in the history of the shell and in the list of processes."""
+    if args.key_file:
+        return _key_from_file(args.key_file)
+    number = backup.needed_key(path)
+    if number is None:
+        return None
+    with contextlib.suppress(backup.BackupKeyNeeded):
+        backup.find_key(path, known=backup_keys.load(settings).keys.values())
+        return None
+    print(f"This backup is encrypted with the key number {number}.", file=sys.stderr)
+    for _attempt in range(3):
+        try:
+            return backup_keys.parse_recovery(getpass.getpass("Recovery key (not shown): "))
+        except backup_keys.KeyMistyped:
+            print(
+                "This is not a recovery key: a character is wrong or missing. "
+                "It is 14 groups of 4 letters and digits.",
+                file=sys.stderr,
+            )
+    raise SystemExit("No recovery key was given: nothing is changed.")
+
+
+def _keep_key(settings: Settings, key: backup_keys.BackupKey) -> None:
+    """After a restore on another computer: the server learns the key, and when the
+    restored club had encryption on with it, goes on encrypting. Best effort."""
+    try:
+        ring = backup_keys.load(settings)
+        with mirror.open_session(settings) as db:
+            expected = backup_keys.expected_id(mirror.primary_club(db))
+        activate = ring.active is None and expected == key.id
+        backup_keys.add(settings, key, activate=activate)
+    except Exception as e:  # e.g. an older schema: the page asks for the key later
+        print(f"Note: the key was not kept on this server ({type(e).__name__}).", file=sys.stderr)
+        return
+    if activate:
+        print("New backups are encrypted with the same recovery key.")
+
+
 def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
     try:
         if args.backup_cmd == "create":
@@ -276,7 +347,11 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
             if not items:
                 print(f"No backups in {settings.backups_dir}")
             for b in items:
-                print(f"{b.created_at:%Y-%m-%d %H:%M:%S} UTC  {_size(b.size):>10}  {b.name}")
+                number = backup.needed_key(b.path)
+                note = f"  encrypted, key {number}" if number else ""
+                if backup.is_damaged(b.path):
+                    note = "  DAMAGED"
+                print(f"{b.created_at:%Y-%m-%d %H:%M:%S} UTC  {_size(b.size):>10}  {b.name}{note}")
         elif args.backup_cmd == "restore":
             if not args.yes:
                 raise SystemExit(
@@ -285,13 +360,39 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
                     "2. Run again with --yes to confirm.\n"
                     "The current data is kept in data/restore-previous-<timestamp>/."
                 )
-            zip_path = Path(args.zip)
-            if not zip_path.exists() and backup.get_backup(settings, args.zip):
-                zip_path = settings.backups_dir / args.zip  # bare file name from `backup list`
-            previous = backup.restore_backup(settings, zip_path)
-            _audit_backup(settings, "restored", zip_path.name)
-            print(f"Restored {zip_path.name}. Previous data kept in {previous}.")
+            path = _backup_path(settings, args.zip)
+            key = _typed_key(settings, args, path)
+            previous = backup.restore_backup(settings, path, [key] if key else [])
+            if key is not None and backup.needed_key(path) is not None:
+                _keep_key(settings, key)
+            _audit_backup(settings, "restored", path.name)
+            print(f"Restored {path.name}. Previous data kept in {previous}.")
             print("Next: run `python -m app.cli db upgrade`, then start the server.")
+        elif args.backup_cmd == "check":
+            path = _backup_path(settings, args.zip)
+            key = _typed_key(settings, args, path)
+            settings.ensure_dirs()
+            manifest = backup.verify_backup(path, [key] if key else [], settings=settings)
+            kind = "encrypted" if backup.needed_key(path) else "not encrypted"
+            print(
+                f"{path.name} is whole ({kind}): made {manifest.get('created_at')} by version "
+                f"{manifest.get('app_version')}, {manifest.get('file_count')} files."
+            )
+        elif args.backup_cmd == "decrypt":
+            path = _backup_path(settings, args.zip)
+            if backup.is_damaged(path):
+                raise backup.BackupDamaged
+            if backup.needed_key(path) is None:
+                raise SystemExit("This backup is not encrypted: use it as it is.")
+            typed = _typed_key(settings, args, path)
+            key = backup.find_key(
+                path, [typed] if typed else [], backup_keys.load(settings).keys.values()
+            )
+            assert key is not None
+            out = Path(args.out) if args.out else Path(f"{path.stem}.plain.zip")
+            backup.decrypt_backup(path, out, key, settings=settings)
+            print(f"Written {out.resolve()}.")
+            print("It is NOT encrypted: delete it when you no longer need it.")
     except backup.BackupError as e:
         raise SystemExit(f"Error: {e}") from e
 
@@ -434,8 +535,19 @@ def main(argv: list[str] | None = None) -> None:
     bk = sub.add_parser("backup").add_subparsers(dest="backup_cmd", required=True)
     bk.add_parser("create", help="back up the database and uploads now")
     bk.add_parser("list", help="list backups, newest first")
-    br = bk.add_parser("restore", help="restore a backup zip (the server must be stopped)")
-    br.add_argument("zip", help="path to the backup zip, or a file name from `backup list`")
+    br = bk.add_parser("restore", help="restore a backup (the server must be stopped)")
+    bc = bk.add_parser("check", help="check that a backup is whole and can be opened")
+    bd = bk.add_parser("decrypt", help="write the plain zip of an encrypted backup")
+    bd.add_argument(
+        "--out", help="default: NAME.plain.zip in the current folder; never among the backups"
+    )
+    for one in (br, bc, bd):
+        one.add_argument("zip", metavar="FILE", help="a path, or a name from `backup list`")
+        one.add_argument(
+            "--key-file",
+            metavar="PATH",
+            help="a text file with the recovery key (default: it is asked and not shown)",
+        )
     br.add_argument("--yes", action="store_true", help="confirm: the server is stopped")
     _add_jobs_parser(sub)
     _add_reset_2fa_parser(sub)

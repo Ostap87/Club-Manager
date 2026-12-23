@@ -19,6 +19,7 @@ import contextlib
 import hashlib
 import logging
 import os
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -30,6 +31,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.backup.service import (
+    SEALED_SUFFIX,
+    BackupError,
+    BackupKeyNeeded,
+    is_valid_backup_name,
+    verify_backup,
+)
 from app.core.config import Settings
 from app.core.db import get_db, utcnow
 from app.core.errors import ValidationFailed
@@ -306,13 +314,19 @@ def _upload_one(
             _fail(obj, "local_missing", env, now)
             session.commit()
             return
-        with tempfile.TemporaryDirectory(dir=settings.backups_dir, prefix=".cloud-") as tmp:
-            enc_path = Path(tmp) / (name + ".enc")
-            sha = _sha256_file(source)
-            crypto.encrypt_file(source, enc_path, key)
-            meta = UploadMeta(folder, name + ".enc", "application/octet-stream")
-            remote_id = provider.upload(obj.storage_key, enc_path, meta)
-            size = source.stat().st_size
+        sha = _sha256_file(source)
+        size = source.stat().st_size
+        if name.endswith(SEALED_SUFFIX):
+            # Encrypted already, with the owner's recovery key: it goes as it is, so that
+            # one key opens it wherever the copy comes from.
+            meta = UploadMeta(folder, name, "application/octet-stream")
+            remote_id = provider.upload(obj.storage_key, source, meta)
+        else:
+            with tempfile.TemporaryDirectory(dir=settings.backups_dir, prefix=".cloud-") as tmp:
+                enc_path = Path(tmp) / (name + ".enc")
+                crypto.encrypt_file(source, enc_path, key)
+                meta = UploadMeta(folder, name + ".enc", "application/octet-stream")
+                remote_id = provider.upload(obj.storage_key, enc_path, meta)
         encrypted = True
     else:
         data = current_storage().get(obj.storage_key)
@@ -860,10 +874,20 @@ def restore_missing(
     return counts
 
 
+def _backup_name(remote: str) -> str | None:
+    """The local name of a backup in the cloud: ``….zip.enc`` was encrypted for the cloud,
+    ``….scmenc`` is an encrypted backup sent as it is. None: not a backup (the name comes
+    from the cloud and becomes a file name here)."""
+    name = remote.removesuffix(".enc")
+    if not is_valid_backup_name(name) or name.endswith(SEALED_SUFFIX) != (name == remote):
+        return None
+    return name
+
+
 def fetch_backup(
     session: Session, settings: Settings, name: str | None = None, env: CloudEnv | None = None
 ) -> str:
-    """Download (and decrypt) a backup zip from the cloud into ``data/backups``."""
+    """Download (and decrypt) a backup from the cloud into ``data/backups``."""
     env = env or cloud_env()
     stmt = select(CloudObject).where(
         CloudObject.area == BACKUPS, CloudObject.status == ObjectStatus.UPLOADED.value
@@ -886,13 +910,33 @@ def fetch_backup(
         enc = Path(tmp) / "download.enc"
         provider.download(obj.remote_id, enc)
         plain = Path(tmp) / target_name
-        crypto.decrypt_file(enc, plain, files_key(settings, env))
+        if target_name.endswith(SEALED_SUFFIX):  # opens with the recovery key, not here
+            os.replace(enc, plain)
+        else:
+            crypto.decrypt_file(enc, plain, files_key(settings, env))
         if obj.sha256 and _sha256_file(plain) != obj.sha256:
             raise SystemExit("Checksum mismatch: the downloaded backup is damaged.")
         os.replace(plain, settings.backups_dir / target_name)
     _save_provider_state(account, provider, settings)
     session.commit()
     return target_name
+
+
+def _check_sealed(settings: Settings, path: Path, size: int | None) -> None:
+    """A downloaded encrypted backup of which no checksum is on record: as long as the
+    provider says, and whole when this server has its key (else ``backup check``)."""
+    if size is not None and path.stat().st_size != size:
+        raise SystemExit("The downloaded backup is incomplete: try again.")
+    try:
+        verify_backup(path, settings=settings)
+    except BackupKeyNeeded as e:
+        print(
+            f"The backup was not checked: this server does not have its key (number {e.needed}). "
+            f"Check it with: python -m app.cli backup check {path.name}",
+            file=sys.stderr,
+        )
+    except BackupError as e:
+        raise SystemExit(str(e)) from None
 
 
 def _fetch_backup_by_listing(
@@ -917,19 +961,22 @@ def _fetch_backup_by_listing(
             found = [
                 f
                 for f in provider.list_files((ROOT_FOLDER, "backups"))
-                if f.name.endswith(".zip.enc") and (name is None or f.name == name + ".enc")
+                if _backup_name(f.name) is not None and name in (None, _backup_name(f.name))
             ]
             if not found:
                 continue
             remote = max(found, key=lambda f: f.name)  # names sort by time
-            # Only the base name: the name comes from the cloud.
-            target_name = Path(remote.name.removesuffix(".enc")).name
+            target_name = _backup_name(remote.name) or ""
             with tempfile.TemporaryDirectory(dir=settings.backups_dir, prefix=".cloud-") as tmp:
                 enc = Path(tmp) / "download.enc"
                 provider.download(remote.id, enc)
-                plain = Path(tmp) / "backup.zip"
+                plain = Path(tmp) / target_name
                 try:
-                    crypto.decrypt_file(enc, plain, files_key(settings, env))
+                    if target_name.endswith(SEALED_SUFFIX):
+                        os.replace(enc, plain)
+                        _check_sealed(settings, plain, remote.size)
+                    else:
+                        crypto.decrypt_file(enc, plain, files_key(settings, env))
                 except crypto.WrongKey:
                     raise SystemExit(
                         "Wrong encryption key: set SCM_CLOUD_ENCRYPTION_KEY to the exported key."

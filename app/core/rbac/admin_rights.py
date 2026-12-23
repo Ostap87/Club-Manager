@@ -140,6 +140,8 @@ _AREAS: tuple[tuple[str, str | None], ...] = (
     ("/api/v1/admin/audit", None),
     ("/admin/backups", None),
     ("/api/v1/admin/backups", None),
+    ("/admin/personal-data", None),
+    ("/api/v1/admin/personal-data", None),
     ("/admin/admin-rights", None),
     ("/api/v1/admin/admin-rights", None),
 )

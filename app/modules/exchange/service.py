@@ -58,6 +58,7 @@ from app.core.storage import Storage
 from app.core.storage.images import sniff
 from app.core.tenancy import NotFound
 from app.core.version import APP_VERSION
+from app.core.watch import count_export
 from app.modules.athletes.duplicates import Duplicates, MatchKeys, digest, norm
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.queries import has_disciplines, in_clubs, scoped, search
@@ -665,6 +666,7 @@ class ExchangeService:
                 f"fields={','.join(sorted(col_keys))} files_of={','.join(sorted(chosen_cats))}"
             )[:300],
         )
+        count_export(self.session, len(records))
         self.session.commit()
         slug = (club.slug if club else "club") or "club"
         return f"scm-exchange-{slug}-{now:%Y%m%d-%H%M}.gce", data, len(records)

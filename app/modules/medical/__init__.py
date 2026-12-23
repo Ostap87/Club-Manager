@@ -9,6 +9,7 @@ from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.retention import RETENTION_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     ATHLETE_FILES,
@@ -30,6 +31,7 @@ from app.modules.medical.jobs import daily_check
 from app.modules.medical.portal import CARD as PORTAL
 from app.modules.medical.reports import EXTENSION
 from app.modules.medical.reports import KINDS as REPORT_KINDS
+from app.modules.medical.retention import KINDS as RETENTION_KINDS
 from app.modules.medical.router import api, web
 from app.modules.medical.seed import seed
 from app.modules.medical.service import MEDICAL, today_flags
@@ -83,6 +85,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
+        RETENTION_EXTENSION_POINT: RETENTION_KINDS,
         PORTAL_CARD: [PORTAL],
         ATHLETE_FILES: [FILES],
         FLAGS: [FlagProvider(MEDICAL, today_flags, today_only=True)],

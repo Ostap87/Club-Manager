@@ -10,6 +10,7 @@ from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.retention import RETENTION_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ATHLETE_FILES, PORTAL_CARD, ProfileSection
 from app.modules.athletes.records import RecordChangeHandler
@@ -21,6 +22,7 @@ from app.modules.insurance.files import FILES
 from app.modules.insurance.portal import CARD as PORTAL
 from app.modules.insurance.reports import EXTENSION
 from app.modules.insurance.reports import KINDS as REPORT_KINDS
+from app.modules.insurance.retention import KINDS as RETENTION_KINDS
 from app.modules.insurance.router import api, expiry_widget, web
 from app.modules.insurance.seed import seed
 from app.modules.insurance.service import (
@@ -73,6 +75,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
+        RETENTION_EXTENSION_POINT: RETENTION_KINDS,
         PORTAL_CARD: [PORTAL],
         ATHLETE_FILES: [FILES],
         "athlete.sheet_section": [SHEET],

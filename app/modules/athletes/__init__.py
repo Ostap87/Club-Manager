@@ -16,6 +16,7 @@ from app.core.modules.registry import (
     UiElement,
 )
 from app.core.rbac.permissions import Resource
+from app.core.retention import RETENTION_EXTENSION_POINT
 from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes import widgets
@@ -40,6 +41,7 @@ from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILT
 from app.modules.athletes.quick_routes import web as web_quick
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.reports import KINDS as REPORT_KINDS
+from app.modules.athletes.retention import KINDS as RETENTION_KINDS
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
 from app.modules.athletes.search import SEARCH
 from app.modules.athletes.seed import seed
@@ -205,6 +207,7 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
+        RETENTION_EXTENSION_POINT: RETENTION_KINDS,
         "change.handler": [AthleteChangeHandler(), WeightChangeHandler(), BulkChangeHandler()],
         BULK_ACTIONS: [StatusAction()],
         "report.dataset": [DATASET],

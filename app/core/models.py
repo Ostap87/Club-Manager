@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -593,3 +594,24 @@ class TrashRetentionRun(Base):
 
     scope: Mapped[str] = mapped_column(String(26), primary_key=True)
     last_day: Mapped[date] = mapped_column(Date)
+
+
+class AccessTally(IdMixin, Base):
+    """How many personal cards one account opened and how many records it took out in one
+    hour (``app.core.watch``). Numbers only: neither whose cards nor what was in them.
+    Rows live for ``watch.KEEP_DAYS`` days. Not audited: it is a counter, and the exports
+    themselves are in the change log."""
+
+    __tablename__ = "access_tally"
+    __table_args__ = (UniqueConstraint("club_id", "user_id", "hour"),)
+
+    club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    # The beginning of the hour, UTC.
+    hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    cards: Mapped[int] = mapped_column(Integer, default=0)
+    records: Mapped[int] = mapped_column(Integer, default=0)
+    # When the letter about this account went out (``watch.send_letters``).
+    told_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

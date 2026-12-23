@@ -130,9 +130,11 @@ def _sessions(t: Translator, e: AuditEntry) -> Summary | None:
 
 def _backup(t: Translator, e: AuditEntry) -> Summary | None:
     key = f"admin.audit.sum.backup_{e.summary}"
-    if not e.entity_id or not t.has(key):
+    # Encryption is about all the backups: its entries name no file.
+    about_all = (e.summary or "").startswith("encryption_")
+    if not (e.entity_id or about_all) or not t.has(key):
         return None
-    return Summary(t.gettext(key, file=e.entity_id))
+    return Summary(t.gettext(key, file=e.entity_id or ""))
 
 
 def _request(t: Translator, e: AuditEntry) -> Summary | None:

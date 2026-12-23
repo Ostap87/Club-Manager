@@ -15,6 +15,7 @@ from app.core.i18n import Translator
 from app.core.phones import compact_phone
 from app.core.storage import StorageDep
 from app.core.ui import blocked_path
+from app.core.watch import count_card
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import selection_links
 from app.modules.athletes.coach_contacts import staff_chat
@@ -99,4 +100,6 @@ def athlete_quick(
         ],
     )
     response.headers["Cache-Control"] = "no-store"  # personal data
+    if v.can_contacts:
+        count_card(db, athlete_id)
     return response

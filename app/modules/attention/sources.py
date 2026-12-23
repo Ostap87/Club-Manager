@@ -1,6 +1,7 @@
-"""The sources of the core's own: backups, and the change log's old entries. They belong to
-no module, so the page brings them itself; backups cover every club and the log is read by
-the super-administrator alone, so only that role sees them."""
+"""The core's own sources: backups, accounts that opened or took out unusually many personal
+cards, and the change log's old entries. They belong to no module, so the page brings them
+itself; backups cover every club and the log is read by the super-administrator alone, so
+only that role sees them."""
 
 from __future__ import annotations
 
@@ -14,7 +15,10 @@ from app.core.attention import (
     AttentionSource,
 )
 from app.core.audit.retention import AuditRetention
-from app.core.backup import current_health, current_success, mirror
+from app.core.backup import current_health, current_success, encryption_state, mirror
+from app.core.backup.keys import MISSING
+from app.core.watch import PAGE as PERSONAL_PAGE
+from app.core.watch import alerts
 
 PAGE = "/admin/backups"
 
@@ -38,7 +42,8 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
             tone=WARNING if level == "warn" else DANGER,
             href=PAGE,
         )
-    if mirror.choice(mirror.primary_club(q.session)).last_error:
+    first = mirror.primary_club(q.session)
+    if mirror.choice(first).last_error:
         yield AttentionItem(
             key="mirror",
             occurrence="error",
@@ -46,6 +51,30 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
             subject=subject,
             tone=DANGER,
             href=PAGE,
+        )
+    if encryption_state(first) == MISSING:  # it was on: the new backups are plain
+        yield AttentionItem(
+            key="encryption",
+            occurrence="missing",
+            title=q.t.gettext("attention.backup.encryption"),
+            subject=subject,
+            tone=DANGER,
+            href=f"{PAGE}/encryption",
+        )
+
+
+def many_cards(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """An account opened or took out unusually many cards: who and how many, never whose."""
+    for a in alerts(q.session, q.ctx.club_id):
+        yield AttentionItem(
+            key=f"{a.kind}:{a.user_id}:{a.at:%Y%m%d}",
+            occurrence="over",
+            title=q.t.gettext(f"attention.watch.{a.kind}"),
+            subject=a.name,
+            detail=q.t.ngettext(f"watch.detail.{a.kind}", a.count),
+            since=q.day(a.at),
+            tone=WARNING,
+            href=PERSONAL_PAGE,
         )
 
 
@@ -68,6 +97,14 @@ def audit_retention(q: AttentionQuery) -> Iterator[AttentionItem]:
 
 
 SOURCES = [
+    AttentionSource(
+        "attention.watch",
+        "attention.watch.title",
+        many_cards,
+        icon="shield",
+        order=88,
+        superadmin_only=True,
+    ),
     AttentionSource(
         "attention.backup",
         "attention.backup.title",

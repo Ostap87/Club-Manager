@@ -15,6 +15,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import Role
+from app.core.watch import count_export
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.models import Athlete
@@ -74,8 +75,12 @@ def results_page(
 
 def _csv(svc: PollService, poll_id: str, page: Page, db: Session) -> Response:
     poll, b = svc.get(poll_id)
-    body = to_csv(poll, svc.results(poll, b), page.t, page.fmt_dt)
-    record(db, "export", "poll", poll.id, summary="poll results")
+    results = svc.results(poll, b)
+    body = to_csv(poll, results, page.t, page.fmt_dt)
+    # An anonymous poll names nobody: no people leave with its file.
+    people = len({a.athlete_id for a in results.answers})
+    record(db, "export", "poll", poll.id, summary=f"poll results people={people}")
+    count_export(db, people)
     db.commit()
     return Response(
         body,

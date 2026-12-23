@@ -1,14 +1,7 @@
 """Encryption of cloud copies and of stored OAuth tokens.
 
-**Files** (``SCMC1`` format): AES-256-GCM in chunks of 4 MiB, so large backups are
-encrypted without holding them in memory twice::
-
-    b"SCMC1" | key id (8 bytes) | nonce prefix (8 bytes) | chunk*
-    chunk = length (4 bytes, big endian) | AES-GCM(ciphertext + 16-byte tag)
-
-Each chunk's nonce is the prefix plus the chunk index; the additional data binds the
-header, the index and a "last chunk" flag, so chunks cannot be reordered, dropped or
-truncated without detection.
+**Files** (``SCMC1`` format): AES-256-GCM in chunks of 4 MiB, the format of
+``app.core.sealed`` with the mark ``SCMC1``.
 
 The 32-byte key is ``SCM_CLOUD_ENCRYPTION_KEY`` when set (exported earlier with
 ``python -m app.modules.cloud key-export``), otherwise derived with HKDF-SHA256 from the
@@ -23,35 +16,37 @@ secret key (``app.core.auth.totp`` approach, separate ``info``).
 from __future__ import annotations
 
 import base64
-import hashlib
-import os
-import struct
-from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
 
-from cryptography.exceptions import InvalidTag
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from app.core import sealed
+from app.core.sealed import CHUNK, HEADER_LEN, Corrupted, CryptoError, WrongKey, key_id
+
+__all__ = [
+    "CHUNK",
+    "HEADER_LEN",
+    "MAGIC",
+    "Corrupted",
+    "CryptoError",
+    "WrongKey",
+    "decrypt_bytes",
+    "decrypt_file",
+    "encrypt_bytes",
+    "encrypt_file",
+    "export_key",
+    "file_key",
+    "is_encrypted",
+    "key_id",
+    "open_token",
+    "seal_token",
+]
+
 MAGIC = b"SCMC1"
-CHUNK = 4 * 1024 * 1024
-HEADER_LEN = len(MAGIC) + 8 + 8
 TOKEN_PREFIX = "c1:"  # noqa: S105 - a format marker, not a secret
-
-
-class CryptoError(Exception):
-    """Base class; messages are safe to show."""
-
-
-class WrongKey(CryptoError):
-    pass
-
-
-class Corrupted(CryptoError):
-    pass
 
 
 def _hkdf(secret: str, info: bytes) -> bytes:
@@ -75,73 +70,16 @@ def export_key(key: bytes) -> str:
     return base64.urlsafe_b64encode(key).decode().rstrip("=")
 
 
-def key_id(key: bytes) -> bytes:
-    return hashlib.sha256(key).digest()[:8]
-
-
 def is_encrypted(head: bytes) -> bool:
     return head.startswith(MAGIC)
 
 
-def _aad(header: bytes, index: int, last: bool) -> bytes:
-    return header + struct.pack(">IB", index, 1 if last else 0)
-
-
-def _nonce(prefix: bytes, index: int) -> bytes:
-    return prefix + struct.pack(">I", index)
-
-
-def _chunks(src: BinaryIO) -> Iterator[tuple[bytes, bool]]:
-    current = src.read(CHUNK)
-    while True:
-        nxt = src.read(CHUNK)
-        yield current, not nxt
-        if not nxt:
-            return
-        current = nxt
-
-
 def encrypt_stream(src: BinaryIO, dst: BinaryIO, key: bytes) -> None:
-    aes = AESGCM(key)
-    prefix = os.urandom(8)
-    header = MAGIC + key_id(key) + prefix
-    dst.write(header)
-    for index, (block, last) in enumerate(_chunks(src)):
-        sealed = aes.encrypt(_nonce(prefix, index), block, _aad(header, index, last))
-        dst.write(struct.pack(">I", len(sealed)))
-        dst.write(sealed)
+    sealed.encrypt_stream(src, dst, key, MAGIC)
 
 
 def decrypt_stream(src: BinaryIO, dst: BinaryIO, key: bytes) -> None:
-    header = src.read(HEADER_LEN)
-    if len(header) != HEADER_LEN or not header.startswith(MAGIC):
-        raise Corrupted("not an encrypted cloud copy")
-    if header[len(MAGIC) : len(MAGIC) + 8] != key_id(key):
-        raise WrongKey("the cloud copy was encrypted with another key")
-    prefix = header[len(MAGIC) + 8 :]
-    aes = AESGCM(key)
-    index = 0
-    raw_len = src.read(4)
-    if len(raw_len) != 4:
-        raise Corrupted("truncated")
-    while True:
-        (length,) = struct.unpack(">I", raw_len)
-        if length > CHUNK + 16:
-            raise Corrupted("bad chunk length")
-        sealed = src.read(length)
-        if len(sealed) != length:
-            raise Corrupted("truncated")
-        raw_len = src.read(4)
-        last = not raw_len
-        try:
-            dst.write(aes.decrypt(_nonce(prefix, index), sealed, _aad(header, index, last)))
-        except InvalidTag as e:
-            raise Corrupted("authentication failed") from e
-        if last:
-            return
-        if len(raw_len) != 4:
-            raise Corrupted("truncated")
-        index += 1
+    sealed.decrypt_stream(src, dst, key, MAGIC)
 
 
 def encrypt_bytes(data: bytes, key: bytes) -> bytes:

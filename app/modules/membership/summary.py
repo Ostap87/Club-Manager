@@ -19,6 +19,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.audit.service import record
 from app.core.reports import csv_safe
+from app.core.watch import count_export
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain
 from app.modules.membership.models import Membership, Payment
@@ -208,4 +209,5 @@ def export_csv(svc: MembershipService, summary: Summary, t: Any) -> bytes:
         "membership_payment",
         summary=f"payments.csv month={month_key(summary.month)} rows={len(summary.lines)}",
     )
+    count_export(svc.session, len({line.athlete.id for line in summary.lines}))
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
