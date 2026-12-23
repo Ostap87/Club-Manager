@@ -18,6 +18,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from playwright.sync_api import Page
 
 ROOT = Path(__file__).resolve().parents[2]
 ADMIN_USER = "e2e-admin"
@@ -116,3 +117,8 @@ def live_server(e2e_data: Path) -> Iterator[str]:
 @pytest.fixture(scope="session")
 def base_url(live_server: str) -> str:
     return live_server
+
+
+def open_folds(page: Page) -> None:
+    """Open every row of the settings page that opens (core/partials/_fold.html)."""
+    page.evaluate("document.querySelectorAll('details.fold-item').forEach(d => { d.open = true })")
