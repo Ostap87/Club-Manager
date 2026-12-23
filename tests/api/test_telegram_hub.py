@@ -812,7 +812,9 @@ def test_registry_without_notifications_still_loads() -> None:
     from app.core.modules.registry import ModuleRegistry
 
     reg = ModuleRegistry()
-    reg.load([m for m in DEFAULT_MODULES if m != "app.modules.notifications"])
+    # The broadcasts use the notifications' queue and cannot be installed without it.
+    gone = ("app.modules.notifications", "app.modules.broadcast")
+    reg.load([m for m in DEFAULT_MODULES if m not in gone])
     assert "telegram_hub" in reg and "notifications" not in reg
 
 

@@ -365,6 +365,29 @@ on themselves, in Telegram and by e-mail.
 - **Installation.** The module needs the `portal` module: an `SCM_MODULES` list with
   notifications and without portal does not start.
 
+## Broadcasts
+
+The module `broadcast` (**Зв'язок → Розсилки**, `/broadcasts`) writes one message to many
+people. It has no queue of its own: a delivery is a row of `notification_delivery` of the
+kind `my.broadcast` (an account of a cabinet) or `broadcast` (a contact of the card).
+
+- **One message per person and channel.** The key of a delivery is the recipient and the
+  channel. The first channel the person has is used; the next one is tried when a delivery
+  failed for good or twice in a row.
+- **Never twice.** A broadcast is started by a conditional UPDATE and its deliveries are
+  written in the same transaction. A delivery cut off while it was being sent (the server
+  stopped, or Telegram or the mail server took the message and did not answer) is not repeated by the queue: the recipient is "Не підтверджено" until the
+  sender decides.
+- **The schedule** is the club's own clock. The job `broadcast.run` looks every minute; a
+  broadcast more than 24 hours late is cancelled, not sent.
+- **Checked again** at the start and before each message: the sender's account and rights,
+  the age rules, the person's address. The quiet hours hold for Telegram and e-mail.
+- **Opening the window from another module.** `/broadcasts/new?group=<id>` (also
+  `tournament=<id>`, `segment=all|debtors|medical`); for athletes a form that posts
+  `athletes` (repeated) to `/broadcasts/start`, so that no person's id is in an address;
+  from code `app.modules.broadcast.service.start_draft`.
+- **Other kinds of messages** are added under the extension point `broadcast.message_type`.
+
 ## Troubleshooting
 
 All problems show up in **Settings -> Зв'язок -> Сповіщення -> Delivery log**, in the
