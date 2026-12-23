@@ -71,5 +71,6 @@ SOURCES = [
         icon="camera",
         order=29,
         permissions=(MEDICAL,),
+        actions=(f"{MEDICAL}.create",),
     ),
 ]

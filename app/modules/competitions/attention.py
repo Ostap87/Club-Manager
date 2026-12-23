@@ -36,5 +36,6 @@ SOURCES = [
         icon="trophy",
         order=45,
         permissions=(TOURNAMENT,),
+        actions=(f"{TOURNAMENT}.update",),
     )
 ]
