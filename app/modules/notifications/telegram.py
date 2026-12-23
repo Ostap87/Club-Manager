@@ -24,17 +24,25 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.i18n import Translator
 from app.modules.notifications.channels import TelegramChannel
-from app.modules.notifications.models import NotificationPref, NotificationState
+from app.modules.notifications.models import (
+    Channel,
+    Delivery,
+    DeliveryStatus,
+    NotificationPref,
+    NotificationState,
+)
 from app.modules.notifications.settings import get_notify_settings
 
 log = logging.getLogger("scm.notifications")
 
 TELEGRAM_UPDATE_HANDLER = "telegram.update_handler"
+# Callables (session, chat id) -> bool: the person has blocked the bot.
+TELEGRAM_CHAT_CLOSED = "telegram.chat_closed"
 LAST_POLL_KEY = "telegram_last_successful_poll"
 BASE_UPDATE_TYPES = ("message", "channel_post")
 
@@ -147,6 +155,35 @@ def linked_pref(session: Session, chat_id: int | str) -> NotificationPref | None
     return session.scalar(
         select(NotificationPref).where(NotificationPref.telegram_chat_id == str(chat_id))
     )
+
+
+def chat_closed(session: Session, chat_id: str) -> bool:
+    """Whether, as far as the program knows, the bot cannot write to this chat any more:
+    the last message to it was refused for good (the person blocked the bot, the chat is
+    gone), or a module that talks to people says so (``TELEGRAM_CHAT_CLOSED``)."""
+    from app.core.modules.registry import registry
+
+    last = session.execute(
+        select(Delivery.status, Delivery.last_error)
+        .where(
+            Delivery.channel == Channel.TELEGRAM.value,
+            Delivery.recipient == chat_id,
+            or_(
+                Delivery.status == DeliveryStatus.SENT.value,
+                and_(
+                    Delivery.status == DeliveryStatus.FAILED.value,
+                    Delivery.last_error.like("Telegram 40%"),
+                ),
+            ),
+        )
+        .order_by(Delivery.updated_at.desc(), Delivery.id.desc())
+        .limit(1)
+    ).first()
+    if last is not None and last[0] == DeliveryStatus.FAILED.value:
+        error = last[1] or ""
+        if error.startswith("Telegram 403") or "chat not found" in error:
+            return True
+    return any(says(session, chat_id) for _, says in registry.extensions(TELEGRAM_CHAT_CLOSED))
 
 
 def bot_username() -> str | None:

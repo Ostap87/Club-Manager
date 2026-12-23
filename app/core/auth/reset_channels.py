@@ -15,12 +15,13 @@ A channel never raises for delivery problems and never logs addresses or texts.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 from typing import Protocol, runtime_checkable
 
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.models import SignInChange
 from app.core.modules.registry import ModuleAccess, registry
 
 log = logging.getLogger("scm.auth")
@@ -89,30 +90,53 @@ def reaching(
 
 def forget_channels(session: Session, user_id: str) -> None:
     """Every module drops the account's address on its channel, also one that is off now.
-    A channel may leave out ``forget(session, user_id)``. Not committed."""
+    A channel may leave out ``forget(session, user_id)``. What was linked before is not
+    brought back any more (``app.core.auth.sign_in_changes``). Not committed."""
     for _module, item in registry.extensions(RESET_CHANNEL_EXTENSION_POINT):
         forget = getattr(item, "forget", None)
         if forget is not None:
             forget(session, user_id)
+            session.execute(
+                delete(SignInChange)
+                .where(SignInChange.user_id == user_id, SignInChange.kind == item.key)
+                .execution_options(synchronize_session=False)
+            )
 
 
-def forget_channels_since(session: Session, user_id: str, moment: datetime) -> None:
-    """The same for an address linked at this moment or later (``forget_since``), and for
-    a link still being made. A channel without it drops the address. Not committed."""
-    for _module, item in registry.extensions(RESET_CHANNEL_EXTENSION_POINT):
-        since = getattr(item, "forget_since", None)
-        if since is not None:
-            since(session, user_id, moment)
-        elif (forget := getattr(item, "forget", None)) is not None:
-            forget(session, user_id)
+@runtime_checkable
+class LinkedChannel(Protocol):
+    """What a reset channel adds so that «Це не я» can undo a link. Its ``key`` is the kind
+    of the notes in ``app.core.auth.sign_in_changes``. The address is opaque to the core:
+    it is kept there and compared, never shown or logged."""
+
+    key: str
+
+    def linked(self, session: Session, user_id: str) -> str | None:
+        """The address linked now."""
+        ...
+
+    def put_back(self, session: Session, user_id: str, address: str | None) -> bool:
+        """Link this address again in place of the one there is; None: only unlink. False:
+        it cannot be used any more, and nothing is linked. Not committed."""
+        ...
+
+    def stop_linking(self, session: Session, user_id: str) -> None:
+        """A one-time code still waiting stops working. Not committed."""
+        ...
+
+
+def linked_channels() -> list[LinkedChannel]:
+    items = [item for _, item in registry.extensions(RESET_CHANNEL_EXTENSION_POINT)]
+    return [item for item in items if isinstance(item, LinkedChannel)]
 
 
 __all__ = [
     "RESET_CHANNEL_EXTENSION_POINT",
+    "LinkedChannel",
     "ResetChannel",
     "channel_by_key",
     "channels_for",
     "forget_channels",
-    "forget_channels_since",
+    "linked_channels",
     "reaching",
 ]

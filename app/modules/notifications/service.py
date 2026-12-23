@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.service import AuthService
-from app.core.auth.sign_in_changes import CHANNEL, note
+from app.core.auth.sign_in_changes import note
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.db import utcnow
@@ -465,7 +465,7 @@ class PrefService:
         )
         if problem:
             raise ValidationFailed({"current_password": problem})
-        note(self.session, user, CHANNEL)
+        note(self.session, user, Channel.TELEGRAM.value)  # link_made: what the code did
         pref = self.get()
         pref.link_code = secrets.token_hex(4).upper()
         pref.link_code_expires_at = (now or utcnow()) + LINK_CODE_TTL
@@ -475,9 +475,14 @@ class PrefService:
         return pref
 
     def unlink(self) -> NotificationPref:
+        user = self.session.get(User, self.user_id)
+        if user is not None:
+            hold_own_account(self.session, user)
         pref = self.get()
         if pref.telegram_chat_id:
             cancel_resets(self.session, self.user_id)
+            if user is not None:
+                note(self.session, user, Channel.TELEGRAM.value, pref.telegram_chat_id)
         pref.forget_telegram()
         if pref not in self.session:
             self.session.add(pref)

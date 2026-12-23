@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -24,7 +25,7 @@ from app.core.auth.reset_channels import forget_channels
 from app.core.auth.weak_passwords import guessable_names
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
-from app.core.db import utcnow
+from app.core.db import begin_write, utcnow
 from app.core.models import ClubRole, LoginAttempt, PasswordReset, Role, User, UserSession
 
 # A session waiting for the TOTP code expires after this many minutes.
@@ -115,16 +116,24 @@ class AuthService:
     # ---- login ------------------------------------------------------------------------
     def authenticate(self, username: str, password: str, ip: str) -> User:
         uname = normalize_username(username)[:64]
+        # The try is counted before the password is looked at, so many at the same moment
+        # get no more of them than the limit. The account is not held meanwhile: checking
+        # a password takes long, and anybody can ask.
+        begin_write(self.db)
+        user = self.db.scalar(
+            select(User).where(User.username == uname, User.deleted_at.is_(None)).with_for_update()
+        )
         if self.is_locked(uname, ip):
             with acting_as(Actor(None, None, None, None, ip=ip)):
                 record(self.db, "login_locked", "user", None, summary=uname)
             self.db.commit()
             raise AuthError("auth.login.locked")
+        attempt = LoginAttempt(username=uname, ip=ip, success=False)
+        self.db.add(attempt)
+        self.db.commit()
 
-        user = self.db.scalar(select(User).where(User.username == uname, User.deleted_at.is_(None)))
         ok = verify_password(user.password_hash if user else None, password)
         if user is None or not ok or not user.is_active or not user.memberships:
-            self.db.add(LoginAttempt(username=uname, ip=ip, success=False))
             with acting_as(Actor(None, None, None, None, ip=ip)):
                 record(self.db, "login_failed", "user", user.id if user else None)
             self.db.commit()
@@ -136,7 +145,7 @@ class AuthService:
             raise AuthError("auth.login.invalid")
         if needs_rehash(user.password_hash):
             user.password_hash = hash_password(password)
-        self.db.add(LoginAttempt(username=uname, ip=ip, success=True))
+        attempt.success = True
         return user
 
     def second_step_required(self, user: User, club_id: str) -> bool:
@@ -285,22 +294,42 @@ class AuthService:
             row is not None and row[0] >= limit and row[1] is not None and _aware(row[1]) >= since
         )
 
-    def ask_password(
-        self, user: User, password: str, ip: str, session: UserSession | None
+    def prove(
+        self,
+        user: User,
+        check: Callable[[], str | None],
+        ip: str,
+        session: UserSession | None,
     ) -> str | None:
-        """The current password before a change of the account's own sign-in data. Returns
-        the i18n key of the refusal, which is counted, and lets the account go; None: it is
-        right, and the account stays held until the commit."""
+        """The one place where a password or a code is asked outside the sign-in form.
+        ``check`` returns the i18n key of what is wrong and then has changed nothing; None:
+        it is right. The account is held from the count of the wrong tries until the new
+        one is written, so requests sent at the same moment get no more tries than the
+        limit. Returns the refusal with the account let go, or None: it stays held until
+        the commit."""
         hold_own_account(self.db, user)
         if self.too_many_tries(user, ip, session):
             let_go(self.db)
             return "auth.login.locked"
-        if verify_password(user.password_hash, password):
+        problem = check()
+        if problem is None:
             return None
-        let_go(self.db)
         if ip or session is not None:
-            self.record_failure(user, ip, "confirm_failed", session)
-        return "auth.password.current_wrong"
+            self.record_failure(user, ip, "confirm_failed", session)  # commits
+        let_go(self.db)
+        return problem
+
+    def ask_password(
+        self, user: User, password: str, ip: str, session: UserSession | None
+    ) -> str | None:
+        """The current password before a change of the account's own sign-in data
+        (``prove``)."""
+
+        def check() -> str | None:
+            right = verify_password(user.password_hash, password)
+            return None if right else "auth.password.current_wrong"
+
+        return self.prove(user, check, ip, session)
 
     def drop_session(self, session_id: str) -> None:
         self.db.execute(delete(UserSession).where(UserSession.id == session_id))

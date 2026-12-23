@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
@@ -36,7 +37,7 @@ from starlette.background import BackgroundTask
 
 from app.core.audit.service import record
 from app.core.auth import sign_in_changes
-from app.core.auth.account_lock import hold_account, hold_own_account, let_go
+from app.core.auth.account_lock import hold_account, let_go
 from app.core.auth.passwords import hash_password, verify_password
 from app.core.auth.reset import OutgoingMail, OutgoingNotice, PasswordResetService, send_letters
 from app.core.auth.service import AuthService, ResolvedSession, describe_user_agent, hash_token
@@ -264,6 +265,18 @@ def asked(db: Session, auth: ResolvedSession, device_id: str) -> KnownDevice:
     return found
 
 
+@dataclass(frozen=True)
+class Answer:
+    """What came of «Це не я»."""
+
+    # i18n keys of a refusal: nothing has happened.
+    errors: tuple[str, ...] = ()
+    # The link for a new password was sent and the old password is dead.
+    sent: bool = False
+    # Keys of the channels (Telegram) that could not be linked again as before.
+    lost: tuple[str, ...] = ()
+
+
 def mine(db: Session, auth: ResolvedSession, device_id: str) -> None:
     """«Це я»: the device is the person's own. LookupError: not this session's to answer."""
     row = asked(db, auth, device_id)
@@ -280,34 +293,29 @@ def not_mine(
     current: str,
     new: str,
     ip: str,
-) -> list[str]:
+) -> Answer:
     """«Це не я» of a signed-in person, in one step: the other sessions end, what was
     changed from the device goes back, and the new password is set, so the old one does
-    not work for a moment longer. Returns the i18n keys of a refusal (then nothing has
-    happened). LookupError: not this session's to answer."""
+    not work for a moment longer. LookupError: not this session's to answer."""
     user = auth.user
     service = AuthService(db, settings)
-    if service.too_many_tries(user, ip, auth.session):
-        return ["auth.login.locked"]
-    hold_own_account(db, user)
+    asked(db, auth, device_id)
+    if problem := service.ask_password(user, current, ip, auth.session):
+        return Answer((problem,))
     try:
-        row = asked(db, auth, device_id)
+        row = asked(db, auth, device_id)  # once more, now that the account is held
     except LookupError:
         let_go(db)
         raise
-    if not verify_password(user.password_hash, current):
-        let_go(db)
-        service.record_failure(user, ip, "confirm_failed", auth.session)
-        return ["auth.password.current_wrong"]
     errors = service.check_policy(new, user)
     if not errors and verify_password(user.password_hash, new):
         errors = ["auth.password.same"]
     if errors:
         let_go(db)
-        return errors
+        return Answer(tuple(errors))
     service.revoke_all(user.id, except_session=auth.session.id)
     service.cancel_resets(user.id)
-    sign_in_changes.undo(db, user, row)
+    undone = sign_in_changes.undo(db, user, row)
     _settle(db, row)
     user.password_hash = hash_password(new)
     user.must_change_password = False
@@ -315,7 +323,7 @@ def not_mine(
     record(db, "login_not_mine", "user", user.id)
     record(db, "password_change", "user", user.id)
     db.commit()
-    return []
+    return Answer(lost=undone.lost)
 
 
 def _settle(db: Session, row: KnownDevice) -> None:
@@ -358,10 +366,10 @@ def find_alarm(db: Session, token: str) -> tuple[KnownDevice, User] | None:
     return row, user
 
 
-def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> bool | None:
-    """«Це не я» by the link. None: the link does not work (any more). True: a link for a
-    new password was sent and the old password is dead; False: no way to send one, so the
-    old password still works and the person must change it at once."""
+def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> Answer | None:
+    """«Це не я» by the link. None: the link does not work (any more). Not ``sent``: there
+    was no way to send a link for a new password, so the old one still works and the
+    person must change it at once."""
     found = find_alarm(db, token)
     if found is None:
         return None
@@ -381,16 +389,18 @@ def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> bool | 
     service.cancel_resets(user.id)
     club_id = user.memberships[0].club_id
     with acting_as(Actor(None, None, club_id, None, ip=ip)):
-        sign_in_changes.undo(db, user, row)
+        undone = sign_in_changes.undo(db, user, row)
         _settle(db, row)
         record(db, "login_not_mine", "user", user.id, club_id=club_id)
         db.commit()
-        return PasswordResetService(db, settings).send_after_alarm(user, ip)
+        sent = PasswordResetService(db, settings).send_after_alarm(user, ip)
+        return Answer(sent=sent, lost=undone.lost)
 
 
 __all__ = [
     "ALARM_PATH",
     "DEVICE_COOKIE",
+    "Answer",
     "asked",
     "find_alarm",
     "mine",

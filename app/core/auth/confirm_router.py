@@ -207,8 +207,8 @@ def device_not_mine(
 ) -> Response:
     try:
         row = devices.asked(db, auth, device_id)
-        errors = (
-            ["auth.password.mismatch"]
+        answer = (
+            devices.Answer(("auth.password.mismatch",))
             if new_password != confirm_password
             else devices.not_mine(
                 db, settings, auth, device_id, current_password, new_password, client_ip(request)
@@ -216,8 +216,10 @@ def device_not_mine(
         )
     except LookupError:
         return redirect("/account/password", flash=("info", "auth.device.gone"))
-    if errors:
-        return _not_mine_page(page, row, errors)
+    if answer.errors:
+        return _not_mine_page(page, row, list(answer.errors))
+    if answer.lost:
+        return redirect("/", flash=("warning", "auth.device.not_mine_done_chat_lost"))
     return redirect("/", flash=("success", "auth.device.not_mine_done"))
 
 
@@ -257,10 +259,10 @@ def alarm_submit(
         return _alarm_page(page, "gone", 404)
     if auth is not None and auth.user.id != found[1].id:
         return _alarm_page(page, "other", 403)
-    sent = devices.raise_alarm(db, settings, token, client_ip(request))
-    if sent is None:
+    answer = devices.raise_alarm(db, settings, token, client_ip(request))
+    if answer is None:
         return _alarm_page(page, "gone", 404)
-    return _alarm_page(page, "sent" if sent else "change", 200)
+    return _alarm_page(page, "sent" if answer.sent else "change", 200, lost=bool(answer.lost))
 
 
 # ---- API ----------------------------------------------------------------------------------------
@@ -331,7 +333,13 @@ class NotMineIn(BaseModel):
     new_password: str = Field(max_length=1024)
 
 
-@api.post("/devices/{device_id}/not-mine", status_code=204, responses={400: {}, 404: {}})
+class NotMineOut(BaseModel):
+    channels_lost: list[str] = Field(
+        description="Channels linked before («telegram») that could not be linked again"
+    )
+
+
+@api.post("/devices/{device_id}/not-mine", response_model=NotMineOut, responses={400: {}, 404: {}})
 def api_device_not_mine(
     device_id: str,
     body: NotMineIn,
@@ -340,11 +348,11 @@ def api_device_not_mine(
     settings: SettingsDep,
     auth: Auth,
     actor: ActorDep,
-) -> Response:
+) -> Response | NotMineOut:
     """Ends every other session, puts back what was changed from the device and sets the
     new password, all at once."""
     try:
-        errors = devices.not_mine(
+        answer = devices.not_mine(
             db,
             settings,
             auth,
@@ -355,6 +363,7 @@ def api_device_not_mine(
         )
     except LookupError as e:
         raise HTTPException(404) from e
-    if errors:
-        return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
-    return Response(status_code=204)
+    if answer.errors:
+        body_out = {"detail": "invalid", "errors": list(answer.errors)}
+        return JSONResponse(body_out, status_code=400)
+    return NotMineOut(channels_lost=list(answer.lost))

@@ -2,9 +2,10 @@
 «Це не я» can put it back (:mod:`app.core.auth.devices`).
 
 ``note`` is called where a person changes their own address, two-step sign-in, recovery
-codes or another way that reaches the account (Telegram). It keeps the value before and
-after: the address, or the encrypted key of the authenticator, never a key or a code in
-the clear. The rows are dropped after ``KEEP_DAYS``.
+codes or another way that reaches the account (a reset channel, by its key: Telegram). It
+keeps the value before and after: the address, the chat, or the encrypted key of the
+authenticator, never a key or a code in the clear. None of it goes to a log or to the
+change log. The rows are dropped after ``KEEP_DAYS``.
 
 ``undo`` goes back from the newest change while each one was made from a device in
 question and nothing was changed since. So what the person did from a device of their own
@@ -21,6 +22,7 @@ stays: an old link can end sessions, but not undo a later protection.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select, update
@@ -28,14 +30,13 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import actor_for, record
 from app.core.auth import totp
-from app.core.auth.reset_channels import forget_channels_since
+from app.core.auth.reset_channels import linked_channels
 from app.core.db import utcnow
 from app.core.models import KnownDevice, RecoveryCode, SignInChange, User
 
 EMAIL = "email"
 SECOND_STEP = "second_step"
 CODES = "codes"
-CHANNEL = "channel"
 
 KEEP_DAYS = 30  # as long as a notice in the program stands
 # A sign-in that must set two-step sign-in up does it before its device is known.
@@ -77,6 +78,19 @@ def note(
     )
 
 
+def link_made(db: Session, user_id: str, kind: str, before: str | None, after: str | None) -> None:
+    """A code was used somewhere without a session (the chat with the bot): the note of the
+    request that made the code gets what was linked before and after. Not committed."""
+    row = db.scalar(
+        select(SignInChange)
+        .where(SignInChange.user_id == user_id, SignInChange.kind == kind)
+        .order_by(SignInChange.created_at.desc(), SignInChange.id.desc())
+        .limit(1)
+    )
+    if row is not None and row.before is None and row.after is None:
+        row.before, row.after = before, after
+
+
 def adopt(db: Session, user_id: str, device_id: str) -> None:
     """The setup just finished was made from this device. Not committed."""
     db.execute(
@@ -103,7 +117,14 @@ def _back(
     return value
 
 
-def undo(db: Session, user: User, device: KnownDevice) -> list[str]:
+@dataclass(frozen=True)
+class Undone:
+    kinds: tuple[str, ...] = ()
+    # Channels linked before that could not be linked again (their keys).
+    lost: tuple[str, ...] = ()
+
+
+def undo(db: Session, user: User, device: KnownDevice) -> Undone:
     """Put back what was changed from ``device`` (see above); returns what was. The caller
     holds the account and ends the sessions. Not committed."""
     came = _aware(device.created_at)
@@ -142,10 +163,20 @@ def undo(db: Session, user: User, device: KnownDevice) -> list[str]:
     if email != user.email:
         user.email = email
         done.append(EMAIL)
-    channels = of(CHANNEL)
-    if channels and wide(channels[0]):
-        forget_channels_since(db, user.id, came)
-        done.append(CHANNEL)
+    lost: list[str] = []
+    for channel in linked_channels():
+        notes = of(channel.key)
+        if not notes:
+            continue
+        if wide(notes[0]):
+            channel.stop_linking(db, user.id)
+        now = channel.linked(db, user.id)
+        # A code nobody used changed nothing.
+        address = _back([r for r in notes if r.before != r.after], now, wide)
+        if address != now:
+            done.append(channel.key)
+            if not channel.put_back(db, user.id, address):
+                lost.append(channel.key)
     newest = next(iter(of(SECOND_STEP, CODES)), None)
     key = _back(of(SECOND_STEP), key_of(user), narrow)
     if key != key_of(user):
@@ -162,7 +193,7 @@ def undo(db: Session, user: User, device: KnownDevice) -> list[str]:
         user.totp_secret = None
     if done:
         record(db, "sign_in_restored", "user", user.id, summary=", ".join(done))
-    return done
+    return Undone(tuple(done), tuple(lost))
 
 
-__all__ = ["CHANNEL", "CODES", "EMAIL", "SECOND_STEP", "adopt", "key_of", "note", "undo"]
+__all__ = ["CODES", "EMAIL", "SECOND_STEP", "adopt", "key_of", "link_made", "note", "undo"]

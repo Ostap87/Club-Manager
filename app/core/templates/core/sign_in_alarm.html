@@ -18,6 +18,7 @@
   <a href="/" class="btn btn-ghost w-full">{{ _("auth.device.mine") }}</a>
   {% else %}
   <p role="status">{{ _("auth.device.alarm." ~ state) }}</p>
+  {% if lost %}<div class="alert alert-warning" data-chat-lost>{{ _("auth.device.chat_lost") }}</div>{% endif %}
   <a href="/" class="btn btn-secondary w-full">{{ _("auth.reset.back_to_login") if not user else _("auth.2fa.continue") }}</a>
   {% endif %}
 </div>

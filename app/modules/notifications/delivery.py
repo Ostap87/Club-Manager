@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.auth.account_lock import hold_account
+from app.core.auth.sign_in_changes import link_made
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
 from app.core.clock import club_local_now, club_timezone, local_now_in
@@ -1020,6 +1021,7 @@ def _handle_update(upd: TelegramUpdate) -> None:
         return
     if pref.telegram_chat_id and pref.telegram_chat_id != str(chat_id):
         cancel_resets(session, pref.user_id)
+    link_made(session, pref.user_id, Channel.TELEGRAM.value, pref.telegram_chat_id, str(chat_id))
     pref.telegram_chat_id = str(chat_id)
     pref.telegram_linked_at = upd.now
     pref.link_code = None

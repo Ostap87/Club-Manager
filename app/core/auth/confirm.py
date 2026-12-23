@@ -34,7 +34,6 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.audit.service import record
 from app.core.auth import totp
-from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.deps import ActorDep, Auth, DbSession, SettingsDep, client_ip
 from app.core.auth.passwords import verify_password
 from app.core.auth.service import AuthService, ResolvedSession
@@ -88,18 +87,19 @@ def confirm(
     user = auth.user
     service = AuthService(db, settings)
     who = Actor(user.id, user.display_name, auth.session.club_id, auth.role, ip=ip)
-    hold_own_account(db, user)
-    if service.too_many_tries(user, ip, auth.session):
+
+    def check() -> str | None:
         with acting_as(who):
-            record(db, "login_locked", "user", user.id)
-        db.commit()
-        return "auth.login.locked"
-    with acting_as(who):
-        ok = bool(secret) and _right(db, settings, user, secret)
-    if not ok:
-        let_go(db)
-        service.record_failure(user, ip, "confirm_failed", auth.session)
-        return "auth.confirm.wrong"
+            right = bool(secret) and _right(db, settings, user, secret)
+        return None if right else "auth.confirm.wrong"
+
+    problem = service.prove(user, check, ip, auth.session)
+    if problem is not None:
+        if problem == "auth.login.locked":
+            with acting_as(who):
+                record(db, "login_locked", "user", user.id)
+            db.commit()
+        return problem
     auth.session.confirmed_at = utcnow()
     db.commit()
     return None

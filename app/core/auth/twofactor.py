@@ -195,19 +195,19 @@ class TwoFactorService:
         self.db.commit()
         return codes
 
+    @let_go_on_refusal
     def regenerate_codes(
         self, user: User, code: str, ip: str = "", session: UserSession | None = None
     ) -> list[str]:
         auth = AuthService(self.db, self.settings)
         if not user.totp_enabled:
             raise TwoFactorError("auth.2fa.not_enabled")
-        if auth.too_many_tries(user, ip, session):
-            raise TwoFactorError("auth.login.locked")
-        if not self._check_totp(user, code):
-            self.db.commit()
-            if ip:
-                auth.record_failure(user, ip, "confirm_failed", session)
-            raise TwoFactorError("auth.2fa.code_invalid")
+
+        def check() -> str | None:
+            return None if self._check_totp(user, code) else "auth.2fa.code_invalid"
+
+        if problem := auth.prove(user, check, ip, session):
+            raise TwoFactorError(problem)
         codes = self._new_recovery_codes(user)
         note(self.db, user, CODES)
         record(self.db, "2fa_recovery_regenerated", "user", user.id)
@@ -242,20 +242,16 @@ class TwoFactorService:
         """The password and a code (or a recovery code), counted like a sign-in. Leaves
         the account held."""
         auth = AuthService(self.db, self.settings)
-        if auth.too_many_tries(user, ip, session):
-            raise TwoFactorError("auth.login.locked")
-        hold_own_account(self.db, user)
-        problem = None
-        if not user.totp_enabled:
-            let_go(self.db)
-            raise TwoFactorError("auth.2fa.not_enabled")
-        if not verify_password(user.password_hash, password):
-            problem = "auth.password.current_wrong"
-        elif not self.check_second_factor(user, code):
-            problem = "auth.2fa.code_invalid"
-        if problem:
-            let_go(self.db)
-            auth.record_failure(user, ip, "confirm_failed", session)
+
+        def check() -> str | None:
+            if not user.totp_enabled:
+                let_go(self.db)
+                raise TwoFactorError("auth.2fa.not_enabled")
+            if not verify_password(user.password_hash, password):
+                return "auth.password.current_wrong"
+            return None if self.check_second_factor(user, code) else "auth.2fa.code_invalid"
+
+        if problem := auth.prove(user, check, ip, session):
             raise TwoFactorError(problem)
 
     def _clear(self, user: User) -> None:
@@ -288,7 +284,7 @@ class TwoFactorService:
         with acting_as(Actor(user.id, user.display_name, pending.club_id, None, ip=ip)):
             ok = self.check_second_factor(user, code)
         if not ok:
-            self.db.commit()  # keeps a consumed TOTP step, if any
+            # Written while the account is still held (``AuthService.prove``).
             auth.record_failure(user, ip, "2fa_failed")
             raise AuthError("auth.2fa.code_invalid")
         club_id, agent = pending.club_id, pending.user_agent or ""

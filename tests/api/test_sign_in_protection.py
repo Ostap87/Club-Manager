@@ -10,12 +10,12 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.auth import devices, page_notices, second_step, totp
@@ -29,6 +29,7 @@ from app.core.auth.twofactor import TwoFactorService
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import get_db, utcnow
+from app.core.i18n import get_translator
 from app.core.models import (
     AuditLog,
     InstallationMark,
@@ -42,9 +43,14 @@ from app.core.models import (
     UserSession,
 )
 from app.core.options import STAFF_SECOND_STEP, ClubOptions
-from app.modules.notifications.models import NotificationPref
+from app.modules.notifications import delivery
+from app.modules.notifications.channels import TelegramChannel
+from app.modules.notifications.models import Delivery, NotificationPref
 from app.modules.notifications.outgoing import TEST_OUTBOX
+from app.modules.notifications.reset_channel import TEST_TELEGRAM_OUTBOX
 from app.modules.notifications.settings import get_notify_settings
+from app.modules.notifications.telegram import TelegramUpdate
+from app.modules.telegram_hub.models import TgConversation
 from tests.conftest import (
     ADMIN_PASSWORD,
     COACH_PASSWORD,
@@ -512,7 +518,8 @@ def test_the_button_pressed_twice_at_once_acts_once(
 
     def press(_: int) -> bool | None:
         with get_db().session() as own:
-            return devices.raise_alarm(own, settings, token, "")
+            answer = devices.raise_alarm(own, settings, token, "")
+            return answer.sent if answer else None
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(str(r) for r in pool.map(press, range(2))) == ["None", "True"]
@@ -697,31 +704,260 @@ def test_an_old_link_does_not_undo_what_the_owner_did_later(
     assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 10
 
 
+LINK = "/api/v1/notifications/telegram/link"
+OLD_CHAT, NEW_CHAT = "700100201", "700100202"
+
+
+class _Silent:
+    def send_plain(self, *_a: Any, **_kw: Any) -> bool:
+        return True
+
+
+def _start(db: Session, chat: str, code: str) -> None:
+    """The code is sent to the bot from this chat."""
+    db.rollback()
+    raw = {"message": {"chat": {"id": int(chat), "type": "private"}, "text": f"/start {code}"}}
+    now = utcnow()
+    delivery.NOTIFICATIONS_HANDLER.handle(
+        TelegramUpdate(db, raw, cast(TelegramChannel, _Silent()), now, get_translator("uk"))
+    )
+
+
+def _link(db: Session, c: TestClient, chat: str) -> None:
+    r = c.post(LINK, json={"current_password": COACH_PASSWORD})
+    assert r.status_code == 200, r.text
+    _start(db, chat, r.json()["code"])
+
+
+def _chat(db: Session, user: User) -> str | None:
+    db.rollback()
+    return db.scalar(
+        select(NotificationPref.telegram_chat_id).where(NotificationPref.user_id == user.id)
+    )
+
+
+@pytest.fixture
+def bot(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> Iterator[None]:
+    monkeypatch.setenv("SCM_NOTIFY_TELEGRAM_BOT_TOKEN", "123:test-token")
+    monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
+    get_notify_settings.cache_clear()
+    TEST_TELEGRAM_OUTBOX.clear()
+    yield
+    TEST_TELEGRAM_OUTBOX.clear()
+
+
 def test_a_chat_linked_by_a_stranger_does_not_get_the_link(
     app: FastAPI,
+    bot: None,
     coach_client: TestClient,
     stranger: TestClient,
     mailbox: list[Any],
     db: Session,
     seed: Seed,
-    settings: Settings,
 ) -> None:
     path = _alarm(mailbox)
-    r = stranger.post(
-        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
-    )
-    assert r.status_code == 200, r.text
-    db.rollback()
+    _link(db, stranger, NEW_CHAT)
+    assert stranger.post(LINK, json={"current_password": COACH_PASSWORD}).status_code == 200
+    assert _chat(db, seed.coach) == NEW_CHAT
+    _press(app, path)
     pref = db.scalars(
         select(NotificationPref).where(NotificationPref.user_id == seed.coach.id)
     ).one()
-    pref.telegram_chat_id = "700100200"
-    pref.telegram_linked_at = utcnow()
-    db.commit()
-    _press(app, path)
-    db.rollback()
     db.refresh(pref)
     assert (pref.telegram_chat_id, pref.link_code) == (None, None)
+    assert "telegram" not in pref.channels
+    assert NEW_CHAT not in [chat for chat, _text_ in TEST_TELEGRAM_OUTBOX]
+
+
+@pytest.mark.parametrize("how", ["replaced", "removed", "removed_and_replaced"])
+def test_the_earlier_chat_comes_back_and_gets_the_link(
+    app: FastAPI,
+    bot: None,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+    how: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("DEBUG")
+    path = _alarm(mailbox)
+    _link(db, coach_client, OLD_CHAT)
+    if how != "replaced":
+        assert stranger.delete(LINK).status_code == 200
+        assert _chat(db, seed.coach) is None
+    if how != "removed":
+        _link(db, stranger, NEW_CHAT)
+        assert _chat(db, seed.coach) == NEW_CHAT
+    TEST_TELEGRAM_OUTBOX.clear()
+    with TestClient(app) as guest:
+        r = guest.post(path, data={"csrf_token": page_csrf(guest, path)})
+    assert 'data-sign-in-alarm="sent"' in r.text and "data-chat-lost" not in r.text
+    assert _chat(db, seed.coach) == OLD_CHAT
+    assert [chat for chat, text in TEST_TELEGRAM_OUTBOX if RESET_RE.search(text)] == [OLD_CHAT]
+    # Neither chat is written anywhere it can be read.
+    rows = db.scalars(select(AuditLog)).all()
+    told = " ".join(f"{r.summary} {r.changes}" for r in rows) + caplog.text + r.text
+    assert "telegram" in told
+    assert OLD_CHAT not in told and NEW_CHAT not in told
+
+
+@pytest.mark.parametrize("why", ["other_account", "blocked", "refused"])
+@pytest.mark.parametrize("by", ["link", "page", "api"])
+def test_an_earlier_chat_that_cannot_be_used_stays_out_and_the_page_says_so(
+    app: FastAPI,
+    bot: None,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+    why: str,
+    by: str,
+) -> None:
+    path = _alarm(mailbox)
+    _link(db, coach_client, OLD_CHAT)
+    _link(db, stranger, NEW_CHAT)
+    if why == "other_account":
+        db.add(NotificationPref(user_id=seed.admin.id, telegram_chat_id=OLD_CHAT))
+    elif why == "blocked":
+        db.add(TgConversation(club_id=seed.club.id, chat_id=OLD_CHAT, blocked=True))
+    else:
+        db.add(
+            Delivery(
+                club_id=seed.club.id,
+                kind="x",
+                channel="telegram",
+                recipient=OLD_CHAT,
+                title="x",
+                dedup_key="x",
+                status="failed",
+                last_error="Telegram 403: Forbidden: bot was blocked by the user",
+            )
+        )
+    db.commit()
+    new = "Sunflower-Kettle-58"
+    if by == "link":
+        with TestClient(app) as guest:
+            r = guest.post(path, data={"csrf_token": page_csrf(guest, path)})
+        assert 'data-sign-in-alarm="sent"' in r.text and "data-chat-lost" in r.text
+        assert "повернути не вдалося" in r.text
+    else:
+        device = coach_client.get("/api/v1/auth/devices/new").json()[0]["id"]
+        if by == "page":
+            data = {"current_password": COACH_PASSWORD}
+            data |= {"new_password": new, "confirm_password": new}
+            r = coach_client.post(f"/account/devices/{device}/not-mine", data=data)
+            assert r.status_code == 200 and "повернути не вдалося" in r.text
+        else:
+            body = {"current_password": COACH_PASSWORD, "new_password": new}
+            r = coach_client.post(f"/api/v1/auth/devices/{device}/not-mine", json=body)
+            assert r.status_code == 200 and r.json() == {"channels_lost": ["telegram"]}
+    assert OLD_CHAT not in r.text and NEW_CHAT not in r.text
+    assert _chat(db, seed.coach) is None
+    assert not [t for chat, t in TEST_TELEGRAM_OUTBOX if chat in (OLD_CHAT, NEW_CHAT)]
+
+
+def test_a_chat_the_owner_linked_afterwards_stays(
+    app: FastAPI,
+    bot: None,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+) -> None:
+    path = _alarm(mailbox)
+    _link(db, coach_client, OLD_CHAT)
+    _link(db, stranger, NEW_CHAT)
+    _link(db, coach_client, "700100203")
+    _press(app, path)
+    assert _chat(db, seed.coach) == "700100203"
+
+
+def test_a_code_the_owner_did_not_use_keeps_nothing_of_the_stranger(
+    app: FastAPI,
+    bot: None,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+) -> None:
+    path = _alarm(mailbox)
+    _link(db, coach_client, OLD_CHAT)
+    _link(db, stranger, NEW_CHAT)
+    r = coach_client.post(LINK, json={"current_password": COACH_PASSWORD})
+    assert r.status_code == 200
+    _press(app, path)
+    assert _chat(db, seed.coach) == OLD_CHAT
+
+
+# ---- the limit of tries, for requests at the same moment ---------------------------------
+
+
+def _at_once(send: Callable[[], Any], limit: int) -> None:
+    """More requests than the limit, all at once: no more tries than the limit."""
+    with ThreadPoolExecutor(limit + 4) as pool:
+        answers = [f.result() for f in [pool.submit(send) for _ in range(limit + 4)]]
+    assert {r.status_code for r in answers} == {400}, [r.text for r in answers]
+    refused = [r for r in answers if "auth.login.locked" in r.text]
+    assert len(answers) - len(refused) == limit, [r.text for r in answers]
+
+
+@pytest.mark.parametrize(
+    "route", ["confirm", "password", "email", "telegram", "not-mine", "disable", "replace", "codes"]
+)
+def test_requests_at_once_get_no_more_tries_than_the_limit(
+    bot: None,
+    coach_client: TestClient,
+    stranger: TestClient,
+    db: Session,
+    settings: Settings,
+    route: str,
+) -> None:
+    wrong, new = "Wrong-Horse-77", "Sunflower-Kettle-58"
+    auth = "/api/v1/auth"
+    method, body = "POST", {"current_password": wrong}
+    url = {"confirm": f"{auth}/confirm", "password": f"{auth}/password"}.get(route, "")
+    if route == "confirm":
+        body = {"secret": wrong}
+    elif route == "password":
+        body["new_password"] = new
+    elif route == "email":
+        method, url = "PUT", f"{auth}/email"
+        body["email"] = "coach2@example.com"
+    elif route == "telegram":
+        url = LINK
+    elif route == "not-mine":
+        device = coach_client.get(f"{auth}/devices/new").json()[0]["id"]
+        url = f"{auth}/devices/{device}/not-mine"
+        body["new_password"] = new
+    else:
+        _set_up(coach_client)
+        url = f"{auth}/2fa/" + ("recovery-codes" if route == "codes" else route)
+        body = {"code": "wrong-code"}
+        if route != "codes":
+            body["password"] = COACH_PASSWORD
+    _at_once(lambda: coach_client.request(method, url, json=body), settings.login_max_attempts)
+    assert _actions(db, "confirm_failed") == settings.login_max_attempts
+
+
+def test_sign_ins_at_once_get_no_more_tries_than_the_limit(
+    app: FastAPI, coach_client: TestClient, db: Session, settings: Settings
+) -> None:
+    _set_up(coach_client)
+    limit = settings.login_max_attempts
+    with TestClient(app) as c:
+        right = {"username": "coach", "password": COACH_PASSWORD}
+        assert c.post("/api/v1/auth/login", json=right).status_code == 200
+        _at_once(lambda: c.post("/api/v1/auth/2fa/verify", json={"code": "wrong-code"}), limit)
+        db.execute(delete(LoginAttempt))
+        db.commit()
+        wrong = {"username": "coach", "password": "Wrong-Horse-77"}
+        _at_once(lambda: c.post("/api/v1/auth/login", json=wrong), limit)
+        assert db.scalar(select(func.count()).select_from(LoginAttempt)) == limit
 
 
 def test_a_new_password_set_before_the_letter_went_out_stays(
