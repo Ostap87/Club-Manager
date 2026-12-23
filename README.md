@@ -177,7 +177,8 @@ uv run python -m app.cli seed-demo        # optional, after setup: fake demo ath
 SCM_ENV=dev uv run uvicorn app.main:create_app --factory --reload
 ```
 
-Open http://127.0.0.1:8000. API docs: `/api/docs` (after login). JSON API: `/api/v1`.
+Open http://127.0.0.1:8000. API docs: `/api/docs` (after login; in production
+off unless `SCM_API_DOCS_ENABLED=true`). JSON API: `/api/v1`.
 
 ### First run: register the club and its manager
 
@@ -1579,6 +1580,14 @@ uv run playwright install chromium         # once
 uv run pytest -m e2e tests/e2e             # browser tests (sign-in, 2FA, password reset, athletes, attendance, a phone, mail, Telegram, the manual)
 python scripts/tailwind.py watch
 ```
+
+CI runs the whole suite only when the application changed: a pull request with documents or
+deployment files alone runs the checks that read them, and `main` does not repeat a tree
+that has just passed as a pull request (`scripts/ci_plan.py`). Known weaknesses of the
+packages and of the image are looked for once a week, apart from CI
+(`.github/workflows/security.yml`). To report one: [SECURITY.md](SECURITY.md). What to do
+when something fell into the wrong hands: [docs/security/incident.md](docs/security/incident.md)
+(Ukrainian).
 
 ## Phase 2 extension points
 

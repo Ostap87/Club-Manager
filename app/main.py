@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -69,7 +70,9 @@ CSP = "; ".join(
         "default-src 'self'",
         # Alpine.js evaluates directive expressions, which requires 'unsafe-eval'.
         "script-src 'self' 'unsafe-eval'",
-        "style-src 'self' 'unsafe-inline'",
+        # No style attributes and no <style> in the pages: the offline page, which stands
+        # alone, names the hash of its own (``app.core.web.pwa``).
+        "style-src 'self'",
         "img-src 'self' data: blob:",
         "font-src 'self'",
         "connect-src 'self'",
@@ -79,7 +82,9 @@ CSP = "; ".join(
         "frame-ancestors 'none'",
     ]
 )
-DOCS_CSP = CSP.replace("script-src 'self' 'unsafe-eval'", "script-src 'self' 'unsafe-inline'")
+DOCS_CSP = CSP.replace(
+    "script-src 'self' 'unsafe-eval'", "script-src 'self' 'unsafe-inline'"
+).replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
 
 
 def _is_api(request: Request) -> bool:
@@ -132,7 +137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=APP_VERSION,
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/v1/openapi.json" if settings.api_docs_enabled else None,
+        openapi_url="/api/v1/openapi.json" if settings.api_docs else None,
         dependencies=[Depends(verify_csrf)],
         lifespan=lifespan,
     )
@@ -187,7 +192,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if spec.api_router is not None:
             app.include_router(spec.api_router, prefix="/api/v1", dependencies=guard)
 
-    if settings.api_docs_enabled:
+    if settings.api_docs:
         # ``get_actor``: signed in, and not an account of an athlete.
         @app.get("/api/docs", include_in_schema=False, dependencies=[Depends(get_actor)])
         def swagger() -> HTMLResponse:
@@ -319,7 +324,9 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> Response:
         if _is_api(request):
-            return JSONResponse({"detail": "validation_error", "errors": exc.errors()}, 422)
+            # The errors quote what was sent, and that may be a file where a text belongs.
+            errors = json.loads(json.dumps(exc.errors(), default=str))
+            return JSONResponse({"detail": "validation_error", "errors": errors}, 422)
         # Web forms validate user input themselves; reaching here means a tampered request.
         return _error_page(request, settings, 400, "error.bad_request")
 

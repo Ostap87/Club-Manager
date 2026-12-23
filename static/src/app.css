@@ -2,6 +2,10 @@
 
 @source "../../app";
 @source "../js";
+/* The bars of the pages: ``w-[{{ share|percent }}%]``. The Content-Security-Policy allows
+   no style attribute, so every whole percent is a class. */
+@source inline("{w,h}-[{0..100}%]");
+@source inline("h-[{0..100}px]");
 
 @custom-variant dark (&:where(.dark, .dark *));
 

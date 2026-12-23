@@ -46,6 +46,7 @@ from app.core.config import Settings
 from app.core.db import after_commit, after_rollback
 from app.core.errors import ValidationFailed
 from app.core.ids import new_id
+from app.core.storage.images import picture_headers
 from app.core.storage.space import free_bytes, min_free_bytes
 
 log = logging.getLogger("scm.storage")
@@ -285,11 +286,13 @@ def file_response(
     if data is None or key is None:
         return Response(status_code=404)
     ext = key.rsplit(".", 1)[-1]
+    media_type = _MEDIA.get(ext, "application/octet-stream")
     headers = {
         "Cache-Control": "private, max-age=86400",
         "X-Content-Type-Options": "nosniff",
+        **picture_headers(data, media_type),
     }
     if download_name:
         safe = re.sub(r"[^\w.\-]+", "_", download_name, flags=re.ASCII) or "file"
         headers["Content-Disposition"] = f'attachment; filename="{safe}"'
-    return Response(data, media_type=_MEDIA.get(ext, "application/octet-stream"), headers=headers)
+    return Response(data, media_type=media_type, headers=headers)

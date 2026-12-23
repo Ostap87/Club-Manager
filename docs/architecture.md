@@ -73,7 +73,7 @@ flowchart LR
    `audit_log`, and queued domain events are dispatched.
 
 Web routes and the JSON API call the same services, so everything the UI does is also
-available through `/api/v1` (OpenAPI at `/api/docs`).
+available through `/api/v1` (OpenAPI at `/api/docs`, off in production unless `SCM_API_DOCS_ENABLED=true`).
 
 ### The user manual
 

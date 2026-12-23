@@ -34,6 +34,7 @@ from app.core.models import Club
 from app.core.options import ClubOptions
 from app.core.storage import StorageDep, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import logo as fit_logo
+from app.core.storage.images import picture_headers
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -56,6 +57,7 @@ def logo_file(db: DbSession, auth: OptionalAuth, storage: StorageDep) -> Respons
     if data is None:
         return Response(status_code=404, headers={"Cache-Control": "no-store"})
     headers = {"Cache-Control": CACHE, "X-Content-Type-Options": "nosniff"}
+    headers |= picture_headers(data, "image/png")
     return Response(data, media_type="image/png", headers=headers)
 
 
