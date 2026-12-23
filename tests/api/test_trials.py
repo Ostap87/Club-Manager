@@ -1318,3 +1318,18 @@ def test_the_link_to_the_similar_athlete_needs_the_right_to_read_contacts(
     listed = coach_client.get("/api/v1/trials").json()
     assert len(listed) == 2 and all(t["request_data"] is None for t in listed)
     assert "data-trial-similar" not in coach_client.get("/trials").text
+
+
+def test_a_bought_membership_is_not_undone_by_a_tap_on_the_button(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    """The program sets «Купив абонемент» itself. The list of statuses begins with that
+    status, which cannot be sent, and not with «Заявка», which looked like the present one."""
+    with _anon(app) as c:
+        _send(c, _link(admin_client), _person())
+    trial = db.scalars(select(Trial)).one()
+    chosen = '<option value="" selected disabled>Купив абонемент</option>'
+    assert chosen not in admin_client.get("/trials").text
+    trial.status = "converted"
+    db.commit()
+    assert chosen in admin_client.get("/trials").text
