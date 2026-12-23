@@ -18,6 +18,7 @@ from app.core.trash import TRASH_EXTENSION_POINT
 from app.core.web.public import PUBLIC_ROUTER_EXTENSION_POINT
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
+from app.modules.equipment.models import EquipmentIssue
 from app.modules.medical.models import MedicalCertificate
 from app.modules.membership.models import Membership, Payment
 from tests.api.conftest_b import athlete
@@ -66,12 +67,15 @@ def test_one_record_of_every_kind_goes_with_purge_all(
     _seed_demo(db, seed)
     add_kinds_missing_from_demo(db, seed)
     deleted: dict[str, str] = {}
+    # Whoever still holds a thing of the club stays (tests of the equipment): not that one.
+    holders = select(EquipmentIssue.athlete_id)
     for _module, kind in registry.extensions(TRASH_EXTENSION_POINT):
-        row = db.scalar(
-            select(kind.model)
-            .where(kind.model.club_id == seed.club.id, kind.model.deleted_at.is_(None))
-            .limit(1)
+        stmt = select(kind.model).where(
+            kind.model.club_id == seed.club.id, kind.model.deleted_at.is_(None)
         )
+        if kind.model is Athlete:
+            stmt = stmt.where(Athlete.id.not_in(holders))
+        row = db.scalar(stmt.limit(1))
         if row is not None:
             row.deleted_at = utcnow()
             deleted[kind.key] = row.id
