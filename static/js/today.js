@@ -12,22 +12,32 @@
     return rows.querySelectorAll('[data-today-row][data-status="' + status + '"]').length;
   }
 
+  // Only the requests of the marks: the quick search of the top bar is on this page too.
+  // Told by the address, for the button is gone from the page once its row is replaced.
+  function isMark(e) {
+    return e.detail.requestConfig.path === "/today/mark";
+  }
+
   // The row is replaced by the answer: the keyboard stays on the button that was pressed.
   // And a page left while marks are on their way would lose them without a word.
   var waiting = 0;
   var pressed = "";
   document.body.addEventListener("htmx:beforeSend", function (e) {
+    if (!isMark(e)) return;
     waiting += 1;
     pressed = e.detail.elt.id;
   });
-  document.body.addEventListener("htmx:afterRequest", function () { waiting -= 1; });
+  document.body.addEventListener("htmx:afterRequest", function (e) {
+    if (isMark(e)) waiting -= 1;
+  });
   window.addEventListener("beforeunload", function (e) {
     if (waiting > 0) e.preventDefault();
   });
 
   // The training left today's schedule, the right was taken away, the server failed: the
   // answer is a whole page that is not shown, so say that nothing was written.
-  document.body.addEventListener("htmx:responseError", function () {
+  document.body.addEventListener("htmx:responseError", function (e) {
+    if (!isMark(e)) return;
     window.dispatchEvent(new CustomEvent("app:toast", { detail: { level: "error", message: rows.dataset.failed } }));
   });
 
