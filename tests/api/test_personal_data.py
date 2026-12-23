@@ -15,6 +15,7 @@ from app.core import watch
 from app.core.audit.service import bind_actor
 from app.core.config import Settings
 from app.core.context import Actor
+from app.core.db import utcnow
 from app.core.models import AccessTally, AuditLog, Club
 from app.core.retention import months_before
 from app.modules.athletes.models import Athlete
@@ -70,7 +71,7 @@ def tally(db: Session) -> list[tuple[int, int]]:
 
 
 def put(db: Session, seed: Seed, *, hours_ago: int = 0, cards: int = 0, records: int = 0) -> None:
-    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    now = utcnow().replace(minute=0, second=0, microsecond=0)
     db.add(
         AccessTally(
             club_id=seed.club.id,
