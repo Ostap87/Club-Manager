@@ -343,7 +343,7 @@ def test_slots_show_for_the_days_they_were_on_the_schedule(admin_client: TestCli
 
 
 def _sheet_rows(html: str) -> list[str]:
-    return re.findall(r'name="mark\.([0-9A-Z]{26})"', html)
+    return re.findall(r'<li id="a-([0-9A-Z]{26})"', html)
 
 
 def test_group_sheet_lists_the_group_only(admin_client: TestClient) -> None:
@@ -363,12 +363,11 @@ def test_group_sheet_lists_the_group_only(admin_client: TestClient) -> None:
     sheet = admin_client.get(href)
     assert sheet.status_code == 200, sheet.text
     assert _sheet_rows(sheet.text) == [a]
-    assert "data-sheet-source" in sheet.text and "chip-amber" in sheet.text
-    assert 'name="start_time" value="18:00"' in sheet.text
+    assert "Діти 7–10" in sheet.text and 'name="time" value="18:00"' in sheet.text
     assert f'name="source" value="group:{g["id"]}"' in sheet.text
     # The usual sheet of the club is not changed: the discipline's athletes.
     plain = admin_client.get(f"/attendance?club={home}&discipline={bjj}").text
-    assert _sheet_rows(plain) == [b] and "data-sheet-source" not in plain
+    assert _sheet_rows(plain) == [b] and "Діти 7–10" not in plain
 
     token = page_csrf(admin_client, href)
     form = {
@@ -393,16 +392,17 @@ def test_group_sheet_lists_the_group_only(admin_client: TestClient) -> None:
     assert cell["session_id"] == session["id"] and cell["present"] == 1
     html = admin_client.get("/schedule").text
     assert "data-marked" in html and "Відкрити" in html
-    again = admin_client.get(href).text
-    assert f'name="session_id" value="{session["id"]}"' in again
+    assert _sheet_rows(admin_client.get(href).text) == [a]
 
     # The group gets another discipline later: today's sheet is still that session.
     other = discipline(admin_client, 1)
     changed = admin_client.patch(f"/api/v1/groups/{g['id']}", json={"discipline_id": other})
     assert changed.status_code == 200, changed.text
-    again = admin_client.get(href).text
-    assert f'name="session_id" value="{session["id"]}"' in again
-    assert f'name="discipline_id" value="{bjj}"' in again
+    assert 'data-status="present"' in admin_client.get(href).text
+    tap = {"source": f"group:{g['id']}", "time": "18:00", "athlete_id": a, "status": "present"}
+    r = admin_client.post("/api/v1/attendance/marks", json={**tap, "day": TODAY.isoformat()})
+    assert r.status_code == 200 and r.json()["session_id"] == session["id"], r.text
+    assert len(admin_client.get("/api/v1/attendance/sessions").json()) == 1
     admin_client.patch(f"/api/v1/groups/{g['id']}", json={"discipline_id": bjj})
 
     # Somebody outside the group cannot be marked on its sheet.
@@ -502,16 +502,16 @@ def test_group_session_when_its_list_cannot_be_read(
     set_level(admin_client, seed, "attendance", "write")
     page = coach_client.get(f"/attendance?session={sid}").text
     assert _sheet_rows(page) == [a]
-    assert "data-sheet-source" not in page and "data-sheet-source-note" not in page
-    assert "data-sheet-source" not in coach_client.get(href).text  # the plain club sheet
+    # The group's own sheet is not the coach's: no list instead of it.
+    assert _sheet_rows(coach_client.get(href).text) == []
     r = coach_client.get("/api/v1/attendance/roster", params={"source": source})
     assert r.status_code == 404
     # With access to groups the list is the group's; hiding "Розклад" takes it away.
     set_level(admin_client, seed, "training.group", "read")
-    assert "data-sheet-source" in coach_client.get(href).text
+    assert _sheet_rows(coach_client.get(href).text) == [a]
     ui_set(admin_client, "nav:/schedule", False, seed.coach.id)
     assert coach_client.get("/schedule").status_code == 404
-    assert "data-sheet-source" not in coach_client.get(href).text
+    assert _sheet_rows(coach_client.get(href).text) == []
     r = coach_client.get("/api/v1/attendance/roster", params={"source": source})
     assert r.status_code == 404
     assert _sheet_rows(coach_client.get(f"/attendance?session={sid}").text) == [a]
@@ -691,9 +691,9 @@ def test_coach_sees_own_clubs_and_needs_write_to_change(
     href = f"/attendance?source=group:{g['id']}&date={TODAY.isoformat()}&time=18:00"
     assert _sheet_rows(coach_client.get(href).text) == [a]
     foreign_sheet = coach_client.get(href.replace(g["id"], hidden["id"])).text
-    assert "data-sheet-source" not in foreign_sheet
+    assert _sheet_rows(foreign_sheet) == []
     assert set_level(admin_client, seed, "training.group", "none") == 204
-    assert "data-sheet-source" not in coach_client.get(href).text
+    assert _sheet_rows(coach_client.get(href).text) == []
 
 
 def test_home_fact_and_switching_modules_off(

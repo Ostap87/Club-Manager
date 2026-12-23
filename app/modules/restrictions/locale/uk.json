@@ -45,5 +45,7 @@
   "restrictions.portal.since": "з {date}",
   "restrictions.portal.until": "до {date}",
   "restrictions.trash.restriction": "Травма / обмеження",
-  "restrictions.summary.none": "Активних обмежень немає"
+  "restrictions.summary.none": "Активних обмежень немає",
+  "restrictions.portal.brief": "Обмеження: {title}",
+  "restrictions.portal.brief_until": "Обмеження: {title}, до {date}"
 }

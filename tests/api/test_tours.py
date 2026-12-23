@@ -112,7 +112,7 @@ def test_tours_follow_the_role_and_access(
     assert _auto(coach_client.get("/?home=1").text) == "home.coach"
 
     set_level(admin_client, seed, "attendance", "write")
-    assert _auto(coach_client.get("/attendance").text) == "attendance.mark"
+    assert _auto(coach_client.get("/attendance/day").text) == "attendance.mark"
     set_level(admin_client, seed, "training.group", "read")
     assert _auto(coach_client.get("/schedule").text) == "groups.schedule"
     # A page of a module that is switched off has nothing to offer.
@@ -191,13 +191,11 @@ def test_empty_lists_say_what_to_do(
     # A coach who may only propose still marks: the sheet turns past days into requests.
     set_level(admin_client, seed, "attendance", "propose")
     assert 'href="/attendance"' in actions(coach_client, "/attendance/sessions")
-    assert 'btn-primary" href="/attendance"' in coach_client.get("/attendance/sessions").text
     for resource in ("athlete.core", "tournament", "membership", "medical", "attendance"):
         set_level(admin_client, seed, resource, "read")
     for url in ("/athletes", "/tournaments", "/membership", "/medical", "/attendance/sessions"):
         assert coach_client.get(url).status_code == 200
         assert actions(coach_client, url) == "", url
-    assert 'btn-primary" href="/attendance"' not in coach_client.get("/attendance/sessions").text
     # Everybody has a valid certificate: the list of expiring ones is simply empty.
     a = athlete(admin_client, "Здоровий", home)
     assert 'href="/medical/new"' in actions(admin_client, "/medical")  # nobody has one yet

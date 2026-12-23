@@ -331,6 +331,7 @@ COLUMNS = [
         "athletes.field.phone",
         CONTACTS,
         lambda a, rc: format_phone(a.phone),
+        "phone",
         default=True,
         order=40,
     ),
@@ -348,6 +349,7 @@ COLUMNS = [
         "athletes.field.emergency_phone",
         CONTACTS,
         lambda a, rc: format_phone(a.emergency_phone),
+        "phone",
         order=44,
     ),
     _col(
@@ -362,6 +364,7 @@ COLUMNS = [
         "athletes.field.parents_phone",
         CONTACTS,
         lambda a, rc: _parents_phones(a),
+        "phone",
         order=46,
     ),
     _col(

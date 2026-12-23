@@ -67,6 +67,7 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
     "cabinet_message": ("message",),  # delivery.MESSAGE_KIND, the messages module
     "absence_notice": ("attendance",),  # delivery.ABSENCE_KIND, the absence module
     "absence_withdrawn": ("attendance",),  # delivery.ABSENCE_BACK_KIND, the same
+    "tournament_request": ("tournament",),  # delivery.REQUEST_KIND, competitions
     "summary_monthly": ("summary",),  # the monthly letter of the summary module
 }
 # Kinds only an administrator receives: a recipient who is no longer one gets nothing,
@@ -75,7 +76,10 @@ STORAGE_LOW = "storage_low"  # the storage_monitor module
 TRASH_PURGE_SOON = "trash_purge_soon"  # :mod:`.trash_notice`
 RETURN_QUEUED = "group_return_queued"  # :mod:`.return_notice`
 APPOINTER_LEFT = "appointer_left"  # :mod:`.appointees_notice`
-ADMIN_KINDS = frozenset({STORAGE_LOW, TRASH_PURGE_SOON, RETURN_QUEUED, APPOINTER_LEFT})
+PAYMENT_DETAILS = "payment_details"  # :mod:`.payment_details_notice`
+ADMIN_KINDS = frozenset(
+    {STORAGE_LOW, TRASH_PURGE_SOON, RETURN_QUEUED, APPOINTER_LEFT, PAYMENT_DETAILS}
+)
 # The super-administrator's alone, written straight to his in-app list, never queued in a
 # club's delivery log: :mod:`.admin_contact_notice`.
 ADMIN_CONTACT = "admin_contact"

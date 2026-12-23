@@ -43,6 +43,12 @@ class PrivateTraining(BusinessModel, Base):
         back_populates="training", lazy="selectin", order_by="PrivateTrainingAthlete.created_at"
     )
 
+    @property
+    def ends_at(self) -> str:
+        hour, minute = (int(x) for x in self.starts_at.split(":"))
+        end = (hour * 60 + minute + self.duration_min) % (24 * 60)
+        return f"{end // 60:02d}:{end % 60:02d}"
+
 
 class PrivateTrainingAthlete(BusinessModel, Base):
     """An athlete of a private training. Taken off the training, the row stays with

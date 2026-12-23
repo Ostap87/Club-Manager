@@ -1,6 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_form.html" import csrf, field_error, field_label with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge, medal, record, result_fields, summary_stats with context %}
 {% set c = {"federations": federations, "levels": levels, "places": places, "disciplines": disciplines, "ranks": ranks, "tournaments": [], "clubs": clubs} %}
 
@@ -24,6 +24,8 @@
 {% endif %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
   <div class="grid content-start gap-6">
+
+    {% if asked %}{% include "competitions/_requests.html" %}{% endif %}
 
     {# ---- registrations ---- #}
     {% if show_results %}

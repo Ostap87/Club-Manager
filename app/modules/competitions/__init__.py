@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
@@ -12,6 +13,7 @@ from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import PORTAL_CARD, ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
+from app.modules.competitions.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.competitions.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.competitions.cabinet_router import api as cabinet_api
 from app.modules.competitions.cabinet_router import web as cabinet_web
@@ -19,6 +21,8 @@ from app.modules.competitions.portal import CARDS as PORTAL
 from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
 from app.modules.competitions.reports import KINDS as REPORT_KINDS
+from app.modules.competitions.requests_router import api as requests_api
+from app.modules.competitions.requests_router import web as requests_web
 from app.modules.competitions.router import (
     api,
     home_overweight,
@@ -54,9 +58,11 @@ from app.modules.competitions.trash import KINDS as TRASH_KINDS
 api_router = APIRouter()
 api_router.include_router(api)
 api_router.include_router(cabinet_api)
+api_router.include_router(requests_api)
 web_router = APIRouter()
 web_router.include_router(web)
 web_router.include_router(cabinet_web)
+web_router.include_router(requests_web)
 
 module = ModuleSpec(
     tours=list(TOURS),
@@ -75,6 +81,7 @@ module = ModuleSpec(
             f"{TOURNAMENT}.read",
             order=40,
             group="competitions",
+            paths=("/api/v1/tournament-requests",),
         ),
         NavItem(
             "nav.results", "/results", "trophy", f"{RESULTS}.read", order=45, group="competitions"
@@ -127,6 +134,7 @@ module = ModuleSpec(
     seed=seed,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: PORTAL,
         SEARCH_EXTENSION_POINT: SEARCH,

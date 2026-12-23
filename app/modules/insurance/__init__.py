@@ -35,9 +35,15 @@ from app.modules.insurance.sheet import SHEET
 from app.modules.insurance.summary import context as summary_context
 from app.modules.insurance.summary import summary as block_summary
 from app.modules.insurance.trash import KINDS as TRASH_KINDS
+from app.modules.insurance.uploads_router import api as uploads_api
+from app.modules.insurance.uploads_router import web as uploads_web
 
 api_router = APIRouter()
 api_router.include_router(api)
+api_router.include_router(uploads_api)
+web_router = APIRouter()
+web_router.include_router(web)
+web_router.include_router(uploads_web)
 
 module = ModuleSpec(
     name="insurance",
@@ -61,9 +67,9 @@ module = ModuleSpec(
         )
     ],
     api_router=api_router,
-    web_router=web,
+    web_router=web_router,
     models="app.modules.insurance.models",
-    depends_on=["athletes", "competitions"],
+    depends_on=["athletes", "competitions", "portal"],
     seed=seed,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,

@@ -31,7 +31,7 @@ from app.core.rbac.service import PermissionService
 from app.core.ui import module_hidden
 
 FilterKind = Literal["multi", "choice", "range", "bool", "text"]
-ColumnKind = Literal["text", "number", "date", "chips", "badge", "link"]
+ColumnKind = Literal["text", "number", "date", "chips", "badge", "link", "phone"]
 
 DATASET_POINT = "report.dataset"
 EXTENSION_POINT = "report.extension"
@@ -468,7 +468,8 @@ def format_value(value: Any, t: Translator) -> str:
 
 
 def to_cell(value: Any, kind: str, t: Translator) -> dict[str, Any]:
-    """Template-friendly cell: kind (empty/link/chips/bool/number/text) and label."""
+    """Template-friendly cell: kind (empty/link/chips/bool/number/phone/text) and
+    label. A phone cell may hold several numbers, joined with ", "."""
     if value is None or value == [] or value == "":
         return {"kind": "empty"}
     if isinstance(value, Link):
@@ -479,7 +480,10 @@ def to_cell(value: Any, kind: str, t: Translator) -> dict[str, Any]:
         return {"kind": "chips", "chips": value}
     if isinstance(value, bool):
         return {"kind": "bool", "value": value, "label": format_value(value, t)}
-    return {"kind": "number" if kind == "number" else "text", "label": format_value(value, t)}
+    return {
+        "kind": kind if kind in ("number", "phone") else "text",
+        "label": format_value(value, t),
+    }
 
 
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")

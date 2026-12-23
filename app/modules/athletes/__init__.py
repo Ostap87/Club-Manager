@@ -38,6 +38,7 @@ from app.modules.athletes.invite import MEMBER_CLUBS
 from app.modules.athletes.list_routes import web as web_list
 from app.modules.athletes.profile_routes import web as web_profile
 from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILTERS
+from app.modules.athletes.quick_routes import web as web_quick
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.reports import KINDS as REPORT_KINDS
 from app.modules.athletes.retention import KINDS as RETENTION_KINDS
@@ -71,6 +72,7 @@ web_router.include_router(web_list)  # before /athletes/{id}: owns /athletes/exp
 web_router.include_router(web)  # before /athletes/{id}: owns /athletes/new
 web_router.include_router(web_profile)
 web_router.include_router(web_contact)
+web_router.include_router(web_quick)
 
 module = ModuleSpec(
     tours=list(TOURS),

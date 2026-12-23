@@ -1,0 +1,2 @@
+{{ _("notifications.msg.request.title", name=name) }}
+{{ _("notifications.msg.request.body", title=title, day=day.strftime("%d.%m")) }}

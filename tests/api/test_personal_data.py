@@ -188,9 +188,13 @@ def test_a_report_counts_when_it_shows_contacts(
     assert sum(c for c, _r in tally(db)) == counted
 
 
-def test_the_edit_page_is_a_card_too(admin_client: TestClient, db: Session, seed: Seed) -> None:
+@pytest.mark.parametrize("part", ["edit", "quick"])
+def test_the_edit_page_and_the_window_with_the_phones_are_a_card_too(
+    admin_client: TestClient, db: Session, seed: Seed, part: str
+) -> None:
     a = person(db, seed.club, "Alpha")
-    assert admin_client.get(f"/athletes/{a.id}/edit").status_code == 200
+    r = admin_client.get(f"/athletes/{a.id}/{part}", headers={"HX-Request": "true"})
+    assert r.status_code == 200
     assert tally(db) == [(1, 0)]
 
 

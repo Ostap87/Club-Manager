@@ -197,12 +197,11 @@ def test_attendance_is_marked_on_the_clubs_day(
     assert r.status_code == 200, r.text
 
     # The sheet opens on the club's day, and no later day can be chosen.
-    html = admin_client.get(f"/attendance?club={home}").text
+    html = admin_client.get("/attendance/day?date=2999-01-01").text
     assert f'name="date" value="{eve.iso()}" max="{eve.iso()}"' in html
     # "Today by the schedule": the training of the club's weekday, not of the server's.
     assert T("attendance.trainings.today") in html
-    assert html.count("data-training>") == 1 and "Вечірня" in html
-    assert "Ранкова" not in html.split("data-trainings", 1)[1].split("</details>", 1)[0]
+    assert html.count('data-training="') == 1 and "Вечірня" in html and "Ранкова" not in html
     source = {"source": f"group:{today_group}"}
     roster = admin_client.get("/api/v1/attendance/roster", params=source)
     assert roster.status_code == 200, roster.text
@@ -456,9 +455,13 @@ def test_a_membership_ends_with_the_clubs_day(
         ["Тиждень", expiring],
     ]
     # The cabinets of the two athletes say the same.
-    ended = _join(app, _invite(admin_client, over_athlete, "self")["url"], "uchora").get("/my")
+    ended = _join(app, _invite(admin_client, over_athlete, "self")["url"], "uchora").get(
+        "/my/payment"
+    )
     assert expired in ended.text
-    running = _join(app, _invite(admin_client, last_athlete, "self")["url"], "sohodni").get("/my")
+    running = _join(app, _invite(admin_client, last_athlete, "self")["url"], "sohodni").get(
+        "/my/payment"
+    )
     assert expiring in running.text and expired not in running.text
 
     # A payment is dated today at the latest, and today when no date is given; a
@@ -652,7 +655,7 @@ def test_the_cabinet_lives_by_the_clubs_day(
     for cabinet_client in (own, parent):
         got = cabinet_client.get("/api/v1/my/athletes").json()
         assert [(a["id"], a["age"]) for a in got] == [(me, 17)]
-    page = own.get("/my").text
+    page = own.get("/my/training").text + own.get("/my/documents").text
     # One training is today: the one of the club's weekday.
     assert page.count(T("groups.portal.today")) == 1
     assert T("medical.status.expired") in page
@@ -823,7 +826,8 @@ def test_two_clubs_have_their_own_day_at_the_same_moment(
         for name, member in (("kyiv", admin_client), ("new-york", ny_client)):
             born = _born(member, "Ювіляр", date(2007, 7, 1))
             got = member.get(f"/api/v1/athletes/{born}").json()
-            html = member.get("/attendance").text
+            club(member, "Північ")
+            html = member.get("/attendance/day?date=2999-01-01").text
             day = html.split('name="date" value="', 1)[1][:10]
             home = member.get("/").text.split('<time datetime="', 1)[1][:10]
             shown[name] = (got["age"], got["minor"], day, home)
@@ -868,13 +872,14 @@ def test_no_day_is_skipped_or_repeated_when_the_clocks_change(
     assert sorted(set(seen)) == [night - timedelta(days=1), night, night + timedelta(days=1)]
     length = midnights[night + timedelta(days=1)] - midnights[night]
     assert length == timedelta(hours=hours)
+    club(admin_client, "Північ")
     # 00:00-04:00 on the club's clock that night, the hour that is skipped or comes
     # twice included: the pages show the same day.
     for minutes in range(0, 5 * 60, 30):
         at(midnights[night] + timedelta(minutes=minutes))
         if clock.club_today(db, seed.club.id) != night:
             continue
-        html = admin_client.get("/attendance").text
+        html = admin_client.get("/attendance/day?date=2999-01-01").text
         assert f'name="date" value="{night.isoformat()}"' in html
 
 

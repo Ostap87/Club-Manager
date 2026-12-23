@@ -15,7 +15,7 @@ from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import CONTACTS
 from app.modules.attendance.charts import bar_chart
 from app.modules.attendance.models import AttendanceSession
-from app.modules.attendance.service import AttendanceService, attended_since, club_scope
+from app.modules.attendance.service import AttendanceService, attended_since, club_scope, took_place
 
 ABSENT_DAYS = 30
 
@@ -27,6 +27,7 @@ def _sessions_since(db: Session, ctx: ClubContext, since: date, until: date) -> 
         .where(
             AttendanceSession.club_id == ctx.club_id,
             AttendanceSession.deleted_at.is_(None),
+            took_place(),
             AttendanceSession.held_on >= since,
             AttendanceSession.held_on <= until,
         )

@@ -127,26 +127,26 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     page.goto("/")
     assert page.url.endswith("/today"), page.url
     assert _sideways(page) == 0
-    page.locator("[data-today-training]", has_text=GROUP).first.tap()
-    rows = page.locator("[data-today-row]")
+    page.locator("[data-training]", has_text=GROUP).first.tap()
+    rows = page.locator("[data-row]")
     expect(rows).to_have_count(6)
     assert _sideways(page) == 0
 
     # One tap each, faster than the server answers.
     for i in ids[:5]:
-        page.locator(f"#m-{i}").tap()
-    expect(page.locator("[data-today-row][data-status=present]")).to_have_count(5, timeout=20000)
-    expect(page.locator("[data-today-present]")).to_have_text("5")
-    # The second tap is "absent"; the button at the right "excused".
-    page.locator(f"#m-{ids[4]}").tap()
+        page.locator(f"#m-present-{i}").tap()
+    expect(page.locator("[data-row][data-status=present]")).to_have_count(5, timeout=20000)
+    expect(page.locator("[data-count-present]")).to_have_text("5")
+    # Another button changes the mark.
+    page.locator(f"#m-absent-{ids[4]}").tap()
     expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "absent")
-    page.locator(f"#e-{ids[5]}").tap()
+    page.locator(f"#m-excused-{ids[5]}").tap()
     expect(page.locator(f"#a-{ids[5]}")).to_have_attribute("data-status", "excused")
-    expect(page.locator("[data-today-rest]")).to_be_hidden()  # nobody is left
+    expect(page.locator("[data-sheet-rest]")).to_be_hidden()  # nobody is left
 
     # A refusal is told, not swallowed: here the server says the training is gone.
     page.route("**/today/mark", lambda route: route.fulfill(status=404, body="gone"))
-    page.locator(f"#m-{ids[0]}").tap()
+    page.locator(f"#m-absent-{ids[0]}").tap()
     expect(page.locator("[data-toasts]")).to_contain_text("Відмітку не записано")
     expect(page.locator(f"#a-{ids[0]}")).to_have_attribute("data-status", "present")
     page.unroute("**/today/mark")
@@ -160,28 +160,39 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     assert told.count() <= before
 
     # From the keyboard: the focus stays on the row that was marked.
-    page.locator(f"#m-{ids[4]}").press("Enter")
+    page.locator(f"#m-present-{ids[4]}").press("Enter")
     expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "present")
-    expect(page.locator(f"#m-{ids[4]}")).to_be_focused()
-    page.locator(f"#m-{ids[4]}").tap()
+    expect(page.locator(f"#m-present-{ids[4]}")).to_be_focused()
+    page.locator(f"#m-absent-{ids[4]}").tap()
     expect(page.locator(f"#a-{ids[4]}")).to_have_attribute("data-status", "absent")
 
     page.reload()
-    expect(page.locator("[data-today-present]")).to_have_text("4")
+    expect(page.locator("[data-count-present]")).to_have_text("4")
     # No right to certificates: no word of them on the coach's list.
     expect(page.locator("[data-athlete-flag]")).to_have_count(0)
 
     # The narrowest phone: nothing to scroll sideways, the long name whole.
-    page.set_viewport_size({"width": 360, "height": 740})
-    assert _sideways(page) == 0
-    name = page.locator(f"#a-{ids[0]} [data-today-name]")
+    for width in (360, 320):
+        page.set_viewport_size({"width": width, "height": 740})
+        assert _sideways(page) == 0
+    name = page.locator(f"#a-{ids[0]} [data-row-name]")
     expect(name).to_contain_text(LONG)
     assert name.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
-    page.locator("[data-today-action=scan]").click()
+    # Wrapped between the words (a hyphen is such a place), never inside one.
+    broken = """e => {
+      const text = e.firstChild, words = [...text.data.matchAll(/[^\\s-]+/g)];
+      return words.filter(w => {
+        const r = document.createRange();
+        r.setStart(text, w.index); r.setEnd(text, w.index + w[0].length);
+        return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size > 1;
+      }).map(w => w[0]);
+    }"""
+    assert name.evaluate(broken) == []
+    page.locator("[data-sheet-action=scan]").click()
     page.wait_for_url("**/today/scan?*")
     assert _sideways(page) == 0
     page.go_back()
-    page.locator("[data-today-action=broadcast]").click()
+    page.locator("[data-sheet-action=broadcast]").click()
     page.wait_for_url("**/broadcasts/new?group=*")
     assert _sideways(page) == 0
 
@@ -198,16 +209,16 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     expect(page.locator("[data-today-extra]")).to_have_attribute("data-status", "held")
 
     # "The rest" pressed while a mark is still on its way: it waits, and nothing is lost.
-    page.locator("[data-today-training]", has_text="20:00").tap()
+    page.locator("[data-training]", has_text="20:00").tap()
     page.wait_for_url("**/today/training?*")
     assert _sideways(page) == 0
     slow = {"offline": False, "latency": 800, "downloadThroughput": -1, "uploadThroughput": -1}
     network = phone.new_cdp_session(page)
     network.send("Network.enable")
     network.send("Network.emulateNetworkConditions", slow)
-    page.locator(f"#e-{ids[1]}").tap()
-    page.locator("[data-today-rest] button[value=present]").tap()
-    present = page.locator("[data-today-row][data-status=present]")
+    page.locator(f"#m-excused-{ids[1]}").tap()
+    page.locator("[data-sheet-rest] button[value=present]").tap()
+    present = page.locator("[data-row][data-status=present]")
     expect(present).to_have_count(5, timeout=20000)
     expect(page.locator(f"#a-{ids[1]}")).to_have_attribute("data-status", "excused")
     phone.close()

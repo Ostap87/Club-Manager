@@ -296,7 +296,8 @@ module = ModuleSpec(
   `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `athlete.flags` (a short warning next to
   the athlete's name in lists of other modules; `training_only=True` keeps it to the
-  attendance sheet, `today_only=True` to the coach's page «Сьогодні»), `training.action`
+  attendance sheet, `today_only=True` to the coach's page «Сьогодні», `holds` names those who may not
+  train at all: «Решта присутні» leaves them alone, «Решта відсутні» marks them excused), `training.action`
   (a quick action on a training of that page), `training.day` (the viewer's own trainings
   of a day outside the groups, listed there too), `athlete.training_count` (trainings attended since a date, answered
   by attendance), `athlete.training_visits` (the single trainings attended between two
@@ -306,7 +307,8 @@ module = ModuleSpec(
   `athletes.family.family_links`), `athlete.portal_card` (a read-only
   card in the personal cabinet of the athlete, see below), `athlete.files` (the documents
   your module keeps for an athlete, with the keys of their files: named in the warning of a
-  deletion for good and removed with it), `athlete.bulk_action` (an action over the
+  deletion for good and removed with it), `athletes.member_club` (what your module keeps
+  about a member club, see `MemberClubData`), `athlete.bulk_action` (an action over the
   athletes chosen in the list, see `BulkAction`), `athlete.selection_link` (a button that
   takes the chosen athletes to a page of yours, see `SelectionLink`), `attendance.roster_source` (the
   marking sheet for a list of athletes of your own, as groups do), `report.dataset` /
@@ -670,7 +672,8 @@ and in the module spec `extensions={ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES
 add `attention` to `depends_on`: the contract is in core.
 
 * `permissions` are resources the viewer must *all* be able to read; name the money's
-  resource too when the item shows money. `admin_right="admin.options"` is for matters of
+  resource too when the item shows money. `actions=("loan.update",)` is for items that only
+  wait for an answer: who could not give it does not see them. `admin_right="admin.options"` is for matters of
   the club's settings, `superadmin_only=True` for those of the installation. Module
   switches and hidden sections are checked for you; which *records* a coach sees is up to
   `items`, as on your own pages.
@@ -759,7 +762,9 @@ out and not counted). A fact that is zero is not shown; both functions
 must scope by `ctx` (tenant and the coach's member clubs).
 
 `athlete.portal_card` shows something of your module to the athlete (or a parent) in
-the personal cabinet: `PortalCard(key, label_key, template, context, icon, order)`.
+the personal cabinet: `PortalCard(key, label_key, template, context, icon, order, section)`.
+`section` is the page it is on: `PORTAL_TRAINING`, `PORTAL_PAYMENT`, `PORTAL_DOCUMENTS` or
+`PORTAL_RESULTS`.
 `context(session, club_id, athlete, today)` returns the data the template gets as
 `card`, or `None` when there is nothing to say. It runs for a user without any
 permission, so it gets no viewer: query your tables by `club_id` and `athlete.id`
@@ -767,18 +772,34 @@ yourself, do not call services that scope by the signed-in user, leave out what 
 written for the staff (notes), and do not link to pages of the staff from the template.
 The card disappears when the module is switched off for the athlete role.
 
+`brief(session, ctx, athlete, data, t)` puts lines on the first page of the cabinet:
+`PortalBrief(text, tone, href)`, only for what needs the person now or is worth knowing
+today (a debt, a certificate about to expire), never for "all is well". `out(data)` gives
+the same data to the API, JSON-safe. A module with a page of its own in the cabinet gives
+no template and no `context`, only `brief`. Trainings ahead come from the point
+`athlete.portal_training`. `training(athlete, data, training, t)` returns a `PortalAction`
+beside the next training of a group on the first page («Не прийду»), or what was done
+already (`done`); `PortalTraining.key` says which training it is.
+
 A page for accounts of athletes needs three things: the path in
 `ModuleSpec.athlete_paths` (every other path is refused for the role), a menu entry with
 `NavItem(..., roles=("athlete",))`, and its own ownership check through
 `PortalService.my_athlete` (declare `portal` in `depends_on`). Entries of the staff that
 need no permission carry `roles=STAFF_ROLES`.
 
-`NavItem(..., count=fn)` shows a number next to the menu entry: `fn(session, ctx)`
-returns it for the signed-in user (unread items, things to do). Keep it one cheap query;
+`NavItem(..., tab_of="/path")` makes the entry a tab of another page: the menu shows that
+one instead. `NavItem(..., count=fn)` shows a number next to the menu entry:
+`fn(session, ctx)` returns it for the signed-in user (unread items, things to do). Keep it
+one cheap query;
 a failing counter is logged and shows nothing.
-`NavItem(..., useful=fn)` hides an entry that would open an empty page for this person
-although the rights allow it (`fn(session, actor, perms, access)`, with the rights and switches already read; «Потребує уваги» for somebody none of
-whose rights feeds it). It is a matter of convenience, never the check of a right.
+
+Two hooks leave an entry out of the menu when its page would be empty. Both are a matter of
+convenience, never the check of a right: the address still answers and checks its own.
+
+- `NavItem(..., useful=fn)`, `fn(session, actor, perms, access)`: decided from the rights and
+  switches already read («Потребує уваги» for somebody none of whose rights feeds it).
+- `NavItem(..., shown=fn)`, `fn(session, ctx)`: may look at the person's own data (a page of
+  the cabinet without a card). Asked last, on every page: keep what it reads for the request.
 
 Declared for the shell of stage 2 and filled by its tasks (until then they change
 nothing on a page): `NavItem(..., place="user")` moves an entry from the sidebar to the

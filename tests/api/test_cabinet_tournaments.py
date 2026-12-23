@@ -79,7 +79,7 @@ def test_entered_first_then_own_then_followed(family: Family) -> None:
     html = family.parent.get("/my/tournaments").text
     assert "Чужий" in html and "Чернетка" not in html
     # The card does not know who looks, so the followed clubs are on the page only.
-    html = family.parent.get("/my").text
+    html = family.parent.get("/my/results").text
     assert "Свій" in html and "Чужий" not in html and "/my/tournaments?a=" in html
     token = {"csrf_token": family.parent.headers["X-CSRF-Token"]}
     r = family.parent.post(f"/my/tournaments?a={family.child}", data=token)
@@ -100,9 +100,11 @@ def test_only_what_everybody_may_know(family: Family) -> None:
         "registration_deadline",
         "member_club",
         "entered",
+        "request",
+        "may_ask",
     }
     assert row["entered"] is False
-    for path in ("/my", "/my/tournaments"):
+    for path in ("/my/results", "/my/tournaments"):
         html = family.parent.get(path).text
         assert "Кубок" in html and "Суперник" not in html and "внутрішнє" not in html
 
@@ -185,6 +187,6 @@ def test_a_removed_club_does_not_show_its_tournaments_to_all(family: Family, db:
 
 def test_the_card_offers_the_other_clubs_when_there_is_nothing_of_the_own(family: Family) -> None:
     family.add("Чужий", 5, family.other)
-    html = family.parent.get("/my").text
+    html = family.parent.get("/my/results").text
     assert "/my/tournaments?a=" in html and "вашого клубу поки немає" in html
     assert "Чужий" not in html

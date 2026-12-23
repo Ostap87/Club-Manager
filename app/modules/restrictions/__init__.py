@@ -34,6 +34,7 @@ from app.modules.restrictions.service import (
     header_badges,
     level_label,
     list_flags,
+    not_training,
     restriction_service,
 )
 from app.modules.restrictions.summary import context as summary_context
@@ -103,7 +104,7 @@ module = ModuleSpec(
             )
         ],
         HEADER_BADGES: [HeaderBadgeProvider(RESTRICTION, header_badges)],
-        FLAGS: [FlagProvider(RESTRICTION, list_flags)],
+        FLAGS: [FlagProvider(RESTRICTION, list_flags, holds=not_training)],
     },
     audiences=("coach", "athlete"),
     area="athletes",

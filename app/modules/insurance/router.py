@@ -34,6 +34,7 @@ from app.modules.insurance.service import (
     policies_by_athlete,
     policy_status,
 )
+from app.modules.insurance.uploads import StaffUploads
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["insurance"])
@@ -116,9 +117,11 @@ def insurance_page(
             if r["status"] == status
             or (status == "valid" and r["status"] == InsuranceStatus.UPCOMING.value)
         ]
+    uploads = StaffUploads(db, ctx, svc.perms, None).waiting()
     db.commit()
     return page.render(
         "insurance/list.html",
+        uploads=uploads,
         rows=rows,
         counts=counts,
         filters=FILTERS,

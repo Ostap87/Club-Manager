@@ -86,6 +86,7 @@ Order is final. `order` is the value of `AdminTab.order`.
 | | 13 | «Автоматичні листи» | `/admin/club-mail` | `notifications` | 66 |
 | | 14 | «Telegram» | `/admin/telegram` | `telegram_hub` | 67 |
 | **«Система»** (`system`) | 15 | «Загальні налаштування» | `/admin/options` | core | 70 |
+| | | «Реквізити для оплати» | `/admin/payment-details` | `membership` | 71 |
 | | 16 | «Функції програми» | `/admin/modules` | core | 72 |
 | | 17 | «Що бачать тренери» | `/admin/interface` | core | 74 |
 | | 18 | «Журнал змін» (head administrator) | `/admin/audit` | core | 78 |

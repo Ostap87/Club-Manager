@@ -20,6 +20,7 @@ from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     FLAGS,
+    MEMBER_CLUB_DATA,
     PORTAL_CARD,
     PROFILE_SECTION,
     FlagProvider,
@@ -28,14 +29,21 @@ from app.modules.athletes.extensions import (
 from app.modules.membership import widgets
 from app.modules.membership.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.membership.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.membership.events import MembershipExpiring, PaymentRecorded
+from app.modules.membership.events import (
+    MembershipExpiring,
+    PaymentDetailsChanged,
+    PaymentRecorded,
+)
 from app.modules.membership.handlers import (
     MembershipChangeHandler,
     MembershipFreezeChangeHandler,
 )
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.options import OPTIONS
+from app.modules.membership.payment_details import CLUB_DETAILS, DETAILS, RIGHT
+from app.modules.membership.payment_routes import STAFF_PAGE
 from app.modules.membership.portal import CARD as PORTAL
+from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
 from app.modules.membership.profile_summary import summary as block_summary
 from app.modules.membership.reports import EXTENSION
 from app.modules.membership.reports import KINDS as REPORT_KINDS
@@ -52,7 +60,13 @@ from app.modules.membership.service import MEMBERSHIP, PAYMENT, debt_flags
 from app.modules.membership.trainings import sheet_flags
 from app.modules.membership.trash import KINDS as TRASH_KINDS
 
-__all__ = ["MembershipExpiring", "PaymentRecorded", "daily_check", "module"]
+__all__ = [
+    "MembershipExpiring",
+    "PaymentDetailsChanged",
+    "PaymentRecorded",
+    "daily_check",
+    "module",
+]
 
 module = ModuleSpec(
     name="membership",
@@ -62,6 +76,17 @@ module = ModuleSpec(
     resources=[
         Resource(MEMBERSHIP, "perm.membership", "membership"),
         Resource(PAYMENT, "perm.membership.payment", "membership", supports_propose=False),
+        Resource(
+            DETAILS,
+            "perm.membership.details",
+            "membership",
+            on_off=True,
+            admin_right="admin.payment_details",
+            level_labels=(
+                ("none", "perm.membership.details.no"),
+                ("write", "perm.membership.details.yes"),
+            ),
+        ),
     ],
     nav=[
         NavItem(
@@ -73,7 +98,20 @@ module = ModuleSpec(
             group="athletes",
             # The administrator looks at payments before attendance.
             role_order=(("admin", 20),),
-        )
+            allow=(r"(/api/v1)?/membership/payment-details",),  # by a right of its own
+        ),
+        # For those who were given the right: an administrator has the page in the settings.
+        NavItem(
+            "membership.pay.title",
+            STAFF_PAGE,
+            "document",
+            permission=RIGHT,
+            order=51,
+            group="athletes",
+            roles=("coach",),
+            hideable=False,
+            section=False,
+        ),
     ],
     widgets=[
         DashboardWidget(
@@ -111,6 +149,17 @@ module = ModuleSpec(
             affects=("all",),
             affects_note_key="membership.discount.affects_note",
         ),
+        AdminTab(
+            "payment_details",
+            "membership.pay.title",
+            "/admin/payment-details",
+            "document",
+            71,  # after the club's general settings
+            group="system",
+            lead_key="membership.pay.lead",
+            affects=("cabinet",),
+            affects_note_key="membership.pay.affects_note",
+        ),
     ],
     ui_elements=[
         *(
@@ -129,7 +178,8 @@ module = ModuleSpec(
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         KEEP_EXTENSION_POINT: RETENTION_KEEP,
-        PORTAL_CARD: [PORTAL],
+        PORTAL_CARD: [PORTAL, PORTAL_DETAILS],
+        MEMBER_CLUB_DATA: [CLUB_DETAILS],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "membership.daily_check",

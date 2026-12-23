@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated, Any
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form
 from fastapi.responses import Response
@@ -15,16 +14,23 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied
-from app.core.web.templating import Page, PageDep, redirect
-from app.modules.attendance.models import MarkStatus
+from app.core.web.templating import PageDep, redirect
+from app.modules.attendance.marking import UNMARK, Rest, Sheet, tabs
 from app.modules.attendance.service import ATTENDANCE, parse_date
+from app.modules.attendance.sheet_routes import (
+    STALE,
+    flags_out,
+    refused,
+    rest_flash,
+    rest_values,
+    row_page,
+    sheet_page,
+    sheet_values,
+)
 from app.modules.today.schemas import (
     ActionOut,
-    AthleteOut,
-    ClosedOut,
     DayOut,
     ExtraOut,
-    FlagOut,
     MarkIn,
     PersonOut,
     RestIn,
@@ -39,9 +45,9 @@ from app.modules.today.service import (
     SCAN_MARKED,
     SCAN_NOT_LISTED,
     SCAN_UNKNOWN,
-    Row,
-    Sheet,
+    Action,
     TodayService,
+    training_href,
 )
 
 web = APIRouter(include_in_schema=False)
@@ -61,10 +67,6 @@ Time = Annotated[str, Form(max_length=5)]
 Day = Annotated[str, Form(max_length=10)]
 
 
-def training_href(source: str, time: str, page: str = "training") -> str:
-    return f"{PATH}/{page}?{urlencode({'source': source, 'time': time})}"
-
-
 # ---- web ------------------------------------------------------------------------------
 
 
@@ -73,15 +75,20 @@ def today_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resp
     svc = TodayService(db, ctx, perms)
     trainings = svc.trainings()
     # The coach's own ones in the order of the day, the private among those of the groups.
-    mine = [(t.time, t, None) for t in trainings if t.own]
+    mine: list[tuple[str, Any, Any]] = [(t.time, t, None) for t in trainings if t.own]
     mine += [(x.training.time, x.training, x) for x in svc.extras(page.t)]
+    empty = not mine and not trainings
     return page.render(
         "today/index.html",
+        tabs=tabs(db, ctx),
+        tab="today",
         mine=[(t, x) for _time, t, x in sorted(mine, key=lambda m: m[0])],
         others=[(t, None) for t in trainings if not t.own],
         href=training_href,
         live={(t.source, t.time) for t in trainings if t.closed is None},
         has_trainings=svc.has_trainings(),
+        no_clubs=empty and not svc.attendance.clubs(),
+        upcoming=svc.upcoming() if empty else None,
         today=ctx.today(),
     )
 
@@ -94,12 +101,25 @@ def training_page(
         return redirect(PATH)
     svc = TodayService(db, ctx, perms)
     sheet = svc.sheet(source, time, page.t)
-    return page.render(
-        "today/training.html",
-        sheet=sheet,
-        actions=svc.actions(sheet),
-        scan_href=training_href(source, time, "scan"),
+    actions = svc.actions(sheet)
+    if sheet.can_mark:
+        scan = training_href(source, time, "scan")
+        actions.insert(0, Action("scan", "today.scan", "camera", scan))
+    return sheet_page(
+        page,
+        sheet,
+        base=PATH,
+        fields=_fields(sheet),
+        back=(PATH, "nav.today"),
+        actions=actions,
     )
+
+
+def _fields(sheet: Sheet) -> dict[str, str]:
+    """What the forms of the sheet name the training with; the day only tells that it is
+    still today."""
+    t = sheet.training
+    return {"source": t.source, "time": t.time, "day": sheet.day.isoformat()}
 
 
 def _day(raw: str) -> date | None:
@@ -108,14 +128,6 @@ def _day(raw: str) -> date | None:
     if raw and day is None:
         raise ValidationFailed({"day": "today.error.day"})
     return day
-
-
-def _refused(page: Page, db: DbSession, exc: ValidationFailed) -> Response:
-    db.rollback()
-    key = next(iter(exc.errors.values()))
-    if page.is_htmx:
-        return page.toast(Response(status_code=204), key, "error")
-    return redirect(PATH, flash=("error", key))
 
 
 @web.post(PATH + "/mark")
@@ -129,17 +141,19 @@ def mark(
     athlete_id: Annotated[str, Form(max_length=26)],
     status: Annotated[str, Form(max_length=16)],
     day: Day = "",
+    was: Annotated[str, Form(max_length=16)] = "",
 ) -> Response:
     svc = TodayService(db, ctx, perms)
     try:
-        svc.mark(source, time, athlete_id, status, _day(day))
+        fresh = svc.mark(source, time, athlete_id, status, _day(day), was)
     except ValidationFailed as exc:
-        return _refused(page, db, exc)
+        return refused(page, db, exc, PATH)
     db.commit()
     if not page.is_htmx:
-        return redirect(f"{training_href(source, time)}#a-{athlete_id}")
+        flash = None if fresh else ("warning", STALE)
+        return redirect(f"{training_href(source, time)}#a-{athlete_id}", flash=flash)
     sheet = svc.sheet(source, time, page.t)
-    return page.render("today/_row.html", sheet=sheet, row=sheet.row(athlete_id))
+    return row_page(page, sheet, athlete_id, base=PATH, fields=_fields(sheet), stale=not fresh)
 
 
 @web.post(PATH + "/rest")
@@ -154,11 +168,32 @@ def mark_rest(
     day: Day = "",
 ) -> Response:
     try:
-        TodayService(db, ctx, perms).mark_rest(source, time, status, _day(day))
+        rest = TodayService(db, ctx, perms).mark_rest(source, time, status, _day(day), page.t)
     except ValidationFailed as exc:
-        return _refused(page, db, exc)
+        return refused(page, db, exc, PATH)
     db.commit()
-    return redirect(training_href(source, time), flash=("success", "today.flash.rest"))
+    return redirect(
+        training_href(source, time) + ("#marks-left" if rest.left else ""), flash=rest_flash(rest)
+    )
+
+
+@web.post(PATH + "/note")
+def write_note(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    source: Source,
+    time: Time,
+    note: Annotated[str, Form(max_length=500)] = "",
+    day: Day = "",
+) -> Response:
+    try:
+        TodayService(db, ctx, perms).write_note(source, time, note, _day(day))
+    except ValidationFailed as exc:
+        return refused(page, db, exc, PATH)
+    db.commit()
+    return redirect(training_href(source, time), flash=("success", "common.saved"))
 
 
 @web.get(PATH + "/scan")
@@ -184,34 +219,16 @@ def scan_page(
 # ---- API ------------------------------------------------------------------------------
 
 
-def _flags_out(row: Row) -> list[FlagOut]:
-    return [FlagOut(label=f.label, color=f.color, title=f.title, icon=f.icon) for f in row.flags]
-
-
-def _sheet_out(svc: TodayService, sheet: Sheet, t: Translator) -> SheetOut:
+def _sheet_out(
+    svc: TodayService, sheet: Sheet, t: Translator, rest: Rest | None = None
+) -> SheetOut:
     return SheetOut(
-        source=sheet.training.source,
-        time=sheet.training.time,
-        label=sheet.training.label,
-        day=sheet.day,
-        session_id=sheet.session.id if sheet.session else None,
-        can_mark=sheet.can_mark,
-        closed=ClosedOut.model_validate(sheet.training.closed) if sheet.training.closed else None,
-        present=sheet.present,
-        unmarked=sheet.unmarked,
-        athletes=[
-            AthleteOut(
-                id=r.athlete.id,
-                name=r.athlete.full_name,
-                status=MarkStatus(r.status) if r.status else None,
-                flags=_flags_out(r),
-            )
-            for r in sheet.rows
-        ],
+        **sheet_values(sheet),
         actions=[
             ActionOut(key=a.key, label=t.gettext(a.label_key), href=a.href)
             for a in svc.actions(sheet)
         ],
+        **rest_values(sheet, rest or Rest()),
     )
 
 
@@ -238,7 +255,7 @@ def api_today(db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep) 
                 status=x.training.status,
                 href=x.training.href,
                 athletes=[
-                    PersonOut(id=r.athlete.id, name=r.athlete.full_name, flags=_flags_out(r))
+                    PersonOut(id=r.athlete.id, name=r.athlete.full_name, flags=flags_out(r.flags))
                     for r in x.rows
                 ],
                 others=x.training.others,
@@ -263,10 +280,13 @@ def api_training(
 def api_mark(
     body: MarkIn, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
 ) -> SheetOut:
-    """Mark one athlete; the other marks of the training stay as they are."""
+    """Mark one athlete, or take the mark back (``status`` null); the other marks of the
+    training stay as they are."""
     t = get_translator(settings.default_locale)
     svc = TodayService(db, ctx, perms)
-    svc.mark(body.source, body.time, body.athlete_id, body.status.value, body.day)
+    status = body.status.value if body.status else UNMARK
+    if not svc.mark(body.source, body.time, body.athlete_id, status, body.day, body.shown):
+        raise ValidationFailed({"was": STALE})
     db.commit()
     return _sheet_out(svc, svc.sheet(body.source, body.time, t), t)
 
@@ -275,12 +295,14 @@ def api_mark(
 def api_rest(
     body: RestIn, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
 ) -> SheetOut:
-    """Give everybody who has no mark yet the same one."""
+    """Give everybody who has no mark yet the same one. ``skipped``: those left without a
+    mark for the coach to decide (a notice of absence; for `present` also whoever may not
+    train now). ``excused``: those who may not train and got `excused`, not `absent`."""
     t = get_translator(settings.default_locale)
     svc = TodayService(db, ctx, perms)
-    svc.mark_rest(body.source, body.time, body.status.value, body.day)
+    rest = svc.mark_rest(body.source, body.time, body.status.value, body.day, t)
     db.commit()
-    return _sheet_out(svc, svc.sheet(body.source, body.time, t), t)
+    return _sheet_out(svc, svc.sheet(body.source, body.time, t), t, rest)
 
 
 @api.post("/scan", response_model=ScanOut)

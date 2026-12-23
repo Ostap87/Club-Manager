@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -150,6 +150,10 @@ class CabinetTournamentOut(BaseModel):
     registration_deadline: date | None
     member_club: str | None = Field(description="Empty: for every member club")
     entered: bool = Field(description="The athlete is entered")
+    request: str | None = Field(
+        description="The request to take part: pending, declined (lately), accepted"
+    )
+    may_ask: bool = Field(description="A request may be sent now")
 
 
 class FollowedClubOut(BaseModel):
@@ -160,3 +164,44 @@ class FollowedClubOut(BaseModel):
 
 class FollowIn(BaseModel):
     club_ids: list[str] = Field(max_length=500)
+
+
+class RequestIn(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class MyRequestOut(BaseModel):
+    """A request to take part, as the family sees it."""
+
+    tournament_id: str
+    status: str  # pending | accepted | declined
+    note: str | None
+    created_at: datetime
+    decision_note: str | None
+
+
+class TournamentRequestOut(BaseModel):
+    """A request that waits for the staff."""
+
+    id: str
+    athlete_id: str
+    athlete_name: str
+    tournament_id: str
+    tournament: str
+    starts_on: date
+    author_name: str
+    note: str | None
+    created_at: datetime
+    can_approve: bool = Field(
+        description="False: the tournament is hidden from the family or the athlete left"
+    )
+
+
+class RequestApproveIn(BaseModel):
+    discipline_id: str | None = None
+    weight_class: str | None = None
+    age_category: str | None = None
+
+
+class RequestDeclineIn(BaseModel):
+    note: str = Field(max_length=1000)

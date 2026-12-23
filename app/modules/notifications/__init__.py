@@ -22,7 +22,12 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
-from app.modules.notifications import admin_contact_notice, appointees_notice, trash_notice
+from app.modules.notifications import (
+    admin_contact_notice,
+    appointees_notice,
+    payment_details_notice,
+    trash_notice,
+)
 from app.modules.notifications.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.notifications.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.notifications.cabinet_router import api as cabinet_api
@@ -46,6 +51,8 @@ def on_startup() -> None:
     appointees_notice.subscribe()
     # A coach's message to the administrator of the installation (``AdminContactReceived``).
     admin_contact_notice.subscribe()
+    # An administrator changed where people pay the club (``PaymentDetailsChanged``).
+    payment_details_notice.subscribe()
 
 
 web_router = APIRouter()

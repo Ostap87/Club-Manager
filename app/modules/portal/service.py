@@ -26,12 +26,11 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import InvitationService, InviteOption, state_of
 from app.core.models import ChangeRequest, ClubRole, Invitation, Role, User, UserClub
-from app.core.modules.registry import ModuleAccess, registry
+from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes import selfedit
 from app.modules.athletes.domain import age_on
-from app.modules.athletes.extensions import PORTAL_CARD, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
 from app.modules.portal.models import PortalLink
@@ -125,12 +124,6 @@ class Mine:
 
 
 @dataclass(frozen=True)
-class Card:
-    card: PortalCard
-    data: dict[str, Any]
-
-
-@dataclass(frozen=True)
 class OwnRequest:
     """A change the account asked for, in words: (field label, new value) pairs."""
 
@@ -177,18 +170,6 @@ class PortalService:
         if found is None:
             raise NotFound(f"Athlete {athlete_id}")
         return found
-
-    def cards(self, athlete: Athlete, today: date) -> list[Card]:
-        """What the enabled modules have to say to this athlete, in their order."""
-        access = ModuleAccess(self.session, self.ctx.club_id)
-        found: list[Card] = []
-        for module, item in registry.extensions(PORTAL_CARD):
-            if not isinstance(item, PortalCard) or not access.is_enabled(module, Role.ATHLETE):
-                continue
-            data = item.context(self.session, self.ctx.club_id, athlete, today)
-            if data is not None:
-                found.append(Card(item, data))
-        return sorted(found, key=lambda c: c.card.order)
 
     # ---- own data: every edit waits for a coach or an administrator -----------------------
 

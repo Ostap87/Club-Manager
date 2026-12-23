@@ -1,38 +1,38 @@
-"""The day of a coach: the trainings of today, one training with its athletes, and the
-marks. Everything is read and written through ``AttendanceService``, so the rights, the
-member clubs of the coach and the change log are those of the attendance sheet."""
+"""The day of a coach: the trainings of today and one of them with its athletes. The
+marking sheet and the marks are the attendance module's (``MarkingService``): this module
+says which trainings are today's and adds the private ones, the quick actions and the
+scanner of the coach's phone."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.context import ClubContext
-from app.core.db import savepoint
+from app.core.clock import club_context
+from app.core.context import Actor, ClubContext
 from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
-from app.core.rbac.permissions import Decision
-from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import module_hidden, shown
 from app.modules.athletes.extensions import (
     DAY_TRAINING,
     TRAINING_ACTION,
-    AthleteFlag,
     DayTraining,
     DayTrainings,
     TrainingAction,
     TrainingRef,
 )
 from app.modules.athletes.flags import athlete_flags
-from app.modules.athletes.models import Athlete, MemberClub
+from app.modules.athletes.models import Athlete
 from app.modules.attendance import qr
 from app.modules.attendance.extensions import Roster, Training
+from app.modules.attendance.marking import MarkingService, Rest, Row, Sheet, SheetKey
 from app.modules.attendance.models import (
     MARK_SOURCE_QR,
     AttendanceMark,
@@ -41,8 +41,6 @@ from app.modules.attendance.models import (
 )
 from app.modules.attendance.service import (
     ATTENDANCE,
-    STATUSES,
-    AttendanceService,
     closed_key,
     parse_time,
 )
@@ -57,22 +55,40 @@ SCAN_NOT_LISTED = "not_listed"
 SCAN_UNKNOWN = "unknown"
 
 
-def starts_here(session: Session, ctx: ClubContext) -> bool:
-    """``HomePage.when``: the setting says so for this coach, the page would open, and it
-    could have a training on it. A coach who may not read the schedule starts on the
-    dashboard as before."""
-    if not shown(session, ctx.actor, UI_START):
-        return False
+def sheet_key(ctx: ClubContext, source: str, time: str) -> SheetKey:
+    return SheetKey(ctx.today(), source=source, time=time)
+
+
+def training_href(source: str, time: str, page: str = "training") -> str:
+    return f"{PATH}/{page}?{urlencode({'source': source, 'time': time})}"
+
+
+def tab_shown(session: Session, ctx: ClubContext) -> bool:
+    """``AttendanceTab.when``: could the viewer have a training on this page at all?"""
     perms = PermissionService(session, ctx.actor)
     return perms.can_read(ATTENDANCE) and TodayService(session, ctx, perms).has_trainings()
 
 
-@dataclass
-class Row:
-    athlete: Athlete
-    status: str | None  # None: not marked yet
-    scanned: bool = False
-    flags: list[AthleteFlag] = field(default_factory=list)
+def useful(session: Session, actor: Actor, perms: PermissionService, _access: ModuleAccess) -> bool:
+    """``NavItem.useful``: the same question for the menu."""
+    ctx = club_context(session, actor.club_id or "", actor)
+    return perms.can_read(ATTENDANCE) and TodayService(session, ctx, perms).has_trainings()
+
+
+def tab_sheet(session: Session, ctx: ClubContext, source: str, day: date, time: str) -> str | None:
+    """``AttendanceTab.sheet``: a training of today has its sheet here."""
+    if day != ctx.today():
+        return None
+    svc = TodayService(session, ctx, PermissionService(session, ctx.actor))
+    on_list = any(t.source == source and t.time == time for t in svc.scheduled())
+    return training_href(source, time) if on_list else None
+
+
+def starts_here(session: Session, ctx: ClubContext) -> bool:
+    """``HomePage.when``: the setting says so for this coach, the page would open, and it
+    could have a training on it. A coach who may not read the schedule starts on the
+    dashboard as before."""
+    return shown(session, ctx.actor, UI_START) and tab_shown(session, ctx)
 
 
 @dataclass
@@ -82,35 +98,6 @@ class Extra:
 
     training: DayTraining
     rows: list[Row]
-
-
-@dataclass
-class Sheet:
-    """One training of today with everybody on its list."""
-
-    training: Training
-    roster: Roster
-    day: date
-    session: AttendanceSession | None
-    rows: list[Row]
-    can_mark: bool
-
-    def count(self, status: str | None) -> int:
-        return sum(1 for r in self.rows if r.status == status)
-
-    @property
-    def present(self) -> int:
-        return self.count(MarkStatus.PRESENT.value)
-
-    @property
-    def unmarked(self) -> int:
-        return self.count(None)
-
-    def row(self, athlete_id: str) -> Row:
-        for r in self.rows:
-            if r.athlete.id == athlete_id:
-                return r
-        raise NotFound(f"Athlete {athlete_id}")
 
 
 @dataclass(frozen=True)
@@ -126,9 +113,25 @@ class TodayService:
         self.session = session
         self.ctx = ctx
         self.perms = perms
-        self.attendance = AttendanceService(session, ctx, perms)
+        self.marking = MarkingService(session, ctx, perms)
+        self.attendance = self.marking.attendance
 
     # ---- reading ------------------------------------------------------------------------
+
+    def scheduled(self) -> list[Training]:
+        """The trainings on today's schedule of the viewer."""
+        return [t for t in self.attendance.trainings(self.ctx.today(), every=True) if t.source]
+
+    def upcoming(self) -> tuple[date, list[Training]] | None:
+        """The next day within a week with trainings, for a day that has none."""
+        for ahead in range(1, 8):
+            day = self.ctx.today() + timedelta(days=ahead)
+            found = [
+                t for t in self.attendance.trainings(day, every=True) if t.source and not t.closed
+            ]
+            if found:
+                return day, found
+        return None
 
     def trainings(self) -> list[Training]:
         """Today's trainings the viewer may see, the viewer's own first. The number of
@@ -136,9 +139,7 @@ class TodayService:
         is hidden from the viewer, and this page is not that one."""
         self.perms.require(f"{ATTENDANCE}.read")
         day = self.ctx.today()
-        found = [
-            replace(t, present=None) for t in self.attendance.trainings(day, every=True) if t.source
-        ]
+        found = [replace(t, present=None) for t in self.scheduled()]
         marked = {
             (s.source, s.start_time.strftime("%H:%M") if s.start_time else "")
             for s in self.session.scalars(
@@ -188,7 +189,7 @@ class TodayService:
         that list after leaving the group too, a deleted athlete is not."""
         roster = self.attendance.source_roster(t.source, day)
         existing = self._existing(roster, t.source, t.time) if roster is not None else None
-        if roster is None or existing is None:
+        if roster is None or existing is None or not existing.marks:
             return replace(t, present=None)
         listed = self.attendance.roster(
             roster.member_club_id, roster.discipline_id, existing, roster.athlete_ids
@@ -201,11 +202,7 @@ class TodayService:
         schedule of the viewer is not found, whatever the request says."""
         self.perms.require(f"{ATTENDANCE}.read")
         day = self.ctx.today()
-        found = [
-            t
-            for t in self.attendance.trainings(day, every=True)
-            if t.source and t.source == source and t.time == time
-        ]
+        found = [t for t in self.scheduled() if t.source == source and t.time == time]
         # A cancelled training may leave its hour to another one of the group moved there:
         # the hour then means the one that takes place.
         found.sort(key=lambda t: t.closed is not None)
@@ -215,42 +212,9 @@ class TodayService:
         raise NotFound(f"Training {source} {time}")
 
     def sheet(self, source: str, time: str, t: Any) -> Sheet:
-        training, roster = self._training(source, time)
-        day = self.ctx.today()
-        existing = self._existing(roster, source, time)
-        athletes = self.attendance.roster(
-            roster.member_club_id, roster.discipline_id, existing, roster.athlete_ids
-        )
-        marks = {m.athlete_id: m for m in existing.marks} if existing else {}
-        flags = athlete_flags(
-            self.session,
-            self.ctx,
-            self.perms,
-            [a.id for a in athletes],
-            t,
-            day,
-            training=True,
-            today=True,
-        )
-        rows = []
-        for a in athletes:
-            mark = marks.get(a.id)
-            rows.append(
-                Row(
-                    a,
-                    mark.status if mark else None,
-                    mark is not None and mark.source == MARK_SOURCE_QR,
-                    flags.get(a.id, []),
-                )
-            )
-        return Sheet(
-            training,
-            roster,
-            day,
-            existing,
-            rows,
-            can_mark=training.closed is None
-            and self.attendance.decision(existing) != Decision.DENY,
+        training, _roster = self._training(source, time)
+        return self.marking.sheet(
+            sheet_key(self.ctx, source, time), t, training=training, today=True
         )
 
     def _existing(self, roster: Roster, source: str, time: str) -> AttendanceSession | None:
@@ -262,9 +226,11 @@ class TodayService:
         """Quick actions other modules offer for this training, those the viewer may use."""
         access = ModuleAccess(self.session, self.ctx.club_id)
         actor = self.ctx.actor
+        source = sheet.training.source
+        roster = self.attendance.source_roster(source, sheet.day)
         ref = TrainingRef(
-            source=sheet.training.source,
-            member_club_id=sheet.roster.member_club_id,
+            source=source,
+            member_club_id=roster.member_club_id if roster is not None else "",
             day=sheet.day,
             time=sheet.training.time,
             off=sheet.training.closed is not None,
@@ -284,68 +250,47 @@ class TodayService:
 
     # ---- marking ------------------------------------------------------------------------
 
-    def mark(self, source: str, time: str, athlete_id: str, status: str, day: date | None) -> None:
-        """One tap: this athlete's mark. The first one starts the record of the training."""
-        self._write(source, time, day, lambda _existing, _ids: {athlete_id: status})
-
-    def mark_rest(self, source: str, time: str, status: str, day: date | None) -> None:
-        """Everybody who has no mark yet gets this one."""
-
-        def rest(existing: AttendanceSession | None, ids: list[str]) -> dict[str, str]:
-            marked = {m.athlete_id for m in existing.marks} if existing else set()
-            return {i: status for i in ids if i not in marked}
-
-        self._write(source, time, day, rest)
-
-    def _write(
+    def mark(
         self,
         source: str,
         time: str,
+        athlete_id: str,
+        status: str,
         day: date | None,
-        choose: Callable[[AttendanceSession | None, list[str]], dict[str, str]],
-        *,
-        mark_source: str | None = None,
-    ) -> dict[str, str]:
-        """Write the marks ``choose`` picks (told the record of the training and who is on
-        its list). A coach taps faster than the server answers, and two coaches may mark
-        one training: two requests must not each find "no record yet" and start one. So
-        the write lock is taken before anything is read (``savepoint`` on SQLite, the row
-        of the member club on PostgreSQL: the one an entrance device locks, and no other,
-        or the two would wait for each other), and what the request read before it is read again."""
-        self.perms.require(f"{ATTENDANCE}.read")
-        with savepoint(self.session):
-            today = self.ctx.today()
-            if day is not None and day != today:  # the page was left open overnight
+        was: str = "",
+    ) -> bool:
+        """One tap: this athlete's mark, or none any more; see ``MarkingService.mark``."""
+        return self.marking.mark(
+            sheet_key(self.ctx, source, time),
+            athlete_id,
+            status,
+            was=was,
+            check=self._check(source, time, day),
+        )
+
+    def mark_rest(self, source: str, time: str, status: str, day: date | None, t: Any) -> Rest:
+        """Everybody who has no mark yet gets this one; see ``MarkingService.mark_rest``."""
+        return self.marking.mark_rest(
+            sheet_key(self.ctx, source, time), status, t, check=self._check(source, time, day)
+        )
+
+    def write_note(self, source: str, time: str, note: str, day: date | None) -> None:
+        self.marking.write_note(
+            sheet_key(self.ctx, source, time), note, check=self._check(source, time, day)
+        )
+
+    def _check(self, source: str, time: str, day: date | None) -> Callable[[], None]:
+        """What must be true, under the lock, for a mark of this page: it is still the day
+        the page was opened on, and the training is on today's schedule and takes place."""
+
+        def check() -> None:
+            if day is not None and day != self.ctx.today():  # left open overnight
                 raise ValidationFailed({"day": "today.error.day"})
-            training, roster = self._training(source, time)
+            training, _roster = self._training(source, time)
             if training.closed is not None:  # cancelled or moved while the page was open
                 raise ValidationFailed({"source": closed_key(training.closed)})
-            self.session.scalar(
-                select(MemberClub.id)
-                .where(MemberClub.id == roster.member_club_id)
-                .with_for_update()
-            )
-            # Only what is written here: the signed-in user's session stays loaded for the
-            # page that a refusal shows after this database session is closed.
-            for row in list(self.session.identity_map.values()):
-                if isinstance(row, AttendanceSession | AttendanceMark):
-                    self.session.expire(row)
-            existing = self._existing(roster, source, time)
-            if self.attendance.decision(existing) == Decision.DENY:
-                raise PermissionDenied(f"{ATTENDANCE}.{'update' if existing else 'create'}")
-            listed = self.attendance.roster(
-                roster.member_club_id, roster.discipline_id, existing, roster.athlete_ids
-            )
-            marks = choose(existing, [a.id for a in listed])
-            if marks:
-                raw = {
-                    "held_on": today.isoformat(),
-                    "source": source,
-                    "start_time": time,
-                    "marks": marks,
-                }
-                self.attendance.save(raw, existing, today=today, mark_source=mark_source)
-        return marks
+
+        return check
 
     # ---- the QR code of an athlete, read by the coach's phone ------------------------------
 
@@ -375,7 +320,12 @@ class TodayService:
             result = SCAN_MARKED
             return {athlete_id: MarkStatus.PRESENT.value}
 
-        self._write(source, time, day, scanned, mark_source=MARK_SOURCE_QR)
+        self.marking.write(
+            sheet_key(self.ctx, source, time),
+            scanned,
+            check=self._check(source, time, day),
+            mark_source=MARK_SOURCE_QR,
+        )
         if result in (SCAN_MARKED, SCAN_ALREADY):  # the phone that shows the code folds it
             told = qr.MARKED if result == SCAN_MARKED else qr.ALREADY
             athlete_id = qr.athlete_of_code(self.session, self.ctx, code)
@@ -388,6 +338,3 @@ class TodayService:
                 counted = replace(outcome, session_id=sheet.id)
                 qr.record_by_person(self.session, self.ctx, roster.member_club_id, counted)
         return result, name
-
-
-__all__ = ["PATH", "STATUSES", "UI_START", "Action", "Row", "Sheet", "TodayService", "starts_here"]

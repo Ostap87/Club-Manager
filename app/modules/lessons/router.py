@@ -3,7 +3,7 @@ and the API of both."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.i18n import get_translator
+from app.core.i18n import Translator, get_translator
 from app.core.models import Role
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.models import Athlete
 from app.modules.lessons.models import Lesson, LessonSection
 from app.modules.lessons.schemas import (
@@ -48,7 +50,10 @@ from app.modules.lessons.service import (
     newest_for,
     watched_by,
 )
+from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
+
+NEWS_FOR = timedelta(days=14)  # how long a lesson is news on the first page of the cabinet
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["lessons"])
@@ -325,7 +330,7 @@ def cabinet_lessons(
         return redirect("/lessons")
     today = ctx.today()
     mine = PortalService(db, ctx).mine(today)
-    current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
+    current = choose(page, mine, a)
     if current is None:
         return redirect("/my")
     athlete = current.athlete
@@ -360,12 +365,21 @@ async def cabinet_watched(
     return redirect(f"/my/lessons?a={athlete.id}#lesson-{lesson.id}")
 
 
-def portal_card(
-    session: Session, club_id: str, athlete: Athlete, today: date
-) -> dict[str, Any] | None:
-    """The cabinet: the newest lessons for the athlete (no card without any)."""
-    newest = newest_for(session, club_id, athlete, today)
-    return {"lessons": newest, "athlete": athlete} if newest else None
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)  # SQLite keeps no zone
+
+
+def portal_brief(
+    session: Session, ctx: ClubContext, athlete: Athlete, _card: dict[str, Any], t: Translator
+) -> list[PortalBrief]:
+    """The first page of the cabinet: the newest lesson, while it is new and not watched."""
+    since = utcnow() - NEWS_FOR
+    seen = watched_by(session, ctx.club_id, ctx.actor.user_id, athlete)
+    for lesson in newest_for(session, ctx.club_id, athlete, ctx.today()):
+        if lesson.id not in seen and _aware(lesson.created_at) >= since:
+            text = t.gettext("lessons.portal.brief", title=lesson.title)
+            return [PortalBrief(text, "accent", "/my/lessons")]
+    return []
 
 
 # ---- API: the staff -------------------------------------------------------------------
