@@ -38,7 +38,7 @@
     {% if sheet.rows %}
     <div class="border-b border-tint px-4 py-3">
       {# static/js/attendance-marks.js counts the rows again after every mark. #}
-      <p class="text-sm text-muted tabular-nums" aria-live="polite" data-sheet-count><strong class="text-lg text-fg"><span data-count-present>{{ sheet.present }}</span> / {{ sheet.rows|length }}</strong> {{ _("attendance.count.came") }}<span data-count-left{% if not sheet.unmarked %} hidden{% endif %}> · {{ _("attendance.count.unmarked") }} <span data-count-unmarked>{{ sheet.unmarked }}</span></span></p>
+      <p class="text-sm text-muted tabular-nums" aria-live="polite" data-sheet-count><strong class="text-lg text-fg"><span data-count-present>{{ sheet.present }}</span> / <span data-count-all>{{ sheet.rows|length }}</span></strong> {{ _("attendance.count.came") }}<span data-count-left{% if not sheet.unmarked %} hidden{% endif %}> · {{ _("attendance.count.unmarked") }} <span data-count-unmarked>{{ sheet.unmarked }}</span></span></p>
       {% if sheet.can_mark %}
       <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" data-legend>
         <span class="inline-flex items-center gap-1 md:hidden">{{ icon("check", "size-3.5") }}{{ _("attendance.legend.present") }}</span>
@@ -46,6 +46,7 @@
         <span class="inline-flex items-center gap-1 md:hidden">{{ icon("clipboard", "size-3.5") }}{{ _("attendance.legend.excused") }}</span>
         <span class="w-full">{{ _("attendance.legend.batch") if batch else _("attendance.legend.saved") }}{% if opens_athlete %} {{ _("attendance.legend.name") }}{% endif %}</span>
       </p>
+      {% elif sheet.day > page.today() %}<p class="mt-1 text-xs text-muted" data-future>{{ _("attendance.error.future") }}</p>
       {% elif not t.closed %}<p class="mt-1 text-xs text-muted" data-read-only>{{ _("attendance.mark.read_only") }}</p>{% endif %}
     </div>
     {% if sheet.rows|length > 10 %}

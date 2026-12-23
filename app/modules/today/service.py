@@ -243,13 +243,21 @@ class TodayService:
 
     # ---- marking ------------------------------------------------------------------------
 
-    def mark(self, source: str, time: str, athlete_id: str, status: str, day: date | None) -> None:
-        """One tap: this athlete's mark, or none any more. The first one starts the record
-        of the training."""
-        self.marking.mark(
+    def mark(
+        self,
+        source: str,
+        time: str,
+        athlete_id: str,
+        status: str,
+        day: date | None,
+        was: str = "",
+    ) -> bool:
+        """One tap: this athlete's mark, or none any more; see ``MarkingService.mark``."""
+        return self.marking.mark(
             sheet_key(self.ctx, source, time),
             athlete_id,
             status,
+            was=was,
             check=self._check(source, time, day),
         )
 

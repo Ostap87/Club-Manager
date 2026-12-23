@@ -98,7 +98,8 @@ class SheetKey:
         return cls(
             day=parse_date(raw.get("date")) or today,
             source=text("source", 65),
-            time=_hhmm(parse_time(raw.get("time"))),
+            # Something unreadable stays as it is, to be refused (``_target``).
+            time=_hhmm(parse_time(raw.get("time"))) or text("time", 26),
             club=text("club", 26),
             discipline=text("discipline", 26),
             session=text("session", 26),
@@ -244,6 +245,9 @@ class MarkingService:
                 raise NotFound(key.source)
             club_id, discipline_id = listed.member_club_id, listed.discipline_id
             start, source = parse_time(key.time), key.source
+            if start is None and key.time:  # not "no hour": that is another sheet
+                raise ValidationFailed({"time": "attendance.error.time"})
+            start = parse_time(_hhmm(start))  # the hour and the minutes, nothing more
         else:
             if key.club not in {c.id for c in svc.clubs()}:
                 raise NotFound(f"MemberClub {key.club}")
@@ -349,21 +353,38 @@ class MarkingService:
 
     # ---- writing ------------------------------------------------------------------------
 
-    def mark(self, key: SheetKey, athlete_id: str, status: str, **how: Any) -> None:
+    def mark(
+        self, key: SheetKey, athlete_id: str, status: str, *, was: str = "", **how: Any
+    ) -> bool:
         """One tap: this athlete's mark, or none any more (``UNMARK``). The first one
-        starts the record of the training."""
-        if status != UNMARK:
-            self.write(key, lambda _existing, _ids: {athlete_id: status}, **how)
-            return
+        starts the record of the training. ``was``: the mark on the screen that was tapped
+        (``UNMARK``: none; empty: not told). When somebody has changed it since, nothing is
+        written and the answer is False: the tap was meant for another mark."""
+        fresh = True
 
-        def clear(existing: AttendanceSession | None, ids: list[str]) -> dict[str, str]:
-            if athlete_id not in ids:
+        def tap(existing: AttendanceSession | None, ids: list[str]) -> dict[str, str]:
+            nonlocal fresh
+            if status == UNMARK and athlete_id not in ids:
                 raise ValidationFailed({"marks": "attendance.error.athlete"})
+            now = next(
+                (
+                    m.status
+                    for m in (existing.marks if existing else [])
+                    if m.athlete_id == athlete_id
+                ),
+                UNMARK,
+            )
+            if was and was != now:
+                fresh = now == status  # somebody did the same: nothing to explain
+                return {}
+            if status != UNMARK:
+                return {athlete_id: status}
             if existing is not None:
                 self.attendance.unmark(existing, athlete_id)
             return {}
 
-        self.write(key, clear, **how)
+        self.write(key, tap, **how)
+        return fresh
 
     def mark_rest(self, key: SheetKey, status: str, t: Any, **how: Any) -> Rest:
         """Everybody who has no mark yet gets this one. Whoever said they will not come is

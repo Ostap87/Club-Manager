@@ -41,7 +41,7 @@ from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
 from app.modules.attendance.extensions import Closed, Roster, Training
 from app.modules.attendance.models import AttendanceSession
-from app.modules.attendance.service import ATTENDANCE, counts_by_session
+from app.modules.attendance.service import ATTENDANCE, counts_by_session, took_place
 from app.modules.groups import sessions, waitlist
 from app.modules.groups.models import (
     TrainingGroup,
@@ -1105,6 +1105,7 @@ class GroupService:
                         AttendanceSession.deleted_at.is_(None),
                         AttendanceSession.held_on >= monday,
                         AttendanceSession.held_on <= days[-1].day,
+                        took_place(),
                         AttendanceSession.source.in_([source_of(g) for g in groups]),
                     )
                 )

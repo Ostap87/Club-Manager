@@ -7,7 +7,7 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from app.modules.attendance.models import MarkStatus
-from app.modules.attendance.schemas import ClosedOut, FlagOut, RestOut
+from app.modules.attendance.schemas import ClosedOut, FlagOut, RestOut, TapIn
 
 
 class TrainingKey(BaseModel):
@@ -20,9 +20,8 @@ class TrainingKey(BaseModel):
     )
 
 
-class MarkIn(TrainingKey):
-    athlete_id: str = Field(max_length=26)
-    status: MarkStatus | None = Field(description="null: take the mark back")
+class MarkIn(TrainingKey, TapIn):
+    pass
 
 
 class RestIn(TrainingKey):

@@ -105,9 +105,25 @@ class KeyIn(BaseModel):
     session: str | None = Field(default=None, max_length=26)
 
 
-class SheetMarkIn(KeyIn):
+WAS = (
+    "The mark the user saw, null for none. When it is another one by now, nothing is "
+    "written (422, `was`). Leave the field out to write regardless"
+)
+
+
+class TapIn(BaseModel):
     athlete_id: str = Field(max_length=26)
     status: MarkStatus | None = Field(description="null: take the mark back")
+    was: MarkStatus | None = Field(default=None, description=WAS)
+
+    @property
+    def shown(self) -> str:
+        """``was`` for ``MarkingService.mark``: empty when the client did not tell."""
+        return (self.was or "none") if "was" in self.model_fields_set else ""
+
+
+class SheetMarkIn(KeyIn, TapIn):
+    pass
 
 
 class SheetRestIn(KeyIn):

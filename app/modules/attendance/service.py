@@ -15,6 +15,7 @@ from sqlalchemy import (
     false,
     func,
     literal,
+    or_,
     select,
     union_all,
 )
@@ -65,6 +66,13 @@ def club_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
     return AttendanceSession.member_club_id.in_(assigned)
 
 
+def took_place() -> ColumnElement[bool]:
+    """The record says something: it has a mark or a note. When every mark is taken back
+    the record stays (a scan of the entrance is remembered by it), but the training is not
+    marked: it may be cancelled or moved, and no figure counts it."""
+    return or_(AttendanceSession.marks.any(), func.coalesce(AttendanceSession.note, "") != "")
+
+
 def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) -> None:
     """Restore a deleted training (administrators only). Refused when the same training
     was marked again after the delete: two sheets of one training would count every
@@ -72,6 +80,7 @@ def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) ->
     same = [
         AttendanceSession.club_id == ctx.club_id,
         AttendanceSession.deleted_at.is_(None),
+        took_place(),
         AttendanceSession.id != s.id,
         AttendanceSession.member_club_id == s.member_club_id,
         AttendanceSession.held_on == s.held_on,
@@ -362,7 +371,7 @@ class AttendanceService:
         """The session of this training. A group's training (``source``) is its own
         session, so two groups at the same hour do not share one sheet; it is found by
         the group, its club, the date and the hour, whatever discipline the group has
-        now."""
+        now. An empty record may stand beside a restored one: the one with marks counts."""
         stmt = self.repo.query().where(
             AttendanceSession.held_on == held_on,
             AttendanceSession.start_time.is_(None)
@@ -382,7 +391,9 @@ class AttendanceService:
                 if not discipline_id
                 else AttendanceSession.discipline_id == discipline_id,
             )
-        found: AttendanceSession | None = self.session.scalars(stmt.limit(1)).first()  # type: ignore[assignment]
+        found: AttendanceSession | None = self.session.scalars(
+            stmt.order_by(took_place().desc(), AttendanceSession.id).limit(1)
+        ).first()  # type: ignore[assignment]
         return found
 
     def source_roster(self, source: str | None, day: date | None = None) -> Roster | None:
@@ -615,6 +626,8 @@ class AttendanceService:
         past = date.fromisoformat(data["held_on"]) < today
         if decision == Decision.PROPOSE and past:
             before = snapshot(existing)
+            if not (_changed(data, before) if existing else data["marks"] or data.get("note")):
+                raise ValidationFailed({"marks": "attendance.error.nothing_to_send"})
             cr = ChangeRequestService(self.session, self.ctx).propose(
                 ENTITY,
                 "update" if existing else "create",

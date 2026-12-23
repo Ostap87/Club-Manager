@@ -18,6 +18,7 @@ from app.core.web.templating import PageDep, redirect
 from app.modules.attendance.marking import UNMARK, Rest, Sheet, tabs
 from app.modules.attendance.service import ATTENDANCE, parse_date
 from app.modules.attendance.sheet_routes import (
+    STALE,
     flags_out,
     refused,
     rest_flash,
@@ -140,17 +141,19 @@ def mark(
     athlete_id: Annotated[str, Form(max_length=26)],
     status: Annotated[str, Form(max_length=16)],
     day: Day = "",
+    was: Annotated[str, Form(max_length=16)] = "",
 ) -> Response:
     svc = TodayService(db, ctx, perms)
     try:
-        svc.mark(source, time, athlete_id, status, _day(day))
+        fresh = svc.mark(source, time, athlete_id, status, _day(day), was)
     except ValidationFailed as exc:
         return refused(page, db, exc, PATH)
     db.commit()
     if not page.is_htmx:
-        return redirect(f"{training_href(source, time)}#a-{athlete_id}")
+        flash = None if fresh else ("warning", STALE)
+        return redirect(f"{training_href(source, time)}#a-{athlete_id}", flash=flash)
     sheet = svc.sheet(source, time, page.t)
-    return row_page(page, sheet, athlete_id, base=PATH, fields=_fields(sheet))
+    return row_page(page, sheet, athlete_id, base=PATH, fields=_fields(sheet), stale=not fresh)
 
 
 @web.post(PATH + "/rest")
@@ -281,13 +284,9 @@ def api_mark(
     training stay as they are."""
     t = get_translator(settings.default_locale)
     svc = TodayService(db, ctx, perms)
-    svc.mark(
-        body.source,
-        body.time,
-        body.athlete_id,
-        body.status.value if body.status else UNMARK,
-        body.day,
-    )
+    status = body.status.value if body.status else UNMARK
+    if not svc.mark(body.source, body.time, body.athlete_id, status, body.day, body.shown):
+        raise ValidationFailed({"was": STALE})
     db.commit()
     return _sheet_out(svc, svc.sheet(body.source, body.time, t), t)
 

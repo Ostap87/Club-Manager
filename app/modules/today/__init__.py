@@ -50,6 +50,7 @@ module = ModuleSpec(
             # Found as the tab «Сьогодні»; an entry of the menu again for whoever has
             # «Відвідуваність» hidden.
             tab_of=ROOT,
+            when=tab_shown,
         )
     ],
     # The start page is a part of the interface like any other: a default for all the

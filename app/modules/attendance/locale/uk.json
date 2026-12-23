@@ -80,6 +80,8 @@
   "attendance.error.date": "Вкажіть дату тренування.",
   "attendance.error.future": "Не можна відмічати майбутні тренування.",
   "attendance.error.time": "Неправильний час.",
+  "attendance.error.changed": "Цю відмітку щойно змінив хтось інший, тому ваш дотик не записано. Тепер видно нову відмітку: якщо треба, змініть її.",
+  "attendance.error.nothing_to_send": "Надсилати нічого: ви ще нічого не відмітили й не змінили.",
   "attendance.error.discipline": "Невідома дисципліна.",
   "attendance.error.marks": "Неправильні відмітки.",
   "attendance.error.status": "Невідомий статус відмітки.",

@@ -12,14 +12,19 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.core.context import Actor, ClubContext
+from app.core.models import Club, Role
 from app.core.modules.registry import registry
 from app.modules.attendance.extensions import ABSENCE_NOTICE, AbsenceNotice
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
+from app.modules.attendance.widgets import sessions_today
+from app.modules.summary.attendance_figures import _sessions
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_groups import _group, _members, _slot
+from tests.api.test_session_changes import _change, _errors
 from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, club_day
 
@@ -397,3 +402,170 @@ def test_numbers_of_a_report_and_of_the_printed_sheet_call(
     assert "tel:" not in csv.content.decode("utf-8-sig")
     sheet = admin_client.get(f"/athletes/{kid}/sheet").text
     assert sheet.count('href="tel:+38050000000') == 4
+
+
+# ---- after the review ----------------------------------------------------------------------------
+
+
+def _leave(db: Session, who: str) -> None:
+    from app.modules.groups.models import TrainingGroupMember
+
+    member = select(TrainingGroupMember).where(TrainingGroupMember.athlete_id == who)
+    db.delete(db.scalars(member).one())
+    db.commit()
+
+
+def test_the_mark_of_who_left_the_group_is_taken_back(
+    admin_client: TestClient, coach_client: TestClient, hall: Hall, db: Session
+) -> None:
+    _tap(coach_client, hall, hall.a, "present")
+    _leave(db, hall.a)
+    form = {**_web(hall), "athlete_id": hall.a, "status": "none", "was": "present"}
+    r = coach_client.post("/attendance/mark", data=form, headers=HX)
+    assert r.status_code == 200 and r.text == "" and _marks(db) == {}  # the row goes
+    # The page of today answers the same.
+    group = _group(admin_client, hall.club, "Сьогоднішня")
+    slot = _slot(admin_client, group["id"])
+    _members(admin_client, group["id"], hall.b)
+    key = {"source": f"group:{group['id']}", "time": slot["starts_at"], "athlete_id": hall.b}
+    r = coach_client.post("/today/mark", data={**key, "status": "present"}, headers=HX)
+    assert r.status_code == 200 and hall.b in _marks(db)
+    db.execute(_members_of(group["id"]))
+    db.commit()
+    r = coach_client.post("/today/mark", data={**key, "status": "none"}, headers=HX)
+    assert r.status_code == 200 and r.text == "" and _marks(db) == {}
+
+
+def _members_of(group_id: str) -> Any:
+    from app.modules.groups.models import TrainingGroupMember
+
+    return delete(TrainingGroupMember).where(TrainingGroupMember.group_id == group_id)
+
+
+def test_a_training_with_every_mark_taken_back_is_not_marked(
+    admin_client: TestClient, coach_client: TestClient, db: Session
+) -> None:
+    home = club(admin_client, "Оболонь")
+    kid = athlete(admin_client, "Умовний", home)
+    group = _group(admin_client, home)["id"]
+    slot = _slot(admin_client, group)["id"]
+    _members(admin_client, group, kid)
+    key = {"source": f"group:{group}", "time": "18:00", "day": TODAY.isoformat()}
+
+    def tap(status: str | None) -> None:
+        body = {**key, "athlete_id": kid, "status": status}
+        assert admin_client.post(f"{API}/marks", json=body).status_code == 200
+
+    def cancel(expect: int) -> Any:
+        return _change(
+            admin_client, group, slot, expect=expect, kind="cancelled", reason="Тренер захворів"
+        )
+
+    actor = Actor(None, None, db.scalars(select(Club.id)).one(), Role.ADMIN)
+    ctx = ClubContext(actor.club_id or "", actor)
+    tap("present")
+    assert sessions_today(db, ctx) == 1
+    assert "change_marked" in _errors(cancel(422))
+    tap(None)
+    db.expire_all()
+    # The record stays (a scan is remembered by it), but no figure counts it.
+    assert len(db.scalars(select(AttendanceSession)).all()) == 1
+    assert sessions_today(db, ctx) == 0
+    assert (
+        db.scalar(select(func.count()).select_from(_sessions(db, ctx, TODAY.replace(day=1)))) == 0
+    )
+    # A note alone does say that it took place.
+    note = {**key, "date": TODAY.isoformat(), "note": "Зал був холодний"}
+    del note["day"]
+    assert admin_client.post("/attendance/note", data=note).status_code == 200
+    assert sessions_today(db, ctx) == 1
+    assert admin_client.post("/attendance/note", data={**note, "note": ""}).status_code == 200
+    assert sessions_today(db, ctx) == 0
+    cancel(200)
+
+
+def test_an_empty_record_does_not_stop_a_restore(
+    admin_client: TestClient, hall: Hall, db: Session
+) -> None:
+    _tap(admin_client, hall, hall.a, "present")
+    first = db.scalars(select(AttendanceSession.id)).one()
+    assert admin_client.delete(f"{API}/sessions/{first}").status_code == 204
+    _tap(admin_client, hall, hall.b, "present")
+    # Marked again meanwhile: refused, as before.
+    assert admin_client.post(f"{API}/sessions/{first}/restore").status_code == 422
+    _tap(admin_client, hall, hall.b, None)
+    assert admin_client.post(f"{API}/sessions/{first}/restore").status_code == 200
+    # The sheet is the restored one, not the empty one beside it.
+    sheet = admin_client.get(f"{API}/sheet", params=_key(hall)).json()
+    assert sheet["session_id"] == first and sheet["present"] == 1
+
+
+def test_an_hour_that_is_none_starts_no_second_sheet(
+    coach_client: TestClient, hall: Hall, db: Session
+) -> None:
+    _tap(coach_client, hall, hall.a, "present")
+    for wrong in ("99:99", "abc"):
+        body = {**_key(hall), "time": wrong, "athlete_id": hall.a, "status": "present"}
+        r = coach_client.post(f"{API}/marks", json=body)
+        assert r.status_code == 422 and r.json()["errors"] == {"time": "attendance.error.time"}
+        form = {**_web(hall), "time": wrong, "athlete_id": hall.a, "status": "present"}
+        assert coach_client.post("/attendance/mark", data=form, headers=HX).status_code == 204
+        r = coach_client.get("/attendance", params={**_web(hall), "time": wrong})
+        assert r.status_code == 200 and r.url.path == "/attendance/day"
+    assert len(db.scalars(select(AttendanceSession)).all()) == 1
+
+
+def test_nothing_is_not_sent_for_approval(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, hall: Hall, db: Session
+) -> None:
+    pending = "/api/v1/changes?status=pending"
+    set_level(admin_client, seed, "attendance", "propose")
+    form = {"held_on": PAST.isoformat(), "source": hall.source, "start_time": "18:00", "note": ""}
+    r = coach_client.post("/attendance", data={**form, f"mark.{hall.a}": ""})
+    assert "Надсилати нічого" in r.text and admin_client.get(pending).json() == []
+    # The same as is recorded already is nothing too.
+    _tap(admin_client, hall, hall.a, "present")
+    sid = db.scalars(select(AttendanceSession.id)).one()
+    same = {**form, "session_id": sid, f"mark.{hall.a}": "present"}
+    assert "Надсилати нічого" in coach_client.post("/attendance", data=same).text
+    assert admin_client.get(pending).json() == []
+    r = coach_client.post("/attendance", data={**same, f"mark.{hall.b}": "absent"})
+    assert "Надсилати нічого" not in r.text and len(admin_client.get(pending).json()) == 1
+
+
+def test_a_tap_on_an_old_screen_changes_nothing(
+    admin_client: TestClient, coach_client: TestClient, hall: Hall, db: Session
+) -> None:
+    _tap(coach_client, hall, hall.a, "absent")
+    _tap(admin_client, hall, hall.a, "present")  # somebody else, a moment later
+    form = {**_web(hall), "athlete_id": hall.a, "status": "none", "was": "absent"}
+    r = coach_client.post("/attendance/mark", data=form, headers=HX)
+    assert r.status_code == 200 and _marks(db) == {hall.a: "present"}
+    assert 'data-status="present"' in r.text and 'name="was" value="present"' in r.text
+    assert "toast" in r.headers["HX-Trigger"]
+    r = coach_client.post("/attendance/mark", data=form)  # without the script
+    assert "щойно змінив" in r.text and _marks(db) == {hall.a: "present"}
+    body = {**_key(hall), "athlete_id": hall.a, "status": "excused", "was": None}
+    r = coach_client.post(f"{API}/marks", json=body)
+    assert r.status_code == 422 and r.json()["errors"] == {"was": "attendance.error.changed"}
+    # The same mark from both is no news; the mark that is on the screen can be changed.
+    r = coach_client.post("/attendance/mark", data={**form, "status": "present"}, headers=HX)
+    assert "HX-Trigger" not in r.headers
+    assert coach_client.post(f"{API}/marks", json={**body, "was": "present"}).status_code == 200
+    assert _marks(db) == {hall.a: "excused"}
+
+
+def test_todays_menu_entry_needs_a_schedule(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, hall: Hall
+) -> None:
+    ui_set(admin_client, "nav:/attendance", False, seed.coach.id)
+    assert 'href="/today"' in coach_client.get("/?home=1").text
+    set_level(admin_client, seed, "training.group", "none")
+    set_level(admin_client, seed, "private_training", "none")
+    assert 'href="/today"' not in coach_client.get("/?home=1").text
+
+
+def test_a_day_to_come_is_not_a_matter_of_rights(admin_client: TestClient, hall: Hall) -> None:
+    ahead = (TODAY + timedelta(days=2)).isoformat()
+    page = admin_client.get("/attendance", params={"club": hall.club, "date": ahead}).text
+    assert "data-future" in page and "data-read-only" not in page

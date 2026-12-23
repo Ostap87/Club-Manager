@@ -22,6 +22,8 @@
     var unmarked = count("");
     sheet.querySelector("[data-count-present]").textContent = count("present");
     sheet.querySelector("[data-count-unmarked]").textContent = unmarked;
+    // Whoever left the group goes from the list with the mark.
+    sheet.querySelector("[data-count-all]").textContent = rows.querySelectorAll("[data-row]").length;
     sheet.querySelector("[data-count-left]").hidden = unmarked === 0;
     if (restBox) {
       restBox.hidden = unmarked === 0;

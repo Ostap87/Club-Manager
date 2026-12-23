@@ -27,6 +27,7 @@
       {{ csrf() }}
       {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
       <input type="hidden" name="athlete_id" value="{{ a.id }}">
+      <input type="hidden" name="was" value="{{ row.status or 'none' }}">
     {% else %}<div class="mark-buttons">{% endif %}
       {% for status, ic, tone in kinds %}{% set on = row.status == status %}
       <button type="{{ 'button' if sheet.proposes else 'submit' }}" id="m-{{ status }}-{{ a.id }}" name="status" value="{{ 'none' if on and not sheet.proposes else status }}" class="mark-btn mark-btn-{{ tone }}{% if status == 'excused' and row.notice and not row.status %} mark-btn-asked{% endif %}" aria-pressed="{{ 'true' if on else 'false' }}" aria-label="{{ _('attendance.status.' ~ status) }}: {{ a.full_name }}" title="{{ _('attendance.status.' ~ status) }}"{% if not sheet.proposes %} {{ send|safe }}{% endif %} data-mark="{{ status }}">{{ icon(ic, "size-5") }}<span class="max-md:sr-only" aria-hidden="true">{{ _("attendance.short." ~ status) }}</span></button>

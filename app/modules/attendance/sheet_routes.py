@@ -47,6 +47,9 @@ api = APIRouter()
 # ---- web ------------------------------------------------------------------------------
 
 
+STALE = "attendance.error.changed"  # the mark on the screen is not the mark any more
+
+
 @web.get(ROOT)
 def attendance_page(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
@@ -64,6 +67,8 @@ def attendance_page(
         return redirect(other)
     try:
         sheet = MarkingService(db, ctx, perms).sheet(key, page.t)
+    except ValidationFailed as exc:  # an address with an hour that is none
+        return refused(page, db, exc, f"{DAY}?date={key.day.isoformat()}")
     except NotFound:
         if key.session:
             raise
@@ -104,9 +109,19 @@ def sheet_page(
 
 
 def row_page(
-    page: Page, sheet: Sheet, athlete_id: str, *, base: str, fields: dict[str, str]
+    page: Page,
+    sheet: Sheet,
+    athlete_id: str,
+    *,
+    base: str,
+    fields: dict[str, str],
+    stale: bool = False,
 ) -> Response:
-    return page.render(
+    """The row after a tap. Whoever left the group is on the list by the mark only: without
+    it the row goes. ``stale``: the tap was not written, somebody had changed the mark."""
+    if all(r.athlete.id != athlete_id for r in sheet.rows):
+        return Response("", media_type="text/html")
+    response = page.render(
         "attendance/_row.html",
         sheet=sheet,
         row=sheet.row(athlete_id),
@@ -114,6 +129,7 @@ def row_page(
         fields=fields,
         opens_athlete=page.in_menu("/athletes"),
     )
+    return page.toast(response, STALE, "warning") if stale else response
 
 
 @web.get(DAY)
@@ -177,18 +193,21 @@ async def mark(
     perms: Perms,
     athlete_id: Annotated[str, Form(max_length=26)],
     status: Annotated[str, Form(max_length=16)],
+    was: Annotated[str, Form(max_length=16)] = "",
 ) -> Response:
     svc = MarkingService(db, ctx, perms)
     key = SheetKey(ctx.today())
     try:
         key = await _key(request, ctx)
-        svc.mark(key, athlete_id, status)
+        fresh = svc.mark(key, athlete_id, status, was=was)
     except ValidationFailed as exc:
         return refused(page, db, exc, key.href() if key.chosen else DAY)
     db.commit()
     if not page.is_htmx:
-        return redirect(f"{key.href()}#a-{athlete_id}")
-    return row_page(page, svc.sheet(key, page.t), athlete_id, base=ROOT, fields=key.fields())
+        flash = None if fresh else ("warning", STALE)
+        return redirect(f"{key.href()}#a-{athlete_id}", flash=flash)
+    sheet = svc.sheet(key, page.t)
+    return row_page(page, sheet, athlete_id, base=ROOT, fields=key.fields(), stale=not fresh)
 
 
 @web.post(f"{ROOT}/rest")
@@ -312,7 +331,9 @@ def api_mark(
     Refused (422) when the marks of that day need an approval: send them together with
     ``POST`` or ``PATCH`` of ``/attendance/sessions``."""
     svc, key = MarkingService(db, ctx, perms), _day_of(body)
-    svc.mark(key, body.athlete_id, body.status.value if body.status else UNMARK)
+    status = body.status.value if body.status else UNMARK
+    if not svc.mark(key, body.athlete_id, status, was=body.shown):
+        raise ValidationFailed({"was": STALE})
     db.commit()
     return SheetOut(**sheet_values(svc.sheet(key, _t(settings))))
 

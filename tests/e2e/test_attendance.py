@@ -180,6 +180,14 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
 
     page.goto("/attendance/day?date=" + today.isoformat())
     expect(page.locator("[data-training]", has_text="Телефонна")).to_contain_text("10 / 12")
+
+    # Whoever left the group is on the list by the mark only: taken back, the row goes.
+    page.locator("[data-training]", has_text="Телефонна").tap()
+    page.route("**/mark", lambda route: route.fulfill(status=200, body=""))
+    page.locator(f"#m-absent-{ids[7]}").tap()
+    expect(page.locator("li[data-row]")).to_have_count(11)
+    expect(page.locator("[data-count-all]")).to_have_text("11")
+    page.unroute("**/mark")
     context.close()
 
 
