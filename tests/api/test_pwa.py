@@ -199,7 +199,7 @@ def test_bar_follows_the_role(
     admin, coach = _bar(admin_client), _bar(coach_client)
     # An administrator: the list and the payments. A coach: today's trainings first.
     assert admin == ["/", "/athletes", "/membership"]
-    assert coach[:2] == ["/?home=1", "/today"] and "/schedule" in coach
+    assert coach[:2] == ["/?home=1", "/attendance"] and "/schedule" in coach
     assert "/membership" not in coach
     # The entry of a group is named in full here ("Athletes", not "List").
     html = admin_client.get("/").text

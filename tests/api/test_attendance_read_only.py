@@ -47,7 +47,8 @@ def _editing_controls(html: str) -> list[str]:
         "data-save-bar",
         'name="mark.',
         "/attendance?session=",
-        'data-guide="attendance-save"',
+        'data-mark="',
+        "data-sheet-rest",
     ):
         if marker in html:
             found.append(marker)
@@ -67,12 +68,11 @@ def test_read_coach_sees_the_marks_as_text_and_cannot_save(
     assert sheet.status_code == 200, sheet.text
     assert "data-sheet-read-only" in sheet.text and "data-read-only" in sheet.text
     assert _editing_controls(sheet.text) == []
-    assert 'id="att-sheet"' in sheet.text and '<form id="att-sheet"' not in sheet.text
     assert "Перший" in sheet.text and "Поважна причина" in sheet.text
     assert "Тестова нотатка" in sheet.text
     # The count is on the page without a script, and the reader is not told to mark.
-    assert 'x-text="present">1</span> / 2' in sheet.text
-    assert "переглянути відмітки" in sheet.text and "позначте присутніх" not in sheet.text
+    assert "<span data-count-present>1</span> / 2" in sheet.text
+    assert "лише переглядати" in sheet.text and "data-legend" not in sheet.text
     # The sheet of the club and the day shows the same session the same way.
     by_day = coach_client.get("/attendance", params={"club": home})
     assert "data-sheet-read-only" in by_day.text and _editing_controls(by_day.text) == []
@@ -88,6 +88,19 @@ def test_read_coach_sees_the_marks_as_text_and_cannot_save(
 
     # Every way to save is refused, and nothing changes.
     token = page_csrf(coach_client, "/attendance")
+    for path, field in (
+        ("mark", {"athlete_id": a1, "status": "absent"}),
+        ("mark", {"athlete_id": a1, "status": "none"}),
+        ("rest", {"status": "present"}),
+        ("note", {"note": "Інша"}),
+    ):
+        form = {"csrf_token": token, "session": sid, **field}
+        r = coach_client.post(f"/attendance/{path}", data=form, follow_redirects=False)
+        assert r.status_code == 403, (path, r.text)
+    tap = {"day": TODAY.isoformat(), "session": sid, "athlete_id": a1, "status": None}
+    assert coach_client.post(f"{API}/marks", json=tap).status_code == 403
+    rest = {"day": TODAY.isoformat(), "session": sid, "status": "present"}
+    assert coach_client.post(f"{API}/rest", json=rest).status_code == 403
     r = coach_client.post(
         "/attendance",
         data={
@@ -119,8 +132,8 @@ def test_read_coach_sees_no_made_up_marks_before_the_training_is_marked(
     set_level(admin_client, seed, "attendance", "read")
     page = coach_client.get("/attendance", params={"club": home})
     assert page.status_code == 200
-    assert "data-sheet-unmarked" in page.text
-    assert "data-sheet-count" not in page.text
+    assert "data-row-unmarked" in page.text and "Присутній" not in page.text
+    assert "<span data-count-present>0</span> / 1" in page.text
     assert _editing_controls(page.text) == []
 
 
@@ -134,13 +147,10 @@ def test_propose_and_write_keep_the_controls(
         set_level(admin_client, seed, "attendance", level)
         sheet = coach_client.get("/attendance", params={"session": sid}).text
         assert "data-sheet-read-only" not in sheet and "data-read-only" not in sheet
-        assert "/attendance" in _post_targets(sheet)
-        assert "data-save-bar" in sheet and f'name="mark.{a1}"' in sheet
-        assert re.search(r'<input\b[^>]*type="checkbox"(?![^>]*\bdisabled\b)', sheet)
+        assert "/attendance/mark" in _post_targets(sheet)
+        assert f'id="m-absent-{a1}"' in sheet  # today's marks need no approval
         detail = coach_client.get(f"/attendance/sessions/{sid}").text
         assert f'href="/attendance?session={sid}"' in detail
-        listed = coach_client.get("/attendance/sessions").text
-        assert 'class="btn btn-primary" href="/attendance"' in listed
         # A coach never deletes, whatever the level.
         assert f"/attendance/sessions/{sid}/delete" not in detail
 

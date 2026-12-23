@@ -195,14 +195,14 @@ def test_a_cancelled_training_is_crossed_out_everywhere_and_never_marked(
     assert "data-fact-off" in html and f"скасовано: {REASON}" in html
     html = admin_client.get("/attendance").text
     assert 'data-training-closed="cancelled"' in html and REASON in html
-    assert "data-training>" not in html
+    assert 'data-training="' not in html
 
     # The sheet says why, has nothing to save, and a mark is refused whatever is sent.
     sheet = admin_client.get(
         f"/attendance?source=group:{group}&date={TODAY.isoformat()}&time=18:00"
     ).text
-    assert "data-sheet-closed" in sheet and REASON in sheet and "data-save-bar" not in sheet
-    assert "data-row" not in sheet.split("data-sheet-closed")[1] and "data-sheet-count" not in sheet
+    assert "data-sheet-closed" in sheet and REASON in sheet
+    assert 'data-mark="' not in sheet and "data-sheet-rest" not in sheet
     for start in ("18:00", "", "17:00"):
         status, text = _mark(admin_client, group, hall.athlete, TODAY, start)
         assert status == 422 and "attendance.error.cancelled" in text, (start, text)
@@ -277,7 +277,7 @@ def test_a_training_moved_to_another_date_is_marked_and_counted_on_the_new_date(
 
     _at(monkeypatch, "10:05", day_shift=1)
     html = admin_client.get("/attendance").text
-    assert f"date={TOMORROW.isoformat()}" in html and "Малий зал" in html
+    assert f'datetime="{TOMORROW.isoformat()}"' in html and "Малий зал" in html
     assert _scan(app, hall.device, hall.code)["result"] == "marked"
     session = db.scalars(select(AttendanceSession)).one()
     assert (session.held_on, session.start_time) == (TOMORROW, time(10, 0))

@@ -1,8 +1,5 @@
-"""Attendance through the browser: untick an athlete, save, and the mark is stored.
-
-The checkbox used to lose its change handler (its attributes ran together in the rendered
-HTML), so unticking a present athlete saved "present" anyway.
-"""
+"""Attendance through the browser: a day of the past, a tap per athlete, the window with
+the phones, the devices of the entrance."""
 
 from __future__ import annotations
 
@@ -24,7 +21,7 @@ def _api(page: Page, method: str, url: str, body: dict[str, object]) -> dict[str
     return dict(r.json())
 
 
-def test_untick_and_save_stores_the_mark(page: Page) -> None:
+def test_a_tap_stores_the_mark_and_another_takes_it_back(page: Page) -> None:
     login(page)
     token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
     made = page.request.post(
@@ -50,19 +47,31 @@ def test_untick_and_save_stores_the_mark(page: Page) -> None:
     restriction = {"title": "Розтягнення", "level": "limited", "until": until}
     _api(page, "POST", f"/api/v1/athletes/{away}/restrictions", restriction)
 
-    page.goto(f"/attendance?club={club_id}")
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    sheet = f"/attendance?club={club_id}"
+    page.goto(sheet)
     expect(page.locator("[data-row]")).to_have_count(2)
     expect(page.locator("[data-athlete-flag]")).to_have_count(1)
-    expect(page.locator(f"#m-{here}")).to_be_checked()
-    page.locator(f"#m-{away}").uncheck()
-    expect(page.locator(f"input[name='mark.{away}']")).to_have_value("absent")
-    page.locator("#att-sheet button[type=submit]").click()
-    page.wait_for_load_state("networkidle")
+    expect(page.locator("[data-row][data-status='']")).to_have_count(2)  # nobody by default
+    expect(page.locator("[data-sheet-note]")).to_be_hidden()
+    page.locator(f"#m-present-{here}").click()
+    page.locator(f"#m-absent-{away}").click()
+    expect(page.locator(f"#a-{here}")).to_have_attribute("data-status", "present")
+    expect(page.locator(f"#a-{away}")).to_have_attribute("data-status", "absent")
+    expect(page.locator("[data-count-present]")).to_have_text("1")
+    expect(page.locator("[data-sheet-note]")).to_be_visible()
 
-    page.goto(f"/attendance?club={club_id}")
-    expect(page.locator(f"#m-{here}")).to_be_checked()
-    expect(page.locator(f"#m-{away}")).not_to_be_checked()
-    expect(page.locator(f"input[name='mark.{away}']")).to_have_value("absent")
+    page.reload()
+    expect(page.locator(f"#m-present-{here}")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(f"#m-absent-{away}")).to_have_attribute("aria-pressed", "true")
+    page.locator(f"#m-absent-{away}").click()
+    expect(page.locator(f"#a-{away}")).to_have_attribute("data-status", "")
+    expect(page.locator("[data-count-unmarked]")).to_have_text("1")
+    # The rest: whoever has a restriction is left, and named.
+    expect(page.locator("[data-rest=present]")).to_have_count(0)
+    expect(page.locator(f"[data-left='{away}']")).to_contain_text("Відвідувач")
+    assert errors == []
 
 
 PHONE = {"width": 390, "height": 844}
@@ -119,49 +128,51 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
     }
     _api(page, "POST", f"/api/v1/groups/{group['id']}/slots", slot)
 
-    # Today's training is one tap away.
-    page.goto("/attendance")
+    # A parent's number, for the window of the name.
+    contact = {"parents": [{"name": "Вигадана", "relation": "mother", "phone": "+380500000001"}]}
+    _api(page, "PATCH", f"/api/v1/athletes/{ids[7]}", contact)
+
+    # Last week's training: the other day, picked by the arrow and the date.
+    page.goto("/attendance/day")
+    page.fill("#sel-date", (today - timedelta(days=7)).isoformat())
+    page.locator("#sel-date").dispatch_event("change")
+    page.wait_for_url("**/attendance/day?date=*")
+    page.goto("/attendance/day?date=" + today.isoformat())
     page.locator("[data-training]", has_text="Телефонна").tap()
     expect(page.locator("li[data-row]")).to_have_count(12)
-    # The choice is folded into one line; the save bar is on the screen without scrolling.
-    expect(page.locator("[data-pick-summary]")).to_be_visible()
-    expect(page.locator("#sel-date")).not_to_be_visible()
-    expect(page.locator("[data-save-bar]")).to_be_in_viewport()
-    expect(page.locator("[data-unsaved]")).not_to_be_visible()
 
-    # The search box narrows the list (any order of words); a tap on the row's name
-    # unticks the athlete.
+    # The search box narrows the list (any order of words) and stays after a mark.
     page.fill("#att-q", "тест мобільний07")
     expect(page.locator("li[data-row]:visible")).to_have_count(1)
-    page.locator(f"label[for='m-{ids[7]}']").tap()
-    expect(page.locator(f"input[name='mark.{ids[7]}']")).to_have_value("absent")
+    page.locator(f"#m-absent-{ids[7]}").tap()
+    expect(page.locator(f"#a-{ids[7]}")).to_have_attribute("data-status", "absent")
+    expect(page.locator("li[data-row]:visible")).to_have_count(1)
+
+    # The name opens the window: whom to call and the way to the card.
+    page.locator(f"#a-{ids[7]} [data-athlete-quick]").tap()
+    window = page.locator("#athlete-quick")
+    expect(window).to_be_visible()
+    expect(window.locator("a.btn-primary[href='tel:+380500000001']")).to_be_visible()
+    expect(window).to_contain_text("Мати: Вигадана")
+    window.locator("[method=dialog] button").tap()
+    expect(window).to_be_hidden()
+    assert window.locator("a").count() == 0  # nobody's number stays in the page
     page.fill("#att-q", "")
     expect(page.locator("li[data-row]:visible")).to_have_count(12)
-    page.locator(f"li[data-row]:has(#m-{ids[3]}) .excuse").tap()
-    expect(page.locator(f"input[name='mark.{ids[3]}']")).to_have_value("excused")
-    expect(page.locator("[data-unsaved]")).to_be_visible()
-    expect(page.locator("[data-save-bar]")).to_contain_text("10 / 12")
 
-    # A save that does not reach the server leaves the marks unsaved, and says so.
-    page.route("**/attendance", lambda route: route.abort())
-    page.locator("[data-save-bar] button[type=submit]").tap()
+    # A mark that does not reach the server is told and is not shown as made.
+    page.route("**/mark", lambda route: route.abort())
+    page.locator(f"#m-excused-{ids[3]}").tap()
     expect(page.locator("[data-toasts]")).to_contain_text("зв")
-    expect(page.locator("[data-unsaved]")).to_be_visible()
-    page.unroute("**/attendance")
+    expect(page.locator(f"#a-{ids[3]}")).to_have_attribute("data-status", "")
+    page.unroute("**/mark")
+    page.locator(f"#m-excused-{ids[3]}").tap()
+    expect(page.locator(f"#a-{ids[3]}")).to_have_attribute("data-status", "excused")
+    page.locator("[data-rest=present]").tap()
+    expect(page.locator("li[data-row][data-status=present]")).to_have_count(10)
 
-    page.locator("[data-save-bar] button[type=submit]").tap()
-    # The saved sheet is swapped in: it knows its session and starts clean.
-    expect(page.locator("#att-sheet input[name=session_id]")).to_have_count(1)
-    expect(page.locator("[data-unsaved]")).not_to_be_visible()
-    expect(page.locator(f"input[name='mark.{ids[7]}']")).to_have_value("absent")
-
-    # Saved: the shortcut shows the count, and the sheet reopens with the marks.
-    page.goto("/attendance")
+    page.goto("/attendance/day?date=" + today.isoformat())
     expect(page.locator("[data-training]", has_text="Телефонна")).to_contain_text("10 / 12")
-    page.locator("[data-training]", has_text="Телефонна").tap()
-    expect(page.locator(f"#m-{ids[7]}")).not_to_be_checked()
-    expect(page.locator(f"input[name='mark.{ids[3]}']")).to_have_value("excused")
-    expect(page.locator(f"#m-{ids[0]}")).to_be_checked()
     context.close()
 
 

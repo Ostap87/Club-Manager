@@ -92,7 +92,7 @@ def test_a_coach_starts_on_today_and_keeps_the_dashboard(
     home = coach_client.get("/?home=1", follow_redirects=False)
     assert home.status_code == 200
     # The menu leads to the dashboard itself, not round to "Today" again.
-    assert 'href="/?home=1"' in home.text and 'href="/today"' in home.text
+    assert 'href="/?home=1"' in home.text and 'href="/attendance"' in home.text
 
 
 def test_an_administrator_starts_on_the_dashboard(admin_client: TestClient, gym: Gym) -> None:
@@ -484,7 +484,10 @@ def test_a_birthday_shows_on_the_day(
 
 
 def test_the_new_badges_stay_off_the_attendance_sheet(admin_client: TestClient, gym: Gym) -> None:
-    html = admin_client.get("/attendance", params={**gym.key, "date": TODAY.isoformat()}).text
+    """Of another day: a birthday or a debt of today says nothing about that training."""
+    day = (TODAY - timedelta(days=7)).isoformat()
+    key = {"club": gym.club, "date": day}
+    html = admin_client.get("/attendance", params=key).text
     assert "Вигаданий" in html and "Немає дійсної довідки" not in html
 
 
@@ -609,7 +612,7 @@ def test_private_trainings_stand_among_the_coachs_own(
     ]
     page = unescape(coach_client.get("/today").text)
     # In the order of the day, before the evening training of the group; each opens its page.
-    assert page.index(early) < page.index(f'data-today-training="{gym.source}"') < page.index(off)
+    assert page.index(early) < page.index(f'data-training="{gym.source}"') < page.index(off)
     assert "Приватне тренування" in page and "Скасовано" in page
     assert coach_client.get(found[0]["href"]).status_code == 200
 
@@ -687,14 +690,14 @@ def test_a_cancelled_training_is_crossed_out_and_cannot_be_marked(
         ("18:00", False, "Зал зачинено")
     ]
     page = unescape(coach_client.get("/today").text)
-    assert "data-closed" in page and "Зал зачинено" in page
+    assert "data-training-closed" in page and "Зал зачинено" in page
 
     sheet = _sheet(coach_client, gym)
     assert not sheet["can_mark"] and sheet["closed"]["reason"] == "Зал зачинено"
     # Nobody comes to try it, but the group can be told.
     assert [a["key"] for a in sheet["actions"]] == ["broadcast"]
     page = _page(coach_client, gym)
-    assert "data-today-closed" in page and "data-today-mark" not in page
+    assert "data-sheet-closed" in page and "data-mark=" not in page
     r = coach_client.get("/today/scan", params=gym.key, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/today/training?")
 
@@ -757,5 +760,5 @@ def test_an_hour_taken_over_from_a_cancelled_training_can_be_marked(
         ("18:00", True, None),
     ]
     page = coach_client.get("/today").text
-    assert page.count(f'data-today-training="{gym.source}"') == 3
+    assert page.count(f'data-training="{gym.source}"') == 2
     assert page.count('href="/today/training?') == 2  # the cancelled one has no page left
