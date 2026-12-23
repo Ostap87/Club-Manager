@@ -916,23 +916,30 @@ goes through `PortalService.my_athlete` (404 for anybody else's athlete).
 
 - **Absence notices** (module `absence`, table `absence_notice`): "will not come", for one
   training (slot and planned day) or for a span of days, with a reason and an optional own
-  text. Changes of the timetable are respected; the notice may be withdrawn until the
-  training starts. It marks nobody. The marking sheet reads it through
+  text. A notice about one training keeps the slot and the day by the schedule, so it
+  follows the training when that is moved, and is not listed while it is cancelled; it
+  may be withdrawn until the training starts. It marks nobody. The marking sheet reads it
+  through
   `ABSENCE_NOTICE` (`app/modules/attendance/extensions.py`), the staff's list is
   `/absences`. Only whoever may open the sheet of the athlete's group reads it; the reason
   and the text are private data and stay out of the change log. `AbsenceReported` makes
-  the notifications module tell the coaches of the group once.
+  the notifications module tell one person per training (the substitute, the group's
+  coach or the responsible person) once; `AbsenceWithdrawn` tells those the first notice
+  has reached that the athlete comes after all.
 - **Certificate photos** (module `medical`, table `medical_certificate_upload`): one waiting
   photo or PDF per athlete, stored as the scans are (type checked by content, metadata of
-  pictures removed). Whoever holds `medical.update` confirms it with the dates, which
+  pictures removed). Whoever holds `medical.create` confirms it with the dates, which
   creates the certificate with that file, or declines it with a note;
   `CertificateUploadDecided` tells the sender. Until then the certificate's state does not
-  change. The waiting ones are an `attention.source`.
+  change. A photo waits in an upload area of its own (`medical_uploads`), which the cloud
+  copies leave alone, and moves to `medical` when it is confirmed. The waiting ones
+  are an `attention.source`.
 - **Coming tournaments** (module `competitions`, `cabinet.py`): those the athlete is entered
   for, those of the own member club and for everybody (`tournament.member_club_id` empty),
   and those of the clubs the account follows (preference `competitions.followed_clubs`).
   `tournament.hidden` keeps a tournament out of the cabinets except for the entered.
-  Never the participants.
+  Never the participants. When a member club is removed for good, its tournaments are
+  hidden first: without a club they would be for everybody.
 
 ### Reminders for the cabinets
 
