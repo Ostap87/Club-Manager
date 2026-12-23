@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
@@ -22,9 +22,10 @@ from app.core.audit.retention import AuditRetention, run_retention
 from app.core.context import Actor, ClubContext
 from app.core.ids import new_id
 from app.core.jobs import find_job
-from app.core.models import AuditLog, AuditRemoval, Club, Role
+from app.core.models import AuditLog, AuditRemoval, AuditRetentionRun, Club, ClubOptionValue, Role
 from app.core.modules.registry import registry
 from app.core.trash import TrashService
+from app.modules.dashboard.widgets import recent_changes
 from tests.api.conftest_b import athlete
 from tests.api.test_admin_rights import RIGHTS, _routes
 from tests.conftest import ADMIN_PASSWORD, Seed, add_user, club_day, web_login
@@ -66,6 +67,13 @@ def _settle(db: Session, club_id: str | None, days: int = 90, important: int = 3
         changes={"retention_days": [None, days], "important_days": [None, important]},
         important=True,
     )
+    _ran(db, club_id, club_day())
+
+
+def _ran(db: Session, club_id: str | None, day: date) -> None:
+    """The job's last run was on ``day``."""
+    db.merge(AuditRetentionRun(scope=club_id or "", last_day=day))
+    db.commit()
 
 
 def _there(db: Session, *ids: str) -> list[bool]:
@@ -195,7 +203,8 @@ def test_the_first_week_removes_nothing(db: Session, seed: Seed) -> None:
     assert mark.changes == {"retention_days": [None, 90], "important_days": [None, 365]}
     pending = svc.pending(day)
     assert pending is not None and pending.on == day + timedelta(days=7) and pending.count == 1
-    assert svc.remove_expired(day + timedelta(days=6)) == 0
+    for i in range(1, 7):  # the job runs every day
+        assert svc.remove_expired(day + timedelta(days=i)) == 0
     assert _there(db, old) == [True]
     assert len(list(db.scalars(marks))) == 1  # one mark, not one a day
     assert svc.remove_expired(day + timedelta(days=7)) == 1
@@ -224,6 +233,109 @@ def test_a_lowered_term_waits_and_can_be_put_back(
     assert svc.pending() is None
     assert svc.remove_expired(club_day() + timedelta(days=7)) == 0
     assert _there(db, old) == [True]
+
+
+def _marks(db: Session) -> list[str | None]:
+    marks = select(AuditLog.entity_id).where(
+        AuditLog.entity_type == "audit_log", AuditLog.action == retention.HOLD
+    )
+    return list(db.scalars(marks.order_by(AuditLog.created_at, AuditLog.id)))
+
+
+@pytest.mark.parametrize(("days", "held"), [(7, False), (8, True), (200, True), (-1, True)])
+def test_a_job_that_did_not_run_begins_a_new_hold(
+    db: Session, seed: Seed, days: int, held: bool
+) -> None:
+    """The server was off, an old copy came back, or the clock was ahead: nobody could
+    read the notice, so the old mark does not count."""
+    club = seed.club.id
+    _settle(db, club)
+    old = _entry(db, club, 100)
+    _ran(db, club, club_day() - timedelta(days=days))
+    svc = AuditRetention(db, club)
+    pending = svc.pending()
+    assert (pending is not None) is held
+    if pending is not None:  # the page says so before the job comes
+        assert pending.on == club_day() + timedelta(days=7)
+    assert run_retention(db)[club] == (0 if held else 1)
+    assert _there(db, old) == [held]
+    if held:
+        assert _marks(db)[-1] == club_day().isoformat()
+        for i in range(1, 7):
+            assert svc.remove_expired(club_day() + timedelta(days=i)) == 0
+        assert svc.remove_expired(club_day() + timedelta(days=7)) == 1
+
+
+def test_a_restored_copy_begins_a_new_hold(db: Session, seed: Seed) -> None:
+    """Even a copy of yesterday: the terms and the entries of then came back unannounced."""
+    club = seed.club.id
+    _settle(db, club)
+    old = _entry(db, club, 100)
+    restore = {"action": "backup", "entity_type": "backup", "summary": "restored"}
+    _entry(db, None, 11, **restore)  # before the mark: told already
+    assert AuditRetention(db, club).pending() is None
+    _entry(db, None, 1, **restore)
+    pending = AuditRetention(db, club).pending()
+    assert pending is not None and pending.count == 1
+    assert run_retention(db)[club] == 0
+    assert _there(db, old) == [True]
+    count = len(_marks(db))
+    run_retention(db)
+    assert len(_marks(db)) == count  # one new hold, not one a day
+
+
+def test_a_clock_that_jumped_ahead_removes_nothing(db: Session, seed: Seed) -> None:
+    club = seed.club.id
+    _settle(db, club)
+    young, important = _entry(db, club, 1), _entry(db, club, 1, important=True)
+    svc = AuditRetention(db, club)
+    ahead = club_day() + timedelta(days=400)
+    assert svc.remove_expired(ahead) == 0
+    assert _there(db, young, important) == [True, True]
+    # The clock is right again: the mark of the day that has not come is not looked at.
+    old = _entry(db, club, 100)
+    pending = svc.pending()
+    assert pending is not None and pending.on == club_day() + timedelta(days=7)
+    removed = [svc.remove_expired(club_day() + timedelta(days=i)) for i in range(8)]
+    assert removed[:7] == [0] * 7 and removed[7] >= 1
+    assert _there(db, old, young, important) == [False, True, True]
+
+
+def test_a_term_changed_during_the_run_stops_it(
+    db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changed by another process between two parts: the cached value does not count."""
+    club = seed.club.id
+    monkeypatch.setattr(retention, "CHUNK", 2)
+    _settle(db, club)
+    ids = [_entry(db, club, 100 + i) for i in range(6)]
+    real, calls = AuditRetention._remove_chunk, []
+
+    def chunk(self: AuditRetention, today: date) -> int:
+        calls.append(real(self, today))
+        if len(calls) == 1:
+            row = {"id": new_id(), "club_id": club, "key": DAYS, "value": 300}
+            self.session.execute(insert(ClubOptionValue.__table__).values(row))
+            self.session.commit()
+        return calls[-1]
+
+    monkeypatch.setattr(AuditRetention, "_remove_chunk", chunk)
+    assert run_retention(db)[club] == 2
+    assert calls == [2, 0]
+    assert sum(_there(db, *ids)) == 4
+    assert _marks(db)[-1] == club_day().isoformat()
+
+
+def test_what_is_told_is_what_really_went(
+    db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    club = seed.club.id
+    _settle(db, club)
+    old = _entry(db, club, 100)
+    monkeypatch.setattr(AuditRetention, "_delete_named", lambda _self, _important: 0)
+    assert run_retention(db)[club] == 0
+    assert _there(db, old) == [True] and _removals(db) == []
+    assert db.scalar(select(func.count()).select_from(AuditRemoval)) == 0
 
 
 # ---- one path only --------------------------------------------------------------------------
@@ -345,27 +457,40 @@ def test_the_figures_of_the_summary_do_not_change(
 
 
 def test_what_is_read_for_days_is_younger_than_any_term(db: Session, seed: Seed) -> None:
-    """The scan at the door looks back one day, the letter of the summary a few days: the
-    shortest term is longer, so neither needs a keep of its own."""
+    """The scan at the door and the claim of the summary's letter are read as a state
+    without a keep of their own: the readers look back a day and a week, and an ordinary
+    entry stays for the shortest term at least."""
     from app.modules.attendance.models import AttendanceDevice
     from app.modules.attendance.qr import MARKED, _overruled
+    from app.modules.summary.delivery import AUTO, CATCH_UP_LAST_DAY, already_sent
+    from app.modules.summary.delivery import ENTITY as SUMMARY
 
-    _settle(db, seed.club.id)
-    scan = _entry(
-        db,
-        seed.club.id,
-        0,
-        at=time(0, 0),
-        action="scan",
-        entity_type=AttendanceDevice.__tablename__,
-        summary=MARKED,
-        changes={"athlete_id": [None, "A"], "session_id": [None, "S"]},
-    )
-    ctx = ClubContext(actor=_actor(seed), club_id=seed.club.id)
-    assert _overruled(db, ctx, "A", "S") is True
-    run_retention(db)
-    assert _there(db, scan) == [True]
-    assert _overruled(db, ctx, "A", "S") is True
+    club = seed.club.id
+    _settle(db, club)
+
+    def scan(days: int, athlete_id: str) -> str:
+        return _entry(
+            db,
+            club,
+            days,
+            action="scan",
+            entity_type=AttendanceDevice.__tablename__,
+            summary=MARKED,
+            changes={"athlete_id": [None, athlete_id], "session_id": [None, "S"]},
+        )
+
+    # Nothing between the day the reader stops at and the shortest term is ever read.
+    scans = [scan(0, "A"), scan(2, "B"), scan(89, "C"), scan(90, "D")]
+    month = date(2026, 1, 1)
+    claim = {"action": AUTO, "entity_type": SUMMARY, "entity_id": month.strftime("%Y-%m")}
+    claims = [_entry(db, club, days, **claim) for days in (CATCH_UP_LAST_DAY, 89)]
+    ctx = ClubContext(actor=_actor(seed), club_id=club)
+    before = [_overruled(db, ctx, a, "S") for a in "ABCD"]
+    assert before[1:] == [False, False, False]
+    assert run_retention(db)[club] == 1
+    assert _there(db, *scans, *claims) == [True, True, True, False, True, True]
+    assert [_overruled(db, ctx, a, "S") for a in "ABCD"] == before
+    assert already_sent(db, club, month) is True
 
 
 # ---- who sets the terms ---------------------------------------------------------------------
@@ -448,3 +573,32 @@ def test_the_history_of_a_card_says_how_long(admin_client: TestClient) -> None:
     aid = athlete(admin_client, "Бойко", None)
     page = admin_client.get(f"/athletes/{aid}?tab=history").text
     assert re.search(r"data-history-kept>Звичайні записи зберігаються 90 днів", page)
+
+
+def test_the_home_page_is_silent_about_the_log_itself(
+    app: FastAPI, db: Session, seed: Seed
+) -> None:
+    """«Останні зміни»: no removal of old entries for anybody; the terms, which only the
+    super-administrator sees, for nobody else, also after a reset."""
+    club = seed.club.id
+    add_user(db, seed.club, "admin2", ADMIN_PASSWORD, Role.ADMIN)
+    _settle(db, club)
+    _entry(db, club, 100)
+    assert run_retention(db)[club] == 1
+    with TestClient(app) as head:
+        web_login(head, "admin", ADMIN_PASSWORD)
+        assert _put(head, DAYS, 120).status_code == 200
+        assert _put(head, DAYS, 130).status_code == 200
+        assert head.delete(f"{OPTIONS}/{DAYS}").status_code == 204
+        assert _put(head, "core.trash_days", 100).status_code == 200
+        assert _put(head, IMPORTANT, 400).status_code == 200
+
+    def told(superadmin: bool) -> list[tuple[str, str]]:
+        db.expire_all()
+        actor = Actor("U", "A", club, Role.ADMIN, is_superadmin=superadmin)
+        rows = recent_changes(db, ClubContext(actor=actor, club_id=club))["rows"]
+        return [(r.entity_type, r.action) for r in rows if r.entity_type != "tournament"]
+
+    assert "audit_log" not in {t for t, _ in told(True)}
+    assert len([t for t, _ in told(True) if t == "club_option"]) == 5
+    assert [r for r in told(False) if r[0] == "club_option"] == [("club_option", "create")]

@@ -675,6 +675,7 @@
   "audit.retention.field.removed_important": "Прибрано важливих записів",
   "audit.retention.field.removed_important_until": "Важливі прибрано по день",
   "audit.action.download": "Завантаження файлу",
+  "audit.action.view": "Перегляд зображення",
   "admin.audit.system": "Система",
   "admin.audit.field": "Поле",
   "admin.audit.before": "Було",

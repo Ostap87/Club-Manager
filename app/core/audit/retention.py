@@ -17,6 +17,11 @@ other terms than before, it holds its hand for ``HOLD_DAYS`` days, as the trash 
 the row of the option and «Потребує уваги» say how many entries will go and when, so a term
 lowered by mistake can be put back before anything is lost.
 
+**A mark is trusted only while the job runs day after day.** ``audit_retention_run`` holds
+the day of its last run for each club. A server that was off, a clock that jumped, a database
+restored from a copy: the notice was not on the pages for the days before, so a new hold
+begins (``AuditRetention._trusted``).
+
 **What the program itself reads from the log** stays while it is needed, whatever the
 terms: ``AuditKeep``, contributed under ``AUDIT_KEEP_EXTENSION_POINT`` (core's own: the marks
 of the trash and of this job). A module that reads ``audit_log`` as its state contributes
@@ -43,10 +48,10 @@ from app.core import clock, timezones
 from app.core.audit.service import bind_actor, record
 from app.core.config import Settings, get_settings
 from app.core.context import Actor, acting_as
-from app.core.db import begin_write
+from app.core.db import begin_write, utcnow
 from app.core.i18n import Translator, get_translator
 from app.core.jobs import ScheduledJob, session_job
-from app.core.models import AuditLog, AuditRemoval, Club
+from app.core.models import AuditLog, AuditRemoval, AuditRetentionRun, Club
 from app.core.modules.registry import registry
 from app.core.options import (
     AUDIT_DAYS,
@@ -56,6 +61,7 @@ from app.core.options import (
     ClubOptions,
     OptionInvalid,
     OptionValue,
+    reset_cache,
 )
 
 log = logging.getLogger(__name__)
@@ -65,6 +71,8 @@ ENTITY = "audit_log"
 HOLD = "retention"  # the mark of a hold: ``entity_id`` is the day it began
 REMOVED = "purge"
 HOLD_DAYS = 7
+# Days without a run after which the last hold counts for nothing.
+MAX_GAP_DAYS = 7
 JOB_ID = "core.audit_retention"
 AUTO_ACTOR_KEY = "trash.auto.actor"
 # Entries removed in one transaction (with the entry that tells about them): the database
@@ -164,23 +172,57 @@ class AuditRetention:
 
     # ---- the hold -----------------------------------------------------------------------
 
-    def _mark(self) -> Any:
+    def _mark(self, today: date) -> Any:
+        """The latest hold. One dated after today was written by a clock that was ahead."""
         return self.session.execute(
-            select(AuditLog.id, AuditLog.entity_id, AuditLog.changes)
-            .where(self._club(), AuditLog.action == HOLD, AuditLog.entity_type == ENTITY)
+            select(AuditLog.id, AuditLog.entity_id, AuditLog.changes, AuditLog.created_at)
+            .where(
+                self._club(),
+                AuditLog.action == HOLD,
+                AuditLog.entity_type == ENTITY,
+                AuditLog.entity_id <= today.isoformat(),
+            )
             .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
             .limit(1)
         ).first()
 
+    def _trusted(self, mark: Any, today: date) -> bool:
+        """Whether the days since ``mark`` were days on which the job ran and the pages
+        told what will go: no long gap since its last run (nor a run in the future), and
+        no copy of the database restored since."""
+        last = self.session.scalar(
+            select(AuditRetentionRun.last_day).where(AuditRetentionRun.scope == self._scope)
+        )
+        if last is None or not 0 <= (today - last).days <= MAX_GAP_DAYS:
+            return False
+        restored = select(AuditLog.id).where(
+            AuditLog.club_id.is_(None),
+            AuditLog.entity_type == "backup",
+            AuditLog.action == "backup",
+            AuditLog.summary == "restored",
+            AuditLog.created_at >= mark.created_at,
+            AuditLog.created_at <= utcnow(),
+        )
+        return self.session.scalar(restored.limit(1)) is None
+
+    @property
+    def _scope(self) -> str:
+        return self.club_id or ""
+
+    def _ran(self, today: date) -> None:
+        self.session.merge(AuditRetentionRun(scope=self._scope, last_day=today))
+        self.session.flush()
+
     def hold_until(self, today: date | None = None, *, start: bool = False) -> date:
         """The first day entries are removed under the terms chosen now. Terms the job has
-        not seen yet count from today; ``start`` (the job only) writes the mark."""
+        not seen yet, and a mark it cannot trust, count from today; ``start`` (the job
+        only) writes the mark."""
         today = today or self.today()
         chosen = self.terms
-        mark = self._mark()
+        mark = self._mark(today)
         changes = (mark.changes or {}) if mark is not None else {}
         before = [(changes.get(k) or [None, None])[1] for k in ("retention_days", "important_days")]
-        if mark is not None and before == chosen.state:
+        if mark is not None and before == chosen.state and self._trusted(mark, today):
             try:
                 return date.fromisoformat(mark.entity_id or "") + timedelta(days=HOLD_DAYS)
             except ValueError:
@@ -232,7 +274,7 @@ class AuditRetention:
         ordinary = self._before(today, chosen.days)
         important = self._before(today, chosen.important_days)
         kept: list[ColumnElement[bool]] = []
-        mark = self._mark()
+        mark = self._mark(today)
         if mark is not None:
             kept.append(AuditLog.id == mark.id)
         if self.club_id is not None:
@@ -253,8 +295,11 @@ class AuditRetention:
         while the hold lasts. Commits after every ``CHUNK`` entries; a second run of the
         day finds nothing more."""
         today = today or self.today()
-        if today < self.hold_until(today, start=True):
-            self.session.commit()
+        begin_write(self.session)
+        on = self.hold_until(today, start=True)
+        self._ran(today)
+        self.session.commit()
+        if today < on:
             return 0
         total = 0
         while removed := self._remove_chunk(today):
@@ -263,8 +308,16 @@ class AuditRetention:
 
     def _remove_chunk(self, today: date) -> int:
         begin_write(self.session)
+        # The terms may have been changed since the run began, in another process too.
+        # Read again under the write lock, so that no change comes in between.
+        for club_id in [self.club_id] if self.club_id else self.session.scalars(select(Club.id)):
+            reset_cache(club_id)
+        self._terms = None
+        if today < self.hold_until(today, start=True):
+            self.session.commit()
+            return 0
         rows = self.session.execute(
-            select(AuditLog.id, AuditLog.important)
+            select(AuditLog.id)
             .where(self._expired(today))
             .order_by(AuditLog.created_at)
             .limit(CHUNK)
@@ -273,23 +326,33 @@ class AuditRetention:
             self.session.rollback()
             return 0
         self.session.execute(insert(AuditRemoval), [{"entry_id": r.id} for r in rows])
-        self.session.execute(
-            delete(AuditLog)
-            .where(AuditLog.id.in_(select(AuditRemoval.entry_id)))
-            .execution_options(synchronize_session=False)
-        )
+        ordinary, important = self._delete_named(False), self._delete_named(True)
+        if not ordinary + important:  # somebody else's run took them
+            self.session.rollback()
+            return 0
         self.session.execute(delete(AuditRemoval).execution_options(synchronize_session=False))
-        important = sum(1 for r in rows if r.important)
         changes: dict[str, Any] = {}
-        if len(rows) > important:
-            changes["removed"] = [None, len(rows) - important]
+        if ordinary:
+            changes["removed"] = [None, ordinary]
             changes["removed_until"] = [None, _day(today, self.terms.days)]
         if important:
             changes["removed_important"] = [None, important]
             changes["removed_important_until"] = [None, _day(today, self.terms.important_days)]
         record(self.session, REMOVED, ENTITY, changes=changes, club_id=self.club_id)
         self.session.commit()
-        return len(rows)
+        return ordinary + important
+
+    def _delete_named(self, important: bool) -> int:
+        """Delete the named entries of one class: how many really went."""
+        done = self.session.execute(
+            delete(AuditLog)
+            .where(
+                AuditLog.id.in_(select(AuditRemoval.entry_id)),
+                AuditLog.important.is_(important),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return int(done.rowcount)  # type: ignore[attr-defined]
 
 
 def _day(today: date, days: int) -> str:

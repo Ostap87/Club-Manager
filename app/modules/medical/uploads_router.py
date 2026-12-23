@@ -160,7 +160,9 @@ def upload_file(
     key = StaffUploads(db, ctx, perms, storage).get(upload_id).upload.file_key
     name = None if is_image(key) else f"medical-{upload_id}.pdf"
     response = file_response(storage, key, download_name=name)
-    return record_download(db, request, response, "medical_certificate_upload", upload_id)
+    return record_download(
+        db, request, response, "medical_certificate_upload", upload_id, drawn=True
+    )
 
 
 @web.post("/medical/uploads/{upload_id}/{verdict}")

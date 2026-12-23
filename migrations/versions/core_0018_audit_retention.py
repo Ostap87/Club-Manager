@@ -5,6 +5,8 @@
   same rule as it was on this day: by the action, else by the table the entry is about.
 * ``audit_removal``: the entries being removed right now. Filled and emptied in one
   transaction by the daily job, empty at any other time.
+* ``audit_retention_run``: the day the daily job last ran for each club (empty scope: the
+  entries of no club).
 * The guard of the table: an UPDATE is refused as before; a DELETE is refused unless the
   entry is named in ``audit_removal`` and is older than ``KEPT_DAYS`` days (a little less
   than the shortest term a club may choose: its days are those of its own clock).
@@ -34,6 +36,8 @@ ACTIONS = (
     "redact",
     "retention",
     "export",
+    "download",
+    "view",
     "print",
     "new_link",
     "mail_shared",
@@ -83,11 +87,14 @@ TABLES = (
     "medical_certificate",
     "medical_certificate_upload",
     "insurance_policy",
+    "insurance_policy_upload",
+    "tournament_request",
     "restriction",
     "membership",
     "membership_freeze",
     "membership_payment",
     "membership_plan",
+    "membership_payment_details",
     "membership_discount_rule",
     "membership_discount_group",
     "membership_discount_member",
@@ -104,6 +111,13 @@ FIELDS = (
     ("athlete", "consent_date"),
     ("athlete", "consent_doc_key"),
     ("trial", "consent_at"),
+    ("trial", "price"),
+    ("federation_membership", "fee_amount"),
+    ("federation_membership", "fee_paid"),
+    ("federation_membership", "fee_paid_on"),
+    ("tg_chat", "post_user_ids"),
+    ("tg_chat", "post_roles"),
+    ("tg_club_settings", "unlinked_user_ids"),
     ("equipment_issue", "deposit"),
     ("shop_item", "price"),
 )
@@ -187,6 +201,12 @@ def upgrade() -> None:
         sa.Column("entry_id", sa.String(length=26), nullable=False),
         sa.PrimaryKeyConstraint("entry_id", name=op.f("pk_audit_removal")),
     )
+    op.create_table(
+        "audit_retention_run",
+        sa.Column("scope", sa.String(length=26), nullable=False),
+        sa.Column("last_day", sa.Date(), nullable=False),
+        sa.PrimaryKeyConstraint("scope", name=op.f("pk_audit_retention_run")),
+    )
     # Not a batch: rebuilding the table on SQLite would drop its guards.
     op.add_column(
         "audit_log",
@@ -202,4 +222,5 @@ def downgrade() -> None:
     _drop_guards(dialect)
     _create_guards(dialect, removal=False)
     op.drop_column("audit_log", "important")
+    op.drop_table("audit_retention_run")
     op.drop_table("audit_removal")

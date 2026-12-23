@@ -15,6 +15,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "insurance_policy_upload",
         "entity.insurance_policy_upload",
+        important=True,
         fields={
             "policy_id": "insurance.entity.insurance_policy",
             "valid_until": "insurance.field.valid_until",

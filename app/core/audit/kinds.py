@@ -89,7 +89,7 @@ GROUPS: tuple[ActionGroup, ...] = (
         ),
     ),
     ActionGroup("requests", ("propose", "approve", "reject", "withdraw")),
-    ActionGroup("transfer", ("export", "download", "import", "print")),
+    ActionGroup("transfer", ("export", "download", "view", "import", "print")),
     ActionGroup("copies", ("backup",), ("cloud_",)),
     ActionGroup("comms", ("session_notice",), ("mail_", "telegram_", "summary_", "broadcast_")),
 )
@@ -102,6 +102,8 @@ BY_KEY = {g.key: g for g in GROUPS}
 
 # Important whatever the entry is about: sign-in and passwords, rights, exports, backups
 # and cloud copies, removal for good, a change of a retention, access by a link.
+# A person's own arrangement of their pages is ordinary, whatever is done to it.
+ORDINARY_ENTITIES = frozenset({"user_pref"})
 IMPORTANT_GROUPS = frozenset({"security", "access", "copies"})
 IMPORTANT_ACTIONS = frozenset(
     {
@@ -110,6 +112,7 @@ IMPORTANT_ACTIONS = frozenset(
         "retention",
         "export",
         "download",
+        "view",
         "print",
         "new_link",
         "mail_shared",
@@ -121,6 +124,8 @@ IMPORTANT_ACTIONS = frozenset(
 def is_important(entity_type: str, action: str, changes: Mapping[str, Any] | None = None) -> bool:
     """The class of an entry: by its action, else by what it is about (``important`` and
     ``important_fields`` of its ``AuditEntity``)."""
+    if entity_type in ORDINARY_ENTITIES:
+        return False
     if action in IMPORTANT_ACTIONS:
         return True
     group = group_of(action)

@@ -8,6 +8,7 @@ write are either recorded or named here."""
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 
 from app.core.audit import kinds
-from app.core.audit.labels import audited_models, entities
+from app.core.audit.labels import audited_models, entities, recorded_columns
 from app.core.audit.service import linked_lists
 from app.core.db import Base
 
@@ -34,6 +35,7 @@ CACHE = "a copy of what another service holds, or a passing state of the program
 UNAUDITED = {
     "audit_log": LOG,
     "audit_removal": LOG,
+    "audit_retention_run": "the last run of the job that removes old entries",
     # Accounts: sign-in, sign-out, sessions ended, passwords, links and codes.
     "user_session": EXPLICIT,
     "password_reset": EXPLICIT,
@@ -149,6 +151,7 @@ DEMO = "the demo data of an empty installation"
 DIRECT_WRITES = {
     ("cli.py", "_record_as_stored"): LOG,
     ("core/audit/retention.py", "_remove_chunk"): RECORDED,
+    ("core/audit/retention.py", "_delete_named"): CALLER,
     ("core/auth/reset.py", "_drop"): CALLER,
     ("core/auth/reset.py", "complete"): RECORDED,
     ("core/auth/service.py", "create_session"): "sessions that ended by themselves",
@@ -252,6 +255,75 @@ def test_what_says_it_records_does() -> None:
     assert silent == []
 
 
+HOOK = "it changes an audited record in the same transaction, which the hook records"
+# Who calls a silent write and has no ``record`` near: what tells about it instead.
+TOLD_OTHERWISE = {
+    ("core/admin/service.py", "update"): HOOK,
+    ("core/admin/service.py", "soft_delete"): HOOK,
+    ("core/admin/service.py", "set_admin_powers"): HOOK,
+    ("core/admin/service.py", "set_email"): HOOK,
+    ("core/auth/reset_router.py", "change_email"): HOOK,
+    ("modules/notifications/delivery.py", "_handle_update"): HOOK,
+    ("modules/notifications/delivery.py", "_stop"): HOOK,
+    ("modules/notifications/service.py", "unlink"): HOOK,
+    ("core/auth/twofactor.py", "finish_forced_setup"): "``create_session`` records the sign-in",
+    ("core/auth/twofactor_router.py", "login_2fa_cancel"): "the sign-in was not finished",
+}
+
+
+def _records(node: ast.AST) -> bool:
+    calls = [ast.unparse(c.func) for c in ast.walk(node) if isinstance(c, ast.Call)]
+    return any(c.split(".")[-1] == "record" or "audit" in c for c in calls)
+
+
+def test_whoever_calls_a_silent_write_records() -> None:
+    """``CALLER``: every function that calls it records, or is called by one that does."""
+    functions = [
+        (where, node)
+        for where, tree in _sources()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+
+    def callers(where: str, name: str) -> list[tuple[str, ast.AST]]:
+        private = name.startswith("_")  # used inside its own file only
+        return [
+            (w, node)
+            for w, node in functions
+            if (w == where or not private)
+            and node.name != name
+            and any(
+                isinstance(c, ast.Call) and ast.unparse(c.func).split(".")[-1] == name
+                for c in ast.walk(node)
+            )
+        ]
+
+    silent = []
+    for (where, name), reason in DIRECT_WRITES.items():
+        if reason is not CALLER:
+            continue
+        found = callers(where, name)
+        assert found, f"nobody calls {where}:{name}"
+        for w, node in found:
+            above = callers(w, node.name)  # type: ignore[attr-defined]
+            if not _records(node) and not (above and all(_records(n) for _, n in above)):
+                silent.append((w, node.name))  # type: ignore[attr-defined]
+    assert set(silent) == set(TOLD_OTHERWISE)
+
+
+def test_a_table_recorded_in_words_has_code_that_records(app: FastAPI) -> None:
+    """``EXPLICIT``: some file that works with the table's model writes an entry."""
+    names = {str(m.local_table.name): m.class_.__name__ for m in Base.registry.mappers}  # type: ignore[attr-defined]
+    trees = [(_names(tree), _records(tree)) for _, tree in _sources()]
+    silent = [
+        table
+        for table, reason in UNAUDITED.items()
+        if reason is EXPLICIT
+        and not any(records and names.get(table, table) in used for used, records in trees)
+    ]
+    assert silent == []
+
+
 @pytest.mark.parametrize(
     ("code", "expected"),
     [
@@ -285,9 +357,7 @@ def test_only_the_retention_names_the_entries_to_remove() -> None:
     """The database lets an entry go only while ``audit_removal`` names it: one module
     writes that table, and no page and no API runs the removal."""
     writers = {w for w, tree in _sources() if "AuditRemoval" in _names(tree)}
-    assert writers == {"core/models.py", "core/audit/retention.py"} or writers == {
-        "core/audit/retention.py"
-    }
+    assert writers <= {"core/models.py", "core/audit/retention.py"} and writers
     raw = {
         w
         for w, tree in _sources()
@@ -330,6 +400,7 @@ IMPORTANT = {
     "membership_freeze",
     "membership_payment",
     "membership_plan",
+    "membership_payment_details",
     "membership_discount_rule",
     "membership_discount_group",
     "membership_discount_member",
@@ -340,11 +411,17 @@ IMPORTANT = {
     "medical_certificate",
     "medical_certificate_upload",
     "insurance_policy",
+    "insurance_policy_upload",
     "restriction",
+    # What a family asks the club for.
+    "tournament_request",
 }
 IMPORTANT_COLUMNS = {
     "athlete": {"consent_given", "consent_date", "consent_doc_key"},
-    "trial": {"consent_at"},
+    "trial": {"consent_at", "price"},
+    "federation_membership": {"fee_amount", "fee_paid", "fee_paid_on"},
+    "tg_chat": {"post_user_ids", "post_roles"},
+    "tg_club_settings": {"unlinked_user_ids"},
     "equipment_issue": {"deposit"},
     "shop_item": {"price"},
 }
@@ -360,8 +437,9 @@ def test_the_class_of_every_entity(app: FastAPI) -> None:
     } == IMPORTANT_COLUMNS
     for table, entity in known.items():
         assert kinds.is_important(table, "update", {"name": ["a", "b"]}) is entity.important
-        assert kinds.is_important(table, "purge", {}) is True
-        assert kinds.is_important(table, "export", None) is True
+        always = table not in kinds.ORDINARY_ENTITIES
+        assert kinds.is_important(table, "purge", {}) is always
+        assert kinds.is_important(table, "export", None) is always
         for column in entity.important_fields:
             assert kinds.is_important(table, "update", {column: [None, "x"]}) is True
 
@@ -369,6 +447,41 @@ def test_the_class_of_every_entity(app: FastAPI) -> None:
 def test_a_table_that_sounds_important_is_looked_at(app: FastAPI) -> None:
     missed = {t for t in entities() if any(s in t for s in _SOUNDS)} - IMPORTANT
     assert missed == set(), "mark it important, or change the sound list"
+
+
+# Columns of ordinary tables that sound like money, rights, consents or secrets.
+_COLUMN = re.compile(
+    r"fee|price|amount|deposit|cost|paid|pay_|iban|card_|consent|post_|_user_ids$|roles?$"
+    r"|rights|permission|level|token|secret|password|totp"
+)
+ORDINARY_COLUMNS = {
+    ("lesson", "level"): "how hard the lesson is",
+    ("tournament", "level"): "of the competition: a region, the country",
+    ("team_member", "role"): "a role in a team at a competition, not a right",
+    ("team_staff", "role"): "a role in a team at a competition, not a right",
+    ("trial_link", "token"): "the address of a public form, which the club itself hands out",
+}
+
+
+def test_a_column_that_sounds_important_is_looked_at(app: FastAPI) -> None:
+    """Money, rights, consents and secrets inside a table that is ordinary as a whole."""
+    known = entities()
+    columns = {str(m.local_table.name): set(recorded_columns(m)) for m in audited_models()}  # type: ignore[attr-defined]
+    found = set()
+    for table in {*known, *columns} - IMPORTANT - kinds.ORDINARY_ENTITIES:
+        entity = known.get(table)
+        named = columns.get(table, set()) | set(entity.fields if entity else ())
+        important = entity.important_fields if entity else frozenset()
+        found |= {(table, c) for c in named - important if _COLUMN.search(c)}
+    assert sorted(found - set(ORDINARY_COLUMNS)) == [], (
+        "name it in important_fields, or say why not"
+    )
+    assert sorted(set(ORDINARY_COLUMNS) - found) == [], "gone: take it off the list"
+
+
+@pytest.mark.parametrize("action", ["create", "update", "purge", "delete"])
+def test_a_personal_setting_is_ordinary_whatever_is_done(app: FastAPI, action: str) -> None:
+    assert kinds.is_important("user_pref", action, {"value": ["dark", None]}) is False
 
 
 @pytest.mark.parametrize(
@@ -383,6 +496,7 @@ def test_a_table_that_sounds_important_is_looked_at(app: FastAPI) -> None:
         ("cloud_settings_changed", True),
         ("export", True),
         ("download", True),
+        ("view", True),
         ("print", True),
         ("redact", True),
         ("retention", True),

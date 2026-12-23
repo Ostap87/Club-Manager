@@ -14,23 +14,26 @@ changed without any value (see ``app/core/audit/privacy.py``).
 from __future__ import annotations
 
 import enum
+import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Any
 
 from fastapi import Request, Response
-from sqlalchemy import event, inspect
+from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.kinds import is_important
 from app.core.audit.privacy import private_fields, redact
 from app.core.context import Actor, current_actor
-from app.core.db import utcnow
+from app.core.db import savepoint, utcnow
 from app.core.ids import new_id
 from app.core.models import AuditLog, Club
+
+log = logging.getLogger(__name__)
 
 IGNORED_FIELDS = frozenset({"updated_at", "updated_by", "created_at", "created_by", "deleted_by"})
 
@@ -210,16 +213,62 @@ def _make_row(action: str, obj: Any, changes: dict[str, Any] | None, actor: Acto
 
 
 def record_download(
-    session: Session, request: Request, response: Response, entity_type: str, entity_id: str | None
+    session: Session,
+    request: Request,
+    response: Response,
+    entity_type: str,
+    entity_id: str | None,
+    *,
+    drawn: bool = False,
 ) -> Response:
     """The stored file ``response`` serves was opened or saved by the reader: one entry
     «Завантаження файлу» (no file name), committed here because a page that only reads
-    does not commit. A picture shown as a part of a page is no download, and there is
-    nothing to record when the file is not there."""
-    if response.status_code == 200 and request.headers.get("sec-fetch-dest") != "image":
-        record(session, "download", entity_type, entity_id)
+    does not commit. There is nothing to record when the file is not there. The browser
+    keeps no copy: it would show the document again without asking.
+
+    ``drawn``: a page of the program shows the whole picture (scans of medical documents
+    and of policies under review). Drawn there, it is «Перегляд зображення», once a day
+    for a person and a document. Only such a page's own route says so: what a request
+    tells about itself does not decide anywhere else.
+
+    The document is served also when the entry cannot be written (a locked database):
+    the program's log says so, without whose document it is."""
+    if response.status_code != 200:
+        return response
+    response.headers["Cache-Control"] = "no-store"
+    action = "view" if drawn and request.headers.get("sec-fetch-dest") == "image" else "download"
+    try:
+        if action == "view" and _viewed_today(session, entity_type, entity_id):
+            return response
+        with savepoint(session):
+            record(session, action, entity_type, entity_id)
         session.commit()
+    except Exception as e:
+        session.rollback()
+        log.error(
+            "Opening of a file (%s) is not in the change log: %s", entity_type, type(e).__name__
+        )
     return response
+
+
+def _viewed_today(session: Session, entity_type: str, entity_id: str | None) -> bool:
+    from app.core import clock  # it reads the options, and they this module's models
+
+    actor = actor_for(session)
+    if actor.club_id is None:
+        return False
+    zone = clock.club_timezone(session, actor.club_id)
+    # The day of the entries themselves: their moments are of the same clock.
+    start = utcnow().astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
+    seen = select(AuditLog.id).where(
+        AuditLog.entity_type == entity_type,
+        AuditLog.entity_id == entity_id,
+        AuditLog.action == "view",
+        AuditLog.actor_id == actor.user_id,
+        AuditLog.club_id == actor.club_id,
+        AuditLog.created_at >= start.astimezone(UTC),
+    )
+    return session.scalar(seen.limit(1)) is not None
 
 
 def _left_out(obj: Any) -> bool:

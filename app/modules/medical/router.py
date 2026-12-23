@@ -239,7 +239,7 @@ def cert_file(
     if not is_image(c.file_key) and c.file_key:
         download = f"medical-{c.id}.{c.file_key.rsplit('.', 1)[-1]}"
     response = file_response(storage, c.file_key, download_name=download)
-    return record_download(db, request, response, "medical_certificate", c.id)
+    return record_download(db, request, response, "medical_certificate", c.id, drawn=True)
 
 
 @web.get("/medical/changes/{change_id}/file")
@@ -261,7 +261,7 @@ def proposal_file(
     )
     key = cr.payload.get("file_key") if cr is not None else None
     response = file_response(storage, str(key) if key else None)
-    return record_download(db, request, response, "change_request", change_id)
+    return record_download(db, request, response, "change_request", change_id, drawn=True)
 
 
 @web.post("/medical/{cert_id}/delete")

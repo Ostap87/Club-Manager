@@ -28,6 +28,12 @@ ROWS = {
     "A6": ("export", "athlete", None, 1),
     "A7": ("cloud_connected", "cloud", None, 1),
     "A9": ("mail_shared", "mailbox", None, 1),
+    "A10": ("update", "federation_membership", {"fee_paid": [False, True]}, 1),
+    "A11": ("update", "federation_membership", {"member_number": ["1", "2"]}, 0),
+    "A12": ("telegram_chat_updated", "tg_chat", {"post_user_ids": [[], ["U"]]}, 1),
+    "A13": ("download", "tournament", None, 1),
+    "A14": ("update", "tournament_request", {"status": ["a", "b"]}, 1),
+    "A15": ("update", "membership_payment_details", {"iban": ["a", "b"]}, 1),
     "A8": ("update", "tournament", {"consent_given": [False, True]}, 0),
 }
 
@@ -89,6 +95,5 @@ def test_the_rule_of_the_migration_is_the_rule_of_today(app: FastAPI) -> None:
     assert {(t, f) for t, e in known.items() for f in e.important_fields} == set(m.FIELDS)
     listed = {a for g in kinds.GROUPS for a in g.actions} | kinds.IMPORTANT_ACTIONS
     actions = {a for a in listed if kinds.is_important("tournament", a)}
-    # Entries of ``download`` begin with the version that brings this migration.
-    named = {a for a in actions if not a.startswith(tuple(m.ACTION_PREFIXES))} - {"download"}
+    named = {a for a in actions if not a.startswith(tuple(m.ACTION_PREFIXES))}
     assert named == {a for a in m.ACTIONS if not a.startswith(tuple(m.ACTION_PREFIXES))}

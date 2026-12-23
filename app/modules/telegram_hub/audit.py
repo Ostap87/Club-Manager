@@ -16,6 +16,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "tg_chat",
         "entity.tg_chat",
+        important_fields=frozenset({"post_user_ids", "post_roles"}),
         fields={
             "team_id": "telegram_hub.audit.team_id",
             "post_user_ids": "telegram_hub.audit.post_user_ids",
@@ -44,6 +45,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "tg_club_settings",
         "entity.tg_club_settings",
+        important_fields=frozenset({"unlinked_user_ids"}),
         fields={"unlinked_user_ids": "telegram_hub.audit.unlinked_user_ids"},
         refs={"unlinked_user_ids": "user"},
         lists=frozenset({"unlinked_user_ids"}),

@@ -38,6 +38,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "tournament_request",
         "entity.tournament_request",
+        important=True,
         fields={
             "tournament_id": "entity.tournament",
             "registration_id": "entity.tournament_registration",

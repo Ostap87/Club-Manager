@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -573,3 +574,13 @@ class AuditRemoval(Base):
     __tablename__ = "audit_removal"
 
     entry_id: Mapped[str] = mapped_column(String(26), primary_key=True)
+
+
+class AuditRetentionRun(Base):
+    """The day the job of ``app.core.audit.retention`` last ran for a club; ``scope`` is
+    the club's id, empty for the entries of no club."""
+
+    __tablename__ = "audit_retention_run"
+
+    scope: Mapped[str] = mapped_column(String(26), primary_key=True)
+    last_day: Mapped[date] = mapped_column(Date)

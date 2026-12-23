@@ -5,20 +5,32 @@ new tables and direct writes is ``tests/unit/test_audit_coverage.py``."""
 
 from __future__ import annotations
 
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.audit import service
+from app.core.audit.service import bind_actor, record_download
+from app.core.context import Actor
+from app.core.db import utcnow
 from app.core.ids import new_id
-from app.core.models import AuditLog, Club
+from app.core.models import AuditLog, Club, Role
 from app.core.prefs import set_pref
 from app.modules.athletes.models import MemberClub
 from app.modules.competitions.models import Tournament
 from app.modules.telegram_hub.models import TgChat
 from tests.api.conftest_b import athlete, club
-from tests.api.test_insurance import PDF, _policy
+from tests.api.test_insurance import PDF, _png, _policy
 from tests.api.test_insurance import _athlete as insured
-from tests.conftest import Seed, club_day
+from tests.conftest import ADMIN_PASSWORD, Seed, add_user, club_day, web_login
+
+KINDS = ("view", "download")
 
 
 def _log(db: Session, entity_type: str, action: str | None = None) -> list[AuditLog]:
@@ -176,11 +188,12 @@ def test_an_opened_document_is_recorded(
     assert _log(db, "insurance_policy", "download") == []
     assert admin_client.get(path).status_code == 200
     assert admin_client.get(f"/api/v1{path}").status_code == 200
-    # Drawn as a part of a page: the reader opened the page, not the file.
-    shown = admin_client.get(path, headers={"Sec-Fetch-Dest": "image"})
-    assert shown.status_code == 200
+    # What a request says about itself changes nothing, neither here nor in the API.
+    for url in (path, f"/api/v1{path}"):
+        shown = admin_client.get(url, headers={"Sec-Fetch-Dest": "image"})
+        assert shown.status_code == 200 and shown.headers["cache-control"] == "no-store"
     entries = _log(db, "insurance_policy", "download")
-    assert [e.entity_id for e in entries] == [p["id"], p["id"]]
+    assert [e.entity_id for e in entries] == [p["id"]] * 4
     assert all(e.important and e.changes is None for e in entries)
 
 
@@ -190,3 +203,94 @@ def test_a_new_club_is_in_its_own_log(db: Session, seed: Seed) -> None:
     db.commit()
     [entry] = _log(db, "club", "create")[-1:]
     assert entry.club_id == other.id and "settings" not in (entry.changes or {})
+
+
+def _certificate(client: TestClient) -> str:
+    """A certificate with a scan, of an athlete the coach does not train."""
+    form = {
+        "athlete_id": athlete(client, "Бойко", None),
+        "issued_on": club_day().isoformat(),
+        "valid_until": (club_day() + timedelta(days=200)).isoformat(),
+    }
+    up = {"file": ("scan.png", _png(), "image/png")}
+    r = client.post("/api/v1/medical/certificates", data=form, files=up)
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+def test_a_medical_scan_drawn_in_a_page_is_a_view_once_a_day(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    cert = _certificate(admin_client)
+    url = f"/medical/{cert}/file"
+    drawn = {"Sec-Fetch-Dest": "image"}
+
+    def log() -> list[str]:
+        return [e.action for e in _log(db, "medical_certificate") if e.action in KINDS]
+
+    for _ in range(3):
+        r = admin_client.get(url, headers=drawn)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert log() == ["view"]
+    # The picture opened by itself, or fetched by a program, is a download each time.
+    assert admin_client.get(url, headers={"Sec-Fetch-Dest": "document"}).status_code == 200
+    assert admin_client.get(url).status_code == 200
+    assert log() == ["view", "download", "download"]
+    # Another person's view is another entry, and so is tomorrow's (yesterday's: here).
+    add_user(db, seed.club, "admin2", ADMIN_PASSWORD, Role.ADMIN)
+    with TestClient(app) as c:
+        web_login(c, "admin2", ADMIN_PASSWORD)
+        assert c.get(url, headers=drawn).status_code == 200
+    assert log().count("view") == 2
+    entry = AuditLog(
+        id=new_id(), club_id=seed.club.id, actor_id=seed.admin.id, action="view",
+        entity_type="medical_certificate", entity_id="other",
+        created_at=utcnow() - timedelta(days=1),
+    )  # fmt: skip
+    db.add(entry)
+    db.commit()
+    request = Request({"type": "http", "headers": [(b"sec-fetch-dest", b"image")]})
+    bind_actor(db, Actor(seed.admin.id, "Admin", seed.club.id, Role.ADMIN))
+    record_download(db, request, Response(), "medical_certificate", "other", drawn=True)
+    assert log().count("view") == 4
+    page = admin_client.get("/admin/audit?action=view").text
+    assert "Перегляд зображення" in page
+
+
+def test_a_refused_scan_is_no_view(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    cert = _certificate(admin_client)
+    r = coach_client.get(f"/medical/{cert}/file", headers={"Sec-Fetch-Dest": "image"})
+    assert r.status_code in (403, 404)
+    assert not [e for e in _log(db, "medical_certificate") if e.action in KINDS]
+
+
+def test_a_document_opens_also_when_the_log_cannot_be_written(
+    admin_client: TestClient,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    a = insured(admin_client)
+    p = _policy(admin_client, a["id"])
+    path = f"/athletes/{a['id']}/insurance/{p['id']}/scan"
+    up = {"file": ("scan.pdf", PDF, "application/pdf")}
+    assert admin_client.put(f"/api/v1{path}", files=up).status_code == 200
+
+    def locked(*_args: Any, **_kw: Any) -> None:
+        raise OperationalError("x", {}, Exception("database is locked"))
+
+    with monkeypatch.context() as m:
+        m.setattr(service, "record", locked)
+        r = admin_client.get(path)
+    assert r.status_code == 200 and r.content == PDF
+    [line] = [x.getMessage() for x in caplog.records if x.name == service.__name__]
+    assert "OperationalError" in line and p["id"] not in line and a["id"] not in line
+    assert _log(db, "insurance_policy", "download") == []
+    # A change is another matter: it is not kept without its entry.
+    with monkeypatch.context() as m:
+        m.setattr(service, "_make_row", locked)
+        with pytest.raises(OperationalError):
+            admin_client.patch(f"/api/v1/athletes/{a['id']}", json={"nickname": "Бій"})
+    assert admin_client.get(f"/api/v1/athletes/{a['id']}").json()["nickname"] is None

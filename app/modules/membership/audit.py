@@ -66,6 +66,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership_payment_details",
         "entity.membership_payment_details",
+        important=True,
         fields={
             f: f"membership.pay.field.{f}"
             for f in (
