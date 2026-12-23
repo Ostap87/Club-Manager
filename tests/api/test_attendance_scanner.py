@@ -16,10 +16,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import migrate
+from app.core.context import Actor, ClubContext
+from app.core.i18n import get_translator
+from app.core.models import Role, User
+from app.core.rbac.service import PermissionService
 from app.modules.attendance import qr
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.scan_routes import SCANNER_PATH
-from tests.api.conftest_b import club, disable_module, set_level
+from app.modules.teams.service import TeamService
+from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_attendance_qr import API, Hall, _at, _marks, _scan, _scans
 from tests.api.test_coach_appoint import _row, _staff, _user
 from tests.api.test_entry_code import Door
@@ -112,6 +117,8 @@ def test_no_training_writes_nothing(
     assert told["result"] == "no_training" and told["name"] == "Коваленко Іван"
     assert told["message"] == "Зараз немає тренування. Не відмічено."
     assert _read(desk, "hello")["result"] == "unknown"
+    # Somebody else's QR code, a long one: unknown too, and no fault of the scanner.
+    assert _read(desk, "https://example.org/" + "a" * 2900)["result"] == "unknown"
     assert _marks(db, hall.athlete) == []
     assert db.scalars(select(AttendanceSession)).all() == []
 
@@ -142,6 +149,29 @@ def test_a_correction_of_the_coach_stays(
     assert r.status_code == 200, r.text
     assert _read(desk, hall.code)["result"] == "by_coach"
     assert _scan(app, hall.device, hall.code)["result"] == "by_coach"
+    assert [m.status for m in _marks(db, hall.athlete)] == ["absent"]
+
+
+def test_a_correction_after_the_scanner_of_the_sheet_stays_too(
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hall = Hall(admin_client)
+    _at(monkeypatch, "18:02")
+    r = admin_client.post(
+        "/api/v1/today/scan",
+        json={"source": f"group:{hall.group['id']}", "time": "18:00", "code": hall.code},
+    )
+    assert r.status_code == 200 and r.json()["result"] == "marked", r.text
+    (mark,) = _marks(db, hall.athlete)
+    (row,) = _scans(db)
+    assert row.changes["session_id"][1] == mark.session_id
+    r = admin_client.patch(
+        f"{API}/sessions/{mark.session_id}",
+        json={"marks": [{"athlete_id": hall.athlete, "status": "absent"}]},
+    )
+    assert r.status_code == 200, r.text
+    assert _scan(app, hall.device, hall.code)["result"] == "by_coach"
+    assert _read(admin_client, hall.code)["result"] == "by_coach"
     assert [m.status for m in _marks(db, hall.athlete)] == ["absent"]
 
 
@@ -280,6 +310,54 @@ def test_the_reception_sees_the_schedule_and_little_else(
         json={"name": "Нова", "member_club_id": hall.club, "coach_user_id": user_id},
     )
     assert r.status_code == 422, r.text
+
+
+def test_the_people_of_a_group_are_not_for_the_schedule_alone(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Members, the waiting list with its note and the responsible person's contacts: for
+    the roles that work with the athletes, not for the reception."""
+    hall = Hall(admin_client)
+    waits = athlete(admin_client, "Чергова", hall.club, first="Ніна")
+    keeper = db.get(User, seed.coach.id)
+    assert keeper is not None
+    keeper.email = "keeper@example.test"
+    db.commit()
+    gid = hall.group["id"]
+    body = {"responsible_user_id": keeper.id, "capacity": 1}
+    r = admin_client.patch(f"/api/v1/groups/{gid}", json=body)
+    assert r.status_code == 200, r.text
+    r = admin_client.post(
+        f"/api/v1/groups/{gid}/waitlist", json={"athlete_ids": [waits], "note": "Дзвонити мамі"}
+    )
+    assert r.status_code == 201, r.text
+    secrets = ("Коваленко", "Чергова", "Дзвонити мамі", "keeper@example.test")
+    staff = {}
+    for role in ("head_coach", "coach", "reception"):
+        staff[role] = _staff(app, admin_client, db, f"at_{role}", role)
+    _assign(admin_client, hall.club, "Оболонь", *(user_id for user_id, _c in staff.values()))
+    for role, (_id, client) in staff.items():
+        sees = role != "reception"
+        page = client.get(f"/schedule/groups/{gid}")
+        assert page.status_code == 200, role
+        for text in secrets:
+            assert (text in page.text) is sees, (role, text)
+        for path in ("members", "waitlist"):
+            got = client.get(f"/api/v1/groups/{gid}/{path}")
+            assert got.status_code == (200 if sees else 403), (role, path)
+            assert (hall.athlete in got.text or waits in got.text) is sees
+
+
+def test_the_reception_is_no_staff_of_a_team(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    reception = _user(admin_client, "desk", "reception")
+    actor = Actor(seed.admin.id, None, seed.club.id, Role.ADMIN)
+    svc = TeamService(
+        db, ClubContext(seed.club.id, actor), PermissionService(db, actor), get_translator("uk")
+    )
+    offered = {u.id for u in svc.staff_users()}
+    assert seed.coach.id in offered and reception not in offered
 
 
 def test_the_scanner_stays_when_attendance_is_hidden(

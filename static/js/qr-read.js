@@ -76,28 +76,34 @@
       Math.abs(runs[3] - m) < off && Math.abs(runs[4] - m) < off ? m : 0;
   }
 
-  // The runs through (x, y), a black point, along one axis: the module and the middle.
-  function through(bits, w, h, x, y, dx, dy) {
+  // The runs through (x, y), a black point, along one axis: the module and the middle. No
+  // run may be longer than ``max``: a stripe across the picture is given up at once.
+  function through(bits, w, h, x, y, dx, dy, max) {
     var runs = [0, 0, 0, 0, 0], cx = x, cy = y;
-    function on(want) { return cx >= 0 && cy >= 0 && cx < w && cy < h && bits[cy * w + cx] === want; }
-    while (on(1)) { runs[2]++; cx -= dx; cy -= dy; }
+    // Counts the points of one colour from (cx, cy) on; false: too many of them.
+    function run(k, want, sx, sy) {
+      while (cx >= 0 && cy >= 0 && cx < w && cy < h && bits[cy * w + cx] === want) {
+        if (++runs[k] > max) return false;
+        cx += sx; cy += sy;
+      }
+      return true;
+    }
+    if (!run(2, 1, -dx, -dy)) return null;
     var back = runs[2];
-    while (on(0)) { runs[1]++; cx -= dx; cy -= dy; }
-    while (on(1)) { runs[0]++; cx -= dx; cy -= dy; }
+    if (!run(1, 0, -dx, -dy) || !run(0, 1, -dx, -dy)) return null;
     cx = x + dx; cy = y + dy;
-    while (on(1)) { runs[2]++; cx += dx; cy += dy; }
-    while (on(0)) { runs[3]++; cx += dx; cy += dy; }
-    while (on(1)) { runs[4]++; cx += dx; cy += dy; }
+    if (!run(2, 1, dx, dy) || !run(3, 0, dx, dy) || !run(4, 1, dx, dy)) return null;
     var m = finder(runs);
     return m ? { size: m, shift: runs[2] / 2 - back + 0.5 } : null;
   }
 
   function finders(bits, w, h) {
     var found = [];
-    function seen(x, y) {
-      var v = through(bits, w, h, x, y, 0, 1);
+    // ``wide``: the whole pattern along the row; upright no single run of it is longer.
+    function seen(x, y, wide) {
+      var v = through(bits, w, h, x, y, 0, 1, wide);
       if (!v) return;
-      var fy = y + v.shift, hz = through(bits, w, h, x, Math.round(fy), 1, 0);
+      var fy = y + v.shift, hz = through(bits, w, h, x, Math.round(fy), 1, 0, wide);
       if (!hz) return;
       var fx = x + hz.shift, size = (v.size + hz.size) / 2;
       for (var i = 0; i < found.length; i++) {
@@ -120,7 +126,7 @@
         var black = x < w && bits[y * w + x] === 1;
         if (x < w && black === (at % 2 === 0)) { runs[at]++; continue; }
         if (at === 4) {
-          if (finder(runs)) seen(Math.floor(x - runs[4] - runs[3] - runs[2] / 2), y);
+          if (finder(runs)) seen(Math.floor(x - runs[4] - runs[3] - runs[2] / 2), y, runs[0] + runs[1] + runs[2] + runs[3] + runs[4]);
           runs = [runs[2], runs[3], runs[4], 0, 0];
           at = 2;
         }

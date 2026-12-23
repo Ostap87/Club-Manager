@@ -31,6 +31,9 @@
   var TONES = ["success", "info", "warning", "error"];
   var SHOW_MS = 7000; // how long an answer stays on the screen
   var SAME_CODE_MS = 5000; // the camera sees a card many times while it is held up
+  var CODE_MAX = 200; // ours has 40 digits: the start of a long foreign code is enough
+  var ANSWER_MS = 12000; // no answer by then: say so, and let the card be read again
+  var LOOK_MS = 250; // between two looks at the camera picture, at least
   var RETRY_MS = 2500; // ... and after no answer it is tried again
   var QUEUE_MAX = 10; // codes read while the last one is still on its way
   var NEXT_MS = 1500; // a queued answer waits this long, so the one before it is seen
@@ -103,7 +106,7 @@
   // way waits its turn and is never dropped without a word. Only when the queue is full
   // the person is asked to scan again.
   function send(code) {
-    code = String(code || "").replace(/\s+/g, "");
+    code = String(code || "").replace(/\s+/g, "").slice(0, CODE_MAX);
     if (!code) return;
     if (busy) {
       if (queue.length < QUEUE_MAX) queue.push(code);
@@ -111,12 +114,15 @@
       return;
     }
     busy = true;
+    var stop = window.AbortController ? new AbortController() : null;
+    var late = setTimeout(function () { if (stop) stop.abort(); }, ANSWER_MS);
     fetch(root.dataset.scanUrl, {
       method: "POST",
       headers: headers,
       body: JSON.stringify(Object.assign({}, extra, clubs ? { member_club_id: clubs.value } : {}, { code: code })),
       credentials: root.dataset.scanCsrf ? "same-origin" : "omit",
       cache: "no-store",
+      signal: stop ? stop.signal : undefined,
     })
       .then(function (response) {
         if (response.status === 404) return { tone: "error", message: root.dataset.scanGone };
@@ -131,6 +137,10 @@
         return { tone: "error", message: root.dataset.scanError };
       })
       .then(function (answer) {
+        clearTimeout(late);
+        // The camera did not look while the answer was on its way: the card may be the
+        // same one, still held up.
+        lastAt = Date.now();
         if (!answer.result || answer.result === "rate_limited") {
           // Not decided: the same card may be read again in a moment.
           setTimeout(function () { lastCode = ""; }, RETRY_MS);
@@ -239,7 +249,7 @@
   }
 
   function stopCamera() {
-    clearInterval(loop);
+    clearTimeout(loop);
     loop = null;
     if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
     stream = null;
@@ -256,9 +266,21 @@
     if (idleText) idleText.textContent = root.dataset.scanCameraLost;
   }
 
+  // One look after another, never two at once: a slow phone gets as much rest between them
+  // as twice the time a look takes, so the page still answers to a finger.
+  function lookAgain(took) {
+    clearTimeout(loop);
+    if (stream) loop = setTimeout(look, Math.max(LOOK_MS, 2 * took));
+  }
+
   function look() {
-    if (!stream || busy || looking || document.hidden || video.readyState < 2) return;
+    if (!stream || looking) return;
+    if (busy || document.hidden || video.readyState < 2) {
+      lookAgain(0);
+      return;
+    }
     looking = true;
+    var began = performance.now();
     read().then(function (code) {
       if (!code) return;
       var now = Date.now();
@@ -269,7 +291,10 @@
       lastCode = code;
       send(code);
     }).catch(function () { /* a frame that could not be read: the next one will be */ })
-      .then(function () { looking = false; });
+      .then(function () {
+        looking = false;
+        lookAgain(performance.now() - began);
+      });
   }
 
   function startCamera() {
@@ -296,7 +321,7 @@
         if (idle) idle.hidden = true;
         var playing = video.play();
         if (playing) playing.catch(function () {});
-        loop = setInterval(look, 250);
+        lookAgain(0);
         stayAwake();
       })
       .catch(function () {

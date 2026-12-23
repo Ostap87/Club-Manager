@@ -4,6 +4,7 @@ whole way is tested: the picture, our own reader (``qr-read.js``), the server, t
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import segno
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Page, Route, expect
 
 from tests.e2e.conftest import SERVER_ZONE
 from tests.e2e.test_attendance import _api
@@ -161,6 +162,50 @@ def test_the_reception_reads_code_after_code(
         expect(result).to_have_attribute("data-result", "marked")
         expect(rows).to_have_count(2)
         expect(rows.first).to_contain_text("Вхідна")
+
+        # A long code of somebody else is an unknown one.
+        desk.evaluate("([m]) => hold(m, 0)", [_matrix("7" * 260)])
+        expect(result).to_have_attribute("data-result", "unknown")
+        # A slow network: the card held up all the while is sent once.
+        sent: list[str] = []
+
+        def slowly(route: Route) -> None:
+            sent.append(str(route.request.post_data))
+            desk.wait_for_timeout(6500)
+            route.continue_()
+
+        desk.route("**/api/v1/attendance/scan", slowly)
+        desk.evaluate("([m]) => hold(m, 5)", [_matrix(codes[0])])
+        expect(result).to_have_attribute("data-result", "already", timeout=15000)
+        desk.wait_for_timeout(1500)
+        assert len(sent) == 1
+        desk.unroute("**/api/v1/attendance/scan")
+        # No answer at all: it is said, and the scanner goes on.
+        desk.route("**/api/v1/attendance/scan", lambda route: None)
+        desk.evaluate("([m]) => hold(m, 5)", [_matrix(codes[1])])
+        expect(result).to_have_attribute("data-result", "", timeout=20000)
+        expect(result).to_have_class(re.compile("alert-error"))
+        desk.unroute("**/api/v1/attendance/scan")
+        expect(desk.locator("[data-scan-name]")).to_have_text("Гостюк Павло", timeout=20000)
+
+        # Stripes across the whole picture take our reader about as long as an empty one.
+        flat, stripes = desk.evaluate(
+            """() => [() => 128, (x) => (x >> 2) & 1 ? 20 : 230].map((shade) => {
+                const image = new ImageData(405, 720);
+                for (let i = 0; i < 405 * 720; i++) {
+                    image.data.fill(shade(i % 405), 4 * i, 4 * i + 3);
+                    image.data[4 * i + 3] = 255;
+                }
+                let best = Infinity;
+                for (let i = 0; i < 5; i++) {
+                    const began = performance.now();
+                    ScmQr.read(image);
+                    best = Math.min(best, performance.now() - began);
+                }
+                return best;
+            })"""
+        )
+        assert stripes < 7 * max(flat, 5), (flat, stripes)
 
         # Our reader on codes of other lengths and turns, and on a picture without a code.
         misread = desk.evaluate(

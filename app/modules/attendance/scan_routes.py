@@ -34,7 +34,9 @@ class ScanClubOut(BaseModel):
 
 
 class ScanIn(BaseModel):
-    code: str = Field(max_length=200, description="What the QR code says")
+    # Any QR code there is (at most 7089 digits): a foreign one is an unknown code, not a
+    # request with an error in it.
+    code: str = Field(max_length=8000, description="What the QR code says")
     member_club_id: str | None = Field(
         default=None,
         max_length=26,

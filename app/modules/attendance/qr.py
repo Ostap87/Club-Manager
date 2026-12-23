@@ -780,7 +780,7 @@ def scan_by_person(
         reader = replace(ctx, actor=replace(ctx.actor, role=Role.ADMIN))
         outcome = _decide(session, reader, club, raw, lambda athlete: athlete.short_name)
         remember_scan(session, ctx.club_id, outcome)
-        _record_by_person(session, ctx, club, outcome)
+        record_by_person(session, ctx, club, outcome)
         bus.publish(
             session,
             AttendanceScanned(
@@ -796,10 +796,11 @@ def scan_by_person(
     return outcome
 
 
-def _record_by_person(
+def record_by_person(
     session: Session, ctx: ClubContext, member_club_id: str, outcome: ScanOutcome
 ) -> None:
-    """The audit row: about the code that was read (none for a code nobody has)."""
+    """The audit row: about the code that was read (none for a code nobody has). The
+    scanner of one training (the today module) leaves one too, for ``_overruled``."""
     code = code_of(session, ctx.club_id, outcome.athlete_id) if outcome.athlete_id else None
     changes: dict[str, object] = {
         "result": [None, outcome.result],
@@ -822,4 +823,4 @@ def _record_by_person(
 def record_person_conflict(session: Session, ctx: ClubContext, member_club_id: str | None) -> None:
     """``record_conflict`` of a person's scan. The caller commits."""
     club = _scan_club(session, ctx, member_club_id)
-    _record_by_person(session, ctx, club, ScanOutcome(CONFLICT))
+    record_by_person(session, ctx, club, ScanOutcome(CONFLICT))
