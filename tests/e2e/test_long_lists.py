@@ -1,0 +1,158 @@
+"""The long lists of the staff on a phone: a row is the name and what matters, a tap or
+the keyboard opens the rest and its actions; a day of the schedule, the steps of the
+export, the groups of «Що бачать тренери»."""
+
+from __future__ import annotations
+
+import re
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, Page, expect
+
+from tests.conftest import club_day
+from tests.e2e.test_smaller_pages import OVERFLOW, SCREENS
+from tests.e2e.test_smaller_pages import phone as phone
+from tests.e2e.test_smoke import login
+
+pytestmark = pytest.mark.e2e
+
+TODAY = club_day()
+PAGES = (
+    "/membership?tab=all",
+    "/membership/summary",
+    "/insurance",
+    "/shop",
+    "/shop/orders?status=all",
+    "/schedule",
+    "/athletes",
+    "/grading?show=all",
+    "/results",
+    "/exchange/export",
+    "/admin/interface",
+    "/reports?k=contacts",
+)
+
+
+def _api(page: Page, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    csrf = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    r = page.request.post(f"/api/v1/{path}", data=body, headers={"X-CSRF-Token": csrf})
+    assert r.ok, r.text()
+    return dict(r.json())
+
+
+def _athletes(page: Page, prefix: str, count: int) -> list[str]:
+    base = {"first_name": "Іван", "birth_date": "1994-05-06"}
+    return [
+        str(_api(page, "athletes", {**base, "last_name": f"{prefix}{n:02}"})["id"])
+        for n in range(count)
+    ]
+
+
+def _debts(page: Page, prefix: str, count: int) -> None:
+    plan = _api(
+        page,
+        "membership/plans",
+        {"name": f"Місяць {prefix}", "price": "900", "duration_months": 1},
+    )
+    for a in _athletes(page, prefix, count):
+        body = {"athlete_id": a, "plan_id": plan["id"], "start_date": TODAY.isoformat()}
+        _api(page, "membership", body)
+
+
+def test_a_membership_row_opens_and_a_refused_payment_keeps_it_open(phone: Page) -> None:
+    _debts(phone, "Рядок", 22)
+    phone.goto("/membership?tab=debtors")
+    assert phone.evaluate(SCREENS) <= 3
+    assert phone.evaluate(OVERFLOW) <= 0
+    phone.locator("[data-pager-next]").tap()
+    expect(phone).to_have_url(re.compile(r"tab=debtors&page=2$"))
+    row = phone.locator("tr").filter(has=phone.locator(".row-toggle")).last
+    pay = row.locator("[data-dialog-open]").first
+    expect(pay).to_be_hidden()
+    head = row.locator(".row-head").bounding_box()
+    assert head is not None and head["height"] >= 44
+    # The whole head opens the row, except the link of the name on a wide screen.
+    phone.touchscreen.tap(head["x"] + head["width"] / 2, head["y"] + head["height"] - 6)
+    expect(pay).to_be_visible()
+    # By keyboard as well.
+    row.locator(".row-toggle > summary").press("Enter")
+    expect(pay).to_be_hidden()
+    row.locator(".row-toggle > summary").press("Enter")
+    pay.tap()
+    dialog = phone.locator("dialog[open]")
+    dialog.locator("[name=amount]").fill("999999")
+    dialog.locator("button[type=submit]").tap()
+    expect(phone).to_have_url(re.compile(r"tab=debtors&page=2"))
+    expect(phone.locator("dialog[open] [aria-invalid=true]").first).to_be_visible()
+
+
+def test_the_desktop_table_stays_a_table(browser: Browser, base_url: str) -> None:
+    context = browser.new_context(base_url=base_url, viewport={"width": 1280, "height": 800})
+    page = context.new_page()
+    login(page)
+    _debts(page, "Стіл", 1)
+    page.goto("/membership?tab=debtors&page=all")
+    row = page.locator("tr", has_text="Стіл00")
+    expect(row.locator("td").last).to_be_visible()
+    expect(row.locator(".row-toggle")).to_be_hidden()
+    expect(page.locator(".row-list thead")).to_be_visible()
+    assert page.evaluate(OVERFLOW) <= 0
+    context.close()
+
+
+def test_the_schedule_opens_today_and_the_day_of_a_link(phone: Page) -> None:
+    phone.goto("/schedule")
+    day = phone.locator(f"#day-{TODAY}")
+    expect(day.locator(".phone-fold-body")).to_be_visible()
+    expect(phone.locator(".phone-fold-body:visible")).to_have_count(1)
+    monday = TODAY - timedelta(days=TODAY.isoweekday() - 1)
+    other = monday if monday != TODAY else monday + timedelta(days=1)
+    phone.locator(f"#day-{other} .row-toggle > summary").tap()
+    expect(phone.locator(f"#day-{other} .phone-fold-body")).to_be_visible()
+    phone.goto(f"/schedule?day={other}")
+    expect(phone.locator(f"#day-{other} .phone-fold-body")).to_be_visible()
+    expect(day.locator(".phone-fold-body")).to_be_hidden()
+
+
+def test_the_export_has_two_steps(phone: Page) -> None:
+    _athletes(phone, "Пакет", 2)
+    phone.goto("/exchange/export")
+    expect(phone.locator("[name=athletes]:checked")).to_have_count(0)
+    expect(phone.locator("input[name=q]")).to_be_hidden()
+    phone.locator("[name=athletes]").first.check()
+    with phone.expect_download() as got:
+        phone.locator("button[value=export]").last.tap()
+    assert got.value.suggested_filename.endswith(".gce")
+
+
+def test_the_sections_for_coaches_are_grouped_as_the_menu(phone: Page) -> None:
+    phone.goto("/admin/interface")
+    group = phone.locator("#ui-group-athletes")
+    section = group.locator("details").first
+    expect(section).to_be_hidden()
+    group.locator("> summary").tap()
+    expect(section).to_be_visible()
+    # An old link to a section opens its group too.
+    name = section.get_attribute("id")
+    phone.goto("/admin/ranks")
+    phone.goto(f"/admin/interface#{name}")
+    expect(section).to_have_attribute("open", "")
+    expect(group).to_have_attribute("open", "")
+
+
+@pytest.mark.parametrize("width", [390, 320])
+def test_no_page_scrolls_sideways(phone: Page, width: int) -> None:
+    phone.set_viewport_size({"width": width, "height": 844})
+    for path in PAGES:
+        phone.goto(path)
+        assert phone.evaluate(OVERFLOW) <= 0, path
+        # Neither does a table inside its card, also with every row open.
+        inside = phone.evaluate(
+            "() => { document.querySelectorAll('.row-toggle').forEach(d => { d.open = true });"
+            " return [...document.querySelectorAll('.table-scroll')]"
+            ".filter(e => e.scrollWidth > e.clientWidth + 1).length }"
+        )
+        assert inside == 0, path
+        assert phone.evaluate(OVERFLOW) <= 0, path
