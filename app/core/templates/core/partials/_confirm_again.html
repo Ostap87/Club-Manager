@@ -1,5 +1,6 @@
 {# The dialog «Підтвердьте, що це ви» (app/core/auth/confirm.py), driven by
    static/js/confirm-again.js; included by core/base.html for whoever is signed in. #}
+<template id="confirm-again-template">
 <dialog id="confirm-again" class="dialog" aria-labelledby="confirm-again-title" aria-describedby="confirm-again-text">
   <form class="space-y-4" data-confirm-again-form data-allow-resubmit>
     <h2 id="confirm-again-title" class="text-base font-semibold">{{ _("auth.confirm.title") }}</h2>
@@ -15,3 +16,4 @@
     </div>
   </form>
 </dialog>
+</template>

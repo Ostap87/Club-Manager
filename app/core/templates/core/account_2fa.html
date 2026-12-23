@@ -64,7 +64,7 @@
       </div>
     </div>
     {# On the phone itself there is nothing to scan the code with: the app opens by the link. #}
-    <a href="{{ setup.uri }}" class="btn btn-secondary sm:hidden" data-otpauth>{{ _("auth.2fa.open_app") }}</a>
+    <a href="{{ setup.uri }}" class="btn btn-secondary max-w-full whitespace-normal text-center sm:hidden" data-otpauth>{{ _("auth.2fa.open_app") }}</a>
     <form method="post" action="/account/2fa/confirm" data-confirm-again class="flex flex-wrap items-end gap-3">
       {{ csrf() }}
       <div>

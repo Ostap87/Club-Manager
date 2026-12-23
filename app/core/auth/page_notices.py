@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("scm.auth")
 
+# Pages that deal with the very thing a notice would speak of.
+QUIET = (second_step.SETUP_PATH, "/account/devices/")
 NOTHING: dict[str, Any] = {"devices": [], "second_step": None}
 
 
@@ -35,7 +37,7 @@ def sign_in_notices(page: Page) -> dict[str, Any]:
     path = page.request.url.path
     if auth is None or actor is None or actor.club_id is None or page.is_htmx:
         return NOTHING
-    if auth.user.must_change_password or path.startswith(second_step.SETUP_PATH):
+    if auth.user.must_change_password or path.startswith(QUIET):
         return NOTHING
     try:
         return {

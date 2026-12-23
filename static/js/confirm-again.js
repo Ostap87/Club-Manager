@@ -12,7 +12,17 @@
   var API = "/api/v1/auth/confirm";
   var HEADER = "X-Confirm-Again";
 
-  function dialog() { return document.getElementById("confirm-again"); }
+  // The dialog waits in a <template>: a form nobody sees is not among the forms of the page.
+  function dialog() {
+    var dlg = document.getElementById("confirm-again");
+    var box = document.getElementById("confirm-again-template");
+    if (!dlg && box) {
+      document.body.appendChild(box.content.cloneNode(true));
+      dlg = document.getElementById("confirm-again");
+      if (window.htmx) window.htmx.trigger(dlg, "htmx:load", { elt: dlg }); // the eye of the password
+    }
+    return dlg;
+  }
   function csrf() {
     try { return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRF-Token"] || ""; } catch (err) { return ""; }
   }
