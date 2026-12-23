@@ -140,7 +140,7 @@ def _form(
         needs=needs,
         v=values,
         errors=errors or {},
-        athletes=svc.athletes(),
+        athletes=svc.athletes(str(values.get("athlete_id") or "")),
         groups=svc.groups(),
         clubs=svc.member_clubs(),
         note_max=NOTE_MAX,

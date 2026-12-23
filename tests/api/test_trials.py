@@ -648,6 +648,11 @@ def test_staff_are_warned_about_an_athlete_of_the_club(
         follow_redirects=False,
     )
     assert r.status_code == 303 and _count(db, Athlete) == 3
+    # The one offered is chosen in the form, also when they have left the club.
+    admin_client.patch(f"/api/v1/athletes/{known}", json={"status": "left"})
+    form = admin_client.get("/trials/new", params={"athlete": known}).text
+    assert f'<option value="{known}" selected>' in form
+    assert f'value="{known}"' not in admin_client.get("/trials/new").text
     # A trial of the known athlete asks nothing.
     assert admin_client.post("/api/v1/trials", json={"athlete_id": known}).status_code == 201
 

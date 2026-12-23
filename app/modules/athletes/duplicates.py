@@ -39,7 +39,7 @@ TEMPLATE = "athletes/_duplicates.html"
 _CORE, _CONTACTS = "athlete.core", "athlete.contacts"
 # Spaces, hyphens and dashes, dots, brackets and everything typed as an apostrophe.
 _IGNORED = re.compile(
-    "[\\s_\\-.()'\"`\u2010-\u2015\u2018\u2019\u201b\u2032\u00b4\u02b9\u02bb\u02bc\u02bd\uff07]+"
+    "[\\s_\\-.()'\"`\u2010-\u2015\u2018\u2019\u201b-\u201f\u2032\u2033\u00b4\u02b9\u02bb\u02bc\u02bd\uff07]+"
 )
 
 

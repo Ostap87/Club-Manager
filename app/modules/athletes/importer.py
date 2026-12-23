@@ -350,6 +350,10 @@ class AthleteImporter:
                 row.duplicates = found.without(created) if found is not None else None
                 if row.same_lines or row.duplicates is not None:
                     row.outcome = "duplicate"
+                    # Left out for now, but it may be confirmed: then the rows after it
+                    # that look the same must have said so in the preview already.
+                    for key in keys:
+                        seen.setdefault(key, []).append(line)
                     continue
             try:
                 result = self.svc.save(

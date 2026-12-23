@@ -60,7 +60,15 @@ def _token(html: str) -> str:
 
 
 def test_names_compare_without_case_apostrophes_and_hyphens() -> None:
-    same = ["Дем'яненко", "ДЕМ’ЯНЕНКО", "Демʼяненко", "Дем`яненко", "дем‘яненко"]
+    same = [
+        "Дем'яненко",
+        "ДЕМ’ЯНЕНКО",
+        "Демʼяненко",
+        "Дем`яненко",
+        "дем‘яненко",
+        "Дем”яненко",
+        "Дем″яненко",
+    ]
     assert len({norm(s) for s in same}) == 1
     assert norm("Нечуй-Левицький") == norm("нечуй левицький")
     assert norm("Андрі\u0439") == norm("Андрі\u0438\u0306")  # composed / decomposed
@@ -342,6 +350,24 @@ def test_import_leaves_possible_duplicates_out_until_confirmed(
     assert len(_confirmed(db)) == 2 and _count(db) == 5
     body = _import(admin_client, data, dry_run="false", confirm_duplicate="true")
     assert body["summary"]["create"] == 4
+
+
+def test_a_confirmed_row_does_not_push_out_a_later_one(admin_client: TestClient) -> None:
+    """The third row shares its e-mail with the first, which is left out unless ticked:
+    the preview says so before anybody ticks anything."""
+    _made(admin_client, {**ADULT, "phone": PHONE})
+    data = _csv(
+        HEAD,
+        "Бойко;Ольга;05.03.1995;0501112233;home@example.com",
+        "Лис;Анна;07.03.1995;0671234567;",
+        "Бойко;Петро;08.03.1997;;home@example.com",
+    )
+    rows = _import(admin_client, data)["rows"]
+    assert [r["outcome"] for r in rows] == ["duplicate", "create", "duplicate"]
+    first, _middle, third = (r["line"] for r in rows)
+    assert rows[2]["same_lines"] == [first] and rows[2]["duplicates"] == []
+    done = _import(admin_client, data, dry_run="false", confirm_line=[first, third])["rows"]
+    assert all(r["athlete_id"] for r in done)
 
 
 def test_import_page_confirms_rows(admin_client: TestClient, db: Session) -> None:

@@ -498,14 +498,15 @@ class TrialService:
         svc = GroupService(self.session, self.ctx, self.perms)
         return _with_times(svc, svc.groups(), self.ctx.today())
 
-    def athletes(self) -> list[Athlete]:
-        """Athletes the viewer may add a trial for: visible and not left."""
+    def athletes(self, chosen: str = "") -> list[Athlete]:
+        """Athletes the viewer may add a trial for: visible and not left, and the one
+        already ``chosen`` (the warning about a possible duplicate offers a former one)."""
         stmt = (
             select(Athlete)
             .where(
                 Athlete.club_id == self.ctx.club_id,
                 Athlete.deleted_at.is_(None),
-                Athlete.status != AthleteStatus.LEFT.value,
+                or_(Athlete.status != AthleteStatus.LEFT.value, Athlete.id == chosen),
             )
             .order_by(Athlete.sort_name)
         )
