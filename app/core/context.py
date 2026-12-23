@@ -23,6 +23,8 @@ class Actor:
     athlete_id: str | None = None  # Phase 2: athlete self-service scope
     # The person's role in the club (head coach, assistant, parent...); ``role`` is its tier.
     club_role: ClubRole | None = None
+    # The browser the session was opened from (``KnownDevice.id``).
+    device_id: str | None = None
 
     @property
     def is_admin(self) -> bool:

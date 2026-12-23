@@ -90,6 +90,26 @@ def matching_step(
     return None
 
 
+def clock_difference(secret: str, code: str, *, now: float | None = None) -> int | None:
+    """Minutes the phone is ahead of this computer (negative: behind) when a code that was
+    refused is right for another moment: within an hour, or about whole hours away (a
+    clock set by hand to another time zone). Only to say why; such a code never counts."""
+    code = normalize_code(code)
+    if len(code) != DIGITS or not code.isdigit():
+        return None
+    step = current_step(now)
+    hour = 3600 // PERIOD
+    offsets = set(range(-hour, hour + 1))
+    for hours in range(2, 15):
+        for near in range(-2, 3):
+            offsets |= {hours * hour + near, -hours * hour + near}
+    for offset in sorted(offsets, key=abs):
+        if abs(offset) > VALID_WINDOW and hmac.compare_digest(code_at(secret, step + offset), code):
+            minutes = max(1, round(abs(offset) * PERIOD / 60))
+            return minutes if offset > 0 else -minutes
+    return None
+
+
 def provisioning_uri(secret: str, account: str, issuer: str) -> str:
     return pyotp.TOTP(secret, digits=DIGITS, interval=PERIOD).provisioning_uri(
         name=account, issuer_name=issuer

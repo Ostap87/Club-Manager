@@ -15,6 +15,7 @@ from app.core.auth.account_lock import hold_account, let_go_on_refusal
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.reset import PasswordResetService, ResetRoute, ResetSent
 from app.core.auth.service import AuthService, normalize_username
+from app.core.auth.sign_in_changes import EMAIL, note
 from app.core.auth.weak_passwords import guessable_names
 from app.core.config import Settings
 from app.core.context import Actor
@@ -440,6 +441,7 @@ class UserAdminService:
             raise ValidationFailed({"email": "admin.users.error.email_required"})
         old = row.user.email
         row.user.email = email
+        note(self.db, row.user, EMAIL, old, email)  # their own address, changed from here
         if email is None:
             self._emails_removed.add(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)

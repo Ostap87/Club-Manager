@@ -29,8 +29,9 @@ from app.core.auth.reset import (
     send_letters,
 )
 from app.core.auth.service import AuthService
+from app.core.auth.sign_in_changes import EMAIL, note
 from app.core.config import Settings
-from app.core.models import Role, User
+from app.core.models import Role, User, UserSession
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -118,17 +119,24 @@ def reset_submit(
 
 
 def change_email(
-    db: Session, settings: Settings, user: User, club_id: str, current: str, raw: str, ip: str
+    db: Session,
+    settings: Settings,
+    user: User,
+    club_id: str,
+    current: str,
+    raw: str,
+    ip: str,
+    session: UserSession | None = None,
 ) -> tuple[dict[str, str], OutgoingMail | None]:
     """Set the account's address after checking the current password. Returns field
     errors and, when mail is set up, a letter to the old address."""
     service = AuthService(db, settings)
-    if service.too_many_tries(user, ip):
+    if service.too_many_tries(user, ip, session):
         return {"current_password": "auth.login.locked"}, None
     hold_own_account(db, user)
     if not verify_password(user.password_hash, current):
         let_go(db)
-        service.record_failure(user, ip, "confirm_failed")
+        service.record_failure(user, ip, "confirm_failed", session)
         return {"current_password": "auth.password.current_wrong"}, None
     try:
         email = normalize_email(raw)
@@ -145,6 +153,7 @@ def change_email(
         let_go(db)
         return {"email": "auth.email.required_admin"}, None
     user.email = email
+    note(db, user, EMAIL, old, email)
     service.cancel_resets(user.id)
     db.commit()
     letter = None
@@ -167,7 +176,14 @@ def email_submit(
 ) -> Response:
     assert actor.club_id is not None
     errors, letter = change_email(
-        db, settings, auth.user, actor.club_id, current_password, email, client_ip(request)
+        db,
+        settings,
+        auth.user,
+        actor.club_id,
+        current_password,
+        email,
+        client_ip(request),
+        auth.session,
     )
     if errors:
         from app.core.auth.router import password_page_response
@@ -249,6 +265,7 @@ def api_email(
         body.current_password,
         body.email,
         client_ip(request),
+        auth.session,
     )
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)

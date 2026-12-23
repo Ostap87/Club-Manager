@@ -13,8 +13,9 @@ sessions shows ("Chrome, Windows").
   the first one after the upgrade): the browser is remembered in silence.
 
 The message has a link «Це не я». Opening it only shows a page; its button (POST, with
-the CSRF token) ends every session, forgets the device and sends a link for a new
-password by the account's own ways. The link works once, for ``ALARM_DAYS`` days, and
+the CSRF token) ends every session, forgets the device, puts back what was changed from it
+(:mod:`app.core.auth.sign_in_changes`) and sends a link for a new password by the
+account's own ways. The link works once, for ``ALARM_DAYS`` days, and
 gives nothing to a stranger who gets hold of it: the page never shows the link for the new
 password, and a browser where somebody else is signed in is refused.
 """
@@ -28,13 +29,15 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
 from fastapi.responses import Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
 from app.core.audit.service import record
-from app.core.auth.account_lock import hold_account
+from app.core.auth import sign_in_changes
+from app.core.auth.account_lock import hold_account, hold_own_account, let_go
+from app.core.auth.passwords import hash_password, verify_password
 from app.core.auth.reset import OutgoingMail, OutgoingNotice, PasswordResetService, send_letters
 from app.core.auth.service import AuthService, ResolvedSession, describe_user_agent, hash_token
 from app.core.config import Settings
@@ -69,10 +72,17 @@ def device_hash(user_id: str, token: str) -> str:
 
 
 def signed_in(
-    request: Request, response: Response, db: Session, settings: Settings, session_token: str
+    request: Request,
+    response: Response,
+    db: Session,
+    settings: Settings,
+    session_token: str,
+    *,
+    just_set_up: bool = False,
 ) -> None:
     """Call it after ``set_session_cookie`` wherever a session begins. A session that still
-    waits for its second step does nothing. A failure here never stops the sign-in."""
+    waits for its second step does nothing. ``just_set_up``: the sign-in set two-step
+    sign-in up on its way. A failure here never stops the sign-in."""
     resolved = AuthService(db, settings).resolve(session_token)
     if resolved is None or resolved.session.pending_2fa:
         return
@@ -80,6 +90,9 @@ def signed_in(
     token = sent if _TOKEN.fullmatch(sent) else secrets.token_urlsafe(32)
     try:
         letters = _remember(db, settings, resolved, token)
+        if just_set_up and resolved.session.device_id:
+            sign_in_changes.adopt(db, resolved.user.id, resolved.session.device_id)
+            db.commit()
     except SQLAlchemyError:
         db.rollback()
         log.exception("The device of a sign-in could not be remembered")
@@ -119,12 +132,13 @@ def _remember(db: Session, settings: Settings, auth: ResolvedSession, token: str
     db.add(row)
     alarm = None
     if known or elsewhere:
+        # The messages of the last day, by the end of their links.
         told = db.scalar(
             select(func.count())
             .select_from(KnownDevice)
             .where(
                 KnownDevice.user_id == user.id,
-                KnownDevice.noticed_at >= now - timedelta(days=1),
+                KnownDevice.alarm_expires_at > now + timedelta(days=ALARM_DAYS - 1),
             )
         )
         row.noticed_at = now
@@ -146,14 +160,30 @@ def _actor(auth: ResolvedSession) -> Actor:
     return Actor(user.id, user.display_name, auth.session.club_id, auth.role, ip=auth.session.ip)
 
 
+def _link_works(row: KnownDevice) -> bool:
+    return (
+        row.alarm_hash is not None
+        and row.alarm_expires_at is not None
+        and _aware(row.alarm_expires_at) > utcnow()
+    )
+
+
 def _forget_surplus(db: Session, user_id: str, *, keep: str) -> None:
-    """A program that signs in without keeping its cookies makes a device each time: those
-    that never came back are dropped before the browsers people really use."""
+    """A program that signs in without keeping its cookies makes a device each time: the
+    oldest nobody answered about go first, the browsers people really use last. A device
+    whose link «Це не я» still works is never dropped; there are few of them, as only
+    ``MAX_MESSAGES`` links a day are made and each works for ``ALARM_DAYS`` days."""
     rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == user_id)).all()
     surplus = len(rows) - MAX_DEVICES
     if surplus > 0:
-        others = [r for r in rows if r.id != keep]
-        others.sort(key=lambda r: (r.sign_ins > 1, _aware(r.last_seen_at)))
+        others = [r for r in rows if r.id != keep and not _link_works(r)]
+        others.sort(
+            key=lambda r: (
+                not (_fresh(r) and r.sign_ins == 1),
+                r.sign_ins > 1,
+                _aware(r.last_seen_at),
+            )
+        )
         for row in others[:surplus]:
             db.delete(row)
 
@@ -227,7 +257,7 @@ def notices(db: Session, user_id: str, session: UserSession) -> list[KnownDevice
     return [r for r in rows if _aware(r.created_at) > _aware(since)]
 
 
-def _asked(db: Session, auth: ResolvedSession, device_id: str) -> KnownDevice:
+def asked(db: Session, auth: ResolvedSession, device_id: str) -> KnownDevice:
     found = next((r for r in notices(db, auth.user.id, auth.session) if r.id == device_id), None)
     if found is None:
         raise LookupError(device_id)
@@ -236,32 +266,78 @@ def _asked(db: Session, auth: ResolvedSession, device_id: str) -> KnownDevice:
 
 def mine(db: Session, auth: ResolvedSession, device_id: str) -> None:
     """«Це я»: the device is the person's own. LookupError: not this session's to answer."""
-    row = _asked(db, auth, device_id)
+    row = asked(db, auth, device_id)
     row.answered_at = utcnow()
     row.alarm_hash = None
     db.commit()
 
 
-def not_mine(db: Session, settings: Settings, auth: ResolvedSession, device_id: str) -> None:
-    """«Це не я» of a signed-in person: every other session ends, the device and those
-    after it are forgotten, and nothing opens but the page of a new password."""
-    hold_account(db, auth.user)
-    row = _asked(db, auth, device_id)
+def not_mine(
+    db: Session,
+    settings: Settings,
+    auth: ResolvedSession,
+    device_id: str,
+    current: str,
+    new: str,
+    ip: str,
+) -> list[str]:
+    """«Це не я» of a signed-in person, in one step: the other sessions end, what was
+    changed from the device goes back, and the new password is set, so the old one does
+    not work for a moment longer. Returns the i18n keys of a refusal (then nothing has
+    happened). LookupError: not this session's to answer."""
+    user = auth.user
     service = AuthService(db, settings)
-    service.revoke_all(auth.user.id, except_session=auth.session.id)
-    service.cancel_resets(auth.user.id)
-    _forget_since(db, auth.user.id, row.created_at)
-    auth.user.must_change_password = True
-    record(db, "login_not_mine", "user", auth.user.id)
+    if service.too_many_tries(user, ip, auth.session):
+        return ["auth.login.locked"]
+    hold_own_account(db, user)
+    try:
+        row = asked(db, auth, device_id)
+    except LookupError:
+        let_go(db)
+        raise
+    if not verify_password(user.password_hash, current):
+        let_go(db)
+        service.record_failure(user, ip, "confirm_failed", auth.session)
+        return ["auth.password.current_wrong"]
+    errors = service.check_policy(new, user)
+    if not errors and verify_password(user.password_hash, new):
+        errors = ["auth.password.same"]
+    if errors:
+        let_go(db)
+        return errors
+    service.revoke_all(user.id, except_session=auth.session.id)
+    service.cancel_resets(user.id)
+    sign_in_changes.undo(db, user, row)
+    _settle(db, row)
+    user.password_hash = hash_password(new)
+    user.must_change_password = False
+    auth.session.confirmed_at = utcnow()
+    record(db, "login_not_mine", "user", user.id)
+    record(db, "password_change", "user", user.id)
     db.commit()
+    return []
 
 
-def _forget_since(db: Session, user_id: str, moment: datetime) -> None:
-    """The devices that came at this moment or later. The earlier ones stay known, so the
-    stranger who tries once more is a new device again."""
+def _settle(db: Session, row: KnownDevice) -> None:
+    """The device is forgotten, and so is every later one nobody has vouched for: whoever
+    comes back is new again. The row of a later one stays while its own link works, since
+    what was changed from there goes back by that link; its cookie is worth nothing."""
+    later = db.scalars(
+        select(KnownDevice).where(
+            KnownDevice.user_id == row.user_id,
+            KnownDevice.id != row.id,
+            KnownDevice.created_at >= _aware(row.created_at),
+            KnownDevice.answered_at.is_(None),
+        )
+    ).all()
+    for other in later:
+        if _link_works(other):
+            other.token_hash = hash_token(secrets.token_urlsafe(32))
+        else:
+            db.delete(other)
     db.execute(
         delete(KnownDevice)
-        .where(KnownDevice.user_id == user_id, KnownDevice.created_at >= _aware(moment))
+        .where(KnownDevice.id == row.id)
         .execution_options(synchronize_session=False)
     )
 
@@ -290,11 +366,11 @@ def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> bool | 
     if found is None:
         return None
     row, user = found
-    came = row.created_at
     hold_account(db, user)
     claimed = db.execute(
-        delete(KnownDevice)
+        update(KnownDevice)
         .where(KnownDevice.id == row.id, KnownDevice.alarm_hash == hash_token(token))
+        .values(alarm_hash=None)
         .execution_options(synchronize_session=False)
     )
     if claimed.rowcount != 1:  # type: ignore[attr-defined]
@@ -303,9 +379,10 @@ def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> bool | 
     service = AuthService(db, settings)
     service.revoke_all(user.id)
     service.cancel_resets(user.id)
-    _forget_since(db, user.id, came)
     club_id = user.memberships[0].club_id
     with acting_as(Actor(None, None, club_id, None, ip=ip)):
+        sign_in_changes.undo(db, user, row)
+        _settle(db, row)
         record(db, "login_not_mine", "user", user.id, club_id=club_id)
         db.commit()
         return PasswordResetService(db, settings).send_after_alarm(user, ip)
@@ -314,6 +391,7 @@ def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> bool | 
 __all__ = [
     "ALARM_PATH",
     "DEVICE_COOKIE",
+    "asked",
     "find_alarm",
     "mine",
     "not_mine",

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections import deque
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -49,6 +50,16 @@ class TelegramResetChannel:
             select(NotificationPref).where(NotificationPref.user_id == user_id)
         ):
             pref.forget_addresses()
+
+    def forget_since(self, session: Session, user_id: str, moment: datetime) -> None:
+        for pref in session.scalars(
+            select(NotificationPref).where(NotificationPref.user_id == user_id)
+        ):
+            at = pref.telegram_linked_at
+            if at is not None and (at if at.tzinfo else at.replace(tzinfo=UTC)) >= moment:
+                pref.forget_telegram()
+            pref.link_code = None
+            pref.link_code_expires_at = None
 
     def send(
         self, session: Session, settings: Settings, club_id: str, user_id: str, text: str

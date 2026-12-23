@@ -355,6 +355,7 @@ class PasswordResetService:
         if not self.settings.public_url:
             return False
         hold_account(self.db, user)
+        before = user.password_hash
         now = utcnow()
         token = self._issue(user, ip[:64], now)
         club_id = self._mail_club(user) or self._clubs(user)[0]
@@ -388,8 +389,10 @@ class PasswordResetService:
             self._drop(token, user.id, club_id)
             return False
         hold_account(self.db, user)
-        user.password_hash = hash_password(secrets.token_urlsafe(32))
-        AuthService(self.db, self.settings).revoke_all(user.id)
+        if user.password_hash == before:
+            user.password_hash = hash_password(secrets.token_urlsafe(32))
+            AuthService(self.db, self.settings).revoke_all(user.id)
+        # Otherwise the person was quicker: the new password is set already.
         self.db.commit()
         return True
 

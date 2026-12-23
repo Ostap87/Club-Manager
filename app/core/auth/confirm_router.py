@@ -7,6 +7,7 @@ the link «Це не я». Mounted by :mod:`app.core.auth.router`.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import quote, urlsplit
@@ -39,6 +40,7 @@ from app.core.auth.deps import (
 from app.core.config import Settings
 from app.core.db import get_db
 from app.core.i18n import get_translator
+from app.core.models import KnownDevice
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -47,6 +49,7 @@ api = APIRouter()
 # The token of «Це не я» is in the address: not in a Referer header, not in a cache.
 PRIVATE = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
 _FORMS = ("application/x-www-form-urlencoded", "multipart/form-data")
+_SECRET = re.compile(r"passw|secret|api_?key", re.IGNORECASE)
 
 
 # ---- the refusal -----------------------------------------------------------------------------
@@ -72,24 +75,38 @@ async def confirmation_response(
             f"{CONFIRM_PATH}?next={quote(request.url.path + query, safe='')}", status_code=303
         )
     fields: list[tuple[str, str]] = []
+    again: list[str] = []
+    files = False
     if request.headers.get("content-type", "").startswith(_FORMS):
         form = await request.form()
-        fields = [
-            (name, value)
-            for name, value in form.multi_items()
-            if isinstance(value, str) and name not in (CSRF_FIELD, CONFIRM_FIELD)
-        ]
+        for name, value in form.multi_items():
+            if not isinstance(value, str):
+                files = files or bool(value.filename)
+            elif name in (CSRF_FIELD, CONFIRM_FIELD):
+                continue
+            elif value and _SECRET.search(name):
+                again.append(name)  # never written into the page: typed once more
+            else:
+                fields.append((name, value))
     with get_db().session() as db:
         page = Page(request, db, settings, getattr(request.state, "auth", None))
         return page.render(
             "core/confirm_again.html",
             status_code=400 if exc.error else 403,
-            action=request.url.path,
-            secret_name=CONFIRM_FIELD,
-            fields=fields,
+            # A file cannot be put back into a form: confirm first, then fill it in again.
+            action=CONFIRM_PATH if files else _here(request),
+            secret_name="secret" if files else CONFIRM_FIELD,
+            fields=[("next", _back(request))] if files else fields,
+            again=[] if files else again,
+            files=files,
             error=exc.error,
             back=_back(request),
         )
+
+
+def _here(request: Request) -> str:
+    query = f"?{request.url.query}" if request.url.query else ""
+    return request.url.path + query
 
 
 def _back(request: Request) -> str:
@@ -154,16 +171,54 @@ def device_mine(
     return redirect(_back(page.request), flash=("success", "auth.device.mine_done"))
 
 
+def _not_mine_page(page: Page, device: KnownDevice, errors: list[str]) -> Response:
+    return page.render(
+        "core/sign_in_not_mine.html",
+        status_code=400 if errors else 200,
+        device=device,
+        errors=errors,
+    )
+
+
+@web.get("/account/devices/{device_id}/not-mine")
+def device_not_mine_page(
+    device_id: str, page: PageDep, db: DbSession, auth: Auth, actor: ActorDep
+) -> Response:
+    """Asks for the new password; nothing has happened yet."""
+    try:
+        row = devices.asked(db, auth, device_id)
+    except LookupError:
+        return redirect("/account/password", flash=("info", "auth.device.gone"))
+    return _not_mine_page(page, row, [])
+
+
 @web.post("/account/devices/{device_id}/not-mine")
 def device_not_mine(
-    device_id: str, db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+    device_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    auth: Auth,
+    actor: ActorDep,
+    current_password: Annotated[str, Form(max_length=1024)] = "",
+    new_password: Annotated[str, Form(max_length=1024)] = "",
+    confirm_password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     try:
-        devices.not_mine(db, settings, auth, device_id)
+        row = devices.asked(db, auth, device_id)
+        errors = (
+            ["auth.password.mismatch"]
+            if new_password != confirm_password
+            else devices.not_mine(
+                db, settings, auth, device_id, current_password, new_password, client_ip(request)
+            )
+        )
     except LookupError:
-        db.rollback()
         return redirect("/account/password", flash=("info", "auth.device.gone"))
-    return redirect("/account/password", flash=("warning", "auth.device.not_mine_done"))
+    if errors:
+        return _not_mine_page(page, row, errors)
+    return redirect("/", flash=("success", "auth.device.not_mine_done"))
 
 
 # ---- web: the link «Це не я» ---------------------------------------------------------------------
@@ -271,14 +326,35 @@ def api_device_mine(device_id: str, db: DbSession, auth: Auth, actor: ActorDep) 
     return Response(status_code=204)
 
 
-@api.post("/devices/{device_id}/not-mine", status_code=204, responses={404: {}})
+class NotMineIn(BaseModel):
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)
+
+
+@api.post("/devices/{device_id}/not-mine", status_code=204, responses={400: {}, 404: {}})
 def api_device_not_mine(
-    device_id: str, db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+    device_id: str,
+    body: NotMineIn,
+    request: Request,
+    db: DbSession,
+    settings: SettingsDep,
+    auth: Auth,
+    actor: ActorDep,
 ) -> Response:
-    """Ends every other session; the account must set a new password next."""
+    """Ends every other session, puts back what was changed from the device and sets the
+    new password, all at once."""
     try:
-        devices.not_mine(db, settings, auth, device_id)
+        errors = devices.not_mine(
+            db,
+            settings,
+            auth,
+            device_id,
+            body.current_password,
+            body.new_password,
+            client_ip(request),
+        )
     except LookupError as e:
-        db.rollback()
         raise HTTPException(404) from e
+    if errors:
+        return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
     return Response(status_code=204)

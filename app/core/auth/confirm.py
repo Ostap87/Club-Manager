@@ -19,7 +19,8 @@ It passes for ``CONFIRM_MINUTES`` minutes after the person signed in or confirme
   stays. Without scripts the refused form comes back inside a page that asks for the
   password and sends the same fields again (``CONFIRM_FIELD``).
 
-Wrong tries are counted with the wrong passwords of the sign-in, by the same limits.
+Wrong tries are counted with the wrong passwords of the sign-in, by the same limits, but
+for this address and this session: wrong passwords from elsewhere are not in the way.
 """
 
 from __future__ import annotations
@@ -64,8 +65,10 @@ def confirmed_until(session: UserSession) -> datetime | None:
     at = session.confirmed_at
     if at is None:
         return None
-    until = (at if at.tzinfo else at.replace(tzinfo=UTC)) + timedelta(minutes=CONFIRM_MINUTES)
-    return until if until > utcnow() else None
+    at = at if at.tzinfo else at.replace(tzinfo=UTC)
+    until = at + timedelta(minutes=CONFIRM_MINUTES)
+    # A moment still to come (the clock was set back) is not trusted.
+    return until if at <= utcnow() < until else None
 
 
 def _right(db: Session, settings: Settings, user: User, secret: str) -> bool:
@@ -86,7 +89,7 @@ def confirm(
     service = AuthService(db, settings)
     who = Actor(user.id, user.display_name, auth.session.club_id, auth.role, ip=ip)
     hold_own_account(db, user)
-    if service.is_locked(user.username, ip):
+    if service.too_many_tries(user, ip, auth.session):
         with acting_as(who):
             record(db, "login_locked", "user", user.id)
         db.commit()
@@ -95,7 +98,7 @@ def confirm(
         ok = bool(secret) and _right(db, settings, user, secret)
     if not ok:
         let_go(db)
-        service.record_failure(user, ip, "confirm_failed")
+        service.record_failure(user, ip, "confirm_failed", auth.session)
         return "auth.confirm.wrong"
     auth.session.confirmed_at = utcnow()
     db.commit()

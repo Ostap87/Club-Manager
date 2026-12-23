@@ -22,7 +22,7 @@
   {% if forced and not codes %}
   <div class="alert alert-warning" role="alert">{{ _("auth.2fa.forced") }}</div>
   {% endif %}
-  {% if error %}<div class="alert alert-error" role="alert">{{ _(error) }}</div>{% endif %}
+  {% if error %}<div class="alert alert-error" role="alert">{{ _(error, **(error_params or {})) }}</div>{% endif %}
 
   {% if codes %}
   {# Recovery codes: shown once, right after they are generated. #}
@@ -50,6 +50,7 @@
   {% elif setup %}
   <section class="card space-y-5 p-6">
     <h2 class="text-lg font-semibold">{{ _("auth.2fa.setup_title") }}</h2>
+    {% if status.enabled %}<p class="text-sm text-muted" data-2fa-next>{{ _("auth.2fa.replace_waiting") }}</p>{% endif %}
     <ol class="list-inside list-decimal space-y-1 text-sm text-ink-600 dark:text-ink-300">
       <li>{{ _("auth.2fa.setup_step1") }}</li>
       <li>{{ _("auth.2fa.setup_step2") }}</li>
@@ -64,7 +65,7 @@
     </div>
     {# On the phone itself there is nothing to scan the code with: the app opens by the link. #}
     <a href="{{ setup.uri }}" class="btn btn-secondary sm:hidden" data-otpauth>{{ _("auth.2fa.open_app") }}</a>
-    <form method="post" action="/account/2fa/confirm" class="flex flex-wrap items-end gap-3">
+    <form method="post" action="/account/2fa/confirm" data-confirm-again class="flex flex-wrap items-end gap-3">
       {{ csrf() }}
       <div>
         <label class="label" for="f-code">{{ _("auth.2fa.code") }}</label>
@@ -136,7 +137,7 @@
       <span class="badge badge-muted">{{ _("auth.2fa.disabled_badge") }}</span>
     </div>
     <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.intro") }}</p>
-    <form method="post" action="/account/2fa/setup">
+    <form method="post" action="/account/2fa/setup" data-confirm-again>
       {{ csrf() }}
       <button type="submit" class="btn btn-primary">{{ icon("shield") }}<span>{{ _("auth.2fa.enable") }}</span></button>
     </form>

@@ -129,7 +129,7 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
     __tablename__ = "user"
     __audited__ = True
     __audit_exclude__ = frozenset(
-        {"password_hash", "totp_secret", "totp_last_step", "last_login_at"}
+        {"password_hash", "totp_secret", "totp_next_secret", "totp_last_step", "last_login_at"}
     )
     # Exactly one super-administrator, the installation's owner (owner's decision,
     # 19.12.2026): a partial unique index holds at most one flagged row (core_0015).
@@ -160,6 +160,9 @@ class User(IdMixin, TimestampMixin, SoftDeleteMixin, Base):
         String(64).with_variant(String(255), "postgresql"), nullable=True
     )
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The key of the next phone, encrypted the same way: it takes the place of
+    # ``totp_secret`` only when a code from that phone was right.
+    totp_next_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Last accepted TOTP time step: a code is accepted only for a later step (no replay).
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -309,6 +312,11 @@ class UserSession(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The browser that signed in (``KnownDevice.id``; no FK: a device may be forgotten).
     device_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    # Wrong passwords and codes typed inside this session, and when the last one was.
+    failed_confirms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    failed_confirm_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     @property
     def public_id(self) -> str:
@@ -341,6 +349,23 @@ class KnownDevice(IdMixin, Base):
     alarm_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class SignInChange(IdMixin, Base):
+    """A change a person made to their own sign-in data and the device it was made from
+    (``app.core.auth.sign_in_changes``). ``before`` / ``after``: an address, or the
+    encrypted key of two-step sign-in. No FK to the device: it may be forgotten first."""
+
+    __tablename__ = "sign_in_change"
+
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    device_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    before: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    after: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class InstallationMark(Base):

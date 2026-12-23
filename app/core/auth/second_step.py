@@ -34,14 +34,18 @@ LAST_DAYS = 3
 MARK = "second_step"
 SETUP_PATH = "/account/2fa"
 PREF = "account.second_step"
-NEVER = "never"
+# The invitation comes back this long after it was put off.
+INVITE_AGAIN = timedelta(days=28)
+_INVITED = "invite:"
 
 # What still opens while two-step sign-in must be set up first.
 _ALLOWED = (
     SETUP_PATH,
     "/logout",
+    "/account/confirm",  # setting it up in an open session asks who is there
     "/account/password",
     "/api/v1/auth/2fa",
+    "/api/v1/auth/confirm",
     "/api/v1/auth/logout",
     "/api/v1/auth/password",
     "/api/v1/auth/me",
@@ -128,7 +132,7 @@ def reminder(
         return None
     found = duty(db, settings, user, club_id)
     if not found.required:
-        if not start_page or get_pref(db, user.id, club_id, PREF) == NEVER:
+        if not start_page or _declined(get_pref(db, user.id, club_id, PREF), today):
             return None
         return {"kind": "invite"}
     if found.overdue:
@@ -139,7 +143,19 @@ def reminder(
     return {"kind": "due", "due_at": found.due_at, "days": found.days_left, "later": later}
 
 
+def _declined(value: Any, today: date) -> bool:
+    """The invitation was put off in the last weeks."""
+    if not isinstance(value, str) or not value.startswith(_INVITED):
+        return False
+    try:
+        since = date.fromisoformat(value.removeprefix(_INVITED))
+    except ValueError:
+        return False
+    return today < since + INVITE_AGAIN
+
+
 def put_off(db: Session, settings: Settings, user: User, club_id: str, today: date) -> None:
-    """The reminder is hidden until tomorrow; the invitation for good. Not committed."""
+    """The reminder is hidden until tomorrow; the invitation for some weeks
+    (``INVITE_AGAIN``). Not committed."""
     asked = duty(db, settings, user, club_id).required
-    set_pref(db, user.id, club_id, PREF, today.isoformat() if asked else NEVER)
+    set_pref(db, user.id, club_id, PREF, ("" if asked else _INVITED) + today.isoformat())

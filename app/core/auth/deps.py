@@ -147,6 +147,7 @@ def get_actor(request: Request, auth: Auth, db: DbSession) -> Actor:
         ip=client_ip(request),
         athlete_id=auth.athlete_id,
         club_role=auth.club_role,
+        device_id=auth.session.device_id,
     )
     bind_actor(db, actor)
     request.state.actor = actor

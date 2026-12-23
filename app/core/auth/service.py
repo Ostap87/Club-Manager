@@ -8,7 +8,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -243,16 +243,46 @@ class AuthService:
             sess.expires_at = now + timedelta(hours=self.settings.session_ttl_hours)
             self.db.commit()
 
-    def record_failure(self, user: User, ip: str, action: str) -> None:
-        """Count a failed second-factor attempt like a failed password (shared lockout)."""
+    def record_failure(
+        self, user: User, ip: str, action: str, session: UserSession | None = None
+    ) -> None:
+        """Count a failed second-factor attempt like a failed password (shared lockout);
+        ``session``: it was typed inside this one, which counts its own too."""
+        if session is not None:
+            since = utcnow() - timedelta(minutes=self.settings.login_lockout_minutes)
+            fresh = UserSession.failed_confirm_at >= since
+            self.db.execute(
+                update(UserSession)
+                .where(UserSession.id == session.id)
+                .values(
+                    failed_confirms=case((fresh, UserSession.failed_confirms + 1), else_=1),
+                    failed_confirm_at=utcnow(),
+                )
+                .execution_options(synchronize_session=False)
+            )
         self.db.add(LoginAttempt(username=user.username, ip=ip, success=False))
         with acting_as(Actor(user.id, user.display_name, None, None, ip=ip)):
             record(self.db, action, "user", user.id)
         self.db.commit()
 
-    def too_many_tries(self, user: User, ip: str) -> bool:
-        """The limit of the sign-in also holds for a password asked inside a session."""
-        return bool(ip) and self.is_locked(user.username, ip)
+    def too_many_tries(self, user: User, ip: str, session: UserSession | None = None) -> bool:
+        """The limit of the sign-in for a password asked inside a session: the wrong ones
+        of this login from this address, and those of the session itself wherever it goes.
+        Wrong passwords somebody types elsewhere do not keep the person from confirming."""
+        limit = self.settings.login_max_attempts
+        if ip and self._recent_failures(username=user.username, ip=ip) >= limit:
+            return True
+        if session is None:
+            return False
+        since = utcnow() - timedelta(minutes=self.settings.login_lockout_minutes)
+        row = self.db.execute(
+            select(UserSession.failed_confirms, UserSession.failed_confirm_at).where(
+                UserSession.id == session.id
+            )
+        ).first()
+        return (
+            row is not None and row[0] >= limit and row[1] is not None and _aware(row[1]) >= since
+        )
 
     def drop_session(self, session_id: str) -> None:
         self.db.execute(delete(UserSession).where(UserSession.id == session_id))
@@ -296,6 +326,7 @@ class AuthService:
         caller holds the account. Not committed."""
         user.password_hash = hash_password(secrets.token_urlsafe(32))
         user.must_change_password = True
+        user.totp_next_secret = None
         if not user.totp_enabled:
             user.totp_secret = None
             user.totp_last_step = None
@@ -363,13 +394,14 @@ class AuthService:
         self, user: User, current: str, new: str, *, keep_session: str | None, ip: str = ""
     ) -> list[str]:
         """``ip``: a wrong current password counts as a failed sign-in from there."""
-        if self.too_many_tries(user, ip):
+        session = self.db.get(UserSession, keep_session) if keep_session else None
+        if self.too_many_tries(user, ip, session):
             return ["auth.login.locked"]
         hold_own_account(self.db, user)
         if not verify_password(user.password_hash, current):
             let_go(self.db)
             if ip:
-                self.record_failure(user, ip, "confirm_failed")
+                self.record_failure(user, ip, "confirm_failed", session)
             return ["auth.password.current_wrong"]
         errors = self.check_policy(new, user)
         if errors:

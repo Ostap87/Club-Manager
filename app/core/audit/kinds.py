@@ -62,6 +62,7 @@ GROUPS: tuple[ActionGroup, ...] = (
             "login_2fa_pending",
             "login_new_device",
             "login_not_mine",
+            "sign_in_restored",
             "confirm_failed",
             "logout",
             "password_change",

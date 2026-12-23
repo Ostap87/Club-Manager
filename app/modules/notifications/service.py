@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.passwords import verify_password
+from app.core.auth.sign_in_changes import CHANNEL, note
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
@@ -453,6 +454,7 @@ class PrefService:
         if user is None or not verify_password(user.password_hash, current_password):
             let_go(self.session)
             raise ValidationFailed({"current_password": "auth.password.current_wrong"})
+        note(self.session, user, CHANNEL)
         pref = self.get()
         pref.link_code = secrets.token_hex(4).upper()
         pref.link_code_expires_at = (now or utcnow()) + LINK_CODE_TTL

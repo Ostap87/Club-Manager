@@ -8,7 +8,7 @@ import re
 import shutil
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +18,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.auth import devices, page_notices, totp
+from app.core.auth import devices, page_notices, second_step, totp
+from app.core.auth import reset as reset_module
 from app.core.auth.confirm import CONFIRM_FIELD
 from app.core.auth.devices import DEVICE_COOKIE
+from app.core.auth.passwords import hash_password
 from app.core.auth.second_step import GRACE_DAYS
 from app.core.auth.service import AuthService, hash_token
 from app.core.auth.twofactor import TwoFactorService
@@ -31,12 +33,16 @@ from app.core.models import (
     AuditLog,
     InstallationMark,
     KnownDevice,
+    LoginAttempt,
     PasswordReset,
+    RecoveryCode,
     Role,
     User,
+    UserPref,
     UserSession,
 )
 from app.core.options import STAFF_SECOND_STEP, ClubOptions
+from app.modules.notifications.models import NotificationPref
 from app.modules.notifications.outgoing import TEST_OUTBOX
 from app.modules.notifications.settings import get_notify_settings
 from tests.conftest import (
@@ -153,7 +159,15 @@ def test_after_the_days_an_open_session_is_led_to_the_setup_and_nowhere_else(
     assert (r.status_code, r.json()["detail"]) == (403, "two_factor_setup_required")
     r = admin_client.get("/athletes", headers={"HX-Request": "true"})
     assert r.headers["HX-Redirect"] == "/account/2fa"
-    page = admin_client.get("/account/2fa").text
+    # Whoever finds the session open must show who they are first; no circle of redirects.
+    _stale(db, seed.admin)
+    r = admin_client.get("/account/2fa", follow_redirects=False)
+    assert r.headers["location"] == "/account/confirm?next=%2Faccount%2F2fa"
+    assert "data-confirm-again-page" in admin_client.get(r.headers["location"]).text
+    assert admin_client.get("/api/v1/auth/confirm").json()["confirmed"] is False
+    page = admin_client.post(
+        "/account/confirm", data={"secret": ADMIN_PASSWORD, "next": "/account/2fa"}
+    ).text
     assert "data-qr" in page and 'action="/logout"' in page  # a way out without a phone
     # The password can be changed meanwhile, and the setup gives everything back.
     assert admin_client.get("/account/password").status_code == 200
@@ -197,6 +211,13 @@ def test_the_rule_does_not_touch_the_coach_until_the_club_asks(
     assert coach_client.get("/api/v1/auth/2fa").json()["required"] is False
     coach_client.post("/account/2fa/later")
     assert "data-second-step" not in coach_client.get("/").text
+    # "Not now" is for some weeks, not for good.
+    pref = db.scalars(select(UserPref).where(UserPref.key == second_step.PREF)).one()
+    asked = date.fromisoformat(str(pref.value).removeprefix("invite:"))
+    for days, shown in ((27, False), (28, True)):
+        pref.value = f"invite:{(asked - timedelta(days=days)).isoformat()}"
+        db.commit()
+        assert ('data-second-step="invite"' in coach_client.get("/").text) is shown
 
     _ask_staff(db, seed)
     status = coach_client.get("/api/v1/auth/2fa").json()
@@ -257,8 +278,25 @@ def test_the_command_on_the_computer_lets_the_only_administrator_back(
         assert c.get("/api/v1/admin/users").status_code == 200
 
 
-def test_a_new_phone_needs_the_password_and_a_code(
+def test_an_open_session_cannot_set_two_step_sign_in_up_by_itself(
     admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Otherwise its own new code would confirm everything else."""
+    _stale(db, seed.admin)
+    for path in ("setup", "confirm"):
+        r = admin_client.post(f"/api/v1/auth/2fa/{path}", json={"code": "123456"})
+        assert (r.status_code, r.json()["detail"]) == (403, "confirmation_required")
+        r = admin_client.post(f"/account/2fa/{path}", data={"code": "123456"})
+        assert r.status_code == 403 and "data-confirm-again-page" in r.text
+        assert "data-qr" not in r.text
+    db.refresh(seed.admin)
+    assert seed.admin.totp_secret is None
+    page = admin_client.get("/account/2fa").text
+    assert re.search(r'action="/account/2fa/setup"[^>]* data-confirm-again', page)
+
+
+def test_a_new_phone_needs_the_password_and_a_code_and_the_old_one_works_meanwhile(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     secret, codes = _set_up(admin_client)
     url = "/api/v1/auth/2fa/replace"
@@ -269,8 +307,48 @@ def test_a_new_phone_needs_the_password_and_a_code(
     assert _actions(db, "confirm_failed") == 2
     r = admin_client.post(url, json={"password": ADMIN_PASSWORD, "code": codes[0]})
     assert r.status_code == 200 and r.json()["secret"] != secret
-    r = admin_client.post("/api/v1/auth/2fa/confirm", json={"code": _code(r.json()["secret"])})
+    new = r.json()["secret"]
+    # A wrong code changes nothing, and whoever stops here goes on with the old phone.
+    bad = admin_client.post("/account/2fa/confirm", data={"code": "000000"})
+    assert bad.status_code == 400 and "data-2fa-next" in bad.text and new in bad.text
+    db.refresh(seed.admin)
+    assert new not in (seed.admin.totp_next_secret or new)  # encrypted
+    with TestClient(app) as c:
+        assert _password_step(c, "admin", ADMIN_PASSWORD).startswith("/login/2fa")
+        token = page_csrf(c, "/login/2fa")
+        for code, status in ((_code(new), 400), (_code(secret, 1), 303)):
+            data = {"code": code, "csrf_token": token, "next": "/"}
+            r = c.post("/login/2fa", data=data, follow_redirects=False)
+            assert r.status_code == status
+    r = admin_client.post("/api/v1/auth/2fa/confirm", json={"code": _code(new)})
     assert r.status_code == 200 and not set(r.json()["recovery_codes"]) & set(codes)
+    assert _actions(db, "2fa_replaced") == 1
+    db.refresh(seed.admin)
+    assert seed.admin.totp_next_secret is None
+    r = admin_client.post("/api/v1/auth/2fa/confirm", json={"code": _code(new, 1)})
+    assert r.json()["code"] == "auth.2fa.already_enabled"
+
+
+@pytest.mark.parametrize(
+    ("steps", "key", "minutes"),
+    [
+        (10, "auth.2fa.clock_behind", "5"),
+        (-10, "auth.2fa.clock_ahead", "5"),
+        (241, "auth.2fa.clock_behind", "120"),
+        (400, "auth.2fa.code_invalid", None),
+    ],
+)
+def test_a_wrong_clock_is_named_and_the_code_is_not_accepted(
+    admin_client: TestClient, steps: int, key: str, minutes: str | None
+) -> None:
+    secret = admin_client.post("/api/v1/auth/2fa/setup", json={}).json()["secret"]
+    r = admin_client.post("/api/v1/auth/2fa/confirm", json={"code": _code(secret, steps)})
+    assert r.status_code == 400 and r.json()["code"] == key
+    if minutes:
+        assert minutes in r.json()["detail"]
+        page = admin_client.post("/account/2fa/confirm", data={"code": _code(secret, steps)})
+        assert page.status_code == 400 and f" {minutes} " in page.text
+    assert admin_client.get("/api/v1/auth/2fa").json()["enabled"] is False
 
 
 # ---- 2. a sign-in from a new device --------------------------------------------------------
@@ -468,7 +546,9 @@ def test_the_notice_stands_on_the_known_device_not_on_the_new_one(
     url = f"/api/v1/auth/devices/{device.group(1)}/mine"
     assert stranger.get("/api/v1/auth/devices/new").json() == []
     assert stranger.post(url).status_code == 404
-    assert stranger.post(url.replace("/mine", "/not-mine")).status_code == 404
+    body = {"current_password": COACH_PASSWORD, "new_password": "Sunflower-Kettle-58"}
+    assert stranger.post(url.replace("/mine", "/not-mine"), json=body).status_code == 404
+    assert admin_client.post(url.replace("/mine", "/not-mine"), json=body).status_code == 404
     assert admin_client.post(url).status_code == 404
     assert len(coach_client.get("/api/v1/auth/devices/new").json()) == 1
     assert coach_client.post(url).status_code == 204
@@ -476,21 +556,232 @@ def test_the_notice_stands_on_the_known_device_not_on_the_new_one(
     assert coach_client.post(url).status_code == 404
 
 
-def test_not_mine_in_the_program_ends_the_other_sessions_and_asks_a_new_password(
-    coach_client: TestClient, stranger: TestClient, mailbox: list[Any]
+def test_not_mine_in_the_program_does_everything_in_one_step(
+    app: FastAPI, coach_client: TestClient, stranger: TestClient, mailbox: list[Any]
 ) -> None:
     path = _alarm(mailbox)
     device = coach_client.get("/api/v1/auth/devices/new").json()[0]["id"]
-    r = coach_client.post(f"/account/devices/{device}/not-mine", follow_redirects=False)
-    assert r.headers["location"] == "/account/password"
-    assert stranger.get("/api/v1/auth/me").status_code == 401
-    assert coach_client.get("/", follow_redirects=False).headers["location"] == "/account/password"
-    assert coach_client.get(path).status_code == 404
+    url = f"/account/devices/{device}/not-mine"
     new = "Sunflower-Kettle-58"
     data = {"current_password": COACH_PASSWORD, "new_password": new, "confirm_password": new}
-    r = coach_client.post("/account/password", data=data, follow_redirects=False)
-    assert r.status_code == 303
-    assert coach_client.get("/").status_code == 200
+    # Nothing happens until everything is right.
+    assert "data-not-mine" in coach_client.get(url).text
+    for wrong in (
+        {"current_password": "Wrong-Horse-77"},
+        {"confirm_password": "Another-Kettle-58"},
+        {"new_password": "short", "confirm_password": "short"},
+        {"new_password": COACH_PASSWORD, "confirm_password": COACH_PASSWORD},
+    ):
+        r = coach_client.post(url, data={**data, **wrong})
+        assert r.status_code == 400 and "data-not-mine" in r.text
+        assert new not in r.text
+    assert stranger.get(url, follow_redirects=False).headers["location"] == "/account/password"
+    assert stranger.get("/api/v1/auth/me").status_code == 200
+
+    r = coach_client.post(url, data=data, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert stranger.get("/api/v1/auth/me").status_code == 401
+    assert coach_client.get("/", follow_redirects=False).status_code == 200
+    assert coach_client.get(path).status_code == 404
+    with TestClient(app) as c:  # the old password does not work for a moment longer
+        body = {"username": "coach", "password": COACH_PASSWORD}
+        assert c.post("/api/v1/auth/login", json=body).status_code == 400
+        assert (
+            c.post("/api/v1/auth/login", json={"username": "coach", "password": new}).status_code
+            == 200
+        )
+
+
+def _press(app: FastAPI, path: str) -> None:
+    with TestClient(app) as guest:
+        r = guest.post(path, data={"csrf_token": page_csrf(guest, path)})
+        assert 'data-sign-in-alarm="sent"' in r.text
+
+
+def _coach(db: Session, seed: Seed) -> User:
+    db.rollback()
+    db.refresh(seed.coach)
+    return seed.coach
+
+
+def _change_email(c: TestClient, email: str) -> None:
+    body = {"email": email, "current_password": COACH_PASSWORD}
+    r = c.put("/api/v1/auth/email", json=body)
+    assert r.status_code == 200, r.text
+
+
+def test_the_address_a_stranger_set_does_not_get_the_link(
+    app: FastAPI, stranger: TestClient, mailbox: list[Any], db: Session, seed: Seed
+) -> None:
+    path = _alarm(mailbox)
+    _change_email(stranger, "other@example.net")
+    _change_email(stranger, "third@example.net")
+    mailbox.clear()
+    _press(app, path)
+    assert _coach(db, seed).email == "coach@example.com"
+    assert len(mailbox) == 1
+    assert "coach@example.com" in str(mailbox[0]) and "example.net" not in str(mailbox[0])
+    assert _actions(db, "sign_in_restored") == 1
+
+
+def test_a_second_browser_of_the_stranger_does_not_keep_the_address(
+    app: FastAPI,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+) -> None:
+    path = _alarm(mailbox)
+    with TestClient(app) as again:
+        web_login(again, "coach", COACH_PASSWORD)
+        _change_email(again, "other@example.net")
+        _press(app, path)
+        assert again.get("/api/v1/auth/me").status_code == 401
+    assert _coach(db, seed).email == "coach@example.com"
+
+
+def test_two_step_sign_in_a_stranger_set_up_does_not_shut_the_owner_out(
+    app: FastAPI, stranger: TestClient, mailbox: list[Any], db: Session, seed: Seed
+) -> None:
+    path = _alarm(mailbox)
+    _set_up(stranger)
+    _press(app, path)
+    coach = _coach(db, seed)
+    assert (coach.totp_enabled, coach.totp_secret, coach.totp_next_secret) == (False, None, None)
+    assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 0
+
+
+def test_two_step_sign_in_a_stranger_moved_goes_back_to_the_phone_of_the_owner(
+    app: FastAPI, coach_client: TestClient, mailbox: list[Any], db: Session, seed: Seed
+) -> None:
+    _secret, codes = _set_up(coach_client)
+    key = _coach(db, seed).totp_secret
+    with TestClient(app) as c:
+        assert _password_step(c, "coach", COACH_PASSWORD).startswith("/login/2fa")
+        data = {"code": codes[0], "csrf_token": page_csrf(c, "/login/2fa"), "next": "/"}
+        assert c.post("/login/2fa", data=data, follow_redirects=False).status_code == 303
+        c.headers["X-CSRF-Token"] = c.get("/api/v1/auth/me").json()["csrf_token"]
+        path = _alarm(mailbox)
+        body = {"password": COACH_PASSWORD, "code": codes[1]}
+        r = c.post("/api/v1/auth/2fa/replace", json=body)
+        r = c.post("/api/v1/auth/2fa/confirm", json={"code": _code(r.json()["secret"])})
+        assert r.status_code == 200
+        body = {"password": COACH_PASSWORD, "code": r.json()["recovery_codes"][0]}
+        assert c.post("/api/v1/auth/2fa/disable", json=body).status_code in (200, 204)
+    assert _coach(db, seed).totp_enabled is False
+    _press(app, path)
+    coach = _coach(db, seed)
+    assert coach.totp_enabled and coach.totp_secret == key
+    assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 0
+
+
+def test_an_old_link_does_not_undo_what_the_owner_did_later(
+    app: FastAPI,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+) -> None:
+    """Whoever holds the letter can end the sessions, not take the protection away."""
+    path = _alarm(mailbox)
+    _change_email(stranger, "other@example.net")
+    _change_email(coach_client, "new@example.com")
+    _set_up(coach_client)
+    key = _coach(db, seed).totp_secret
+    _press(app, path)
+    coach = _coach(db, seed)
+    assert coach.email == "new@example.com"
+    assert coach.totp_enabled and coach.totp_secret == key
+    assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 10
+
+
+def test_a_chat_linked_by_a_stranger_does_not_get_the_link(
+    app: FastAPI,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+    settings: Settings,
+) -> None:
+    path = _alarm(mailbox)
+    r = stranger.post(
+        "/api/v1/notifications/telegram/link", json={"current_password": COACH_PASSWORD}
+    )
+    assert r.status_code == 200, r.text
+    db.rollback()
+    pref = db.scalars(
+        select(NotificationPref).where(NotificationPref.user_id == seed.coach.id)
+    ).one()
+    pref.telegram_chat_id = "700100200"
+    pref.telegram_linked_at = utcnow()
+    db.commit()
+    _press(app, path)
+    db.rollback()
+    db.refresh(pref)
+    assert (pref.telegram_chat_id, pref.link_code) == (None, None)
+
+
+def test_a_new_password_set_before_the_letter_went_out_stays(
+    app: FastAPI,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = _alarm(mailbox)
+    real = reset_module.deliver
+
+    def slow(*a: Any, **kw: Any) -> Any:
+        with get_db().session() as own:
+            user = own.get(User, seed.coach.id)
+            assert user is not None
+            user.password_hash = hash_password("Sunflower-Kettle-58")
+            own.commit()
+        return real(*a, **kw)
+
+    monkeypatch.setattr(reset_module, "deliver", slow)
+    _press(app, path)
+    with TestClient(app) as c:
+        body = {"username": "coach", "password": "Sunflower-Kettle-58"}
+        assert c.post("/api/v1/auth/login", json=body).status_code == 200
+
+
+def test_a_link_that_works_is_never_crowded_out(
+    app: FastAPI,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+) -> None:
+    for n in range(devices.MAX_DEVICES + 5):
+        db.add(
+            KnownDevice(
+                user_id=seed.coach.id,
+                token_hash=hash_token(str(n)),
+                kind="x",
+                noticed_at=utcnow(),
+                last_seen_at=utcnow(),
+            )
+        )
+    db.commit()
+    for _ in range(4):
+        with TestClient(app) as c:
+            body = {"username": "coach", "password": COACH_PASSWORD}
+            assert c.post("/api/v1/auth/login", json=body).status_code == 200
+    links = [m.group(1) for letter in mailbox if (m := ALARM_RE.search(_text(letter)))]
+    assert len(links) == devices.MAX_MESSAGES
+    with TestClient(app) as guest:
+        assert [guest.get(p).status_code for p in links] == [200] * len(links)
+    kept = db.scalar(select(func.count()).where(KnownDevice.user_id == seed.coach.id)) or 0
+    assert kept <= devices.MAX_DEVICES
+    # One notice, with the number of the others.
+    page = coach_client.get("/").text
+    assert page.count("data-new-device") == 1 and "data-more-devices" in page
 
 
 def test_the_device_cookie_of_one_account_says_nothing_about_another(
@@ -607,6 +898,57 @@ def test_wrong_tries_are_limited_like_the_sign_in(
     assert _actions(db, "confirm_failed") == settings.login_max_attempts
 
 
+def test_wrong_passwords_from_elsewhere_do_not_keep_the_owner_from_confirming(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    _stale(db, seed.admin)
+    for _ in range(settings.login_max_attempts + 1):
+        db.add(LoginAttempt(username="admin", ip="198.51.100.7", success=False))
+    db.commit()
+    r = admin_client.post("/api/v1/auth/confirm", json={"secret": ADMIN_PASSWORD})
+    assert r.status_code == 200, r.text
+
+
+def test_the_tries_of_a_session_count_wherever_it_goes(
+    admin_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    _stale(db, seed.admin)
+    for _ in range(settings.login_max_attempts):
+        admin_client.post("/api/v1/auth/confirm", json={"secret": "Wrong-Horse-77"})
+    db.execute(update(LoginAttempt).values(ip="198.51.100.7"))  # another address each time
+    db.commit()
+    good = {"secret": ADMIN_PASSWORD}
+    r = admin_client.post("/api/v1/auth/confirm", json=good)
+    assert r.json()["code"] == "auth.login.locked"
+    long_ago = utcnow() - timedelta(minutes=settings.login_lockout_minutes + 1)
+    db.execute(update(UserSession).values(failed_confirm_at=long_ago))
+    db.commit()
+    assert admin_client.post("/api/v1/auth/confirm", json=good).status_code == 200
+
+
+def test_a_confirmation_from_the_future_does_not_count(
+    admin_client: TestClient, db: Session
+) -> None:
+    db.execute(update(UserSession).values(confirmed_at=utcnow() + timedelta(days=30)))
+    db.commit()
+    assert admin_client.get("/api/v1/auth/confirm").json()["confirmed"] is False
+
+
+def test_without_scripts_a_file_is_to_be_chosen_again(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _stale(db, seed.admin)
+    r = admin_client.post(
+        "/admin/users",
+        data={"username": "newcoach", "password": "Sunflower-Kettle-58"},
+        files={"photo": ("a.png", b"x", "image/png")},
+        headers={"Referer": "http://testserver/admin/users"},
+    )
+    assert r.status_code == 403 and "data-confirm-files" in r.text
+    assert "Sunflower" not in r.text and 'action="/account/confirm"' in r.text
+    assert 'name="next" value="/admin/users"' in r.text
+
+
 def test_without_scripts_the_filled_form_is_not_lost(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
@@ -616,6 +958,9 @@ def test_without_scripts_the_filled_form_is_not_lost(
     r = admin_client.post("/admin/users", data=data)
     assert r.status_code == 403 and "data-confirm-again-page" in r.text
     assert "<b>" not in r.text.split("data-confirm-again-page")[1]
+    # A password is asked again, never written into the page.
+    assert data["password"] not in r.text
+    assert re.search(r'<input class="input"[^>]* name="password" type="password"', r.text)
     assert r.headers["Cache-Control"] == "no-store"
     assert db.scalar(select(User).where(User.username == "newcoach")) is None
     r = admin_client.post("/admin/users", data={**data, CONFIRM_FIELD: "Wrong-Horse-77"})
@@ -666,6 +1011,23 @@ STALE_CALLS: list[tuple[str, str, Callable[[Seed], dict[str, Any]]]] = [
     ("get", "/helpers/export.csv", lambda s: {}),
     ("get", "/membership/summary.csv", lambda s: {}),
     ("get", "/reports/export.csv", lambda s: {}),
+    ("get", "/expenses/export.csv", lambda s: {}),
+    ("get", "/api/v1/expenses/export.csv", lambda s: {}),
+    ("post", "/admin/cloud/connect", lambda s: {}),
+    ("post", "/admin/cloud/disconnect", lambda s: {}),
+    ("post", "/admin/cloud/settings", lambda s: {}),
+    ("post", "/admin/cloud/areas/backups/upload-all", lambda s: {}),
+    ("post", "/api/v1/cloud/connect", lambda s: {}),
+    ("post", "/api/v1/cloud/disconnect", lambda s: {}),
+    ("put", "/api/v1/cloud/settings", lambda s: {"areas": {}}),
+    ("post", "/api/v1/cloud/areas/backups/upload-all", lambda s: {}),
+    ("post", "/setup/storage", lambda s: {}),
+    ("put", "/api/v1/admin/storage-location", lambda s: {"mirror_dir": "x"}),
+    ("post", "/api/v1/admin/storage-location/copy", lambda s: {}),
+    ("post", "/admin/club-mail", lambda s: {}),
+    ("put", "/api/v1/notifications/club-mail", lambda s: {}),
+    ("post", "/admin/payment-details", lambda s: {}),
+    ("put", "/api/v1/membership/payment-details", lambda s: {}),
 ]
 
 
@@ -676,8 +1038,12 @@ def test_every_sensitive_action_asks_again(
     before = db.scalar(select(func.count()).select_from(User))
     for method, path, data in STALE_CALLS:
         url = path.replace("{coach}", seed.coach.id)
-        kw: dict[str, Any] = {"data": data(seed)} if method == "post" else {}
+        api = url.startswith("/api/")
+        kw: dict[str, Any] = {} if method == "get" else {"json" if api else "data": data(seed)}
         r = admin_client.request(method, url, headers={"HX-Request": "true"}, **kw)
+        if api:
+            assert r.status_code == 403 and r.json()["detail"] == "confirmation_required", url
+            continue
         assert (r.status_code, r.headers.get("X-Confirm-Again")) == (403, "1"), url
     assert db.scalar(select(func.count()).select_from(User)) == before
     # What concerns nobody's rights is not in the way.

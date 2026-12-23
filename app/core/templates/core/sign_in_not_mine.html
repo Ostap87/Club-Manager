@@ -1,0 +1,41 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_password.html" import password_rules, password_errors with context %}
+{# «Це не я» of the notice about a new device (app/core/auth/devices.py): everything happens
+   at once, when the new password is given. #}
+{% set band = false %}
+{% block title %}{{ _("auth.device.not_mine_title") }}{% endblock %}
+{% block heading %}{{ _("auth.device.not_mine_title") }}{% endblock %}
+{% block content %}
+<div class="max-w-2xl" data-not-mine>
+  <div class="alert alert-warning mb-4" role="status">{{ icon("alert") }}<div class="min-w-0">
+    <p class="font-semibold">{{ _("auth.device.alarm.text", device=device.kind or _("auth.sessions.unknown_device"), at=fmt_dt(device.created_at)) }}</p>
+    <p class="text-sm">{{ _("auth.device.not_mine_what") }}</p>
+  </div></div>
+  <form method="post" action="/account/devices/{{ device.id }}/not-mine" class="card space-y-4 p-6">
+    {{ csrf() }}
+    {% set bad = "f-current" if "auth.password.current_wrong" in errors else ("f-confirm" if "auth.password.mismatch" in errors else ("f-new" if errors else "")) %}
+    {{ password_errors(errors, bad or "f-new") }}
+    <div>
+      <label class="label" for="f-current">{{ _("auth.password.current") }}</label>
+      <input class="input{% if bad == 'f-current' %} input-invalid{% endif %}" id="f-current" name="current_password" type="password" autocomplete="current-password" required maxlength="1024"{% if bad == "f-current" %} aria-invalid="true" aria-describedby="password-errors"{% endif %}>
+      <p class="field-hint">{{ _("auth.device.not_mine_forgot") }}</p>
+    </div>
+    <div>
+      <label class="label" for="f-new">{{ _("auth.password.new") }}</label>
+      <input class="input{% if bad == 'f-new' %} input-invalid{% endif %}" id="f-new" name="new_password" type="password" autocomplete="new-password" required
+             minlength="{{ settings.password_min_length }}" maxlength="1024" aria-describedby="f-new-rules{% if bad == 'f-new' %} password-errors{% endif %}"{% if bad == "f-new" %} aria-invalid="true"{% endif %}>
+      {{ password_rules("f-new", "f-confirm") }}
+    </div>
+    <div>
+      <label class="label" for="f-confirm">{{ _("auth.password.confirm") }}</label>
+      <input class="input{% if bad == 'f-confirm' %} input-invalid{% endif %}" id="f-confirm" name="confirm_password" type="password" autocomplete="new-password" required maxlength="1024"{% if bad == "f-confirm" %} aria-invalid="true" aria-describedby="password-errors"{% endif %}>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2">
+      <a href="/account/password" class="btn btn-ghost">{{ _("common.cancel") }}</a>
+      <button type="submit" class="btn btn-danger">{{ _("auth.device.not_mine_submit") }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

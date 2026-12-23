@@ -15,6 +15,7 @@ A channel never raises for delivery problems and never logs addresses or texts.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from sqlalchemy.orm import Session
@@ -95,11 +96,23 @@ def forget_channels(session: Session, user_id: str) -> None:
             forget(session, user_id)
 
 
+def forget_channels_since(session: Session, user_id: str, moment: datetime) -> None:
+    """The same for an address linked at this moment or later (``forget_since``), and for
+    a link still being made. A channel without it drops the address. Not committed."""
+    for _module, item in registry.extensions(RESET_CHANNEL_EXTENSION_POINT):
+        since = getattr(item, "forget_since", None)
+        if since is not None:
+            since(session, user_id, moment)
+        elif (forget := getattr(item, "forget", None)) is not None:
+            forget(session, user_id)
+
+
 __all__ = [
     "RESET_CHANNEL_EXTENSION_POINT",
     "ResetChannel",
     "channel_by_key",
     "channels_for",
     "forget_channels",
+    "forget_channels_since",
     "reaching",
 ]

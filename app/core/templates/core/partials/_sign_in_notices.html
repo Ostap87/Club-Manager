@@ -2,14 +2,16 @@
    with its context. #}
 {% from "core/partials/_icons.html" import icon %}
 {% set notes = sign_in_notices() %}
-{% for d in notes.devices %}
+{# One at a time: the next one appears when this is answered. #}
+{% for d in notes.devices[:1] %}
 <div class="alert alert-warning mb-4" role="status" data-new-device="{{ d.id }}" data-no-print>
   <div class="min-w-0 flex-1">
   <p class="font-semibold">{{ _("auth.device.notice.title") }}</p>
   <p class="text-sm">{{ _("auth.device.notice.text", at=fmt_dt(d.created_at), device=d.kind or _("auth.sessions.unknown_device")) }}</p>
+  {% if notes.devices|length > 1 %}<p class="text-sm" data-more-devices>{{ ngettext("auth.device.notice.more", notes.devices|length - 1) }}</p>{% endif %}
   <div class="mt-3 flex flex-wrap gap-2">
     <form method="post" action="/account/devices/{{ d.id }}/mine"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-secondary">{{ _("auth.device.mine") }}</button></form>
-    <form method="post" action="/account/devices/{{ d.id }}/not-mine" data-confirm="{{ _('auth.device.not_mine_confirm') }}" data-confirm-title="{{ _('auth.device.not_mine') }}" data-confirm-label="{{ _('auth.device.not_mine') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn btn-danger">{{ _("auth.device.not_mine") }}</button></form>
+    <a href="/account/devices/{{ d.id }}/not-mine" class="btn btn-danger">{{ _("auth.device.not_mine") }}</a>
   </div>
   </div>
 </div>

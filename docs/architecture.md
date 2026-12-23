@@ -91,11 +91,21 @@ All in `app/core/auth/`; the tables come with `core_0019`.
   Mark the form or the link with `data-confirm-again`, and the dialog asks before
   anything is sent (`static/js/confirm-again.js`); HTMX requests need no mark. Without
   scripts the refused form comes back inside a page that asks and sends it again, so a
-  form that carries files needs the mark. In a test sign in first, or set `confirmed_at`.
+  form that carries files needs the mark (its page asks to choose the file again); fields
+  with passwords are asked again, never written into the page. Setting two-step sign-in up
+  in an open session is confirmed too. Wrong answers are limited per session and for the
+  login from one address. In a test sign in first, or set `confirmed_at`.
 - `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
   remembers the browser by a hash of a random cookie and tells the person about a new
   one. The link «Це не я» acts by POST only, once, and never shows the link for the new
-  password.
+  password. In the program it takes the new password in the same step.
+- `sign_in_changes.py`: whatever changes a way into the account (address, two-step
+  sign-in, recovery codes, a linked chat) calls `note(...)`, which keeps the value before
+  and after with the device of the session. «Це не я» puts back what was changed from that
+  device; a later change from a known device stays. A new way into the account needs a kind
+  of its own there.
+- `twofactor.py`: a new phone has its key in `user.totp_next_secret` until its first right
+  code. A code refused at the setup because of a wrong clock says by how much it is wrong.
 - `weak_passwords.py` with `common_passwords.txt`: passwords made of common words and of
   the names of the club and the person are refused; nothing leaves the computer.
 

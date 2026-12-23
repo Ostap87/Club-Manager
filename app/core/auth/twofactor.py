@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from app.core.auth import second_step, totp
 from app.core.auth.account_lock import hold_account, hold_own_account, let_go, let_go_on_refusal
 from app.core.auth.passwords import verify_password
 from app.core.auth.service import AuthError, AuthService
+from app.core.auth.sign_in_changes import CODES, SECOND_STEP, key_of, note
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
@@ -24,9 +26,10 @@ ISSUER = "Sport Club Manager"
 
 
 class TwoFactorError(Exception):
-    def __init__(self, key: str) -> None:
+    def __init__(self, key: str, **params: Any) -> None:
         super().__init__(key)
         self.key = key
+        self.params = params
 
 
 @dataclass(frozen=True)
@@ -142,61 +145,104 @@ class TwoFactorService:
             user.totp_secret = totp.encrypt_secret(secret, self._key())
             user.totp_last_step = None
             self.db.commit()
+        return self._info(user, secret)
+
+    def _info(self, user: User, secret: str) -> SetupInfo:
         uri = totp.provisioning_uri(secret, user.username, ISSUER)
         return SetupInfo(secret, uri, totp.qr_svg(uri), totp.manual_key(secret))
 
+    def waiting(self, user: User) -> SetupInfo | None:
+        """The setup that waits for its first right code: of the first phone, or of the
+        next one while the old one still works."""
+        if not user.totp_enabled:
+            return self.setup_info(user)
+        if not user.totp_next_secret:
+            return None
+        try:
+            return self._info(user, totp.decrypt_secret(user.totp_next_secret, self._key()))
+        except totp.SecretUnreadable:
+            return None
+
     @let_go_on_refusal
     def confirm(self, user: User, code: str) -> list[str]:
+        """The first right code switches two-step sign-in on, or moves it to the next phone:
+        only now the old key and the old recovery codes stop working."""
         hold_own_account(self.db, user)
-        if user.totp_enabled:
+        before = key_of(user)
+        stored = user.totp_next_secret if user.totp_enabled else user.totp_secret
+        if user.totp_enabled and not stored:
             raise TwoFactorError("auth.2fa.already_enabled")
-        step = totp.matching_step(self._secret(user), code, last_step=None)
+        if not stored:
+            raise TwoFactorError("auth.2fa.not_set_up")
+        try:
+            secret = totp.decrypt_secret(stored, self._key())
+        except totp.SecretUnreadable as e:
+            raise TwoFactorError("auth.2fa.secret_unreadable") from e
+        step = totp.matching_step(secret, code, last_step=None)
         if step is None:
-            raise TwoFactorError("auth.2fa.code_invalid")
+            ahead = totp.clock_difference(secret, code)
+            if ahead is None:
+                raise TwoFactorError("auth.2fa.code_invalid")
+            key = "auth.2fa.clock_behind" if ahead > 0 else "auth.2fa.clock_ahead"
+            raise TwoFactorError(key, minutes=abs(ahead))
+        user.totp_secret = stored
+        user.totp_next_secret = None
         user.totp_enabled = True
         user.totp_last_step = step
         codes = self._new_recovery_codes(user)
-        record(self.db, "2fa_enabled", "user", user.id)
+        note(self.db, user, SECOND_STEP, before, stored)
+        record(self.db, "2fa_replaced" if before else "2fa_enabled", "user", user.id)
         self.db.commit()
         return codes
 
-    def regenerate_codes(self, user: User, code: str, ip: str = "") -> list[str]:
+    def regenerate_codes(
+        self, user: User, code: str, ip: str = "", session: UserSession | None = None
+    ) -> list[str]:
         auth = AuthService(self.db, self.settings)
         if not user.totp_enabled:
             raise TwoFactorError("auth.2fa.not_enabled")
-        if auth.too_many_tries(user, ip):
+        if auth.too_many_tries(user, ip, session):
             raise TwoFactorError("auth.login.locked")
         if not self._check_totp(user, code):
             self.db.commit()
             if ip:
-                auth.record_failure(user, ip, "confirm_failed")
+                auth.record_failure(user, ip, "confirm_failed", session)
             raise TwoFactorError("auth.2fa.code_invalid")
         codes = self._new_recovery_codes(user)
+        note(self.db, user, CODES)
         record(self.db, "2fa_recovery_regenerated", "user", user.id)
         self.db.commit()
         return codes
 
-    def disable(self, user: User, password: str, code: str, ip: str) -> None:
-        self._prove(user, password, code, ip)
+    def disable(
+        self, user: User, password: str, code: str, ip: str, session: UserSession | None = None
+    ) -> None:
+        self._prove(user, password, code, ip, session)
+        note(self.db, user, SECOND_STEP, key_of(user), None)
         self._clear(user)
         record(self.db, "2fa_disabled", "user", user.id)
         self.db.commit()
 
-    def replace(self, user: User, password: str, code: str, ip: str) -> SetupInfo:
-        """Another phone: the old key and codes stop working and setting up begins at once.
-        For those who may not switch two-step sign-in off. Whoever stops half-way still
-        signs in with the password and is led back here when it is obligatory."""
-        self._prove(user, password, code, ip)
-        self._clear(user)
-        record(self.db, "2fa_replaced", "user", user.id)
+    def replace(
+        self, user: User, password: str, code: str, ip: str, session: UserSession | None = None
+    ) -> SetupInfo:
+        """Another phone: its key waits beside the old one until ``confirm`` gets a right
+        code from it. Whoever stops half-way goes on with the old phone."""
+        self._prove(user, password, code, ip, session)
+        secret = totp.new_secret()
+        user.totp_next_secret = totp.encrypt_secret(secret, self._key())
+        if session is not None:  # the password and a code: who it is has just been shown
+            session.confirmed_at = utcnow()
         self.db.commit()
-        return self.setup_info(user, fresh=True)
+        return self._info(user, secret)
 
-    def _prove(self, user: User, password: str, code: str, ip: str) -> None:
+    def _prove(
+        self, user: User, password: str, code: str, ip: str, session: UserSession | None
+    ) -> None:
         """The password and a code (or a recovery code), counted like a sign-in. Leaves
         the account held."""
         auth = AuthService(self.db, self.settings)
-        if auth.too_many_tries(user, ip):
+        if auth.too_many_tries(user, ip, session):
             raise TwoFactorError("auth.login.locked")
         hold_own_account(self.db, user)
         problem = None
@@ -209,12 +255,13 @@ class TwoFactorService:
             problem = "auth.2fa.code_invalid"
         if problem:
             let_go(self.db)
-            auth.record_failure(user, ip, "confirm_failed")
+            auth.record_failure(user, ip, "confirm_failed", session)
             raise TwoFactorError(problem)
 
     def _clear(self, user: User) -> None:
         user.totp_enabled = False
         user.totp_secret = None
+        user.totp_next_secret = None
         user.totp_last_step = None
         self.db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
 

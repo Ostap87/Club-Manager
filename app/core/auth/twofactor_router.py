@@ -13,9 +13,10 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import second_step
-from app.core.auth.confirm import Confirmed
+from app.core.auth.confirm import Confirmed, check_confirmed, ensure_confirmed
 from app.core.auth.deps import (
     SESSION_COOKIE,
     AdminActor,
@@ -102,6 +103,21 @@ def _own_auth(auth: AnyAuth) -> ResolvedSession:
 
 
 OwnAuth = Annotated[ResolvedSession, Depends(_own_auth)]
+
+
+async def _sure_own_auth(
+    request: Request, db: DbSession, settings: SettingsDep, auth: OwnAuth
+) -> ResolvedSession:
+    """The same for setting two-step sign-in up: a session left open must not be enough to
+    put somebody else's phone on the account. A sign-in that waits for the setup has just
+    given the password."""
+    if not auth.session.pending_2fa:
+        await run_in_threadpool(_account_actor, request, auth, db)
+        await check_confirmed(request, db, settings, auth)
+    return auth
+
+
+SureOwnAuth = Annotated[ResolvedSession, Depends(_sure_own_auth)]
 
 
 # ---- web: second login step ----------------------------------------------------------------
@@ -196,13 +212,15 @@ def account_2fa(
     _account_actor(request, auth, db)
     setup = None
     if _led_here(db, settings, auth):
+        if not auth.session.pending_2fa:
+            ensure_confirmed(auth)  # the page shows the key
         setup = TwoFactorService(db, settings).setup_info(auth.user)
     return _render_account(page, db, settings, auth, setup=setup)
 
 
 @web.post("/account/2fa/setup")
 def account_2fa_setup(
-    request: Request, page: PageDep, db: DbSession, settings: SettingsDep, auth: OwnAuth
+    request: Request, page: PageDep, db: DbSession, settings: SettingsDep, auth: SureOwnAuth
 ) -> Response:
     _account_actor(request, auth, db)
     try:
@@ -218,7 +236,7 @@ def account_2fa_confirm(
     page: PageDep,
     db: DbSession,
     settings: SettingsDep,
-    auth: OwnAuth,
+    auth: SureOwnAuth,
     code: Annotated[str, Form(max_length=32)] = "",
 ) -> Response:
     actor = _account_actor(request, auth, db)
@@ -230,8 +248,16 @@ def account_2fa_confirm(
         with acting_as(actor):
             codes = svc.confirm(auth.user, code)
     except TwoFactorError as e:
-        setup = svc.setup_info(auth.user) if not auth.user.totp_enabled else None
-        return _render_account(page, db, settings, auth, status_code=400, error=e.key, setup=setup)
+        return _render_account(
+            page,
+            db,
+            settings,
+            auth,
+            status_code=400,
+            error=e.key,
+            error_params=e.params,
+            setup=svc.waiting(auth.user),
+        )
     if forced:
         token = svc.finish_forced_setup(auth.session, auth.user, client_ip(request))
         response = page.render(
@@ -244,7 +270,7 @@ def account_2fa_confirm(
             continue_url="/",
         )
         set_session_cookie(response, token, settings)
-        signed_in(request, response, db, settings, token)
+        signed_in(request, response, db, settings, token, just_set_up=True)
         return response
     return _render_account(page, db, settings, auth, codes=codes, forced=led)
 
@@ -260,7 +286,9 @@ def account_2fa_regenerate(
 ) -> Response:
     _account_actor(request, auth, db)
     try:
-        codes = TwoFactorService(db, settings).regenerate_codes(auth.user, code, client_ip(request))
+        codes = TwoFactorService(db, settings).regenerate_codes(
+            auth.user, code, client_ip(request), auth.session
+        )
     except TwoFactorError as e:
         return _render_account(page, db, settings, auth, status_code=400, error=e.key)
     return _render_account(page, db, settings, auth, codes=codes)
@@ -294,11 +322,12 @@ def account_2fa_replace(
     password: Annotated[str, Form(max_length=1024)] = "",
     code: Annotated[str, Form(max_length=32)] = "",
 ) -> Response:
-    """Another phone: the old key goes, the new QR code is shown at once."""
+    """Another phone: its QR code is shown; the old one works until the new one gives a
+    right code."""
     _account_actor(request, auth, db)
     svc = TwoFactorService(db, settings)
     try:
-        setup = svc.replace(auth.user, password, code, client_ip(request))
+        setup = svc.replace(auth.user, password, code, client_ip(request), auth.session)
     except TwoFactorError as e:
         return _render_account(page, db, settings, auth, status_code=400, error=e.key)
     return _render_account(page, db, settings, auth, setup=setup)
@@ -321,7 +350,7 @@ def _disable(
 ) -> None:
     if AuthService(db, settings).must_use_2fa(auth.user, auth.session.club_id):
         raise TwoFactorError("auth.2fa.required_cannot_disable")
-    TwoFactorService(db, settings).disable(auth.user, password, code, ip)
+    TwoFactorService(db, settings).disable(auth.user, password, code, ip, auth.session)
 
 
 # ---- web: admin reset -----------------------------------------------------------------------
@@ -405,9 +434,9 @@ class UserStatusOut(BaseModel):
     can_reset: bool
 
 
-def _error(settings: Settings, key: str, status: int = 400) -> JSONResponse:
+def _error(settings: Settings, key: str, status: int = 400, **params: Any) -> JSONResponse:
     t = get_translator(settings.default_locale)
-    return JSONResponse({"detail": t.gettext(key), "code": key}, status_code=status)
+    return JSONResponse({"detail": t.gettext(key, **params), "code": key}, status_code=status)
 
 
 @api.get("", response_model=StatusOut)
@@ -424,7 +453,7 @@ def api_status(request: Request, db: DbSession, settings: SettingsDep, auth: Own
 
 @api.post("/setup", response_model=SetupOut, responses={400: {}})
 def api_setup(
-    request: Request, db: DbSession, settings: SettingsDep, auth: OwnAuth
+    request: Request, db: DbSession, settings: SettingsDep, auth: SureOwnAuth
 ) -> Response | SetupOut:
     _account_actor(request, auth, db)
     try:
@@ -436,7 +465,7 @@ def api_setup(
 
 @api.post("/confirm", response_model=CodesOut, responses={400: {}})
 def api_confirm(
-    request: Request, body: CodeIn, db: DbSession, settings: SettingsDep, auth: OwnAuth
+    request: Request, body: CodeIn, db: DbSession, settings: SettingsDep, auth: SureOwnAuth
 ) -> Response:
     actor = _account_actor(request, auth, db)
     svc = TwoFactorService(db, settings)
@@ -445,12 +474,12 @@ def api_confirm(
         with acting_as(actor):
             codes = svc.confirm(auth.user, body.code)
     except TwoFactorError as e:
-        return _error(settings, e.key)
+        return _error(settings, e.key, **e.params)
     response = JSONResponse(CodesOut(recovery_codes=codes).model_dump())
     if forced:
         token = svc.finish_forced_setup(auth.session, auth.user, client_ip(request))
         set_session_cookie(response, token, settings)
-        signed_in(request, response, db, settings, token)
+        signed_in(request, response, db, settings, token, just_set_up=True)
     return response
 
 
@@ -461,7 +490,7 @@ def api_regenerate(
     _account_actor(request, auth, db)
     try:
         codes = TwoFactorService(db, settings).regenerate_codes(
-            auth.user, body.code, client_ip(request)
+            auth.user, body.code, client_ip(request), auth.session
         )
     except TwoFactorError as e:
         return _error(settings, e.key)
@@ -484,11 +513,11 @@ def api_disable(
 def api_replace(
     request: Request, body: DisableIn, db: DbSession, settings: SettingsDep, auth: OwnAuth
 ) -> Response | SetupOut:
-    """Another phone: the old key stops working, the new one waits for ``/confirm``."""
+    """Another phone: the new key waits for ``/confirm``; until then the old one works."""
     _account_actor(request, auth, db)
     svc = TwoFactorService(db, settings)
     try:
-        info = svc.replace(auth.user, body.password, body.code, client_ip(request))
+        info = svc.replace(auth.user, body.password, body.code, client_ip(request), auth.session)
     except TwoFactorError as e:
         return _error(settings, e.key)
     return SetupOut(secret=info.secret, otpauth_uri=info.uri, qr_svg=info.qr_svg)
