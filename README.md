@@ -748,7 +748,8 @@ Resets: the super-admin for anyone, a club
 admin for users of the club without administrator rights (`/admin/2fa`; who may change
 an account's sign-in data is decided in `app/core/rbac/account_scope.py`), and
 `python -m app.cli reset-2fa --username NAME` on the server itself (on Windows
-`deploy/windows/reset-2fa.cmd NAME`) for a locked-out super-admin (and
+`deploy/windows/reset-2fa.cmd NAME`, with Docker
+`docker compose exec app python -m app.cli reset-2fa --username NAME`) for a locked-out super-admin (and
 `reset-password --username NAME` for a lost password, see [Password reset](#password-reset)). Secrets are
 stored encrypted with a key derived from the app secret key: keep `data/.secret_key`
 when moving (see [backup-restore.md](docs/backup-restore.md#what-is-in-a-backup)). API:

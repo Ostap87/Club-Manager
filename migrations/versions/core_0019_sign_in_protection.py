@@ -3,8 +3,9 @@
 ``known_device``: browsers an account signed in from (a hash of a random cookie).
 ``user_session.confirmed_at``: when the person last confirmed who they are; empty for the
 sessions that are open now, which go on working and are asked at the first action that
-needs it; ``device_id``: the browser that signed in. ``installation_mark``: the moment of this upgrade under ``second_step``; the 14
-days administrators have to set up two-step sign-in are counted from it.
+needs it; ``device_id``: the browser that signed in. ``installation_mark``: the moment of
+this upgrade under ``second_step``; the 14 days administrators have to set up two-step
+sign-in are counted from it.
 
 Native ADD COLUMN / DROP COLUMN only: no table is rebuilt, no row is changed. The
 downgrade forgets the devices and the moment, nothing else.
