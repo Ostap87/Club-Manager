@@ -18,8 +18,10 @@ PASSWORD = "Cabinet-Bar-Pass-2026"
 LONGEST = ["Адміністратор", "Повідомлення", "Відвідуваність", "Спорядження"]
 
 # Words of the labels that stand on more than one line; the smallest place; sideways scroll.
-LOOK = """(style) => {
+LOOK = """async (style) => {
   document.documentElement.dataset.style = style;
+  document.body.getBoundingClientRect();  // the layout asks for the fonts of the style
+  await document.fonts.ready;
   const broken = [];
   for (const label of document.querySelectorAll('.bottom-nav-label')) {
     const node = label.firstChild;
@@ -64,6 +66,7 @@ def test_the_labels_of_the_bar_are_whole(page: Page, browser: Browser, base_url:
     context = browser.new_context(
         base_url=base_url,
         viewport={"width": 360, "height": 740},
+        device_scale_factor=3,  # as a phone draws: widths are not rounded to whole pixels
         is_mobile=True,
         has_touch=True,
     )
