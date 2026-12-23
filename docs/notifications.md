@@ -11,7 +11,7 @@ medal congratulations) to:
 
 Telegram needs a server setting: the bot token is an environment variable only
 (`SCM_NOTIFY_*`, in `.env` or the container environment), never stored in the database,
-shown in the UI or written to the logs. E-mail is set up either by an administrator on
+shown in the UI or written to the logs. E-mail is set up either by the super-administrator on
 Settings -> "Зв'язок" -> "Автоматичні листи" (`/admin/club-mail`; the password is stored
 encrypted with a key derived from the application secret and is never shown again) or
 with `SCM_NOTIFY_SMTP_*` in the environment, which then wins and makes the page

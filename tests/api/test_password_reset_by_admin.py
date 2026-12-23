@@ -22,7 +22,7 @@ from app.core.auth.service import hash_token
 from app.core.config import Settings
 from app.core.db import utcnow
 from app.core.models import AuditLog, Club, PasswordReset, PermissionGrant, Role, User, UserClub
-from app.modules.notifications.models import NotificationPref
+from app.modules.notifications.models import ClubMail, NotificationPref
 from app.modules.notifications.outgoing import TEST_OUTBOX, ClubMailer
 from app.modules.notifications.reset_channel import TEST_TELEGRAM_OUTBOX, TelegramResetChannel
 from app.modules.notifications.settings import get_notify_settings
@@ -432,17 +432,17 @@ def test_letter_goes_from_the_administrators_club(
         assert seed.club.name in subject and "«Club B»" in body
         entry = db.scalar(select(AuditLog).where(AuditLog.action == "password_reset_link"))
         assert entry is not None and entry.club_id == club_b.id
-        _set_email(db, _user(db, "boss-b"), "boss@example.com")
+        mail = db.scalar(select(ClubMail))  # the second club gets its own, saved the same way
+        assert mail is not None
+        same = ("preset", "host", "port", "security", "password_sealed", "password_length")
         db.add(
-            PermissionGrant(
+            ClubMail(
                 club_id=club_b.id,
-                user_id=_user(db, "boss-b").id,
-                resource="admin.options",
-                level="write",
+                address="b@example.com",
+                **{name: getattr(mail, name) for name in same},
             )
         )
         db.commit()
-        _mail_on(boss, address="b@example.com")
         assert _send(boss, seed.coach.id).status_code == 200
         assert "Club B" in TEST_OUTBOX[-1][1]
 
