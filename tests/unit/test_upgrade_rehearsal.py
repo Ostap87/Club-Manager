@@ -441,13 +441,22 @@ def test_downgrade_undoes_only_what_the_old_version_does_not_know(
     migrate.upgrade(settings)
     found = inside.revisions()
     assert found["pending"] == []
-    new = {"core_0017", "core_0018", "core_0022", "core_0024", "cloud_0001", "cloud_0002"}
+    new = {
+        "core_0017",
+        "core_0018",
+        "core_0022",
+        "core_0023",
+        "core_0024",
+        "cloud_0001",
+        "cloud_0002",
+    }
     before = rehearsal.snapshot(tmp_path / "scm.db")
 
     undone = inside.downgrade_to(set(found["all"]) - new)
 
     assert set(undone) == new
     assert undone.index("core_0018") < undone.index("core_0017")
+    assert undone.index("core_0023") < undone.index("core_0022")
     assert set(inside.revisions()["pending"]) == new
     assert "cloud_account" not in rehearsal.snapshot(tmp_path / "scm.db").rows
     migrate.upgrade(settings)

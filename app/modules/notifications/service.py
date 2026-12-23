@@ -13,11 +13,13 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.auth.account_lock import hold_own_account, let_go
-from app.core.auth.passwords import verify_password
+from app.core.auth.service import AuthService
+from app.core.auth.sign_in_changes import note
+from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.models import STAFF_ROLES, User, UserClub
+from app.core.models import STAFF_ROLES, User, UserClub, UserSession
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -440,19 +442,30 @@ class PrefService:
         self.session.flush()
         return pref
 
-    def start_link(self, current_password: str, now: datetime | None = None) -> NotificationPref:
+    def start_link(
+        self,
+        current_password: str,
+        *,
+        settings: Settings,
+        ip: str,
+        session: UserSession,
+        now: datetime | None = None,
+    ) -> NotificationPref:
         """A one-time code for ``/start <code>`` in the bot (valid 15 minutes).
 
         The linked chat receives password reset links, so making a code needs the
         account's current password, like changing the address: a borrowed session must
-        not add a way to take the account over. An account without a password cannot
-        link."""
+        not add a way to take the account over. Wrong ones are counted and limited like
+        there. An account without a password cannot link."""
         user = self.session.get(User, self.user_id)
-        if user is not None:
-            hold_own_account(self.session, user)
-        if user is None or not verify_password(user.password_hash, current_password):
-            let_go(self.session)
+        if user is None:
             raise ValidationFailed({"current_password": "auth.password.current_wrong"})
+        problem = AuthService(self.session, settings).ask_password(
+            user, current_password, ip, session
+        )
+        if problem:
+            raise ValidationFailed({"current_password": problem})
+        note(self.session, user, Channel.TELEGRAM.value)  # link_made: what the code did
         pref = self.get()
         pref.link_code = secrets.token_hex(4).upper()
         pref.link_code_expires_at = (now or utcnow()) + LINK_CODE_TTL
@@ -462,9 +475,14 @@ class PrefService:
         return pref
 
     def unlink(self) -> NotificationPref:
+        user = self.session.get(User, self.user_id)
+        if user is not None:
+            hold_own_account(self.session, user)
         pref = self.get()
         if pref.telegram_chat_id:
             cancel_resets(self.session, self.user_id)
+            if user is not None:
+                note(self.session, user, Channel.TELEGRAM.value, pref.telegram_chat_id)
         pref.forget_telegram()
         if pref not in self.session:
             self.session.add(pref)

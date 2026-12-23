@@ -54,7 +54,7 @@
 </section>
 
 <section class="card p-5" aria-labelledby="pd-settings">
-  <form method="post" action="/admin/personal-data/settings" class="grid gap-4" data-personal-settings>
+  <form method="post" action="/admin/personal-data/settings" data-confirm-again class="grid gap-4" data-personal-settings>
     {{ csrf() }}
     <h2 id="pd-settings" class="card-title">{{ icon("sliders", "size-5") }}{{ _("personal.settings.title") }}</h2>
     <h3 class="font-medium">{{ _("personal.settings.limits") }}</h3>

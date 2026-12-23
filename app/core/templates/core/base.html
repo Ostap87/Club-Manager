@@ -43,6 +43,7 @@
   <script src="{{ static('js/hints.js') }}" defer></script>
   <script src="{{ static('js/tours.js') }}" defer></script>
   <script src="{{ static('js/pwa.js') }}" defer></script>
+  {% if user %}<script src="{{ static('js/confirm-again.js') }}" defer></script>{% endif %}
   <script src="{{ static('js/settings.js') }}" defer></script>
   {% block head %}{% endblock %}
   <script src="{{ static('vendor/alpine.min.js') }}" defer></script>
@@ -88,5 +89,6 @@
       </div>
     </form>
   </dialog>
+  {% if user %}{% include "core/partials/_confirm_again.html" %}{% endif %}
 </body>
 </html>

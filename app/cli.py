@@ -25,6 +25,7 @@ import re
 import secrets
 import sys
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -90,11 +91,13 @@ def _read_stdin_line() -> str:
     return line.removesuffix("\n").removesuffix("\r")
 
 
-def _read_password(settings: Settings, username: str, from_stdin: bool) -> str:
+def _read_password(
+    settings: Settings, username: str, from_stdin: bool, names: Sequence[str] = ()
+) -> str:
     if from_stdin:
         pw = _read_stdin_line()
         errors = password_policy_errors(
-            pw, min_length=settings.password_min_length, username=username
+            pw, min_length=settings.password_min_length, username=username, names=names
         )
         if errors:
             raise SystemExit(f"Password rejected: {', '.join(errors)}")
@@ -102,12 +105,13 @@ def _read_password(settings: Settings, username: str, from_stdin: bool) -> str:
     while True:
         pw = getpass.getpass("Password: ")
         errors = password_policy_errors(
-            pw, min_length=settings.password_min_length, username=username
+            pw, min_length=settings.password_min_length, username=username, names=names
         )
         if errors:
             print(
                 f"Rejected ({', '.join(errors)}). At least {settings.password_min_length} "
-                "characters with an upper-case letter, a lower-case letter and a digit.",
+                "characters with an upper-case letter, a lower-case letter and a digit; not a "
+                "common word, a name or a run of keys.",
                 file=sys.stderr,
             )
             continue
@@ -164,7 +168,9 @@ def cmd_create_admin(settings: Settings, args: argparse.Namespace) -> None:
             email = normalize_email(raw_email)
         except InvalidEmail as e:
             raise SystemExit(f"Not a single e-mail address: {raw_email!r}") from e
-        password = _read_password(settings, username, args.password_stdin)
+        password = _read_password(
+            settings, username, args.password_stdin, names=[club.name, display_name]
+        )
 
         first_admin = db.scalar(select(User.id).where(User.is_superadmin.is_(True))) is None
         user = User(

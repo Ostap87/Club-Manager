@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core import backup
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.backup import keys, mirror
 from app.core.config import Settings
@@ -137,7 +138,7 @@ def backups_create(db: DbSession, settings: SettingsDep, actor: SuperAdminActor)
 
 @web.get("/{name}/download")
 def backups_download(
-    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> Response:
     return _download(db, settings, name)
 
@@ -169,6 +170,6 @@ def api_backup_create(db: DbSession, settings: SettingsDep, actor: SuperAdminAct
 
 @api.get("/{name}/download")
 def api_backup_download(
-    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> Response:
     return _download(db, settings, name)

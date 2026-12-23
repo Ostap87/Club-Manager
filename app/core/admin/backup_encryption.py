@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.core import backup
 from app.core.admin.backups import SuperAdminActor
-from app.core.admin.sensitive import SensitiveStep
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import DbSession, SettingsDep
 from app.core.backup import keys, mirror
 from app.core.backup.keys import BackupKey
@@ -34,6 +34,8 @@ api = APIRouter(prefix="/backups/encryption", tags=["admin"])
 PAGE = "/admin/backups/encryption"
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 ANSWER_MAX = 200
+# The fields with a key end in ``_secret``: the page that asks for the password again without
+# scripts does not write such a field into itself (``app.core.auth.confirm_router``).
 NUMBER_MAX = 20
 
 
@@ -196,7 +198,7 @@ def encryption_start(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
 ) -> Response:
     """Make the recovery key (or show the one that waits to be confirmed)."""
     try:
@@ -212,7 +214,8 @@ def encryption_confirm(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    answer: Annotated[str, Form(max_length=ANSWER_MAX)] = "",
+    _confirmed: Confirmed,
+    answer: Annotated[str, Form(alias="answer_secret", max_length=ANSWER_MAX)] = "",
 ) -> Response:
     try:
         _confirm(db, settings, answer)
@@ -233,7 +236,7 @@ def encryption_key(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
     number: Annotated[str, Form(max_length=NUMBER_MAX)] = "",
 ) -> Response:
     """The key in use once more, for a person who lost the note while the server works;
@@ -250,8 +253,8 @@ def encryption_adopt(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
-    key: Annotated[str, Form(max_length=ANSWER_MAX)] = "",
+    _confirmed: Confirmed,
+    key: Annotated[str, Form(alias="key_secret", max_length=ANSWER_MAX)] = "",
 ) -> Response:
     try:
         _adopt(db, settings, key)
@@ -266,7 +269,7 @@ def encryption_resume(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
 ) -> Response:
     try:
         _resume(db, settings)
@@ -277,7 +280,7 @@ def encryption_resume(
 
 @web.post("/off")
 def encryption_off(
-    db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: SensitiveStep
+    db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> Response:
     _off(db, settings)
     return redirect(PAGE, flash=("success", "backup.enc.flash.off"))
@@ -367,7 +370,7 @@ def api_encryption_start(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
 ) -> RecoveryKeyOut:
     """Make a recovery key, to turn encryption on or to change the key. Nothing is
     encrypted with it before ``/confirm``; asked again, it returns the waiting key."""
@@ -379,7 +382,11 @@ def api_encryption_start(
 
 @api.post("/confirm", response_model=EncryptionOut, responses={422: {}})
 def api_encryption_confirm(
-    body: ConfirmIn, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+    body: ConfirmIn,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: Confirmed,
 ) -> EncryptionOut:
     """Prove that the key was saved: send it, or its last group, back."""
     try:
@@ -402,7 +409,7 @@ def api_encryption_key(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
     body: KeyIn | None = None,
 ) -> RecoveryKeyOut:
     """The key in use, or by its number an older one that stored backups still need.
@@ -419,7 +426,7 @@ def api_encryption_adopt(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
 ) -> EncryptionOut:
     """Give a server that has lost the key (state ``missing``) the saved one."""
     try:
@@ -431,7 +438,7 @@ def api_encryption_adopt(
 
 @api.post("/resume", response_model=EncryptionOut, responses={422: {}})
 def api_encryption_resume(
-    db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: SensitiveStep
+    db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> EncryptionOut:
     """Go on with the key that is on this server (``missing`` with ``expected_key_here``)."""
     try:
@@ -443,7 +450,7 @@ def api_encryption_resume(
 
 @api.delete("", response_model=EncryptionOut)
 def api_encryption_off(
-    db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: SensitiveStep
+    db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> EncryptionOut:
     """New backups are plain again; the encrypted ones stay and open with their key."""
     _off(db, settings)

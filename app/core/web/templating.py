@@ -32,6 +32,7 @@ from app.core import (
 )
 from app.core.auth import club_switch
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
+from app.core.auth.page_notices import sign_in_notices
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
@@ -661,6 +662,8 @@ class Page:
             "in_menu": self.in_menu,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,
+            # About the sign-in itself (``app.core.auth.page_notices``).
+            "sign_in_notices": lambda: sign_in_notices(self),
             "ui_hidden": frozenset(),
             "enabled_modules": frozenset(),
             "tours": [],

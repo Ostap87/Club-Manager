@@ -29,7 +29,7 @@
       {% else %}<span class="badge badge-muted" data-storage-copy="off">{{ _("setup.storage.copy.badge_off") }}</span>{% endif %}
     </div>
     <p class="mt-2 text-sm text-ink-600 dark:text-ink-300">{{ _("setup.storage.copy.text", folder=s.folder_name) }}</p>
-    <form method="post" action="/setup/storage" class="mt-4 grid gap-3">
+    <form method="post" action="/setup/storage" data-confirm-again class="mt-4 grid gap-3">
       {{ csrf() }}
       <input type="hidden" name="action" value="save">
       <div>
@@ -59,7 +59,7 @@
     </dl>
     {% if c.last_error %}<div class="alert alert-error mt-4" role="alert">{{ _("setup.storage.copy.error") }}</div>{% endif %}
     {% if s.same_disk %}<div class="alert alert-warning mt-4" role="alert">{{ _("setup.storage.copy.same_disk") }}</div>{% endif %}
-    <form method="post" action="/setup/storage" class="mt-4">
+    <form method="post" action="/setup/storage" data-confirm-again class="mt-4">
       {{ csrf() }}
       <input type="hidden" name="action" value="copy">
       <button type="submit" class="btn btn-secondary btn-sm">{{ icon("refresh", "size-4") }}{{ _("setup.storage.copy.now") }}</button>
@@ -82,7 +82,7 @@
 
   <div class="flex flex-wrap items-center gap-3">
     {% if not c.answered %}
-    <form method="post" action="/setup/storage">
+    <form method="post" action="/setup/storage" data-confirm-again>
       {{ csrf() }}
       <input type="hidden" name="action" value="skip">
       <button type="submit" class="btn btn-ghost" data-storage-skip>{{ _("setup.storage.skip") }}</button>

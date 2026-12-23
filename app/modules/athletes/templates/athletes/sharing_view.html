@@ -14,7 +14,7 @@
 {% endblock %}
 {% block actions %}
 {% if can_manage %}<a class="btn btn-ghost" href="/sharing/{{ share.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
-{% if rows %}<a class="btn btn-secondary" href="/sharing/{{ share.id }}/csv">{{ icon("download", "size-4") }}{{ _("athletes.sharing.download_csv") }}</a>{% endif %}
+{% if rows %}<a class="btn btn-secondary" href="/sharing/{{ share.id }}/csv" data-confirm-again>{{ icon("download", "size-4") }}{{ _("athletes.sharing.download_csv") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 {% if share.note %}<p class="mb-4 max-w-3xl text-sm text-ink-600 dark:text-ink-300">{{ share.note }}</p>{% endif %}

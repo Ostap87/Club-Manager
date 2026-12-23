@@ -15,6 +15,8 @@ from app.core.auth.account_lock import hold_account, let_go_on_refusal
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.reset import PasswordResetService, ResetRoute, ResetSent
 from app.core.auth.service import AuthService, normalize_username
+from app.core.auth.sign_in_changes import EMAIL, note
+from app.core.auth.weak_passwords import guessable_names
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import utcnow
@@ -213,7 +215,10 @@ class UserAdminService:
         uname = normalize_username(username)
         errors = self._validate(uname, display_name, role)
         for key in password_policy_errors(
-            password, min_length=self.settings.password_min_length, username=uname
+            password,
+            min_length=self.settings.password_min_length,
+            username=uname,
+            names=guessable_names(self.db, self.settings, None, display_name),
         ):
             errors.setdefault("password", key)
         clean_email: str | None = None
@@ -376,7 +381,10 @@ class UserAdminService:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
         require_account_power(self.actor, row.user)
         errs = password_policy_errors(
-            password, min_length=self.settings.password_min_length, username=row.user.username
+            password,
+            min_length=self.settings.password_min_length,
+            username=row.user.username,
+            names=guessable_names(self.db, self.settings, row.user),
         )
         if errs:
             raise ValidationFailed({"password": errs[0]})
@@ -433,6 +441,7 @@ class UserAdminService:
             raise ValidationFailed({"email": "admin.users.error.email_required"})
         old = row.user.email
         row.user.email = email
+        note(self.db, row.user, EMAIL, old, email)  # their own address, changed from here
         if email is None:
             self._emails_removed.add(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)

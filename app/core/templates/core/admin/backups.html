@@ -68,7 +68,7 @@
           <td class="font-mono text-xs">{{ b.name }}{% if b.encrypted %} <span class="badge badge-muted font-sans">{{ icon("lock", "size-3") }}{{ _("backup.list.encrypted") }}</span>{% endif %}{% if b.name in damaged %} <span class="badge badge-danger font-sans" data-backup-damaged>{{ _("backup.list.damaged") }}</span>{% endif %}</td>
           <td class="text-right tabular-nums">{% if b.size < 1048576 %}{{ (b.size / 1024)|num }} {{ _("backup.kb") }}{% else %}{{ (b.size / 1048576)|num }} {{ _("backup.mb") }}{% endif %}</td>
           <td class="text-right">
-            <a class="btn btn-ghost btn-sm" href="/admin/backups/{{ b.name }}/download" download>{{ icon("download", "size-4") }}{{ _("backup.list.download") }}</a>
+            <a class="btn btn-ghost btn-sm" href="/admin/backups/{{ b.name }}/download" download data-confirm-again>{{ icon("download", "size-4") }}{{ _("backup.list.download") }}</a>
           </td>
         </tr>
         {% endfor %}

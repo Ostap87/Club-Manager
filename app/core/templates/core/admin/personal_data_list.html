@@ -8,7 +8,7 @@
 <div class="grid max-w-3xl gap-4" data-retention-list="{{ s.kind.key }}">
 <p class="text-sm"><a class="inline-flex min-h-11 items-center gap-1 underline" href="/admin/personal-data">{{ icon("arrow-left", "size-4") }}{{ _("personal.back") }}</a></p>
 {% if rows %}
-<form method="post" action="/admin/personal-data/{{ s.kind.key }}/remove" class="card grid gap-3 p-5" data-confirm="{{ _('personal.remove.question') }}" data-confirm-title="{{ _('personal.remove.title') }}" data-confirm-label="{{ _('personal.remove.button') }}">
+<form method="post" action="/admin/personal-data/{{ s.kind.key }}/remove" data-confirm-again class="card grid gap-3 p-5" data-confirm="{{ _('personal.remove.question') }}" data-confirm-title="{{ _('personal.remove.title') }}" data-confirm-label="{{ _('personal.remove.button') }}">
   {{ csrf() }}
   <p class="text-sm">{{ ngettext("personal.list.period", s.months, day=fmt_date(s.before)) }}</p>
   {% if s.removable|length > page_size %}<p class="text-sm text-muted">{{ _("personal.list.first", n=page_size, total=s.removable|length) }}</p>{% endif %}

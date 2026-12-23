@@ -5,7 +5,7 @@
 {% block heading %}{{ _("backup.enc.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-muted">{{ _("backup.enc.lead") }}</p>{% endblock %}
 {% macro post(action, label, cls="btn-secondary", icon_name=none, confirm=none, title=none, number=none) %}
-<form method="post" action="/admin/backups/encryption/{{ action }}"{% if confirm %} data-confirm="{{ confirm }}" data-confirm-title="{{ title or label }}" data-confirm-label="{{ label }}"{% endif %}>
+<form method="post" action="/admin/backups/encryption/{{ action }}"{% if action != "cancel" %} data-confirm-again{% endif %}{% if confirm %} data-confirm="{{ confirm }}" data-confirm-title="{{ title or label }}" data-confirm-label="{{ label }}"{% endif %}>
   {{ csrf() }}{% if number %}<input type="hidden" name="number" value="{{ number }}">{% endif %}
   <button type="submit" class="btn {{ cls }}">{% if icon_name %}{{ icon(icon_name, "size-4") }}{% endif %}{{ label }}</button>
 </form>
@@ -65,11 +65,11 @@
 <section class="card grid gap-3 p-5" aria-labelledby="enc-confirm" data-encryption-confirm>
   <h2 id="enc-confirm" class="card-title">{{ icon("check", "size-5") }}{{ _("backup.enc.confirm.title") }}</h2>
   <p class="text-sm">{{ _("backup.enc.confirm.change") if e.state == "on" else _("backup.enc.confirm.text") }}</p>
-  <form method="post" action="/admin/backups/encryption/confirm" class="grid gap-3">
+  <form method="post" action="/admin/backups/encryption/confirm" data-confirm-again class="grid gap-3">
     {{ csrf() }}
     <div>
       <label class="label" for="f-answer">{{ _("backup.enc.confirm.field") }}</label>
-      <input class="input max-w-xs font-mono uppercase tracking-wider" id="f-answer" name="answer" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" required{% if errors.get("answer") %} aria-invalid="true" aria-describedby="answer-error"{% endif %}>
+      <input class="input max-w-xs font-mono uppercase tracking-wider" id="f-answer" name="answer_secret" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" required{% if errors.get("answer") %} aria-invalid="true" aria-describedby="answer-error"{% endif %}>
       {{ field_error(errors, "answer") }}
     </div>
     <div><button type="submit" class="btn btn-primary">{{ icon("lock", "size-4") }}{{ _("backup.enc.confirm.change_button") if e.state == "on" else _("backup.enc.confirm.button") }}</button></div>
@@ -89,11 +89,11 @@
   {{ post("resume", _("backup.enc.adopt.button"), "btn-primary", "lock") }}
   {{ field_error(errors, "key") }}
   {% else %}
-  <form method="post" action="/admin/backups/encryption/adopt" class="grid gap-3">
+  <form method="post" action="/admin/backups/encryption/adopt" data-confirm-again class="grid gap-3">
     {{ csrf() }}
     <div>
       <label class="label" for="f-key">{{ _("backup.enc.adopt.field", number=e.expected) }}</label>
-      <input class="input font-mono uppercase" id="f-key" name="key" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" required{% if errors.get("key") %} aria-invalid="true" aria-describedby="key-error"{% endif %}>
+      <input class="input font-mono uppercase" id="f-key" name="key_secret" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" required{% if errors.get("key") %} aria-invalid="true" aria-describedby="key-error"{% endif %}>
       {{ field_error(errors, "key") }}
     </div>
     <div><button type="submit" class="btn btn-primary">{{ icon("lock", "size-4") }}{{ _("backup.enc.adopt.button") }}</button></div>

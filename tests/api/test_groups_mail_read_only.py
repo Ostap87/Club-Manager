@@ -22,7 +22,7 @@ from tests.api.test_mail_sync import connect
 from tests.conftest import Seed, add_user, club_day
 
 # What the layout around every page posts to (signing out, pinning a menu entry).
-_LAYOUT_POSTS = {"/logout", "/nav/pin"}
+_LAYOUT_POSTS = {"/logout", "/nav/pin", "/account/2fa/later"}
 TODAY = club_day().isoformat()
 
 

@@ -4,7 +4,7 @@
 to tell the super-administrator about an unusual amount. Nothing is filled in here.
 
 Revision ID: core_0024
-Revises: core_0022
+Revises: core_0023
 Create Date: 2026-12-23 21:00:00
 """
 
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "core_0024"
-down_revision: str | Sequence[str] | None = "core_0022"
+down_revision: str | Sequence[str] | None = "core_0023"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

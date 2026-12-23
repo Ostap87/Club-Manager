@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core import backup
 from app.core.backup import keys, mirror
 from app.core.config import Settings
-from app.core.models import AuditLog
+from app.core.db import utcnow
+from app.core.models import AuditLog, UserSession
 from tests.api.test_backup_api import club_admin_client  # noqa: F401 - a fixture
 from tests.conftest import page_csrf
 
@@ -67,10 +69,10 @@ def test_the_page_step_by_step(admin_client: TestClient, settings: Settings) -> 
     assert shown.headers["cache-control"] == "no-store"  # type: ignore[attr-defined]
     page = admin_client.get(PAGE)
     assert "data-encryption-confirm" in page.text and text not in page.text
-    wrong = post(admin_client, "confirm", answer="zzz")
+    wrong = post(admin_client, "confirm", answer_secret="zzz")
     assert wrong.status_code == 422 and 'aria-invalid="true"' in wrong.text  # type: ignore[attr-defined]
     assert text not in wrong.text  # type: ignore[attr-defined]
-    assert post(admin_client, "confirm", answer=text[-4:].lower()).status_code == 303  # type: ignore[attr-defined]
+    assert post(admin_client, "confirm", answer_secret=text[-4:].lower()).status_code == 303  # type: ignore[attr-defined]
     page = admin_client.get(PAGE).text
     assert 'data-encryption="on"' in page and text not in page
     assert text in post(admin_client, "key").text  # type: ignore[attr-defined]
@@ -127,7 +129,7 @@ def test_a_key_that_is_here_need_not_be_typed(
     body = admin_client.get(API).json()
     assert body["state"] == "missing" and body["expected_key_here"] is True
     page = admin_client.get(PAGE).text
-    assert f'action="{PAGE}/resume"' in page and 'name="key"' not in page
+    assert f'action="{PAGE}/resume"' in page and 'name="key_secret"' not in page
     assert post(admin_client, "resume").status_code == 303  # type: ignore[attr-defined]
     assert admin_client.get(API).json()["state"] == "on"
     assert backup.create_backup(settings).encrypted
@@ -245,3 +247,29 @@ def test_only_the_superadmin(
         r = client.request(method, url, follow_redirects=False, **kwargs)  # type: ignore[arg-type]
         assert r.status_code == 403, (url, r.status_code)
     assert keys.load(settings).keys == {}
+
+
+def test_a_session_left_open_is_asked_again(
+    admin_client: TestClient, db: Session, settings: Settings
+) -> None:
+    """Every step with the key needs the password or a code once more."""
+    text = turn_on(admin_client)
+    before = keys.load(settings)
+    token = page_csrf(admin_client, PAGE)
+    db.execute(update(UserSession).values(confirmed_at=utcnow() - timedelta(minutes=11)))
+    db.commit()
+    asked = [("post", x) for x in ("start", "confirm", "key", "adopt", "resume")] + [("delete", "")]
+    for method, action in asked:
+        body = {"confirm": {"answer": text[-4:]}, "adopt": {"recovery_key": text}}.get(action, {})
+        r = admin_client.request(method, f"{API}/{action}".rstrip("/"), json=body)
+        assert r.status_code == 403, action
+        assert r.json()["detail"] == "confirmation_required" and text not in r.text
+    for action in ("start", "confirm", "key", "adopt", "resume", "off"):
+        form = {"csrf_token": token, "answer_secret": text[-4:], "key_secret": text}
+        r = admin_client.post(f"{PAGE}/{action}", data=form, follow_redirects=False)
+        assert r.status_code == 403 and "data-confirm-again-page" in r.text, action
+        # What was typed of the key is asked again, never written into the page.
+        assert text not in r.text and f'value="{text[-4:]}"' not in r.text
+        assert "Ключ відновлення: введіть" in r.text
+    assert keys.load(settings) == before
+    assert PAGE in admin_client.get(PAGE).text  # reading the state asks nothing

@@ -17,7 +17,7 @@
       </p>
     </div>
     <div class="flex flex-wrap gap-2">
-      <a class="btn btn-secondary btn-sm" href="/polls/{{ poll.id }}/results.csv" data-poll-csv>{{ icon("download", "size-4") }}{{ _("polls.results.csv") }}</a>
+      <a class="btn btn-secondary btn-sm" href="/polls/{{ poll.id }}/results.csv" data-poll-csv data-confirm-again>{{ icon("download", "size-4") }}{{ _("polls.results.csv") }}</a>
       {% if can_close %}
       <form method="post" action="/polls/{{ poll.id }}/close" data-confirm="{{ _('polls.close.confirm') }}">
         {{ csrf() }}

@@ -69,7 +69,7 @@ RULES = (
         "Відкрийте застосунок-автентифікатор і додайте новий обліковий запис.",
         # The authenticator on the phone (the 2FA pages call it "застосунок" for short).
         allow=(r"застосун\w+-автентифікатор\w*",),
-        keys=("auth.2fa.",),
+        keys=("auth.2fa.", "auth.confirm."),
     ),
     Rule(
         # Google's name of the thing is «пароль додатка» («Паролі додатків»).
@@ -123,6 +123,8 @@ RULES = (
         "двоетапний вхід",
         ("Двофакторний вхід", "Двофакторна аутентифікація", "Увімкнути 2FA"),
         "Двоетапний вхід: Google Authenticator або 2FAS.",
+        # The address of the page, in the "paths" of a chapter.
+        allow=(r"/account/2fa\b",),
     ),
     Rule(
         # As a name for attendance; being present at an event is an ordinary phrase.

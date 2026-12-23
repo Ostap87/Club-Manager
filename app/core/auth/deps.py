@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import bind_actor
+from app.core.auth import second_step
 from app.core.auth.service import AuthService, ResolvedSession, sign, tokens_equal
 from app.core.clock import club_context
 from app.core.config import Settings
@@ -127,6 +128,12 @@ def athlete_may_open(path: str) -> bool:
 def get_actor(request: Request, auth: Auth, db: DbSession) -> Actor:
     if auth.user.must_change_password and request.url.path not in PASSWORD_CHANGE_ALLOWED_PATHS:
         raise PasswordChangeRequired()
+    if (
+        not auth.user.totp_enabled
+        and not second_step.path_allowed(request.url.path)
+        and second_step.blocks(db, get_settings_dep(request), auth.user, auth.session)
+    ):
+        raise second_step.SecondStepRequired()
     # The pages of the staff are closed to athletes here, once, and not route by route:
     # a route that forgot to ask for a permission stays closed too.
     if auth.role == Role.ATHLETE and not athlete_may_open(request.scope["path"]):
@@ -140,6 +147,7 @@ def get_actor(request: Request, auth: Auth, db: DbSession) -> Actor:
         ip=client_ip(request),
         athlete_id=auth.athlete_id,
         club_role=auth.club_role,
+        device_id=auth.session.device_id,
     )
     bind_actor(db, actor)
     request.state.actor = actor

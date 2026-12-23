@@ -26,7 +26,7 @@
 {% if oob %}
 {% if "ui:athletes.filters" not in ui_hidden %}{% include "athletes/_filter_count.html" %}{% endif %}
 {% if can_export and not f.deleted %}
-<a class="btn btn-secondary max-sm:hidden" id="export-link" hx-swap-oob="true" href="/athletes/export.csv?{{ query }}">{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
+<a class="btn btn-secondary max-sm:hidden" id="export-link" hx-swap-oob="true" href="/athletes/export.csv?{{ query }}" data-confirm-again>{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
 {% endif %}
 {% endif %}
 

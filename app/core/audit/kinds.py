@@ -62,6 +62,10 @@ GROUPS: tuple[ActionGroup, ...] = (
             "login_failed",
             "login_locked",
             "login_2fa_pending",
+            "login_new_device",
+            "login_not_mine",
+            "sign_in_restored",
+            "confirm_failed",
             "logout",
             "password_change",
             "password_reset",
@@ -169,7 +173,7 @@ _DANGER = frozenset({"delete", "purge", "reject"})
 _WARNING = frozenset(
     {"session_revoked", "permission_preset", "permission_reset", "appointees_released"}
 )
-_WARNING_PREFIXES = ("login", "logout", "password_", "2fa_")
+_WARNING_PREFIXES = ("login", "logout", "password_", "2fa_", "confirm_")
 
 
 def group_of(action: str) -> ActionGroup | None:

@@ -114,6 +114,7 @@
       {% endblock %}
       {# Banner slot: modules may install a ``layout_banners`` template global (e.g. low disk space). #}
       {% if layout_banners is defined %}{{ layout_banners() }}{% endif %}
+      {% include "core/partials/_sign_in_notices.html" %}
       {% block content %}{% endblock %}
     </div>
   </main>

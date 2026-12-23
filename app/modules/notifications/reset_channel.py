@@ -15,9 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.db import utcnow
 from app.modules.notifications.channels import TelegramChannel
-from app.modules.notifications.models import NotificationPref
+from app.modules.notifications.models import Channel, NotificationPref
 from app.modules.notifications.settings import get_notify_settings
+from app.modules.notifications.telegram import chat_closed
 
 log = logging.getLogger("scm.notifications")
 
@@ -49,6 +51,40 @@ class TelegramResetChannel:
             select(NotificationPref).where(NotificationPref.user_id == user_id)
         ):
             pref.forget_addresses()
+
+    # «Це не я» (``app.core.auth.reset_channels.LinkedChannel``)
+    def linked(self, session: Session, user_id: str) -> str | None:
+        return session.scalar(
+            select(NotificationPref.telegram_chat_id).where(NotificationPref.user_id == user_id)
+        )
+
+    def put_back(self, session: Session, user_id: str, address: str | None) -> bool:
+        pref = session.scalar(select(NotificationPref).where(NotificationPref.user_id == user_id))
+        if pref is None:
+            return address is None
+        code = pref.link_code, pref.link_code_expires_at
+        pref.forget_telegram()
+        pref.link_code, pref.link_code_expires_at = code  # maybe the owner's (stop_linking)
+        if address is None:
+            return True
+        elsewhere = session.scalar(
+            select(NotificationPref.id).where(
+                NotificationPref.telegram_chat_id == address, NotificationPref.user_id != user_id
+            )
+        )
+        if elsewhere is not None or chat_closed(session, address):
+            return False
+        pref.telegram_chat_id = address
+        pref.telegram_linked_at = utcnow()
+        pref.channels = [*(pref.channels or []), Channel.TELEGRAM.value]
+        return True
+
+    def stop_linking(self, session: Session, user_id: str) -> None:
+        for pref in session.scalars(
+            select(NotificationPref).where(NotificationPref.user_id == user_id)
+        ):
+            pref.link_code = None
+            pref.link_code_expires_at = None
 
     def send(
         self, session: Session, settings: Settings, club_id: str, user_id: str, text: str

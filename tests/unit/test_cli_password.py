@@ -39,7 +39,7 @@ def test_password_stdin_strips_bom_and_line_ending(
 def test_password_stdin_decodes_utf8_regardless_of_code_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    password = "Пароль-Клубу-2026!"
+    password = "Чайник-Лелеки-2026!"
     monkeypatch.setattr("sys.stdin", byte_stdin(BOM + password.encode() + b"\r\n"))
     assert cli._read_password(make_settings(tmp_path), "admin", True) == password
 

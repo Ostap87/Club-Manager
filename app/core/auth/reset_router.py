@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.auth.account_lock import hold_own_account, let_go
+from app.core.auth.account_lock import let_go
 from app.core.auth.deps import (
     ActorDep,
     Auth,
@@ -21,7 +21,6 @@ from app.core.auth.deps import (
     client_ip,
 )
 from app.core.auth.email import InvalidEmail, normalize_email
-from app.core.auth.passwords import verify_password
 from app.core.auth.reset import (
     OutgoingMail,
     PasswordResetService,
@@ -29,8 +28,9 @@ from app.core.auth.reset import (
     send_letters,
 )
 from app.core.auth.service import AuthService
+from app.core.auth.sign_in_changes import EMAIL, note
 from app.core.config import Settings
-from app.core.models import Role, User
+from app.core.models import Role, User, UserSession
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -118,14 +118,20 @@ def reset_submit(
 
 
 def change_email(
-    db: Session, settings: Settings, user: User, club_id: str, current: str, raw: str
+    db: Session,
+    settings: Settings,
+    user: User,
+    club_id: str,
+    current: str,
+    raw: str,
+    ip: str,
+    session: UserSession | None = None,
 ) -> tuple[dict[str, str], OutgoingMail | None]:
     """Set the account's address after checking the current password. Returns field
     errors and, when mail is set up, a letter to the old address."""
-    hold_own_account(db, user)
-    if not verify_password(user.password_hash, current):
-        let_go(db)
-        return {"current_password": "auth.password.current_wrong"}, None
+    service = AuthService(db, settings)
+    if problem := service.ask_password(user, current, ip, session):
+        return {"current_password": problem}, None
     try:
         email = normalize_email(raw)
     except InvalidEmail:
@@ -141,7 +147,8 @@ def change_email(
         let_go(db)
         return {"email": "auth.email.required_admin"}, None
     user.email = email
-    AuthService(db, settings).cancel_resets(user.id)
+    note(db, user, EMAIL, old, email)
+    service.cancel_resets(user.id)
     db.commit()
     letter = None
     if old and PasswordResetService(db, settings).available():
@@ -151,6 +158,7 @@ def change_email(
 
 @web.post("/account/email")
 def email_submit(
+    request: Request,
     page: PageDep,
     db: DbSession,
     settings: SettingsDep,
@@ -161,7 +169,16 @@ def email_submit(
     current_password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     assert actor.club_id is not None
-    errors, letter = change_email(db, settings, auth.user, actor.club_id, current_password, email)
+    errors, letter = change_email(
+        db,
+        settings,
+        auth.user,
+        actor.club_id,
+        current_password,
+        email,
+        client_ip(request),
+        auth.session,
+    )
     if errors:
         from app.core.auth.router import password_page_response
 
@@ -225,6 +242,7 @@ def api_reset(
 
 @api.put("/email", responses={400: {}})
 def api_email(
+    request: Request,
     body: EmailIn,
     db: DbSession,
     settings: SettingsDep,
@@ -234,7 +252,14 @@ def api_email(
 ) -> Response:
     assert actor.club_id is not None
     errors, letter = change_email(
-        db, settings, auth.user, actor.club_id, body.current_password, body.email
+        db,
+        settings,
+        auth.user,
+        actor.club_id,
+        body.current_password,
+        body.email,
+        client_ip(request),
+        auth.session,
     )
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)

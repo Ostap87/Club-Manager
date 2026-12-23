@@ -135,6 +135,18 @@ def _rights(kind: str, member: dict[str, Any]) -> tuple[bool, bool, bool]:
     return can_post, can_pin, can_invite
 
 
+def chat_blocked(session: Session, chat_id: str) -> bool:
+    """The person of this chat has blocked the bot (``telegram.chat_closed``)."""
+    return (
+        session.scalar(
+            select(TgConversation.id)
+            .where(TgConversation.chat_id == chat_id, TgConversation.blocked.is_(True))
+            .limit(1)
+        )
+        is not None
+    )
+
+
 def _my_chat_member(upd: TelegramUpdate, mcm: dict[str, Any]) -> None:
     session = upd.session
     chat = mcm.get("chat") or {}

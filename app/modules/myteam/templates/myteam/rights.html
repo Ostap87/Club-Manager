@@ -9,7 +9,7 @@
 {% set labels = {} %}
 {% for row in rows %}{% set _x = labels.update({"level_" ~ row.resource.key: _(row.resource.label_key)}) %}{% endfor %}
 {{ error_summary(errors, labels) }}
-<form method="post" action="/my-team/{{ person.user.id }}/permissions" class="card p-0" data-team-rights>
+<form method="post" action="/my-team/{{ person.user.id }}/permissions" data-confirm-again class="card p-0" data-team-rights>
   {{ csrf() }}
   <table class="table w-full">
     <thead>

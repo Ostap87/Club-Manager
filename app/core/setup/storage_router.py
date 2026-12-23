@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.admin.backups import SuperAdminActor
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import DbSession, SettingsDep
 from app.core.backup import mirror
 from app.core.backup.service import list_backups
@@ -124,6 +125,7 @@ def storage_step_save(
     db: DbSession,
     settings: SettingsDep,
     actor: SuperAdminActor,
+    _confirmed: Confirmed,
     action: Annotated[str, Form(max_length=16)] = "save",
     mirror_dir: Annotated[str, Form(max_length=600)] = "",
 ) -> Response:
@@ -204,7 +206,11 @@ def api_storage_location(
 
 @api.put("", response_model=StorageLocationOut, responses={422: {}})
 def api_storage_location_save(
-    body: StorageLocationIn, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+    body: StorageLocationIn,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: Confirmed,
 ) -> StorageLocationOut:
     """Choose the folder for the second copy of backups. The application creates
     ``<club> — Sport Club Manager`` in it and starts copying the existing backups."""
@@ -221,7 +227,10 @@ def api_storage_location_save(
 
 @api.post("/copy", response_model=StorageLocationOut, responses={409: {}})
 def api_storage_location_copy(
-    db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+    db: DbSession,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: Confirmed,
 ) -> StorageLocationOut:
     """Start copying the backups that are not in the second place yet. 409: no place
     is chosen."""

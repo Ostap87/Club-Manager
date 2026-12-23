@@ -6,7 +6,7 @@
 {% block heading %}{{ _("expenses.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("expenses.lead") }}</p>{% endblock %}
 {% block actions %}
-{% if can_export and m.rows %}<a class="btn btn-secondary" href="/expenses/export.csv?month={{ month }}{% if category %}&amp;category={{ category }}{% endif %}" data-expenses-csv>{{ icon("download", "size-4") }}{{ _("expenses.csv") }}</a>{% endif %}
+{% if can_export and m.rows %}<a class="btn btn-secondary" href="/expenses/export.csv?month={{ month }}{% if category %}&amp;category={{ category }}{% endif %}" data-expenses-csv data-confirm-again>{{ icon("download", "size-4") }}{{ _("expenses.csv") }}</a>{% endif %}
 {% if can_update %}<a class="btn btn-secondary" href="/expenses/categories">{{ icon("tag", "size-4") }}{{ _("expenses.categories") }}</a>{% endif %}
 {% if can_create %}<a class="btn btn-primary" href="/expenses/new" data-expense-new>{{ icon("plus", "size-4") }}{{ _("expenses.new") }}</a>{% endif %}
 {% endblock %}

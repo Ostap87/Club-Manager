@@ -16,7 +16,7 @@ from app.core.audit.service import bind_actor
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.db import utcnow
-from app.core.models import AccessTally, AuditLog, Club
+from app.core.models import AccessTally, AuditLog, Club, UserSession
 from app.core.retention import months_before
 from app.modules.athletes.models import Athlete
 from app.modules.insurance.models import InsurancePolicy
@@ -27,7 +27,7 @@ from app.modules.trials.models import Trial
 from tests.api.test_admin import set_level
 from tests.api.test_backup_api import club_admin_client  # noqa: F401 - a fixture
 from tests.api.test_member_clubs import _club
-from tests.conftest import Seed, club_day, page_csrf
+from tests.conftest import ADMIN_PASSWORD, Seed, club_day, page_csrf
 
 API = "/api/v1/admin/personal-data"
 PAGE = "/admin/personal-data"
@@ -569,6 +569,40 @@ def test_only_the_superadmin(
     db.expire_all()
     assert db.get(Athlete, old.id).deleted_at is None  # type: ignore[union-attr]
     assert not (db.get(Club, seed.club.id).settings or {}).get("personal_data")  # type: ignore[union-attr]
+
+
+def test_a_session_left_open_is_asked_again(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    old = person(db, seed.club, "Old", left=True)
+    token = page_csrf(admin_client, PAGE)
+
+    def stale() -> None:
+        db.execute(update(UserSession).values(confirmed_at=utcnow() - timedelta(minutes=11)))
+        db.commit()
+
+    stale()
+    body = {"ids": [old.id], "confirmed": True}
+    for r in (
+        admin_client.put(f"{API}/settings", json={"limits": {"cards": 2000}}),
+        admin_client.post(f"{API}/athlete/remove", json=body),
+    ):
+        assert r.status_code == 403 and r.json()["detail"] == "confirmation_required"
+    form = {"csrf_token": token, "ids": old.id, "confirmed": "yes", "cards": "50"}
+    for url in (f"{PAGE}/athlete/remove", f"{PAGE}/settings"):
+        r = admin_client.post(url, data=form)
+        assert r.status_code == 403 and "data-confirm-again-page" in r.text
+    db.expire_all()
+    assert db.get(Athlete, old.id).deleted_at is None  # type: ignore[union-attr]
+    assert admin_client.get(API).json()["limits"]["cards"] != 50
+    # Without scripts the password comes with the same form, and is no setting of the club.
+    again = {**form, "confirm_again_secret": ADMIN_PASSWORD}
+    r = admin_client.post(f"{PAGE}/settings", data=again, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    assert admin_client.get(API).json()["limits"]["cards"] == 50
+    stale()
+    r = admin_client.post(f"{PAGE}/settings", data={**again, "cards": "1"})
+    assert r.status_code == 422 and ADMIN_PASSWORD not in r.text
 
 
 def test_the_months() -> None:

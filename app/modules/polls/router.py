@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -90,7 +91,9 @@ def _csv(svc: PollService, poll_id: str, page: Page, db: Session) -> Response:
 
 
 @web.get("/polls/{poll_id}/results.csv")
-def results_csv(poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+def results_csv(
+    poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, _confirmed: Confirmed
+) -> Response:
     return _csv(PollService(db, ctx, perms), poll_id, page, db)
 
 
@@ -237,7 +240,9 @@ def api_results(poll_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resu
 
 
 @api.get("/polls/{poll_id}/results.csv")
-def api_csv(poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+def api_csv(
+    poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, _confirmed: Confirmed
+) -> Response:
     """The same results as a file (UTF-8 with BOM, ``;``)."""
     return _csv(PollService(db, ctx, perms), poll_id, page, db)
 

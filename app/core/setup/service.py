@@ -199,7 +199,10 @@ def validate(settings: Settings, form: SetupForm) -> dict[str, str]:
     except InvalidEmail:
         errors["email"] = "auth.email.invalid"
     policy = password_policy_errors(
-        form.password, min_length=settings.password_min_length, username=username
+        form.password,
+        min_length=settings.password_min_length,
+        username=username,
+        names=[form.club_name, form.display_name],
     )
     if policy:
         errors["password"] = policy[0]

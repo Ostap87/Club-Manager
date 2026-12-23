@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
@@ -190,7 +191,12 @@ def reports_page(
 
 @web.get("/reports/export.csv")
 def reports_export(
-    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    _confirmed: Confirmed,
 ) -> Response:
     engine = _engine(page.t, db, ctx, perms)
     perms.require(f"{RESOURCE}.export")

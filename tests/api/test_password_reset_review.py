@@ -125,7 +125,7 @@ def _admin_password(app: FastAPI, _settings: Settings, seed: Seed) -> None:
     with _admin(app) as c:
         r = c.post(
             f"/api/v1/admin/users/{seed.coach.id}/password",
-            json={"password": "Temporary-Pass-2027"},
+            json={"password": "Lelek-Chaika-2027"},
         )
         assert r.status_code == 204, r.text
 
@@ -541,7 +541,7 @@ def test_one_link_used_twice_at_the_same_moment(
         assert found_a is not None and found_b is not None
         a.lookup = lambda _t: found_a  # type: ignore[method-assign]
         b.lookup = lambda _t: found_b  # type: ignore[method-assign]
-        errors_a, _ = a.complete(token, "First-Winner-2027", "First-Winner-2027", "127.0.0.1")
+        errors_a, _ = a.complete(token, "First-Runner-2027", "First-Runner-2027", "127.0.0.1")
         errors_b, _ = b.complete(token, "Second-Loser-2027", "Second-Loser-2027", "127.0.0.1")
     finally:
         first.close()
@@ -550,7 +550,7 @@ def test_one_link_used_twice_at_the_same_moment(
     with TestClient(app) as c:
         assert (
             c.post(
-                "/api/v1/auth/login", json={"username": "coach", "password": "First-Winner-2027"}
+                "/api/v1/auth/login", json={"username": "coach", "password": "First-Runner-2027"}
             ).status_code
             == 200
         )

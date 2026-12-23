@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core import watch
 from app.core.admin.backups import SuperAdminActor
-from app.core.admin.sensitive import SensitiveStep
+from app.core.auth.confirm import CONFIRM_FIELD, Confirmed
 from app.core.auth.deps import DbSession
 from app.core.clock import club_context
 from app.core.config import get_settings
@@ -95,10 +95,10 @@ async def personal_data_settings(
     page: PageDep,
     db: DbSession,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
 ) -> Response:
     form = await request.form()
-    raw = {k: str(v)[:20] for k, v in form.items() if k != "csrf_token"}
+    raw = {k: str(v)[:20] for k, v in form.items() if k not in ("csrf_token", CONFIRM_FIELD)}
     try:
         save(db, _service(db, actor).ctx, raw, page.t)
     except ValidationFailed as e:
@@ -135,7 +135,7 @@ def personal_data_remove(
     page: PageDep,
     db: DbSession,
     actor: SuperAdminActor,
-    _confirmed: SensitiveStep,
+    _confirmed: Confirmed,
     ids: Annotated[list[str] | None, Form()] = None,
     confirmed: Annotated[str, Form(max_length=8)] = "",
 ) -> Response:
@@ -245,7 +245,7 @@ def api_personal_data(db: DbSession, actor: SuperAdminActor) -> PersonalDataOut:
 
 @api.put("/settings", response_model=PersonalDataOut, responses={422: {}})
 def api_personal_data_settings(
-    body: PersonalSettingsIn, db: DbSession, actor: SuperAdminActor, _confirmed: SensitiveStep
+    body: PersonalSettingsIn, db: DbSession, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> PersonalDataOut:
     service = _service(db, actor)
     known = {x.key for x in watch.LIMITS} | {k.key for k in service.kinds()}
@@ -277,7 +277,7 @@ def api_personal_data_kind(kind: str, db: DbSession, actor: SuperAdminActor) -> 
 
 @api.post("/{kind}/remove", response_model=RemovedOut, responses={404: {}, 422: {}})
 def api_personal_data_remove(
-    kind: str, body: RemoveIn, db: DbSession, actor: SuperAdminActor, _confirmed: SensitiveStep
+    kind: str, body: RemoveIn, db: DbSession, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> RemovedOut:
     """Delete the named records into the trash, all or none (422: one of them is not in
     the list, or ``confirmed`` is missing)."""

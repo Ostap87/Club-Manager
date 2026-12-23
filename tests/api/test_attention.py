@@ -849,9 +849,9 @@ def test_the_number_of_queries_does_not_grow_with_the_club(admin_client: TestCli
     assert _queries(admin_client) == few
     # One query for each kind of request from the cabinets, four for the coach's own reminder
     # about the number for families (role, groups, private trainings, profile), one for old
-    # entries of the log, one
-    # for unusually many opened cards.
-    assert few <= 58
+    # entries of the log, one for unusually many opened cards, one for the days an
+    # administrator has to set two-step sign-in up.
+    assert few <= 59
 
 
 def test_the_entry_leaves_the_bar_of_a_phone_alone(admin_client: TestClient) -> None:

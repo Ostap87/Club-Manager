@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ActorDep, DbSession, SettingsDep
 from app.core.config import Settings
 from app.core.errors import ValidationFailed
@@ -86,7 +87,12 @@ def team_page(
 
 @web.post(f"{PATH}/invite")
 async def team_invite(
-    request: Request, page: PageDep, db: DbSession, actor: ActorDep, settings: SettingsDep
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    actor: ActorDep,
+    settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> Response:
     svc = _service(db, actor, settings)
     form = await request.form()
@@ -108,7 +114,7 @@ def _own_invitation(svc: AppointService, invitation_id: str) -> None:
 
 @web.post(f"{PATH}/invitations/{{invitation_id}}/renew")
 def team_invitation_renew(
-    invitation_id: str, db: DbSession, actor: ActorDep, settings: SettingsDep
+    invitation_id: str, db: DbSession, actor: ActorDep, settings: SettingsDep, _confirmed: Confirmed
 ) -> Response:
     svc = _service(db, actor, settings)
     _own_invitation(svc, invitation_id)
@@ -166,6 +172,7 @@ async def team_person_levels(
     db: DbSession,
     actor: ActorDep,
     settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> Response:
     svc = _service(db, actor, settings)
     person = _person(svc, user_id)
@@ -192,7 +199,7 @@ async def team_person_levels(
 
 @web.post(f"{PATH}/{{user_id}}/remove")
 def team_person_remove(
-    user_id: str, db: DbSession, actor: ActorDep, settings: SettingsDep
+    user_id: str, db: DbSession, actor: ActorDep, settings: SettingsDep, _confirmed: Confirmed
 ) -> Response:
     svc = _service(db, actor, settings)
     _person(svc, user_id)
@@ -254,6 +261,7 @@ def api_team_invite(
     db: DbSession,
     actor: ActorDep,
     settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> Response:
     """Invite a helper: a head coach invites a coach or an assistant, a coach an
     assistant. The link is in the answer and is not shown again."""
@@ -268,7 +276,12 @@ def api_team_invite(
     status_code=201,
 )
 def api_team_invitation_renew(
-    invitation_id: str, request: Request, db: DbSession, actor: ActorDep, settings: SettingsDep
+    invitation_id: str,
+    request: Request,
+    db: DbSession,
+    actor: ActorDep,
+    settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> Response:
     svc = _service(db, actor, settings)
     _own_invitation(svc, invitation_id)
@@ -299,7 +312,12 @@ def api_team_levels(
 
 @api.put("/my-team/{user_id}/permissions", response_model=TeamLevelSetOut)
 def api_team_level(
-    user_id: str, body: TeamLevelIn, db: DbSession, actor: ActorDep, settings: SettingsDep
+    user_id: str,
+    body: TeamLevelIn,
+    db: DbSession,
+    actor: ActorDep,
+    settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> TeamLevelSetOut:
     """Narrow the person's level for a resource (or give back up to the cap: the role's
     default, never more than the coach has himself). A wider level: 403."""
@@ -310,7 +328,7 @@ def api_team_level(
 
 @api.delete("/my-team/{user_id}", response_model=RemovedOut)
 def api_team_remove(
-    user_id: str, db: DbSession, actor: ActorDep, settings: SettingsDep
+    user_id: str, db: DbSession, actor: ActorDep, settings: SettingsDep, _confirmed: Confirmed
 ) -> RemovedOut:
     """Take the person out of the club: soft, the account is switched off and the
     administrator can switch it on again. Nothing is deleted."""

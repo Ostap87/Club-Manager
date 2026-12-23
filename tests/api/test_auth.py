@@ -99,8 +99,8 @@ def test_logout_invalidates_session(admin_client: TestClient) -> None:
 
 
 def test_temporary_password_forces_change(client: TestClient, seed: Seed, db: Session) -> None:
-    add_user(db, seed.club, "newbie", "Temp-Pass-12345", Role.COACH, must_change=True)
-    web_login(client, "newbie", "Temp-Pass-12345")
+    add_user(db, seed.club, "newbie", "Lelek-Chaika-58", Role.COACH, must_change=True)
+    web_login(client, "newbie", "Lelek-Chaika-58")
     r = client.get("/", follow_redirects=False)
     assert r.headers["location"] == "/account/password"
     assert client.get("/api/v1/auth/me").json()["must_change_password"] is True
@@ -108,7 +108,7 @@ def test_temporary_password_forces_change(client: TestClient, seed: Seed, db: Se
     r = client.post(
         "/account/password",
         data={
-            "current_password": "Temp-Pass-12345",
+            "current_password": "Lelek-Chaika-58",
             "new_password": "Brand-New-Pass-77",
             "confirm_password": "Brand-New-Pass-77",
         },
