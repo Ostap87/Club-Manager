@@ -15,9 +15,10 @@ _LIVE = "withdrawn_at IS NULL AND deleted_at IS NULL"
 class Absence(BusinessModel, Base):
     """One notice: about one training (``training`` is the slot of the schedule,
     ``first_on`` its day and ``starts_at`` its hour by the schedule: they stay when the
-    training is moved, and the notice follows it, ``service.with_trainings``) or
-    about every training from ``first_on`` to ``last_on`` (``training`` is empty). A notice
-    is never deleted: it is withdrawn, and a training that had begun by then keeps it. It marks nobody: the marks are the coach's."""
+    training is moved, and the notice follows it, ``service.with_trainings``) or about
+    every training from ``first_on`` to ``last_on`` (``training`` is empty). A notice is
+    never deleted: it is withdrawn, and a training that had begun by then keeps it. It
+    marks nobody: the marks are the coach's."""
 
     __tablename__ = "absence_notice"
     __table_args__ = (
