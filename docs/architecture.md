@@ -96,7 +96,7 @@ All in `app/core/auth/`; the tables come with `core_0019`.
   in an open session is confirmed too. Wrong answers are limited per
   session; `AuthService.prove` (`ask_password` for the password alone) is the check with that
   limit for any other route: it counts the try while the account is held, compares the hashes with
-  nothing held, and takes the try back when it accepts, so requests at the same moment get no
+  nothing held, and takes the try back once the answer is right, whatever is refused afterwards, so requests at the same moment get no
   more tries than the limit and nobody waits for the hashing. In a test sign in first, or set `confirmed_at`.
 - `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
   remembers the browser by a hash of a random cookie and tells the person about a new
@@ -109,7 +109,11 @@ All in `app/core/auth/`; the tables come with `core_0019`.
   of its own there. A reset channel does it with `LinkedChannel` (`reset_channels.py`): the
   earlier chat is linked again unless the bot is known to be blocked there, and then the page
   says so. The link of a letter never touches the second step or the recovery codes: only an
-  answer in the program from a session on a known device puts them back. The job
+  answer in the program from a session on a known device puts them back. A change put back is
+  forgotten and the others of a refused device are marked (`REFUSED`), so what stands after
+  several answers does not depend on their order. The link stops the old password in the same
+  commit that ends the sessions (`shut_after_alarm`); it works again only when no channel took
+  the letter. The job
   `core.sign_in_changes` drops notes older than 30 days.
 - `twofactor.py`: a new phone has its key in `user.totp_next_secret` until its first right
   code. A code refused at the setup because of a wrong clock says by how much it is wrong.

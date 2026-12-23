@@ -378,6 +378,7 @@ class UserAdminService:
 
     @let_go_on_refusal
     def reset_password(self, user_id: str, password: str) -> None:
+        hashed = hash_password(password)  # slow: before the account is held
         row = self._held(user_id)
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
@@ -390,7 +391,7 @@ class UserAdminService:
         )
         if errs:
             raise ValidationFailed({"password": errs[0]})
-        row.user.password_hash = hash_password(password)
+        row.user.password_hash = hashed
         row.user.must_change_password = True
         AuthService(self.db, self.settings).revoke_all(row.user.id)
         AuthService(self.db, self.settings).cancel_resets(row.user.id)
