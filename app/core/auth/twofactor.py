@@ -9,11 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.auth import totp
+from app.core.auth.account_lock import hold_account, hold_own_account, let_go_on_refusal
 from app.core.auth.passwords import verify_password
 from app.core.auth.service import AuthError, AuthService
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import utcnow
+from app.core.errors import NotAuthenticated
 from app.core.models import RecoveryCode, User, UserSession
 from app.core.rbac.account_scope import MESSAGE, may_change_account
 
@@ -127,6 +129,10 @@ class TwoFactorService:
             except totp.SecretUnreadable:
                 secret = None
         if secret is None:
+            hold_own_account(self.db, user)
+            if user.totp_enabled:
+                self.db.rollback()
+                raise TwoFactorError("auth.2fa.already_enabled")
             secret = totp.new_secret()
             user.totp_secret = totp.encrypt_secret(secret, self._key())
             user.totp_last_step = None
@@ -134,7 +140,9 @@ class TwoFactorService:
         uri = totp.provisioning_uri(secret, user.username, ISSUER)
         return SetupInfo(secret, uri, totp.qr_svg(uri), totp.manual_key(secret))
 
+    @let_go_on_refusal
     def confirm(self, user: User, code: str) -> list[str]:
+        hold_own_account(self.db, user)
         if user.totp_enabled:
             raise TwoFactorError("auth.2fa.already_enabled")
         step = totp.matching_step(self._secret(user), code, last_step=None)
@@ -158,7 +166,9 @@ class TwoFactorService:
         self.db.commit()
         return codes
 
+    @let_go_on_refusal
     def disable(self, user: User, password: str, code: str) -> None:
+        hold_own_account(self.db, user)
         if not user.totp_enabled:
             raise TwoFactorError("auth.2fa.not_enabled")
         if not verify_password(user.password_hash, password):
@@ -177,9 +187,19 @@ class TwoFactorService:
         self.db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
 
     # ---- login ------------------------------------------------------------------------
+    def _hold_pending(self, pending: UserSession, user: User) -> None:
+        """The account is held before its sessions, like everywhere. The sign-in goes on
+        only while its first step is still there and the account is open."""
+        hold_own_account(self.db, user)
+        there = self.db.scalar(select(UserSession.id).where(UserSession.id == pending.id))
+        if there is None or not user.is_active or user.deleted_at is not None:
+            self.db.rollback()
+            raise NotAuthenticated()
+
     def complete_login(self, pending: UserSession, user: User, code: str, ip: str) -> str:
         """Second login step. On success the pending session is replaced by a new one
         (new id and cookie), so a token seen before the second step is worthless."""
+        self._hold_pending(pending, user)
         auth = AuthService(self.db, self.settings)
         if auth.is_locked(user.username, ip):
             with acting_as(Actor(user.id, user.display_name, None, None, ip=ip)):
@@ -198,6 +218,7 @@ class TwoFactorService:
 
     def finish_forced_setup(self, pending: UserSession, user: User, ip: str) -> str:
         """After an admin set up 2FA from a pending session: issue a full session."""
+        self._hold_pending(pending, user)
         auth = AuthService(self.db, self.settings)
         club_id, agent = pending.club_id, pending.user_agent or ""
         auth.drop_session(pending.id)
@@ -214,7 +235,9 @@ class TwoFactorService:
             return False
         return target.role_in(actor.club_id) is not None and may_change_account(actor, target)
 
+    @let_go_on_refusal
     def reset(self, actor: Actor, target: User) -> None:
+        hold_account(self.db, target)
         if not self.can_reset(actor, target):
             member = actor.club_id is not None and target.role_in(actor.club_id) is not None
             raise TwoFactorError(MESSAGE if member else "error.forbidden")

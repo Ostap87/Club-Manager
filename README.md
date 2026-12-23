@@ -757,6 +757,14 @@ excepted. The change log gets `password_reset_link` without the link and the add
 `password_reset_link_failed` when no channel took it: such a link is dropped and does not
 count for the person.
 
+**A person who becomes an administrator** (the role, or the administrator's powers of a
+coach) starts with a new password: the super-administrator confirms that the account's
+address is the person's own, the old password, sessions, waiting links and the linked
+Telegram chat stop working, and the page sends the link for a new password at once. When it
+cannot be sent, the page asks for a temporary password. In the API `confirmed_email` carries
+the confirmation, and the caller sends the link. Audited as `sign_in_renewed`. Accounts that
+are administrators already are not touched.
+
 Without mail, an administrator still sets a temporary password on the user's page, and
 `python -m app.cli reset-password --username NAME` gives a locked-out super-admin a
 temporary password (printed once, to be changed at the next sign-in; audited) and ends

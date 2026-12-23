@@ -135,6 +135,23 @@ class NotificationPref(IdMixin, TimestampMixin, Base):
         DateTime(timezone=True), nullable=True
     )
 
+    def forget_addresses(self) -> None:
+        """The linked chat and the person's own address for notifications are dropped:
+        they are chosen again."""
+        self.forget_telegram()
+        self.email = None
+        if "email" in (self.channels or []):
+            self.channels = [c for c in self.channels if c != "email"]
+
+    def forget_telegram(self) -> None:
+        """The linked chat and a link code still waiting are dropped."""
+        self.telegram_chat_id = None
+        self.telegram_linked_at = None
+        self.link_code = None
+        self.link_code_expires_at = None
+        if "telegram" in (self.channels or []):
+            self.channels = [c for c in self.channels if c != "telegram"]
+
 
 class Notification(IdMixin, Base):
     """An in-app notification (the bell / "Сповіщення" page)."""
