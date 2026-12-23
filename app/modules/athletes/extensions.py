@@ -66,6 +66,7 @@ SHEET_SECTION = "athlete.sheet_section"
 PROGRESS = "athlete.progress"
 FLAGS = "athlete.flags"
 TRAINING_ACTION = "training.action"
+DAY_TRAINING = "training.day"
 TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
@@ -201,6 +202,35 @@ class TrainingAction:
     permission: str  # what the viewer must be allowed to do ("trial.create")
     href: Callable[[TrainingRef], str | None]
     order: int = 100
+
+
+@dataclass(frozen=True)
+class DayTraining:
+    """A training of a day that is not on a group's schedule (a private one), as the
+    coach's page «Сьогодні» lists it. ``athletes``: only those the viewer may see."""
+
+    key: str
+    time: str  # "18:00"
+    end: str
+    label_key: str  # what it is: "private training"
+    href: str
+    status: str  # "planned", ... : the provider's own word, for the API
+    status_key: str = ""  # its label; empty: nothing to say
+    tone: str = "muted"
+    athletes: tuple[Athlete, ...] = ()
+    others: int = 0  # taking part, but not shown to the viewer
+    note: str = ""
+    off: bool = False  # cancelled: shown crossed out
+
+
+@dataclass(frozen=True)
+class DayTrainings:
+    """``training.day``: the viewer's own trainings of a day. The provider applies the
+    viewer's rights and returns nothing to those who may not see them."""
+
+    # Could the viewer have any at all, whatever the day?
+    allowed: Callable[[Session, ClubContext], bool]
+    find: Callable[[Session, ClubContext, date], list[DayTraining]]
 
 
 @dataclass(frozen=True)

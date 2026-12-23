@@ -22,8 +22,10 @@ from app.modules.today.schemas import (
     ActionOut,
     AthleteOut,
     DayOut,
+    ExtraOut,
     FlagOut,
     MarkIn,
+    PersonOut,
     RestIn,
     ScanIn,
     ScanOut,
@@ -36,6 +38,7 @@ from app.modules.today.service import (
     SCAN_MARKED,
     SCAN_NOT_LISTED,
     SCAN_UNKNOWN,
+    Row,
     Sheet,
     TodayService,
 )
@@ -68,12 +71,15 @@ def training_href(source: str, time: str, page: str = "training") -> str:
 def today_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     svc = TodayService(db, ctx, perms)
     trainings = svc.trainings()
+    # The coach's own ones in the order of the day, the private among those of the groups.
+    mine = [(t.time, t, None) for t in trainings if t.own]
+    mine += [(x.training.time, x.training, x) for x in svc.extras(page.t)]
     return page.render(
         "today/index.html",
-        mine=[t for t in trainings if t.own],
-        others=[t for t in trainings if not t.own],
+        mine=[(t, x) for _time, t, x in sorted(mine, key=lambda m: m[0])],
+        others=[(t, None) for t in trainings if not t.own],
         href=training_href,
-        has_schedule=svc.attendance.has_schedule(),
+        has_trainings=svc.has_trainings(),
         today=ctx.today(),
     )
 
@@ -174,6 +180,10 @@ def scan_page(
 # ---- API ------------------------------------------------------------------------------
 
 
+def _flags_out(row: Row) -> list[FlagOut]:
+    return [FlagOut(label=f.label, color=f.color, title=f.title, icon=f.icon) for f in row.flags]
+
+
 def _sheet_out(svc: TodayService, sheet: Sheet, t: Translator) -> SheetOut:
     return SheetOut(
         source=sheet.training.source,
@@ -189,10 +199,7 @@ def _sheet_out(svc: TodayService, sheet: Sheet, t: Translator) -> SheetOut:
                 id=r.athlete.id,
                 name=r.athlete.full_name,
                 status=MarkStatus(r.status) if r.status else None,
-                flags=[
-                    FlagOut(label=f.label, color=f.color, title=f.title, icon=f.icon)
-                    for f in r.flags
-                ],
+                flags=_flags_out(r),
             )
             for r in sheet.rows
         ],
@@ -204,14 +211,33 @@ def _sheet_out(svc: TodayService, sheet: Sheet, t: Translator) -> SheetOut:
 
 
 @api.get("", response_model=DayOut)
-def api_today(db: DbSession, ctx: ClubCtx, perms: Perms) -> DayOut:
-    """Today's trainings the user may see, the user's own first."""
+def api_today(db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep) -> DayOut:
+    """Today's trainings of the groups the user may see, the user's own first, and the
+    user's own private trainings."""
+    t = get_translator(settings.default_locale)
+    svc = TodayService(db, ctx, perms)
     fields = TrainingOut.model_fields
     return DayOut(
         day=ctx.today(),
         trainings=[
-            TrainingOut(**{k: getattr(t, k) for k in fields})
-            for t in TodayService(db, ctx, perms).trainings()
+            TrainingOut(**{k: getattr(item, k) for k in fields}) for item in svc.trainings()
+        ],
+        extra=[
+            ExtraOut(
+                key=x.training.key,
+                time=x.training.time,
+                end=x.training.end,
+                label=t.gettext(x.training.label_key),
+                note=x.training.note,
+                status=x.training.status,
+                href=x.training.href,
+                athletes=[
+                    PersonOut(id=r.athlete.id, name=r.athlete.full_name, flags=_flags_out(r))
+                    for r in x.rows
+                ],
+                others=x.training.others,
+            )
+            for x in svc.extras(t)
         ],
     )
 

@@ -10,11 +10,13 @@ from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import TRAINING_ACTION, TrainingAction
 from app.modules.broadcast import engine
 from app.modules.broadcast.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.broadcast.jobs import JOBS
 from app.modules.broadcast.router import api, web
 from app.modules.broadcast.seed import seed
+from app.modules.broadcast.sources import training_href
 from app.modules.notifications.guard import DELIVERY_GUARD, DeliveryGuard
 
 module = ModuleSpec(
@@ -44,6 +46,16 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
+        TRAINING_ACTION: [
+            TrainingAction(
+                "broadcast",
+                "broadcast.action.group",
+                "megaphone",
+                f"{engine.RESOURCE}.create",
+                training_href,
+                order=30,
+            )
+        ],
         DELIVERY_GUARD: [DeliveryGuard(engine.KINDS, engine.check)],
     },
     audiences=("coach",),

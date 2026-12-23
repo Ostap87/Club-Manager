@@ -2,7 +2,7 @@
 
 A held training is given to ``athlete.training_visits`` as a private visit; the membership
 module charges it to a membership whose plan counts private trainings. For the coach's page
-of a day: ``service.coach_trainings``.
+of a day: ``training.day`` (``service.day_trainings``).
 """
 
 from pathlib import Path
@@ -13,9 +13,11 @@ from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
+    DAY_TRAINING,
     PORTAL_CARD,
     PROFILE_SECTION,
     TRAINING_VISITS,
+    DayTrainings,
     ProfileSection,
     VisitSource,
 )
@@ -23,7 +25,14 @@ from app.modules.private_training.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.private_training.portal import CARD
 from app.modules.private_training.router import api, profile_context, web
 from app.modules.private_training.seed import seed
-from app.modules.private_training.service import PATH, PRIVATE, held_visits, home_today
+from app.modules.private_training.service import (
+    PATH,
+    PRIVATE,
+    day_trainings,
+    held_visits,
+    home_today,
+    reads_private,
+)
 from app.modules.private_training.summary import summary
 from app.modules.private_training.trash import KINDS as TRASH_KINDS
 
@@ -66,6 +75,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         TRAINING_VISITS: [VisitSource(PRIVATE, held_visits, private=True)],
+        DAY_TRAINING: [DayTrainings(reads_private, day_trainings)],
         PORTAL_CARD: [CARD],
         PROFILE_SECTION: [
             ProfileSection(

@@ -1,5 +1,6 @@
 {
   "module.broadcast": "Розсилки",
+  "broadcast.action.group": "Написати групі",
   "module.broadcast.about": "Одне повідомлення багатьом: група, вибрані спортсмени чи боржники, зараз або за розкладом.",
   "nav.broadcasts": "Розсилки",
   "nav.broadcasts.short": "Розсилки",

@@ -52,6 +52,7 @@ def _prepare(page: Page) -> list[str]:
     clubs = page.request.get("/api/v1/member-clubs").json()
     club = next(c["id"] for c in clubs if c["name"] == "Сьогоднішній")
     levels = {"athlete.core": "read", "training.group": "read", "attendance": "write"}
+    levels |= {"private_training": "write", "broadcast": "write"}
     for resource, level in {**levels, "medical": "none", "membership.payment": "none"}.items():
         r = page.request.put(
             "/api/v1/admin/permissions",
@@ -85,6 +86,14 @@ def _prepare(page: Page) -> list[str]:
         "started_on": (today - timedelta(days=7)).isoformat(),
     }
     _api(page, "POST", f"/api/v1/groups/{group['id']}/slots", slot)
+    private: dict[str, Any] = {
+        "coach_user_id": coach,
+        "held_on": today.isoformat(),
+        "starts_at": "07:30",
+        "athlete_ids": ids[:2],
+        "place": "Малий зал",
+    }
+    _api(page, "POST", "/api/v1/private-trainings", private)
     return ids
 
 
@@ -160,6 +169,20 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     page.locator("[data-today-action=scan]").click()
     page.wait_for_url("**/today/scan?*")
     assert _sideways(page) == 0
+    page.go_back()
+    page.locator("[data-today-action=broadcast]").click()
+    page.wait_for_url("**/broadcasts/new?group=*")
+    assert _sideways(page) == 0
+
+    # The private training stands first, with its athletes, and is marked on its own page.
     page.goto("/today")
     assert _sideways(page) == 0
+    private = page.locator("[data-today-extra]")
+    expect(private).to_contain_text(LONG)
+    expect(private).to_have_attribute("data-status", "planned")
+    private.click()
+    page.locator("button[name=status][value=held]").click()
+    page.wait_for_load_state("networkidle")
+    page.goto("/today")
+    expect(page.locator("[data-today-extra]")).to_have_attribute("data-status", "held")
     phone.close()

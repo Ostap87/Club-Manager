@@ -21,8 +21,11 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import module_hidden, shown
 from app.modules.athletes.extensions import (
+    DAY_TRAINING,
     TRAINING_ACTION,
     AthleteFlag,
+    DayTraining,
+    DayTrainings,
     TrainingAction,
     TrainingRef,
 )
@@ -60,7 +63,7 @@ def starts_here(session: Session, ctx: ClubContext) -> bool:
     if not shown(session, ctx.actor, UI_START):
         return False
     perms = PermissionService(session, ctx.actor)
-    return perms.can_read(ATTENDANCE) and AttendanceService(session, ctx, perms).has_schedule()
+    return perms.can_read(ATTENDANCE) and TodayService(session, ctx, perms).has_trainings()
 
 
 @dataclass
@@ -69,6 +72,15 @@ class Row:
     status: str | None  # None: not marked yet
     scanned: bool = False
     flags: list[AthleteFlag] = field(default_factory=list)
+
+
+@dataclass
+class Extra:
+    """A training that is not on a group's schedule (a private one) and who comes to it.
+    It opens on the page of its own module, where it is marked too."""
+
+    training: DayTraining
+    rows: list[Row]
 
 
 @dataclass
@@ -136,6 +148,35 @@ class TodayService:
             )
         }
         return [self._counted(t, day) if (t.source, t.time) in marked else t for t in found]
+
+    def _day_sources(self) -> list[DayTrainings]:
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        return [
+            item
+            for module, item in registry.extensions(DAY_TRAINING)
+            if isinstance(item, DayTrainings) and access.is_enabled(module, self.ctx.actor.role)
+        ]
+
+    def has_trainings(self) -> bool:
+        """Could the viewer have a training on this page, whatever the day: the schedule of
+        the groups or the viewer's private trainings."""
+        return self.attendance.has_schedule() or any(
+            s.allowed(self.session, self.ctx) for s in self._day_sources()
+        )
+
+    def extras(self, t: Any) -> list[Extra]:
+        """The viewer's own trainings of today outside the groups, with the same badges
+        next to the athletes as on the page of a group's training."""
+        self.perms.require(f"{ATTENDANCE}.read")
+        day = self.ctx.today()
+        found = [d for s in self._day_sources() for d in s.find(self.session, self.ctx, day)]
+        ids = list(dict.fromkeys(a.id for d in found for a in d.athletes))
+        flags = athlete_flags(
+            self.session, self.ctx, self.perms, ids, t, day, training=True, today=True
+        )
+        return [
+            Extra(d, [Row(a, None, flags=flags.get(a.id, [])) for a in d.athletes]) for d in found
+        ]
 
     def _counted(self, t: Training, day: date) -> Training:
         """A marked training with the numbers its own page shows: whoever has a mark is on

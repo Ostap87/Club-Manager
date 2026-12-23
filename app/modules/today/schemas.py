@@ -43,16 +43,37 @@ class TrainingOut(BaseModel):
     present: int | None = Field(description="null: not marked yet")
 
 
-class DayOut(BaseModel):
-    day: date
-    trainings: list[TrainingOut]
-
-
 class FlagOut(BaseModel):
     label: str
     color: str
     title: str
     icon: str
+
+
+class PersonOut(BaseModel):
+    id: str
+    name: str
+    flags: list[FlagOut]
+
+
+class ExtraOut(BaseModel):
+    key: str = Field(description='"private_training:<id>"')
+    time: str
+    end: str
+    label: str
+    note: str
+    status: str
+    href: str
+    athletes: list[PersonOut]
+    others: int = Field(description="Taking part, but not shown to the user")
+
+
+class DayOut(BaseModel):
+    day: date
+    trainings: list[TrainingOut]
+    extra: list[ExtraOut] = Field(
+        description="The user's own trainings outside the groups: the private ones"
+    )
 
 
 class AthleteOut(BaseModel):

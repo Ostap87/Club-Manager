@@ -123,6 +123,7 @@ def test_a_coach_who_cannot_open_today_starts_on_the_dashboard(
     set_level(admin_client, seed, "attendance", "read")
     assert coach_client.get("/", follow_redirects=False).status_code == 303
     # Without the schedule of the groups the page would always be empty.
+    set_level(admin_client, seed, "private_training", "none")
     set_level(admin_client, seed, "training.group", "none")
     assert coach_client.get("/", follow_redirects=False).status_code == 200
     assert "Розклад груп вам недоступний" in coach_client.get("/today").text
@@ -563,3 +564,98 @@ def test_another_coach_without_the_member_club_sees_nothing(
         assert client.get(API).json()["trainings"] == []
         assert client.get("/today/training", params=gym.key).status_code == 404
         assert _mark(client, gym, gym.a, "present").status_code == 404
+
+
+# ---- private trainings and "write to the group" ----------------------------------------------
+
+
+def _private(admin: TestClient, seed: Seed, *people: str, **over: Any) -> str:
+    body = {
+        "coach_user_id": seed.coach.id,
+        "held_on": TODAY.isoformat(),
+        "starts_at": "07:30",
+        "athlete_ids": list(people),
+        **over,
+    }
+    r = admin.post("/api/v1/private-trainings", json=body)
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+def _extra(client: TestClient) -> list[dict[str, Any]]:
+    r = client.get(API)
+    assert r.status_code == 200, r.text
+    return list(r.json()["extra"])
+
+
+def test_private_trainings_stand_among_the_coachs_own(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, gym: Gym
+) -> None:
+    set_level(admin_client, seed, "private_training", "none")
+    early = _private(admin_client, seed, gym.a)
+    off = _private(admin_client, seed, gym.b, starts_at="20:00", status="cancelled")
+    _private(admin_client, seed, gym.b, starts_at="21:00", coach_user_id=seed.admin.id)
+    _private(admin_client, seed, gym.a, held_on=(TODAY + timedelta(days=1)).isoformat())
+    # No right to private trainings: not a word about them, on the page and in the API.
+    assert _extra(coach_client) == []
+    page = unescape(coach_client.get("/today").text)
+    assert "data-today-extra" not in page and early not in page
+
+    set_level(admin_client, seed, "private_training", "read")
+    found = _extra(coach_client)
+    assert [(x["time"], x["status"], x["athletes"][0]["name"]) for x in found] == [
+        ("07:30", "planned", "Вигаданий Іван"),
+        ("20:00", "cancelled", "Приклад Олена"),
+    ]
+    page = unescape(coach_client.get("/today").text)
+    # In the order of the day, before the evening training of the group; each opens its page.
+    assert page.index(early) < page.index(f'data-today-training="{gym.source}"') < page.index(off)
+    assert "Приватне тренування" in page and "Скасовано" in page
+    assert coach_client.get(found[0]["href"]).status_code == 200
+
+    disable_module(admin_client, "private_training", role="coach")
+    assert _extra(coach_client) == []
+
+
+def test_badges_of_a_private_training_follow_the_rights(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, gym: Gym
+) -> None:
+    set_level(admin_client, seed, "private_training", "read")
+    set_level(admin_client, seed, "medical", "none")
+    _private(admin_client, seed, gym.a)
+    label = "Немає дійсної довідки"
+    assert label not in [f["label"] for f in _extra(coach_client)[0]["athletes"][0]["flags"]]
+    assert label not in coach_client.get("/today").text
+    set_level(admin_client, seed, "medical", "read")
+    assert label in [f["label"] for f in _extra(coach_client)[0]["athletes"][0]["flags"]]
+    assert label in coach_client.get("/today").text
+
+
+def test_a_coach_of_private_trainings_only_starts_on_today(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, gym: Gym
+) -> None:
+    set_level(admin_client, seed, "private_training", "none")
+    set_level(admin_client, seed, "training.group", "none")
+    assert coach_client.get("/", follow_redirects=False).status_code == 200
+    set_level(admin_client, seed, "private_training", "read")
+    assert coach_client.get("/", follow_redirects=False).headers["location"] == "/today"
+    page = coach_client.get("/today").text
+    assert "Розклад груп вам недоступний" not in page and "data-today-empty" in page
+
+
+def test_write_to_the_group_opens_the_window_with_the_group(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, gym: Gym
+) -> None:
+    def keys() -> dict[str, str]:
+        return {a["key"]: a["href"] for a in _sheet(coach_client, gym)["actions"]}
+
+    set_level(admin_client, seed, "broadcast", "read")
+    assert "broadcast" not in keys() and "Написати групі" not in _page(coach_client, gym)
+    set_level(admin_client, seed, "broadcast", "write")
+    href = keys()["broadcast"]
+    assert "Написати групі" in _page(coach_client, gym)
+    window = coach_client.get(href)
+    assert window.status_code == 200
+    assert re.search(rf'<input[^>]*value="{gym.group["id"]}"[^>]*\bchecked', window.text)
+    disable_module(admin_client, "broadcast", role="coach")
+    assert "broadcast" not in keys()
