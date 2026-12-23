@@ -221,7 +221,8 @@ Other behaviour:
 - **Token:** it is never written to logs or errors. Request URLs in `httpx` logs are
   masked.
 - **Audit:** it records actions with counts and hashed chat ids only, never message texts
-  or chat ids.
+  or chat ids. The settings of a chat (who may post, the team, what the bot answers), the
+  club's own templates and who sees unlinked conversations are recorded before and after.
 
 ## Polls
 

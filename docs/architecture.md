@@ -990,6 +990,44 @@ before/after values, plus explicit entries for login, approvals, permission chan
 exports, imports and backups. The table is append-only and has no edit UI. The athlete
 profile's *History* tab shows the entries for one athlete.
 
+**Coverage.** Every change of data, rights, settings and access is recorded (owner's
+decision of 23.12.2026), in the transaction of the change: the entry is there exactly when
+the change is. A many-to-many list (`secondary=`) is part of its record's entry, as the
+sorted ids before and after. A person's own settings (`user_pref`: theme, hints, home
+blocks) are recorded too; a mark the program keeps by itself is stored with
+`set_pref(..., mark=True)` and is not. A stored document that somebody opens is a
+`download` entry (`record_download`; an image drawn as a part of a page is not). The one
+list of what stays out, with the reasons, is `tests/unit/test_audit_coverage.py`:
+`UNAUDITED` (tables and associations), `EXCLUDED` (columns) and `DIRECT_WRITES` (Core
+statements, which the hook does not see: they call `record` themselves). The test fails for
+a new table, association or statement that is neither recorded nor listed.
+
+**Retention** (`app/core/audit/retention.py`). Two terms, club options only the
+super-administrator sees and sets (`ClubOption.head_only`): `core.audit_days` for ordinary
+entries (90 days; 90 to 730) and `core.audit_important_days` for important ones (365; 365
+to 1825, never shorter than the ordinary term). The class of an entry is decided in one
+place, `kinds.is_important(entity_type, action, changes)`, from the action and from
+`AuditEntity.important` / `important_fields`, and stored in `audit_log.important` when the
+entry is written, so a later change of the rule does not touch old entries.
+
+- *The job* `core.audit_retention` (daily, 04:40) goes club by club, by the club's clock:
+  an entry of the day D goes on the day D + term, in chunks of `CHUNK` rows, each with one
+  `purge` entry on `audit_log` (how many, up to which day) in the same transaction.
+  Entries of no club go by the longest terms of all clubs.
+- *The hold.* The first run for a club, and every run that finds other terms than before,
+  writes a mark (`retention` on `audit_log`) and removes nothing for `HOLD_DAYS` = 7 days.
+  Meanwhile `pending_text` tells the count and the day on «Журнал змін», in the row of the
+  option (`ClubOption.note`, also in the API) and in «Потребує уваги».
+- *One way out.* The delete guard of the table lets an entry go only while its id is in
+  `audit_removal` and the entry is older than 88 days (`core_0018`). Only the retention
+  module writes that table (guard test); no page and no API runs the removal. A migration
+  that has to drop the guards must put back those of `core_0018`, not of `core_0001`.
+- *What the program reads from the log* stays while it is needed, whatever the terms:
+  `AuditKeep(key, rows)`. Core keeps the latest marks of the trash and of this job; a
+  module contributes its own under the extension point `audit.keep` (the summary keeps the
+  changes of status its 24 months are counted from). A reader that looks back less than 90
+  days (`qr._overruled`: one day; the claim of the summary's letter: a week) needs none.
+
 Two class attributes of a model narrow what is recorded. `__audit_exclude__` fields
 (password hashes, tokens) do not exist for the log. `__audit_private__` fields (medical
 details, free text about a person) are recorded as changed without any value:
