@@ -8,6 +8,7 @@ from what the viewer may see (the tenant and the coach's member clubs).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from typing import Any
@@ -164,12 +165,15 @@ class SummaryService:
         _start, end = month_bounds(club_zone(self.session, self.ctx), first)
         return aware(club.created_at) < end
 
-    def build(self, first: date) -> Summary:
+    def build(self, first: date, only: Callable[[SummarySection], bool] | None = None) -> Summary:
+        """The month as the viewer may see it; ``only`` picks the sections to build."""
         self.require_read()
         out = Summary(first)
         if not self.club_started(first):
             return out
         for _module, spec in sections_for(self.session, self.ctx):
+            if only is not None and not only(spec):
+                continue
             data = spec.build(self.session, self.ctx, first)
             if data is not None:
                 out.sections.append(

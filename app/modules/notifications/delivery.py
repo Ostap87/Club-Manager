@@ -629,13 +629,14 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
         return user_id in MessageService(session, whole_club).staff_readers(athlete)
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
-        # (administrators only, or also coaches), the module on for coaches and not
-        # hidden from this one, the ``summary`` read. Without the module, nobody.
+        # (administrators only, or also coaches; the module on for coaches and not
+        # hidden from this one, the ``summary`` read) and the right to every figure the
+        # letter names. Without the module, nobody.
         if "summary" not in registry:
             return False
-        from app.modules.summary.delivery import recipients
+        from app.modules.summary.delivery import still_allowed as letter_allowed
 
-        return any(r.user_id == user_id for r in recipients(session, d.club_id))
+        return letter_allowed(session, d.club_id, user_id, d.link or "", d.body)
     return True
 
 
@@ -756,8 +757,36 @@ def dispatch(
                 continue
         else:
             reason = club_block(session, d, dead_clubs)
-            if reason is None and not still_allowed(session, d, rules_ok):
-                reason = ACCESS_REVOKED
+            try:
+                if reason is None and not still_allowed(session, d, rules_ok):
+                    reason = ACCESS_REVOKED
+            except Exception as e:  # another module's bug must neither send nor stop the batch
+                session.rollback()
+                log.error(
+                    "Delivery %s: the access check failed (%s)", delivery_id, type(e).__name__
+                )
+                tried = d.attempts + 1
+                session.execute(
+                    update(Delivery)
+                    .where(
+                        Delivery.id == delivery_id,  # unless another worker has it meanwhile
+                        Delivery.status.in_(
+                            [DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]
+                        ),
+                    )
+                    .values(
+                        status=DeliveryStatus.FAILED.value,
+                        attempts=tried,
+                        last_error=f"Internal error ({type(e).__name__})",
+                        next_attempt_at=now + backoff(tried)
+                        if tried < settings.max_attempts
+                        else None,
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                session.commit()
+                stats["failed"] += 1
+                continue
         if reason is not None:
             # Conditional: another worker may have sent it since it was read.
             stopped = session.execute(

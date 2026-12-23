@@ -42,6 +42,7 @@ DEFAULT_MODULES = [
     "app.modules.trials",
     "app.modules.private_training",
     "app.modules.summary",
+    "app.modules.expenses",
     "app.modules.myteam",
     "app.modules.admin_contact",
     "app.modules.attention",

@@ -582,6 +582,32 @@ at most once per club (recorded in the audit log as `summary_auto` before it goe
 (`summary_send`). API: `GET /api/v1/summary?month=YYYY-MM`,
 `POST /api/v1/summary/send?month=YYYY-MM` (administrators).
 
+## Club expenses
+
+`/expenses` ("Витрати клубу", menu "Звіти й обмін"; module `expenses`, switchable) records
+what the club paid: the day (not in the future), a category, the amount in the
+installation's currency (`SCM_CURRENCY`), a note and a scan of the receipt (JPEG, PNG,
+WebP or PDF within the upload limit, stored under `uploads/<club>/expenses/`, so it is in
+every backup). The
+standard categories (оренда, обладнання, турніри, зарплати, інше) are created the first
+time somebody who may record expenses opens the section; the club renames them, orders
+them, switches them off and adds its own. The page shows one month: the total (the exact
+decimal sum of the records), the month before, the sums by category, the records and the
+CSV. Records in another currency (the setting was changed) are listed and not added up.
+
+Permission resource `expense`: administrators only by default, for every role and every
+ready-made set of rights; "read" shows, "write" records, changes and exports; deleting is
+an administrator's and soft. The module adds the card "Доходи й витрати" to the monthly
+summary and its letter (extension point `summary.section`) for viewers who may read
+expenses; the income (the payments received) and the difference are shown to
+administrators only, because a coach sees the payments of the coach's own member clubs
+while expenses belong to the whole club.
+
+API: `GET/POST /api/v1/expenses` (`?month=YYYY-MM&category_id=`),
+`GET/PATCH/DELETE /api/v1/expenses/{id}`, `GET/POST/DELETE /api/v1/expenses/{id}/receipt`,
+`GET/POST /api/v1/expenses/categories`, `PATCH /api/v1/expenses/categories/{id}`,
+`GET /api/v1/expenses/export.csv`.
+
 ## Medical certificates
 
 `/medical` shows certificates by tab (expiring within 30 days, expired, missing, all)
