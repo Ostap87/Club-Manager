@@ -53,6 +53,7 @@ PRESETS: tuple[Preset, ...] = (
         N,
         {
             "attendance": W,
+            "attendance.scan": W,
             "athlete.core": R,
             "athlete.contacts": R,
             "athlete.restriction": R,
@@ -64,12 +65,16 @@ PRESETS: tuple[Preset, ...] = (
             "coach": R,
         },
     ),
+    # The person at the reception: scans the visitors and sees which trainings are on. No
+    # contacts, health, money or notes: a scan itself says who came and to what.
+    Preset("reception", N, {"attendance.scan": W, "training.group": R}),
     Preset(
         "coach",
         R,
         {
             **_DELIBERATE,
             "attendance": W,
+            "attendance.scan": W,
             "athlete.core": P,
             "athlete.weight": W,
             "athlete.notes": W,

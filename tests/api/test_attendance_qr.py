@@ -1152,14 +1152,14 @@ def test_unknown_links_and_scans_over_the_limit_do_not_wait_for_the_scan_lock(
             for path in ("/attendance/device/made-up/scan", _path(hall.device) + "/scan"):
                 answers.append(kiosk.post(path, json={"code": hall.code}).status_code)
 
-    assert qr_routes._SCAN_LOCK.acquire(timeout=5)
+    assert qr_routes.SCAN_LOCK.acquire(timeout=5)
     try:
         worker = threading.Thread(target=flood)
         worker.start()
         worker.join(30)
         assert not worker.is_alive()
     finally:
-        qr_routes._SCAN_LOCK.release()
+        qr_routes.SCAN_LOCK.release()
     worker.join(10)
     assert answers == [404, 429]
     assert len(_scans(db)) == 1

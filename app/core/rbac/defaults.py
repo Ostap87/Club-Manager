@@ -51,6 +51,7 @@ BUILT_IN: dict[ClubRole, presets.Preset] = {
     ClubRole.HEAD_COACH: _preset("head"),
     ClubRole.COACH: _preset("coach"),
     ClubRole.ASSISTANT: _preset("assistant"),
+    ClubRole.RECEPTION: _preset("reception"),
 }
 
 
@@ -135,7 +136,7 @@ def valid_level(resource_key: str, level: str) -> tuple[Resource, Level]:
     except ValueError as e:
         raise ValidationFailed({"level": "validation.invalid_choice"}) from e
     if lvl not in res.levels:
-        key = "no_propose" if lvl == Level.PROPOSE else "read_only"
+        key = "on_off" if res.on_off else "no_propose" if lvl == Level.PROPOSE else "read_only"
         raise ValidationFailed({"level": f"admin.permissions.error.{key}"})
     return res, lvl
 

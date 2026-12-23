@@ -1,0 +1,82 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "attendance/_scanner.html" import scan_scripts, scan_words, scan_field, scan_answer with context %}
+{# «Сканер»: the phone of the person at the reception, of a coach or an administrator. The
+   camera starts by itself and reads one visitor's code after another; the answer lies over
+   the picture. Several member clubs: the choice is remembered on this phone. #}
+{% block title %}{{ _("nav.scanner") }}{% endblock %}
+{% block head %}{{ super() }}{{ scan_scripts() }}{% endblock %}
+{% block heading %}{{ _("nav.scanner") }}{% endblock %}
+{% block content %}
+{% if not clubs %}
+<div class="card empty-state max-w-xl" data-scan-no-clubs>
+  {{ icon("scan") }}
+  <p>{{ _("attendance.scanner.no_clubs") }}</p>
+</div>
+{% else %}
+<div class="scan-page" data-scan data-scan-auto data-scan-url="/api/v1/attendance/scan" data-scan-csrf="{{ csrf_token }}" data-scan-facing="environment"
+     {% if clubs|length == 1 %}data-scan-body='{{ {"member_club_id": clubs[0].id}|tojson }}'{% endif %}
+     {{ scan_words(_("attendance.scanner.gone"), "attendance.scanner.camera_error") }} data-scan-denied="{{ _('attendance.scanner.denied') }}" data-scan-camera-lost="{{ _('attendance.scanner.camera_lost') }}" data-scan-photo-error="{{ _('attendance.scanner.photo_error') }}">
+  {% if clubs|length > 1 %}
+  <div class="mb-3 flex items-center gap-3">
+    <label class="shrink-0 text-sm font-medium" for="scan-club">{{ _("attendance.scanner.club") }}</label>
+    <select class="input min-w-0 flex-1" id="scan-club" data-scan-club>
+      {% for c in clubs %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
+
+  <div class="scan-stage" data-scan-stage>
+    <video class="absolute inset-0 size-full object-cover" data-scan-video muted playsinline hidden aria-label="{{ _('attendance.device.camera_view') }}"></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <div class="scan-idle" data-scan-idle>
+      {{ icon("camera", "size-10") }}
+      <p data-scan-idle-text>{{ _("attendance.scanner.starting") }}</p>
+      <div data-scan-camera hidden>
+        <button type="button" class="btn btn-primary" data-scan-camera-on>{{ icon("camera", "size-4") }}{{ _("attendance.scanner.camera_on") }}</button>
+      </div>
+    </div>
+    <div class="scan-over" aria-live="assertive" role="status">{{ scan_answer("scan-answer px-4 py-4", "text-2xl", "text-lg font-medium", "text-base") }}</div>
+  </div>
+  <p class="mt-3 text-center text-sm text-muted">{{ _("attendance.scanner.hint") }}</p>
+
+  <section class="mt-4" aria-labelledby="scan-recent-h" data-scan-recent hidden>
+    <h2 id="scan-recent-h" class="mb-2 text-sm font-semibold">{{ _("attendance.scanner.recent") }}</h2>
+    <ul class="card divide-y divide-tint p-0" data-scan-recent-list></ul>
+    <template data-scan-recent-row>
+      <li class="flex items-start gap-3 px-4 py-2.5">
+        <span class="scan-dot" data-dot aria-hidden="true"></span>
+        <span class="min-w-0 flex-1">
+          <span class="block font-medium break-words" data-name></span>
+          <span class="block text-sm text-muted break-words" data-text></span>
+        </span>
+        <time class="shrink-0 text-sm text-muted tabular-nums" data-time></time>
+      </li>
+    </template>
+  </section>
+
+  <details class="fold card mt-4 p-0" data-scan-help>
+    <summary class="fold-summary px-4 py-3">
+      <span class="min-w-0 flex-1">{{ _("attendance.scanner.help") }}</span>
+      <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+    </summary>
+    <div class="space-y-4 border-t border-line-soft/72 px-4 py-4">
+      <ol class="list-decimal space-y-1 pl-5 text-sm">
+        <li>{{ _("attendance.scanner.help_allow") }}</li>
+        <li>{{ _("attendance.scanner.help_bright") }}</li>
+        <li>{{ _("attendance.scanner.help_photo") }}</li>
+        <li>{{ _("attendance.scanner.help_coach") }}</li>
+      </ol>
+      <div class="scan-photo">
+        <input type="file" id="scan-photo" accept="image/*" capture="environment" class="peer sr-only" data-scan-photo>
+        <label for="scan-photo" class="btn btn-secondary w-full cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-focus">{{ icon("camera", "size-4") }}{{ _("attendance.scanner.photo") }}</label>
+      </div>
+      <form class="grid gap-2" data-scan-form autocomplete="off" novalidate>
+        {{ scan_field(_("attendance.scanner.field"), _("attendance.scanner.field_hint")) }}
+      </form>
+    </div>
+  </details>
+  <noscript><p class="alert alert-info mt-4">{{ _("attendance.scanner.no_script") }}</p></noscript>
+</div>
+{% endif %}
+{% endblock %}
