@@ -51,7 +51,7 @@
     {% for c in m.by_category %}
     <li>
       <div class="flex items-baseline justify-between gap-3"><a class="min-w-0 break-words hover:underline" href="{{ href(month, c.category.id) }}">{{ c.category.name }}</a><span class="shrink-0 font-medium tabular-nums">{{ money(c.amount, m.currency) }}</span></div>
-      <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full bg-brand" style="width: {{ (c.amount / m.total * 100)|round(1) }}%"></div></div>
+      <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full bg-brand w-[{{ (c.amount / m.total * 100)|percent }}%]"></div></div>
     </li>
     {% endfor %}
   </ul>

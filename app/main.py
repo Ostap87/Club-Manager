@@ -69,7 +69,9 @@ CSP = "; ".join(
         "default-src 'self'",
         # Alpine.js evaluates directive expressions, which requires 'unsafe-eval'.
         "script-src 'self' 'unsafe-eval'",
-        "style-src 'self' 'unsafe-inline'",
+        # No style attributes and no <style> in the pages: the offline page, which stands
+        # alone, names the hash of its own (``app.core.web.pwa``).
+        "style-src 'self'",
         "img-src 'self' data: blob:",
         "font-src 'self'",
         "connect-src 'self'",
@@ -79,7 +81,9 @@ CSP = "; ".join(
         "frame-ancestors 'none'",
     ]
 )
-DOCS_CSP = CSP.replace("script-src 'self' 'unsafe-eval'", "script-src 'self' 'unsafe-inline'")
+DOCS_CSP = CSP.replace(
+    "script-src 'self' 'unsafe-eval'", "script-src 'self' 'unsafe-inline'"
+).replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
 
 
 def _is_api(request: Request) -> bool:

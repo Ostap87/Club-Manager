@@ -9,38 +9,7 @@
 {% macro join(parts, sep=" ") -%}{{ parts|select|join(sep) }}{%- endmacro %}
 {% block title %}{% if sheets|length == 1 %}{{ sheets[0].a.full_name }} · {% endif %}{{ _("athletes.sheet.title") }}{% endblock %}
 {% block head %}
-<style>
-  @page { size: A4; margin: 12mm 12mm 14mm; }
-  .sheet-page { background: #fff; color: #0f172a; width: 210mm; min-height: 297mm; margin: 0 auto 1.5rem;
-    padding: 14mm 14mm 16mm; box-shadow: 0 10px 40px rgb(15 23 42 / .18); border-radius: 6px;
-    font-size: 10.5pt; line-height: 1.35; display: flex; flex-direction: column; }
-  .sheet-head { display: grid; grid-template-columns: 38mm 1fr; gap: 7mm; align-items: start;
-    border-bottom: 2px solid #4f46e5; padding-bottom: 5mm; }
-  .sheet-photo { width: 38mm; height: 38mm; border-radius: 4mm; object-fit: cover; background: #e2e8f0;
-    display: grid; place-items: center; font-size: 22pt; font-weight: 600; color: #475569; }
-  .sheet-club { font-size: 9pt; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #4f46e5; }
-  .sheet-name { font-size: 21pt; font-weight: 700; line-height: 1.1; margin: 1mm 0 0; }
-  .sheet-sub { color: #475569; margin-top: 1mm; }
-  .sheet-chips { display: flex; flex-wrap: wrap; gap: 1.5mm; margin-top: 3mm; }
-  .sheet-chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: .2mm 2.5mm; font-size: 9pt; }
-  .sheet-section { margin-top: 5mm; break-inside: avoid; }
-  .sheet-section h2 { font-size: 9pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-    color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 1mm; margin-bottom: 2mm; }
-  .sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 6mm; }
-  .sheet-kv dt { font-size: 8pt; color: #64748b; }
-  .sheet-kv dd { font-weight: 500; overflow-wrap: anywhere; }
-  .sheet-wide { grid-column: 1 / -1; }
-  .sheet-empty { color: #94a3b8; }
-  .sheet-sign { margin-top: auto; padding-top: 10mm; display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; font-size: 9pt; color: #475569; }
-  .sheet-sign div { border-top: 1px solid #94a3b8; padding-top: 1.5mm; }
-  .sheet-foot { margin-top: 4mm; font-size: 8pt; color: #94a3b8; display: flex; justify-content: space-between; }
-  @media print {
-    html, body { background: #fff !important; }
-    .sheet-toolbar { display: none !important; }
-    .sheet-page { width: auto; min-height: calc(297mm - 26mm); margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
-    .sheet-page + .sheet-page { break-before: page; }
-  }
-</style>
+<link rel="stylesheet" href="{{ static('print/sheet.css') }}">
 {% endblock %}
 {% block body %}
 {# raw on purpose: sits on the fixed-white print sheet; no 80 % surface token (card is 70 % in dark); same as teams/print.html #}

@@ -407,6 +407,11 @@ admin can create and list; a coach with *none* gets 403; a coach with *read* can
 create; a coach does not see athletes outside their member clubs; with the module
 switched off the routes return 404.
 
+**Who may open what.** `tests/api/test_rights_matrix.py` asks every route as five people
+who must not get everywhere and compares the answers with `tests/support/rights.txt`. A
+new route fails there until it is in the list: run the test once with
+`SCM_RIGHTS_UPDATE=1`, then read every line that changed, it is the review of your rights.
+
 **Time in tests.** The club's clock stands still for the whole run, at the moment the run
 began (`tests/conftest.py`: every test starts with `app.core.clock._utcnow` held), so a
 run that crosses midnight has one "today" from the first test to the last.
@@ -454,6 +459,9 @@ run that crosses midnight has one "today" from the first test to the last.
 - [ ] a setting of the whole club is a club option (`club.option`), not a column or an environment variable; never a secret
 - [ ] a savepoint is `with savepoint(session):` from `app.core.db`, never `session.begin_nested()` (see "Two first saves at once" in [architecture.md](architecture.md)); what must wait for the commit or undo a rollback (removing or keeping a file, telling somebody) is `after_commit(session, fn)` / `after_rollback(session, fn)` from `app.core.db`, never a listener of the session's `after_commit` / `after_rollback` events (see "After the commit, after the rollback" there)
 - [ ] migration branch with correct `depends_on`; works from scratch
+- [ ] no `style="…"` and no `<style>` in templates: the Content-Security-Policy drops them
+      (a bar is a class, `w-[{{ share|percent }}%]`)
+- [ ] the new lines of `tests/support/rights.txt` are read, not only generated
 - [ ] `ruff check`, `ruff format --check`, `mypy`, `pytest` pass
 
 ## Menu group

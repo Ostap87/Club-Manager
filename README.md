@@ -1581,6 +1581,14 @@ uv run pytest -m e2e tests/e2e             # browser tests (sign-in, 2FA, passwo
 python scripts/tailwind.py watch
 ```
 
+CI runs the whole suite only when the application changed: a pull request with documents or
+deployment files alone runs the checks that read them, and `main` does not repeat a tree
+that has just passed as a pull request (`scripts/ci_plan.py`). Known weaknesses of the
+packages and of the image are looked for once a week, apart from CI
+(`.github/workflows/security.yml`). To report one: [SECURITY.md](SECURITY.md). What to do
+when something fell into the wrong hands: [docs/security/incident.md](docs/security/incident.md)
+(Ukrainian).
+
 ## Phase 2 extension points
 
 Designed for, not built yet (details in [architecture.md](docs/architecture.md#phase-2-extension-points)):

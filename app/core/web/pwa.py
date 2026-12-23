@@ -7,6 +7,7 @@ about the club's data. The service worker keeps only the files of the interface
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from functools import lru_cache
 from typing import Any
@@ -105,4 +106,13 @@ def service_worker(settings: SettingsDep) -> Response:
 
 @web.get("/offline")
 def offline(settings: SettingsDep) -> Response:
-    return HTMLResponse(offline_html(settings))
+    html = offline_html(settings)
+    # The page is kept on the device without the style sheet, so its styles are inside it.
+    # The browser allows exactly this text of them.
+    style = html.partition("<style>")[2].partition("</style>")[0]
+    digest = base64.b64encode(hashlib.sha256(style.encode("utf-8")).digest()).decode("ascii")
+    csp = (
+        f"default-src 'self'; style-src 'sha256-{digest}'; object-src 'none'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    )
+    return HTMLResponse(html, headers={"Content-Security-Policy": csp})

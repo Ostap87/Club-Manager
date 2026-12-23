@@ -12,7 +12,7 @@
   {% if _bar %}<meta name="theme-color" content="{{ _bar.light }}" data-light="{{ _bar.light }}" data-dark="{{ _bar.dark }}">{% endif %}
   {# historyCacheSize 0: htmx keeps no copies of pages in the browser's storage (they
      would stay there after signing out); "back" asks the server for the page again. #}
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowScriptTags": false, "selfRequestsOnly": true, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"], "allowScriptTags": false, "selfRequestsOnly": true, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <title>{% block title %}{{ _("app.name") }}{% endblock %}{% if club %} · {{ club.name }}{% endif %}</title>
   {# The program's own icon for the browser's tab: a small picture for browsers that
      take no vector one, then the vector one. #}
