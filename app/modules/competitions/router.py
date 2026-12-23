@@ -22,7 +22,13 @@ from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
-from app.modules.athletes.service import CORE, WEIGHT, AthleteService, DisciplineService
+from app.modules.athletes.service import (
+    CORE,
+    WEIGHT,
+    AthleteService,
+    DisciplineService,
+    MemberClubService,
+)
 from app.modules.competitions import weight
 from app.modules.competitions.extensions import TOURNAMENT_SECTION, TournamentSection
 from app.modules.competitions.models import (
@@ -84,6 +90,7 @@ def _form_common(db: Session, ctx: ClubContext) -> dict[str, Any]:
         "places": PLACES,
         "medal_colors": MEDAL_COLORS,
         "ranks": ranks,
+        "clubs": MemberClubService(db, ctx).visible(),
         "weight_classes": WeightCategoryService(db, ctx).names(),
     }
 
@@ -594,6 +601,8 @@ def _tournament_out(t: Tournament, n: int = 0) -> TournamentOut:
         registration_deadline=t.registration_deadline,
         url=t.url,
         notes=t.notes,
+        member_club_id=t.member_club_id,
+        hidden=t.hidden,
         registrations=n,
     )
 

@@ -20,7 +20,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import TenantRepository
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.records import Cleaner, RecordService
-from app.modules.athletes.service import AthleteRepository, DisciplineService
+from app.modules.athletes.service import AthleteRepository, DisciplineService, MemberClubService
 from app.modules.competitions.models import (
     Registration,
     RegistrationStatus,
@@ -105,6 +105,8 @@ class TournamentService:
         "registration_deadline",
         "url",
         "notes",
+        "member_club_id",
+        "hidden",
     )
 
     def __init__(
@@ -205,8 +207,11 @@ class TournamentService:
 
     # ---- writes -----------------------------------------------------------------------
 
-    def clean(self, raw: Mapping[str, Any]) -> dict[str, Any]:
+    def clean(self, raw: Mapping[str, Any], obj: Tournament | None = None) -> dict[str, Any]:
         c = Cleaner(raw, "competitions")
+        clubs = {m.id for m in MemberClubService(self.session, self.ctx).visible()}
+        if obj is not None and obj.member_club_id:
+            clubs.add(obj.member_club_id)  # another club's tournament keeps its club
         feds = {f.id for f in FederationService(self.session, self.ctx).list()}
         values = {
             "name": c.text("name", 200, required=True),
@@ -220,6 +225,8 @@ class TournamentService:
             "registration_deadline": c.day("registration_deadline"),
             "url": c.text("url", 300),
             "notes": c.long_text("notes", 4000),
+            "member_club_id": c.choice("member_club_id", clubs),
+            "hidden": c.flag("hidden"),
         }
         start, end = values["starts_on"], values["ends_on"]
         if start and end and end < start:
@@ -238,7 +245,7 @@ class TournamentService:
 
     def update(self, obj: Tournament, raw: Mapping[str, Any]) -> Tournament:
         self.perms.require(f"{TOURNAMENT}.update")
-        self.repo.update(obj, self.clean(raw))
+        self.repo.update(obj, self.clean(raw, obj))
         self.session.flush()
         return obj
 

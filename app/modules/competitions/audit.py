@@ -15,6 +15,8 @@ _TOURNAMENT = {
         "federation_id",
         "level",
         "registration_deadline",
+        "member_club_id",
+        "hidden",
     )
 }
 

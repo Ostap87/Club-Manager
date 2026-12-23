@@ -209,7 +209,7 @@
       <form method="post" action="/tournaments/{{ t.id }}" class="mt-4 grid gap-3">
         {{ csrf() }}
         {{ tournament_fields(t, v, c, "ed") }}
-        <div>{% for k in ["name", "starts_on", "ends_on", "url"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+        <div>{% for k in ["name", "starts_on", "ends_on", "url", "member_club_id"] %}{{ field_error(errors, k) }}{% endfor %}</div>
         <div><button class="btn btn-primary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button></div>
       </form>
     </details>

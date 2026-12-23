@@ -61,7 +61,7 @@
   <form method="post" action="/tournaments" class="grid gap-3">
     {{ csrf() }}
     {{ tournament_fields(none, v, c, "new") }}
-    <div>{% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "notes"] %}{{ field_error(errors, k) }}{% endfor %}</div>
+    <div>{% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "notes", "member_club_id"] %}{{ field_error(errors, k) }}{% endfor %}</div>
     <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
   </form>
 </section>
