@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 import segno
 
-from app.core.phones import is_landline
+from app.core.phones import is_mobile
 
 MEDIA_TYPE = "text/vcard; charset=utf-8"
 FOLD_AT = 75  # octets of a line without its line break
@@ -72,7 +72,7 @@ def vcard(contact: Contact, *, work: bool = True) -> str:
         "VERSION:3.0",
         "N:" + ";".join(_escape(p) for p in (*parts, "", "")),
         "FN:" + _escape(name),
-        f"TEL;TYPE={'VOICE' if is_landline(contact.phone) else 'CELL'}:" + _escape(contact.phone),
+        f"TEL;TYPE={'CELL' if is_mobile(contact.phone) else 'VOICE'}:" + _escape(contact.phone),
     ]
     if contact.email:
         lines.append("EMAIL;TYPE=INTERNET:" + _escape(contact.email))

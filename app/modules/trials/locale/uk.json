@@ -47,6 +47,8 @@
   "trials.group.none": "Без групи",
   "trials.group.any": "Ще не знаю",
   "trials.member_club.by_group": "За групою",
+  "trials.attention.title": "Запити на пробне заняття",
+  "trials.attention.request": "Запит на пробне заняття без відповіді",
   "trials.field.athlete": "Спортсмен",
   "trials.field.first_name": "Ім'я",
   "trials.field.last_name": "Прізвище",

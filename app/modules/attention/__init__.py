@@ -6,13 +6,17 @@ person postponed or marked as solved."""
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob, session_job
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
+from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.modules.attention.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.attention.options import OPTIONS
 from app.modules.attention.router import api, web, widget
 from app.modules.attention.service import MODULE, sweep
+from app.modules.attention.sources import SOURCES
 
 module = ModuleSpec(
     name=MODULE,
@@ -37,6 +41,8 @@ module = ModuleSpec(
     web_router=web,
     models="app.modules.attention.models",
     extensions={
+        ATTENTION_EXTENSION_POINT: SOURCES,
+        CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: [
             ScheduledJob(
