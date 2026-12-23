@@ -5,19 +5,19 @@
 {% set c = {"federations": federations, "levels": levels, "clubs": clubs} %}
 
 {% macro row(t, past) -%}
-<a href="/tournaments/{{ t.id }}" class="flex items-center gap-4 px-5 py-3 hover:bg-tint/40">
+<a href="/tournaments/{{ t.id }}" class="flex items-center gap-3 px-4 py-3 hover:bg-tint/40 sm:gap-4 sm:px-5">
   <div class="grid w-14 shrink-0 place-items-center rounded-xl bg-tint/70 py-1.5 text-center">
     <span class="text-lg font-semibold leading-none tabular-nums">{{ t.starts_on.day }}</span>
     <span class="text-xs uppercase text-muted">{{ _("competitions.month_short." ~ t.starts_on.month) }}</span>
   </div>
   <div class="min-w-0 flex-1">
-    <p class="truncate font-medium">{{ t.name }}</p>
-    <p class="truncate text-sm text-muted">
+    <p class="break-words font-medium sm:truncate">{{ t.name }}</p>
+    <p class="break-words text-sm text-muted sm:truncate">
       {{ [t.location, t.federation.short_name if t.federation else none, t.organizer]|select|join(" · ") or fmt_date(t.starts_on) }}
     </p>
   </div>
   {% if t.hidden and not past %}<span class="badge badge-warning hidden sm:inline-flex">{{ _("competitions.hidden.badge") }}</span>{% endif %}
-  {{ level_badge(t.level) }}
+  <span class="hidden sm:inline-flex">{{ level_badge(t.level) }}</span>
   {% if not past %}
     {% set days = (t.starts_on - today).days %}
     <span class="hidden w-28 text-right text-sm tabular-nums text-muted sm:inline">{% if days <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", days) }}{% endif %}</span>
