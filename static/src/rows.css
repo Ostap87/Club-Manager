@@ -1,0 +1,53 @@
+/* Rows that open by a tap on a phone
+   (core/partials/_rows.html), and the pages under a list (core/partials/_pager.html). */
+@layer components {
+  .row-toggle, .cell-label { display: none; }
+
+  .pager { @apply mt-4 flex items-center justify-between gap-2 print:hidden; }
+  .pager > :first-child, .pager > :last-child { @apply min-w-20; }
+  .pager > :last-child { @apply justify-end; }
+  .pager-where { @apply flex flex-wrap items-baseline justify-center gap-x-3 text-center text-sm text-fg-muted; }
+
+  @media (max-width: 639px) {
+    /* The handle: a chevron at the right edge, its target the whole head of the row. */
+    .row-toggle { display: block; }
+    .row-toggle > summary { @apply absolute inset-y-0 right-3 flex cursor-pointer list-none items-center text-icon; }
+    .row-toggle > summary::-webkit-details-marker { display: none; }
+    .row-toggle > summary > svg { @apply transition-transform duration-150; }
+    .row-toggle[open] > summary > svg { @apply rotate-90; }
+    .row-toggle > summary::after { content: ""; position: absolute; inset: 0 -0.75rem 0 -100vw; }
+    .row-toggle > summary:focus-visible { outline: none; }
+    td:has(> .row-toggle > summary:focus-visible),
+    .phone-fold-head:has(> .row-toggle > summary:focus-visible) {
+      @apply rounded-xl outline-2 -outline-offset-2 outline-accent-500;
+    }
+
+    /* ---- A table: a row is its head; open, it is a card of two columns ---- */
+    .row-list, .row-list > tbody { display: block; }
+    .row-list > thead { display: none; }
+    .row-list > tbody > tr { @apply grid grid-cols-2 border-b border-line/60; }
+    .row-list > tbody > tr:last-child { @apply border-b-0; }
+    /* (Important: the cells carry utilities for the wide table.) */
+    .row-list > tbody > tr > td { @apply min-w-0 border-0 px-4 py-1.5 text-left! break-words whitespace-normal!; }
+    .row-list > tbody > tr > td[data-label]::before {
+      content: attr(data-label);
+      @apply block text-xs font-normal text-fg-muted;
+    }
+    .cell-label { @apply block text-xs font-normal text-fg-muted; }
+    /* A number with its buttons does not wrap: it takes the whole width. */
+    .row-list > tbody > tr > :is(.row-wide, :has(.phone-value)) { @apply col-span-2; }
+    .row-list > tbody > tr > td:last-child { @apply pb-3; }
+    .row-list > tbody > tr > td:is(.row-head, :has(> .row-toggle)) {
+      @apply relative order-first col-span-2 flex min-h-14 flex-col justify-center overflow-hidden py-2 pr-11;
+    }
+    .row-list > tbody > tr > td:has(> .row-toggle) > .cell-label { display: none; }
+    .row-list > tbody > tr > :is(.cell-empty, :has(> .cell-none)) { display: none; }
+    .row-list > tbody > tr:not(:has(> td > .row-toggle[open])) > td:not(.row-head, :has(> .row-toggle)) { display: none; }
+    .row-list > tbody > tr:has(> td > .row-toggle[open]) { @apply bg-tint/40; }
+
+    /* ---- A part of a page (important: the body may be a flex box on a wide screen) ---- */
+    .phone-fold-head { @apply relative flex min-h-11 flex-col justify-center overflow-hidden pr-9; }
+    .phone-fold-head > .row-toggle > summary { @apply right-1; }
+    .phone-fold:not(:has(> .phone-fold-head > .row-toggle[open])) > .phone-fold-body { display: none !important; }
+  }
+}

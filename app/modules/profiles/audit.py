@@ -3,13 +3,18 @@
 the stored values and which record an entry is about."""
 
 from app.core.audit.describe import contact_summary
-from app.core.audit.labels import AuditEntity, choice, owned, path
+from app.core.audit.labels import AuditEntity, choice, joined, owned, path
+from app.core.contact_ways import WAY_LABELS
 
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "user_profile",
         "entity.user_profile",
-        values={"preferred_channel": choice("profiles.channel.")},
+        # "preferred_channel" is in the entries from before there were several ways.
+        values={
+            "contact_ways": joined(choice(WAY_LABELS)),
+            "preferred_channel": choice(WAY_LABELS),
+        },
         title=owned("user_profile", "user_id", "user"),
         summary=contact_summary,
     ),

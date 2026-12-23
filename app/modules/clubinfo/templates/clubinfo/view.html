@@ -56,7 +56,7 @@
         {% if info.address %}{{ row("map-pin", _("clubinfo.field.address"), info.address) }}{% endif %}
         {% if info.phone %}{{ row("phone", _("clubinfo.field.phone"), info.phone, phone=True) }}{% endif %}
         {% if info.phone2 %}{{ row("phone", _("clubinfo.field.phone2"), info.phone2, phone=True) }}{% endif %}
-        {% if info.email %}{{ row("mail", _("clubinfo.field.email"), info.email, "mailto:" ~ info.email) }}{% endif %}
+        {% if info.email %}{{ row("mail", _("clubinfo.field.email"), info.email, info.email|mailto) }}{% endif %}
         {% if info.website %}{{ row("external", _("clubinfo.field.website"), link_text(info.website), info.website, True, info.website) }}{% endif %}
         {% if info.telegram %}{{ row("send", _("clubinfo.field.telegram"), link_text(info.telegram), info.telegram, True, info.telegram) }}{% endif %}
         {% if info.viber %}{{ row("viber", _("clubinfo.field.viber"), info.viber, "viber://chat?number=" ~ (info.viber|clipboard_phone|urlencode), copy=info.viber|clipboard_phone) }}{% endif %}

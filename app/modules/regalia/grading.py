@@ -349,7 +349,7 @@ class GradingService:
         stmt = self.athletes.query().where(Athlete.status == AthleteStatus.ACTIVE.value)
         if member_club_id:
             stmt = stmt.where(Athlete.member_club_id == member_club_id)
-        people = list(self.athletes.list(stmt.order_by(Athlete.sort_name)))
+        people = list(self.athletes.list(stmt.order_by(Athlete.sort_name, Athlete.id)))
         awards = awards_by_athlete(self.session, self.ctx, [a.id for a in people])
         belts = {
             a.id: belt for a in people if (belt := current_belt(awards.get(a.id, ()))) is not None
@@ -369,7 +369,14 @@ class GradingService:
             step = next_step(cur, scale.get(cur.rank.scale, ()), rules, today, counted)
             if step is not None:
                 rows.append(Row(a, cur, step))
-        rows.sort(key=lambda r: (STATES.index(r.state), -r.step.progress, r.athlete.sort_name))
+        rows.sort(
+            key=lambda r: (
+                STATES.index(r.state),
+                -r.step.progress,
+                r.athlete.sort_name,
+                r.athlete.id,
+            )
+        )
         counts = {s: sum(1 for r in rows if r.state == s) for s in STATES}
         if show in STATES:
             rows = [r for r in rows if r.state == show]

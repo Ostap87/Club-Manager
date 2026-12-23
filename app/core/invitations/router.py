@@ -188,7 +188,7 @@ def invite_accept(
             page, db, inv, token, errors={"password2": "auth.password.mismatch"}, values=values
         )
     try:
-        _user, session_token = svc.accept(
+        user, session_token = svc.accept(
             token,
             username=username,
             display_name=display_name,
@@ -202,7 +202,7 @@ def invite_accept(
     except ValidationFailed as e:
         return _form(page, db, inv, token, errors=e.errors, values=values)
     target = pending_target(AuthService(db, settings).resolve(session_token))
-    response = redirect(target or "/", flash=("success", "invite.welcome"))
+    response = redirect(target or svc.first_step(user) or "/", flash=("success", "invite.welcome"))
     set_session_cookie(response, session_token, settings)
     response.headers.update(PRIVATE)
     return response
@@ -272,6 +272,9 @@ class AcceptedOut(BaseModel):
     role: str
     tier: str
     next: str | None = Field(description="Where the web UI continues (2FA setup), if anywhere")
+    first_step: str | None = Field(
+        default=None, description="The page to begin with after that: the person's contacts"
+    )
 
 
 def _out(inv: Invitation) -> dict[str, Any]:
@@ -387,8 +390,9 @@ def api_invitation_accept(
     409 when the caller is already signed in: sign out first."""
     if auth is not None:
         raise HTTPException(409, detail={"error": "signed_in"})
+    svc = InvitationService(db, settings)
     try:
-        user, session_token = InvitationService(db, settings).accept(
+        user, session_token = svc.accept(
             body.token,
             username=body.username,
             display_name=body.display_name,
@@ -410,6 +414,7 @@ def api_invitation_accept(
         role=membership.club_role_enum.value if membership else "",
         tier=membership.role if membership else "",
         next=pending_target(resolved),
+        first_step=svc.first_step(user) or None,
     )
     response = JSONResponse(out.model_dump(mode="json"), status_code=201, headers=PRIVATE)
     set_session_cookie(response, session_token, settings)

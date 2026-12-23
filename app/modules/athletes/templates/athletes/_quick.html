@@ -16,7 +16,7 @@
   <li class="py-3" data-quick-call="{{ c.kind }}">
     <p class="text-sm font-medium wrap-break-word">{{ c.who }}</p>
     <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span class="mr-auto">{{ phone_value(c.phone, c.who, text=c.shown) }}</span>
+      <span class="mr-auto">{{ phone_value(c.phone, c.who, text=c.shown, ways=c.ways, who=c.who) }}</span>
       {{ call_button(c.phone, _("athletes.call"), c.who, cls="btn btn-primary") }}
     </div>
   </li>

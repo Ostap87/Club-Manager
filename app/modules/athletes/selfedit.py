@@ -19,8 +19,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.changes.service import ChangeRequestService
+from app.core.contact_ways import FIELD as WAYS_FIELD
+from app.core.contact_ways import WAYS_ERROR, clean_ways
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import ChangeRequest, ChangeStatus
 from app.modules.athletes.domain import normalize_email, normalize_phone
@@ -29,6 +31,7 @@ from app.modules.athletes.service import (
     GROUP_OF,
     MAX_LEN,
     clean_parents,
+    settle_ways,
     snapshot,
     validate_state,
 )
@@ -41,6 +44,7 @@ SELF_FIELDS: tuple[str, ...] = (
     "patronymic",
     "phone",
     "email",
+    "contact_ways",
     "address",
     "emergency_name",
     "emergency_relationship",
@@ -67,6 +71,8 @@ def clean(raw: Mapping[str, Any]) -> dict[str, Any]:
                 if value is None:  # no change; [] clears the entries
                     continue
                 out[f] = clean_parents(value, errors)
+            elif f == WAYS_FIELD:
+                out[f] = clean_ways(value)
             elif f in _PHONES:
                 out[f] = normalize_phone(text)
             elif f == "email":
@@ -77,7 +83,13 @@ def clean(raw: Mapping[str, Any]) -> dict[str, Any]:
                     errors[f] = "athletes.error.too_long"
                 out[f] = text or None
         except ValueError:
-            errors[f] = "athletes.error.phone" if f in _PHONES else "athletes.error.email"
+            errors[f] = (
+                "athletes.error.phone"
+                if f in _PHONES
+                else WAYS_ERROR
+                if f == WAYS_FIELD
+                else "athletes.error.email"
+            )
     if errors:
         raise ValidationFailed(errors)
     return out
@@ -139,14 +151,13 @@ def _group(cr: ChangeRequest) -> str:
 
 
 def _filed_today(session: Session, ctx: ClubContext) -> int:
-    since = utcnow() - timedelta(days=1)
     return int(
         session.scalar(
             select(func.count(ChangeRequest.id)).where(
                 ChangeRequest.club_id == ctx.club_id,
                 ChangeRequest.entity_type == ENTITY,
                 ChangeRequest.requested_by == ctx.actor.user_id,
-                ChangeRequest.requested_at >= since,
+                lately(ChangeRequest.requested_at, timedelta(days=1), utcnow()),
             )
         )
         or 0
@@ -161,9 +172,11 @@ def propose_own(
     Per permission group: a request that already says the same stays as it is (nobody
     is told twice), a different one is taken back and filed anew, and a wish that equals
     the record is dropped. Does not commit."""
-    values = clean(raw)
     current = snapshot(athlete)
     pending, _done = own_requests(session, ctx, athlete)
+    # The person's contacts as they will be: the record with what was asked for already.
+    wished = {f: v for cr in reversed(pending) for f, v in cr.payload.items()}
+    values = settle_ways(clean(raw), {**current, **wished})
     waited: dict[str, dict[str, Any]] = {}
     for cr in reversed(pending):  # the newest wins
         waited.setdefault(_group(cr), {}).update(cr.payload)

@@ -165,6 +165,9 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
 | `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
+| `athlete.coach_contacts` | athletes | a function `(session, club id, user ids)` returning `CoachContact` by user id, only of those who agreed to be shown to families | the profiles; the cabinet asks through `family_contacts` ([contact-links.md](contact-links.md)) |
+| `athlete.family_coaches` | athletes | a function `(session, club id, today)` returning the ids of the coaches families would see | groups and private trainings: whom to remind |
+| `athlete.program_chat` | athletes | `ProgramChat` (`cabinet`, `staff`: the address of the thread of an athlete for each side) | the messages, for the way «Повідомлення в програмі» |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
 | `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`) |
@@ -180,6 +183,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
+| `invitation.first_step` | core invitations | a function `(session, club id, user)` returning the page somebody who has just joined begins with, or `""` | the own profile (staff) and «Змінити дані» (cabinets), to fill in the contacts; the page offers «Пізніше» |
 | `home.page` | core registry | `HomePage` (roles, href, optional `when(session, ctx)`) | the personal cabinet is the home page of an athlete's account; «Сьогодні» is the start page of a coach while the setting says so. The dashboard stays at `/?home=1` for the staff (`app/core/start_page.py`) |
 | `topbar.panel` | core web | `TopbarPanel` (template + `context(session, ctx)`, which only reads) | the portal's button with the QR code for the entrance, beside the club's mark on every page of the cabinet; attendance: the button of the scanner, for whoever may scan |
 | `athlete.entry_code` | athletes | `EntryCode` (`code` by club and athlete, `scans` by club and athletes; no viewer) | attendance gives the portal the codes and what their last scan came to; the portal says whose cabinet it is |
@@ -502,7 +506,10 @@ also removes for good, but never by a path of its own.
   the job waits. On its first run for a club, and whenever it finds the club's choice
   changed, the job holds its hand for 7 days (`TrashService.hold_until`) and
   announces the backlog first; so it does when it finds records nobody was told about
-  in time and a notice can go out. The marks are audit entries of the entity `trash`:
+  in time and a notice can go out. A hold and its notices count anew after a gap of more
+  than 7 days in the job's runs (`trash_retention_run`), a restore of the database or a run
+  dated in the future: the rule is the one of the audit log (`trusted`, see "Audit log").
+  The marks are audit entries of the entity `trash`:
   `retention` (a hold began) and `notice` (said that day, by event or by mail).
 - **The page promises only what happens:** `TrashService.automatic` is true when the
   option is on, some kind has a purge, the scheduler has the job and the
@@ -720,6 +727,10 @@ calls.
   check (`app/modules/medical/jobs.py`), the "storage is low" notice.
 - A stored zone that is not a zone falls back to the installation's, with a warning in
   the log; an `SCM_TIMEZONE` that is not a zone is read as UTC by the clock.
+- The server's clock may be ahead for a while and then put right. A stored mark ("done on
+  that day", "checked at", "seen at") or a counted row dated later than now must not stand
+  for now: bound it from above too. For "not more than N in an hour" there is
+  `app.core.db.lately(column, window, now)`.
 - `clock._utcnow` is the only reader of the system clock for all of this. The tests hold
   it at the moment the run began (so a run over midnight keeps one "today"), and a test
   replaces it to stand just before or after midnight.
@@ -1088,6 +1099,52 @@ An SQLAlchemy `before_flush` hook records create / update / delete with field-le
 before/after values, plus explicit entries for login, approvals, permission changes,
 exports, imports and backups. The table is append-only and has no edit UI. The athlete
 profile's *History* tab shows the entries for one athlete.
+
+**Coverage.** Every change of data, rights, settings and access is recorded (owner's
+decision of 23.12.2026), in the transaction of the change: the entry is there exactly when
+the change is. A many-to-many list (`secondary=`) is part of its record's entry, as the
+sorted ids before and after. A person's own settings (`user_pref`: theme, hints, home
+blocks) are recorded too; a mark the program keeps by itself is stored with
+`set_pref(..., mark=True)` and is not. A stored document that somebody opens is a
+`download` entry (`record_download`), served with `Cache-Control: no-store`. The routes whose
+own page shows the whole picture (medical scans, policies under review) pass `drawn=True`:
+drawn there it is a `view` entry, one a day for a person and a document. This entry is the
+one exception to "exactly when": it is written in a savepoint, and when that fails the
+document is served all the same and the server log says so. The one list of what stays out, with the reasons, is `tests/unit/test_audit_coverage.py`:
+`UNAUDITED` (tables and associations), `EXCLUDED` (columns) and `DIRECT_WRITES` (Core
+statements, which the hook does not see: they call `record` themselves). The test fails for
+a new table, association or statement that is neither recorded nor listed.
+
+**Retention** (`app/core/audit/retention.py`). Two terms, club options only the
+super-administrator sees and sets (`ClubOption.head_only`): `core.audit_days` for ordinary
+entries (90 days; 90 to 730) and `core.audit_important_days` for important ones (365; 365
+to 1825, never shorter than the ordinary term). The class of an entry is decided in one
+place, `kinds.is_important(entity_type, action, changes)`, from the action and from
+`AuditEntity.important` / `important_fields`, and stored in `audit_log.important` when the
+entry is written, so a later change of the rule does not touch old entries.
+
+- *The job* `core.audit_retention` (daily, 04:40) goes club by club, by the club's clock:
+  an entry of the day D goes on the day D + term, in chunks of `CHUNK` rows, each with one
+  `purge` entry on `audit_log` (how many, up to which day) in the same transaction.
+  Entries of no club go by the longest terms of all clubs.
+- *The hold.* The first run for a club, and every run that finds other terms than before,
+  writes a mark (`retention` on `audit_log`) and removes nothing for `HOLD_DAYS` = 7 days.
+  Meanwhile `pending_text` tells the count and the day on «Журнал змін», in the row of the
+  option (`ClubOption.note`, also in the API) and in «Потребує уваги».
+- *When a hold counts anew.* `audit_retention_run` keeps the day of the job's last run for
+  each club. No run yet, a run more than `MAX_GAP_DAYS` = 7 days ago or in the future, or a
+  restore of the database newer than the mark: nobody could read the notice, so a new hold
+  begins. Marks dated after today are not looked at. The terms and the hold are read again
+  under the write lock before each chunk.
+- *One way out.* The delete guard of the table lets an entry go only while its id is in
+  `audit_removal` and the entry is older than 88 days (`core_0018`). Only the retention
+  module writes that table (guard test); no page and no API runs the removal. A migration
+  that has to drop the guards must put back those of `core_0018`, not of `core_0001`.
+- *What the program reads from the log* stays while it is needed, whatever the terms:
+  `AuditKeep(key, rows)`. Core keeps the latest marks of the trash and of this job; a
+  module contributes its own under the extension point `audit.keep` (the summary keeps the
+  changes of status its 24 months are counted from). A reader that looks back less than 90
+  days (`qr._overruled`: one day; the claim of the summary's letter: a week) needs none.
 
 Two class attributes of a model narrow what is recorded. `__audit_exclude__` fields
 (password hashes, tokens) do not exist for the log. `__audit_private__` fields (medical

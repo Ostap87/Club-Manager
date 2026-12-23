@@ -84,6 +84,8 @@
   "insurance.report.kind.insurance": "Страховки",
   "insurance.report.kind.insurance.about": "Хто застрахований, до якого дня, а хто ні.",
   "insurance.page.add_athlete": "Додати спортсмена",
+  "insurance.page.open": "Поліси в картці спортсмена",
+  "insurance.page.open_for": "Поліси в картці спортсмена: {name}",
   "insurance.portal.for_event": "Є поліс на змагання, діє до {date}",
   "entity.insurance_policy_upload": "Фото поліса з кабінету",
   "insurance_policy_upload.field.file_key": "Файл",

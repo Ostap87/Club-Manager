@@ -47,7 +47,7 @@ def test_me_page_saves_profile_and_audits(admin_client: TestClient, db: Session)
             "phone": "050 123 45 67",
             "public_email": "Coach@Example.com",
             "birth_date": "1990-02-28",
-            "preferred_channel": "telegram",
+            "contact_way_1": "telegram",
             "telegram_username": "@scm_coach",
         },
         follow_redirects=False,
@@ -57,10 +57,11 @@ def test_me_page_saves_profile_and_audits(admin_client: TestClient, db: Session)
     assert me["phone"] == "+380501234567"
     assert me["public_email"] == "coach@example.com"
     assert me["telegram_username"] == "scm_coach"
+    assert me["contact_ways"] == ["telegram"]
     assert me["birth_date"] == "1990-02-28"
     audit = db.scalars(select(AuditLog).where(AuditLog.entity_type == "user_profile")).all()
     assert [a.action for a in audit] == ["create"]
-    assert audit[0].changes["bio"] == [None, "Тренер з 2010 року"]
+    assert "bio" in audit[0].changes["_private"] and "2010" not in str(audit[0].changes)
 
     r = admin_client.patch("/api/v1/profiles/me", json={"hobbies": "Біг"})
     assert r.status_code == 200
@@ -69,7 +70,7 @@ def test_me_page_saves_profile_and_audits(admin_client: TestClient, db: Session)
     upd = db.scalars(
         select(AuditLog).where(AuditLog.entity_type == "user_profile", AuditLog.action == "update")
     ).one()
-    assert upd.changes == {"hobbies": ["Шахи", "Біг"]}
+    assert upd.changes == {"_private": ["hobbies"]}
 
 
 def test_me_validation(admin_client: TestClient) -> None:

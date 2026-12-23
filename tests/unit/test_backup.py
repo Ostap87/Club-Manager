@@ -12,14 +12,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from alembic import command
 
 from app import cli
-from app.core import backup
+from app.core import backup, migrate
+from app.core.backup import scheduler
 from app.core.backup.scheduler import run_scheduled_backup, start_backup_scheduler
 from app.core.backup.service import LOCK_NAME, LOCK_STALE_SECONDS, backup_lock, get_health
 from app.core.config import Settings
 from app.core.db import utcnow
-from tests.conftest import make_settings
+from tests.conftest import clock_was_ahead, make_settings
 
 
 @pytest.fixture
@@ -243,10 +245,18 @@ def test_scheduler_not_started_in_tests_or_when_disabled(data: Settings) -> None
     assert start_backup_scheduler(data) is None
 
 
-def test_scheduled_run_skips_when_recent_backup_exists(data: Settings) -> None:
+def test_scheduled_run_skips_when_recent_backup_exists(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
     backup.create_backup(data)
     run_scheduled_backup(data)
     assert len(backup.list_backups(data)) == 1
+    # The copy is dated in the future, the clock was ahead: it is no reason to skip.
+    clock_was_ahead(monkeypatch, scheduler)
+    made: list[Settings] = []
+    monkeypatch.setattr(scheduler, "create_backup", made.append)
+    run_scheduled_backup(data)
+    assert made == [data]
 
 
 def test_cli_restore_requires_yes(data: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -271,3 +281,23 @@ def test_cli_create_list_restore(
     cli.main(["backup", "restore", name, "--yes"])
     assert "Restored" in capsys.readouterr().out
     assert len(list(data.data_dir.glob("restore-previous-*"))) == 1
+
+
+def test_a_restore_from_before_the_newest_log_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The restored log lacks a column of today: the entry is written all the same, and
+    the upgrade that follows gives it its class."""
+    old = make_settings(tmp_path / "old")
+    old.ensure_dirs()
+    cfg = migrate.alembic_config(old)
+    cfg.attributes["no_logging"] = True
+    command.upgrade(cfg, "core_0015")
+    monkeypatch.setattr(cli, "get_settings", lambda: old)
+    name = backup.create_backup(old).name
+    cli.main(["backup", "restore", name, "--yes"])
+    assert "audit entry not written" not in capsys.readouterr().err
+    command.upgrade(cfg, "heads")
+    with closing(sqlite3.connect(old.data_dir / "scm.db")) as conn:
+        rows = conn.execute("SELECT action, entity_id, summary, important FROM audit_log")
+        assert rows.fetchall() == [("backup", name, "restored", 1)]

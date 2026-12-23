@@ -88,7 +88,7 @@ def test_coach_joins_by_link(
         assert db.scalar(select(User).where(User.username == "taras")) is None
 
         r = _join(guest, token)
-        assert r.status_code == 303 and r.headers["location"] == "/"
+        assert r.status_code == 303 and r.headers["location"] == "/me?first=1#contacts-h"
         me = guest.get("/api/v1/auth/me").json()
         assert (me["username"], me["display_name"], me["role"]) == ("taras", "Тарас Новий", "coach")
         assert me["club_role"] == "assistant"

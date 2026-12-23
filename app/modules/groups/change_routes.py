@@ -22,7 +22,7 @@ from app.modules.groups.schemas import (
     SessionChangeIn,
     SessionChangeOut,
 )
-from app.modules.groups.service import GROUP, PLACE_MAX, in_range, monday_of
+from app.modules.groups.service import GROUP, PLACE_MAX, in_range
 from app.modules.groups.sessions import KINDS
 
 web = APIRouter(include_in_schema=False)
@@ -118,7 +118,7 @@ def _page(
         notice_max=NOTICE_MAX,
         place_max=PLACE_MAX,
         url=_url(target),
-        week=monday_of(target.day).isoformat(),
+        day=target.day.isoformat(),
         can_write=svc.groups.can_write(),
     )
 

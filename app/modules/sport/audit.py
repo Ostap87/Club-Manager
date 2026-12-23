@@ -20,6 +20,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "federation_membership",
         "entity.federation_membership",
+        important_fields=frozenset({"fee_amount", "fee_paid", "fee_paid_on"}),
         title=named("federation_membership", "member_number"),
     ),
     AuditEntity(

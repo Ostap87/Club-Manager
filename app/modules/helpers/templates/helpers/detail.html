@@ -44,7 +44,7 @@
       <dl class="grid gap-3 sm:grid-cols-3">
         {% if h.phone %}<div><dt class="label">{{ _("helpers.field.phone") }}</dt><dd>{{ phone_value(h.phone, _("helpers.field.phone"), text=phone, lead="phone") }}{% if not h.deleted_at %}<span class="mt-1 block">{{ save_contact("/helpers/" ~ h.id ~ "/contact") }}</span>{% endif %}</dd></div>{% endif %}
         {% if h.telegram %}<div><dt class="label">{{ _("helpers.field.telegram") }}</dt><dd class="flex items-center"><a class="copy-value inline-flex items-center gap-1.5 hover:underline" href="https://t.me/{{ h.telegram }}" target="_blank" rel="noopener noreferrer">{{ icon("send", "size-4") }}@{{ h.telegram }}</a>{{ copy_btn("@" ~ h.telegram, _("helpers.field.telegram")) }}</dd></div>{% endif %}
-        {% if h.email %}<div><dt class="label">{{ _("helpers.field.email") }}</dt><dd class="flex min-w-0 items-center"><a class="copy-value inline-flex min-w-0 items-center gap-1.5 break-all hover:underline" href="mailto:{{ h.email }}">{{ icon("mail", "size-4") }}{{ h.email }}</a>{{ copy_btn(h.email, _("helpers.field.email")) }}</dd></div>{% endif %}
+        {% if h.email %}<div><dt class="label">{{ _("helpers.field.email") }}</dt><dd class="flex min-w-0 items-center"><a class="copy-value inline-flex min-w-0 items-center gap-1.5 break-all hover:underline" href="{{ h.email|mailto }}">{{ icon("mail", "size-4") }}{{ h.email }}</a>{{ copy_btn(h.email, _("helpers.field.email")) }}</dd></div>{% endif %}
       </dl>
       {% else %}
       <div class="empty-state empty-state-inline">{{ icon("phone") }}<p>{{ _("helpers.no_contacts") }}</p></div>

@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.clock import club_today
-from app.core.db import get_db
+from app.core.db import get_db, lately
 from app.core.events.bus import bus
 from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
@@ -250,7 +250,7 @@ def _group_command(
         .where(
             TgRequest.chat_ref_id == row.id,
             TgRequest.status == RequestStatus.OPEN.value,
-            TgRequest.created_at >= upd.now - timedelta(days=1),
+            lately(TgRequest.created_at, timedelta(days=1), upd.now),
         )
     )
     if (recent or 0) >= REQUESTS_PER_DAY:

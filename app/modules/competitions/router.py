@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import extract
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.core.storage import StorageDep
 from app.core.tenancy import NotFound
 from app.core.ui import module_hidden
+from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
@@ -496,6 +497,7 @@ def results_page(
     year: str = "",
     discipline: str = "",
     place: str = "",
+    number: Annotated[str, Query(alias="page")] = "",
 ) -> Response:
     perms.require(f"{RESULTS}.read")
     svc = result_service(db, ctx)
@@ -510,17 +512,20 @@ def results_page(
         stmt = stmt.where(Result.place.in_((1, 2, 3)))
     elif place in PLACES:
         stmt = stmt.where(Result.place == int(place))
-    results = list(db.scalars(stmt.order_by(Result.event_date.desc(), Result.place)))
+    results = list(db.scalars(stmt.order_by(Result.event_date.desc(), Result.place, Result.id)))
+    chosen = {"year": year, "discipline": discipline, "place": place}
+    pager = paginate(results, number, "/results", chosen)
     common = _form_common(db, ctx)
     db.commit()
     return page.render(
         "competitions/results.html",
-        results=results,
+        results=pager.rows,
+        pager=pager,
         summary=summarize(results),
         chart=medals_by_year(all_results),
-        ages={r.id: age_on(r.athlete.birth_date, r.event_date) for r in results},
+        ages={r.id: age_on(r.athlete.birth_date, r.event_date) for r in pager.rows},
         years=years,
-        f={"year": year, "discipline": discipline, "place": place},
+        f=chosen,
         **common,
     )
 

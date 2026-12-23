@@ -1,0 +1,7 @@
+{# The coach's number and the ways the coach likes to be reached, for a family in the cabinet
+   (``FamilyContact``). Import WITH CONTEXT. name: with whose name to begin, when the line
+   above does not say it. #}
+{% from "core/partials/_phone.html" import phone_value with context %}
+{% macro coach_contact(c, name=True) -%}
+{% if c %}<p class="mt-1 flex max-w-full flex-wrap items-center gap-x-2 text-sm" data-coach-contact>{% if name %}<span class="min-w-0 [overflow-wrap:anywhere]">{{ _("athletes.coach_contact.of", name=c.name) }}</span>{% endif %}{{ phone_value(c.phone, _("athletes.coach_contact.phone", name=c.name), text=c.shown, cls="hit-area hover:underline", ways=c.ways, who=c.name) }}</p>{% endif %}
+{%- endmacro %}

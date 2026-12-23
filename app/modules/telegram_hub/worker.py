@@ -249,7 +249,8 @@ def _bot_status(session: Session, bot: BotApi, now: datetime) -> None:
             session.commit()
             return
         checked = _moment(before.get("checked_at"))
-        if bot.dry_run or not bot.configured or (checked and now - checked < RECHECK_AFTER):
+        fresh = checked is not None and timedelta(0) <= now - checked < RECHECK_AFTER
+        if bot.dry_run or not bot.configured or fresh:
             return
     status: dict[str, Any] = {"checked_at": now.isoformat(), "dry_run": bot.dry_run}
     try:
@@ -280,7 +281,11 @@ def _chat_checks(session: Session, bot: BotApi, now: datetime, on: Callable[[str
         TgChat.status == ChatStatus.ACTIVE.value,
         TgChat.last_error.is_not(None),
         TgChat.can_post.is_(False),  # not a failed invite link: that one is to be read
-        or_(TgChat.checked_at.is_(None), TgChat.checked_at < now - RECHECK_AFTER),
+        or_(
+            TgChat.checked_at.is_(None),
+            TgChat.checked_at < now - RECHECK_AFTER,
+            TgChat.checked_at > now,  # the clock was ahead
+        ),
     )
     if bot.configured and not bot.dry_run:
         wanted.append(again)  # an old error must not outlive its cause

@@ -269,6 +269,9 @@ def told_since(
         Delivery.channel == recipient.channel,
         Delivery.recipient == recipient.address,
         Delivery.created_at > since,
+        # ``since`` is some minutes ago. A notice much later than that was written by a clock
+        # that was ahead: it would keep the program silent until its day comes.
+        Delivery.created_at < since + timedelta(hours=1),
         Delivery.status != DeliveryStatus.CANCELLED.value,
         or_(
             Delivery.status != DeliveryStatus.FAILED.value,

@@ -24,7 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import COACH_CLUB_ROLES, Club, User
@@ -105,12 +105,11 @@ class AdminContactService:
         self.ctx = ctx
 
     def _sent_lately(self, user_id: str) -> int:
-        since = utcnow() - timedelta(hours=1)
         return int(
             self.session.scalar(
                 select(func.count(AdminContactMessage.id)).where(
                     AdminContactMessage.author_user_id == user_id,
-                    AdminContactMessage.created_at >= since,
+                    lately(AdminContactMessage.created_at, timedelta(hours=1), utcnow()),
                 )
             )
             or 0

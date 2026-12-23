@@ -8,6 +8,7 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "portal_link",
         "entity.portal_link",
+        important=True,
         values={"relation": choice("portal.relation.")},
         title=owned("portal_link", "athlete_id", "athlete"),
     ),

@@ -53,7 +53,8 @@ def _put(client: TestClient, key: str, value: Any, expect: int = 200) -> Any:
 
 
 # Retention of the deleted records (core) and of the mail: the last on the page.
-RETENTION = ["core.trash_purge", "core.trash_days", "mail.retention", "mail.retention_days"]
+RETENTION = ["core.trash_purge", "core.trash_days", "core.audit_days", "core.audit_important_days"]
+RETENTION += ["mail.retention", "mail.retention_days"]
 TRIALS = ["trials.price", "trials.newcomer_days", "trials.privacy_url"]
 ATTENTION = ["attention.request_hours"]
 SUMMARY = ["summary.send", "summary.recipients"]
@@ -232,6 +233,7 @@ def test_defaults_then_a_value_of_every_kind(
     # The membership module's own option is listed too, untouched.
     listed = {k: o["value"] for k, o in _listed(admin_client).items()}
     kept = {"core.trash_purge": True, "core.trash_days": 90}
+    kept |= {"core.audit_days": 90, "core.audit_important_days": 365}
     kept |= {"mail.retention": True, "mail.retention_days": 90}
     kept |= {"trials.price": 0, "trials.newcomer_days": 30, "trials.privacy_url": ""}
     kept["attention.request_hours"] = 72
@@ -439,6 +441,7 @@ def test_options_of_a_switched_off_module(
         "Потребує уваги",
         "Підсумок місяця",
         "Видалені записи",
+        "Журнал змін",
         "Електронна пошта",
     ]
     _put(admin_client, "sample.limit", 3, expect=404)
@@ -649,6 +652,7 @@ def test_the_page_lists_and_saves_through_the_form(
         "Потребує уваги",
         "Підсумок місяця",
         "Видалені записи",
+        "Журнал змін",
         "Електронна пошта",
     ]
     zone = _row(html, ZONE)

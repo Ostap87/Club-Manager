@@ -5,6 +5,7 @@ compared with the month before, and a letter of them on the 1st of each month.""
 from pathlib import Path
 
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
+from app.core.audit.retention import AUDIT_KEEP_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import HomeAction, ModuleSpec, NavItem
@@ -15,7 +16,7 @@ from app.modules.summary.extensions import SUMMARY_SECTION
 from app.modules.summary.jobs import JOBS
 from app.modules.summary.options import OPTIONS
 from app.modules.summary.router import api, web
-from app.modules.summary.sections import SECTIONS
+from app.modules.summary.sections import AUDIT_KEEP, SECTIONS
 from app.modules.summary.service import MODULE, SUMMARY
 
 module = ModuleSpec(
@@ -58,6 +59,7 @@ module = ModuleSpec(
     depends_on=["athletes"],
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        AUDIT_KEEP_EXTENSION_POINT: [AUDIT_KEEP],
         SUMMARY_SECTION: SECTIONS,
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         JOB_EXTENSION_POINT: JOBS,

@@ -258,6 +258,8 @@
   "competitions.report.kind.medals": "Медалі та виступи",
   "competitions.report.kind.medals.about": "Хто виступав, скільки медалей, перемог і поразок.",
   "competitions.status_of": "Статус: {name}",
+  "competitions.results.filters": "Фільтри",
+  "competitions.results.open_athlete": "Картка спортсмена",
   "entity.tournament_request": "Заявка на турнір із кабінету",
   "tournament_request.field.note": "Коментар родини",
   "tournament_request.field.status": "Стан",

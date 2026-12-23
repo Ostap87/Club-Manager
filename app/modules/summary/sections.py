@@ -10,9 +10,11 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import String, select
+from sqlalchemy import ColumnElement, String, and_, select
 from sqlalchemy.orm import Session
 
+from app.core import clock
+from app.core.audit.retention import AuditKeep
 from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.models import AuditLog
@@ -27,6 +29,7 @@ from app.modules.summary.service import (
     figure,
     module_on,
     month_bounds,
+    offered_months,
 )
 
 ATHLETE_ENTITY = "athlete"  # the entity type of athletes in the core change log
@@ -64,6 +67,26 @@ def _status_changes(
             continue
         out[entity_id].append((aware(moment), pair[0], pair[1], action))
     return out
+
+
+def _kept_status_changes(session: Session, club_id: str, today: date) -> ColumnElement[bool]:
+    """The entries ``_status_changes`` still needs (extension point ``audit.keep``): the
+    changes of status of the club's athletes since the earliest month the page offers, and
+    the one before it that the figures are compared with."""
+    first = add_months(offered_months(today)[-1], -1)
+    start, _ = month_bounds(clock.club_timezone(session, club_id), first)
+    return and_(
+        AuditLog.club_id == club_id,
+        AuditLog.entity_type == ATHLETE_ENTITY,
+        # A new card's entry and a removed one's say nothing about a change.
+        AuditLog.action.not_in(("create", "purge")),
+        AuditLog.created_at >= start,
+        AuditLog.changes.cast(String).like('%"status"%'),
+        AuditLog.entity_id.in_(select(Athlete.id).where(Athlete.club_id == club_id)),
+    )
+
+
+AUDIT_KEEP = AuditKeep("summary.athletes", _kept_status_changes)
 
 
 def _status_at(

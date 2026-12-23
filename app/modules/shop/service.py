@@ -165,7 +165,9 @@ class ShopService:
             if category not in CATEGORIES:
                 raise ValidationFailed({"category": "shop.error.category"})
             stmt = stmt.where(ShopItem.category == category)
-        return list(self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name)))
+        return list(
+            self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name, ShopItem.id))
+        )
 
     def categories(self, *, include_inactive: bool = False) -> list[str]:
         """Categories that have something, in the catalogue's order."""

@@ -20,6 +20,7 @@ from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import member_club_coach
+from app.modules.competitions import requests
 from app.modules.competitions.models import Registration, TournamentRequest
 from app.modules.competitions.requests import DAILY_LIMIT, CabinetRequests, StaffRequests
 from app.modules.competitions.service import RegistrationService
@@ -28,7 +29,7 @@ from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_portal import _athlete, _born, _invite, _join
-from tests.conftest import Seed, club_day
+from tests.conftest import Seed, clock_was_ahead, club_day
 
 TODAY = club_day()
 STAFF = "/api/v1/tournament-requests"
@@ -173,11 +174,13 @@ def test_one_waits_at_a_time(family: Family, db: Session, monkeypatch: pytest.Mo
     assert len(db.scalars(select(TournamentRequest)).all()) == 1
 
 
-def test_a_day_has_a_limit(family: Family) -> None:
+def test_a_day_has_a_limit(family: Family, monkeypatch: pytest.MonkeyPatch) -> None:
     for _ in range(DAILY_LIMIT):
         family.ask()
         family.parent.delete(f"{family.api}/{family.cup}/request")
     assert "limit" in str(family.ask(expect=422))
+    clock_was_ahead(monkeypatch, requests)
+    family.ask()
 
 
 def test_no_request_for_what_is_closed_or_not_shown(family: Family) -> None:

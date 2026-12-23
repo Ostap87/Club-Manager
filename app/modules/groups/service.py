@@ -331,7 +331,9 @@ class GroupService:
     def sees_contacts(self) -> bool:
         """The responsible person's contacts are for the club's staff (administrators and
         coaches), never for a personal cabinet (owner's decision of 19.12.2026); and only
-        for whoever may read contacts: the person at the reception may not."""
+        for whoever may read contacts: the person at the reception may not. The *coach* of
+        the group is another matter: since 23.12.2026 the families of the group's own
+        athletes see the coach's number, when the coach agreed (``groups/portal.py``)."""
         return self.ctx.actor.role in (Role.ADMIN, Role.COACH) and self.perms.can(
             "athlete.contacts.read"
         )

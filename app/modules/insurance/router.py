@@ -11,11 +11,13 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUpload
 
+from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.storage import StorageDep, file_response
+from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
@@ -42,6 +44,8 @@ api = APIRouter(tags=["insurance"])
 ANCHOR = "insurance"
 WIDGET_LIMIT = 6
 FILTERS = ("all", "valid", "expiring", "expired", "none")
+# The whole list begins with those who need a new policy.
+URGENCY = ("expired", "expiring", "none")
 
 
 def _svc(db: Session, ctx: ClubContext) -> InsuranceService:
@@ -81,7 +85,7 @@ def _overview(session: Session, ctx: ClubContext, today: date) -> list[dict[str,
         svc.athletes.list(
             svc.athletes.query()
             .where(Athlete.status == AthleteStatus.ACTIVE.value)
-            .order_by(Athlete.sort_name)
+            .order_by(Athlete.sort_name, Athlete.id)
         )
     )
     by_athlete = policies_by_athlete(session, ctx, [a.id for a in athletes])
@@ -92,12 +96,23 @@ def _overview(session: Session, ctx: ClubContext, today: date) -> list[dict[str,
     return rows
 
 
+def _urgency(row: Mapping[str, Any]) -> tuple[int, date]:
+    """Expired first, then what ends soon (the nearest day first), then nobody insured,
+    then the rest in the order they came (by name)."""
+    status = str(row["status"])
+    if status not in URGENCY:
+        return len(URGENCY), date.max
+    policy = row["policy"]
+    return URGENCY.index(status), policy.valid_until if policy is not None else date.max
+
+
 @web.get("/insurance")
 def insurance_page(
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
     status: Annotated[str, Query()] = "all",
+    number: Annotated[str, Query(alias="page")] = "",
 ) -> Response:
     svc = _svc(db, ctx)
     svc.perms.require(f"{INSURANCE}.read")
@@ -117,12 +132,15 @@ def insurance_page(
             if r["status"] == status
             or (status == "valid" and r["status"] == InsuranceStatus.UPCOMING.value)
         ]
+    rows.sort(key=_urgency)
+    pager = paginate(rows, number, "/insurance", {"status": "" if status == "all" else status})
     uploads = StaffUploads(db, ctx, svc.perms, None).waiting()
     db.commit()
     return page.render(
         "insurance/list.html",
         uploads=uploads,
-        rows=rows,
+        rows=pager.rows,
+        pager=pager,
         counts=counts,
         filters=FILTERS,
         current=status,
@@ -222,13 +240,19 @@ async def insurance_web_scan(
 
 @web.get("/athletes/{athlete_id}/insurance/{record_id}/scan")
 def insurance_scan_download(
-    athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep
+    athlete_id: str,
+    record_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
 ) -> Response:
     svc = _svc(db, ctx)
     svc.perms.require(f"{INSURANCE}.read")
     obj = svc.get(record_id, svc.athlete(athlete_id))
     ext = (obj.scan_key or "").rsplit(".", 1)[-1]
-    return file_response(storage, obj.scan_key, download_name=f"insurance-{obj.id}.{ext}")
+    response = file_response(storage, obj.scan_key, download_name=f"insurance-{obj.id}.{ext}")
+    return record_download(db, request, response, "insurance_policy", obj.id)
 
 
 # ---- API ------------------------------------------------------------------------------
@@ -272,9 +296,14 @@ async def insurance_api_scan(
 
 @api.get("/athletes/{athlete_id}/insurance/{record_id}/scan", include_in_schema=True)
 def insurance_api_scan_download(
-    athlete_id: str, record_id: str, db: DbSession, ctx: ClubCtx, storage: StorageDep
+    athlete_id: str,
+    record_id: str,
+    request: Request,
+    db: DbSession,
+    ctx: ClubCtx,
+    storage: StorageDep,
 ) -> Response:
-    return insurance_scan_download(athlete_id, record_id, db, ctx, storage)
+    return insurance_scan_download(athlete_id, record_id, request, db, ctx, storage)
 
 
 mount_record_routes(

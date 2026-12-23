@@ -28,6 +28,8 @@
   "teams.filter.search": "Пошук за назвою",
   "teams.filter.apply": "Застосувати",
   "teams.filter.reset": "Скинути",
+  "teams.audit.members": "Хто їде зі складу",
+  "teams.audit.staff": "Хто їде із супроводу",
   "teams.count.members": "У складі",
   "teams.count.confirmed": "Підтверджено",
   "teams.count.staff": "Супровід",

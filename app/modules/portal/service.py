@@ -123,6 +123,13 @@ class Mine:
     athlete: Athlete
 
 
+def sees_coach_contacts(mine: Mine, today: date) -> bool:
+    """Whether this account is shown the coaches' numbers. The coaches agree to parents and
+    adult athletes (the notice on their profile says so): an athlete under 18 with an account
+    of their own is neither, and sees the names alone."""
+    return mine.link.relation == "parent" or age_on(mine.athlete.birth_date, today) >= ADULT_AGE
+
+
 @dataclass(frozen=True)
 class OwnRequest:
     """A change the account asked for, in words: (field label, new value) pairs."""
@@ -476,6 +483,19 @@ INVITE_OPTION = InviteOption(
     describe=_describe,
     usable=_usable,
 )
+
+
+def first_step(session: Session, club_id: str, user: User) -> str:
+    """``invitation.first_step``: a new cabinet begins with the contacts of the family."""
+    athlete_id = session.scalar(
+        select(PortalLink.athlete_id).where(
+            PortalLink.club_id == club_id,
+            PortalLink.user_id == user.id,
+            PortalLink.ended_at.is_(None),
+            PortalLink.deleted_at.is_(None),
+        )
+    )
+    return f"/my/edit?a={athlete_id}&first=1" if athlete_id else ""
 
 
 def invitation_relation(inv: Invitation) -> str:

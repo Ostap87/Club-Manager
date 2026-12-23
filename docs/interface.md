@@ -310,5 +310,31 @@ only `{% block settings_content %}`.
     by `#fragment` in `app.js`, whether the fragment is the row or anything inside it;
   - what would change a decision (switched off, a price, how many are hidden) stays on the
     closed row, in `before` or `after`.
+- **A long table on a phone** (`core/partials/_rows.html`, `static/src/rows.css`). One markup
+  for every width; under 640 px `<table class="table row-list">` shows a row as its
+  `td.row-head` (the name and the one state that matters, in `sm:hidden`), and a tap on it
+  (`row_toggle(name)`, a native `<details>`) opens the other cells with their `data-label`
+  and the actions (`td.row-wide`). The rules:
+  - what needs an action stands first in the list, on every width;
+  - a row whose form came back with errors is open (`row_toggle(name, open=…)`);
+  - the opening handle covers the head, links included: a link of the head is repeated in the
+    opened row (`<td class="row-wide sm:hidden">`, `data-open-row`);
+  - `cell-empty` leaves out a cell that has nothing to say;
+  - a part of a page (a day of the schedule, the filters) folds the same way:
+    `phone-fold`, `phone-fold-head`, `phone-fold-body`; the day or part a link names is open.
+  The tables of the reports do it in one place (`reports/_preview.html`).
+- **What is ticked** (`data-ticks` in `app.js`): a count (`data-ticks-count`) or a list of names
+  (`data-ticks-names`) follows the boxes themselves, also after the browser's Back; words that
+  scripts would have to keep true are in `data-ticks-shown` and stay hidden without them. A
+  button with `data-ticks-need` waits until something is ticked. Never keep such a number in
+  Alpine: Back ticks the boxes again without a `change`.
+- A field the browser refuses opens the closed rows around it (`invalid` in `app.js`).
+- **The pages of a long list** (`app.core.web.paging.paginate`, `core/partials/_pager.html`):
+  twenty rows, the filters kept in the links, «Показати всі (N)» (`?page=all`) to print or
+  to search in the page. Sort the whole list before cutting it,
+  with the id as the last key; a form of a row returns to
+  `pager.here`.
+- `/admin/interface` groups the sections as the menu does (`AREAS`): a group `ui-group-<area>`
+  holds the sections `ui-<module>`, and an address of a section opens both.
 - One setting on «Загальні налаштування» is drawn by `core/admin/_option.html` from its
   `ClubOption` (label, hint, its own "Діє на" line from `affects`).

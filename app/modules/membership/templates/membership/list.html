@@ -1,5 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "membership/_macros.html" import pay_dialog with context %}
 {% block title %}{{ _("nav.membership") }}{% endblock %}
 {% block heading %}{{ _("nav.membership") }}{% endblock %}
@@ -40,7 +42,7 @@
 
 {% if rows %}
 <div class="card table-scroll p-0">
-  <table class="table table-sticky">
+  <table class="table table-sticky row-list" data-memberships>
     <thead>
       <tr>
         <th>{{ _("membership.field.athlete_id") }}</th>
@@ -55,14 +57,17 @@
     <tbody>
       {% for r in rows %}
       <tr>
-        <td>
+        <td class="row-head">
           <a class="font-medium hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>
           {% if r.athlete.live_club %}<span class="chip chip-{{ r.athlete.live_club.color }} ml-1 max-sm:hidden">{{ r.athlete.live_club.label }}</span>{% endif %}
-          {# On a phone the plan, end date, sessions, status and debt fold in here so the row action fits. #}
-          <span class="mt-1 block text-xs text-muted sm:hidden" data-plan-phone><a class="hover:underline" href="/membership/{{ r.membership.id }}">{{ r.membership.plan.name }}</a> · <span class="tabular-nums">{{ fmt_date(r.ends) }}</span>{% if r.frozen_days %} · {{ ngettext("membership.freeze.extended", r.frozen_days) }}{% endif %}{{ usage_compact(r.usage) }}</span>
-          <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 sm:hidden" data-status-phone><span class="badge {{ badge[r.status] }}">{{ _("membership.status." ~ r.status) }}</span>{% if can_pay_read and r.debt > 0 %}<span class="text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400" data-debt-phone>{{ _("membership.field.debt") }}: {{ money(r.debt, r.membership.currency) }}</span>{% endif %}</span>
+          {# On a phone a row is the name, the date and what is owed; the rest opens by a tap. #}
+          <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted sm:hidden">
+            <span class="flex flex-wrap gap-x-2 tabular-nums" data-plan-phone>{{ fmt_date(r.ends) }}{% if r.frozen_days %} · {{ ngettext("membership.freeze.extended", r.frozen_days) }}{% endif %}{{ usage_compact(r.usage) }}</span>
+            <span class="flex flex-wrap items-center gap-x-2" data-status-phone><span class="badge {{ badge[r.status] }}">{{ _("membership.status." ~ r.status) }}</span>{% if can_pay_read and r.debt > 0 %}<span class="font-semibold tabular-nums text-rose-600 dark:text-rose-400" data-debt-phone>{{ _("membership.field.debt") }}: {{ money(r.debt, r.membership.currency) }}</span>{% endif %}</span>
+          </span>
+          {{ row_toggle(r.athlete.full_name, open=pay_state is defined and pay_state and pay_state["id"] == r.membership.id) }}
         </td>
-        <td class="max-sm:hidden"><a class="hover:underline" href="/membership/{{ r.membership.id }}" data-open>{{ r.membership.plan.name }}</a><span class="block xl:hidden" data-ends-compact><span class="block text-xs tabular-nums text-muted">{{ fmt_date(r.ends) }}{% if r.frozen_days %} · {{ ngettext("membership.freeze.extended", r.frozen_days) }}{% endif %}</span>{{ usage_compact(r.usage) }}</span></td>
+        <td class="max-sm:col-span-2" data-label="{{ _('membership.field.plan_id') }}"><a class="hover:underline max-sm:text-link" href="/membership/{{ r.membership.id }}" data-open>{{ r.membership.plan.name }}</a><span class="block max-sm:hidden xl:hidden" data-ends-compact><span class="block text-xs tabular-nums text-muted">{{ fmt_date(r.ends) }}{% if r.frozen_days %} · {{ ngettext("membership.freeze.extended", r.frozen_days) }}{% endif %}</span>{{ usage_compact(r.usage) }}</span></td>
         <td class="tabular-nums max-xl:hidden" data-ends>{{ fmt_date(r.ends) }}{% if r.frozen_days %}<span class="block text-xs text-muted">{{ ngettext("membership.freeze.extended", r.frozen_days) }}</span>{% endif %}</td>
         {% if has_sessions %}
         <td class="tabular-nums max-xl:hidden" data-sessions-cell>
@@ -84,11 +89,12 @@
         {% endif %}
         {# One action a row: the payment owed, or else the renewal when the membership is
            ending, or else the way to the membership page, where everything else is. #}
-        <td>
-          <div class="flex justify-end whitespace-nowrap" data-row-action>
-            {% if can_pay and r.debt > 0 %}{{ pay_dialog(r.membership, methods, today, request.url.path ~ "?tab=" ~ tab, _("membership.payment.short")) }}
-            {% elif can_create and r.status in ("expiring", "expired", "used_up") %}<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" href="/membership/new?renew={{ r.membership.id }}" aria-label="{{ _('membership.renew_for', name=r.athlete.full_name) }}" data-renew>{{ icon("restore", "size-4") }}<span class="max-sm:sr-only">{{ _("membership.renew") }}</span></a>
-            {% else %}<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" href="/membership/{{ r.membership.id }}" aria-label="{{ _('membership.open_for', name=r.athlete.full_name) }}" data-open-row>{{ icon("chevron-right", "size-4") }}</a>{% endif %}
+        <td class="row-wide">
+          <div class="flex flex-wrap gap-2 sm:justify-end sm:whitespace-nowrap" data-row-action>
+            {% if can_pay and r.debt > 0 %}{{ pay_dialog(r.membership, methods, today, pager.here, _("membership.payment.short")) }}
+            {% elif can_create and r.status in ("expiring", "expired", "used_up") %}<a class="btn btn-ghost btn-sm" href="/membership/new?renew={{ r.membership.id }}" aria-label="{{ _('membership.renew_for', name=r.athlete.full_name) }}" data-renew>{{ icon("restore", "size-4") }}{{ _("membership.renew") }}</a>
+            {% else %}<a class="btn btn-ghost btn-sm" href="/membership/{{ r.membership.id }}" aria-label="{{ _('membership.open_for', name=r.athlete.full_name) }}" data-open-row><span class="sm:hidden">{{ _("membership.open_row") }}</span>{{ icon("chevron-right", "size-4") }}</a>{% endif %}
+            <a class="btn btn-ghost btn-sm sm:hidden" href="/athletes/{{ r.athlete.id }}">{{ icon("user", "size-4") }}{{ _("membership.open_athlete") }}</a>
           </div>
         </td>
       </tr>
@@ -96,6 +102,7 @@
     </tbody>
   </table>
 </div>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state">
   {{ icon("wallet") }}<p>{{ _("membership.empty") }}</p>

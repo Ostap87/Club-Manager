@@ -220,7 +220,8 @@ class ClubMail(BusinessModel, Base):
 
     __tablename__ = "club_mail"
     __table_args__ = (UniqueConstraint("club_id", name="uq_club_mail_club_id"),)
-    __audit_exclude__ = frozenset({"password_sealed"})
+    # Recorded as changed, never with a value (``audit.privacy``).
+    __audit_private__ = frozenset({"password_sealed"})
 
     preset: Mapped[str] = mapped_column(String(16), default="gmail")
     host: Mapped[str] = mapped_column(String(200))

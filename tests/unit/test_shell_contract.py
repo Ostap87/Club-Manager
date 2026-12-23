@@ -151,6 +151,7 @@ def test_style_sheets_are_merged_in_the_agreed_order() -> None:
         "functions",
         "matrix",
         "audit",
+        "rows",
         "styles",
     ]
     # After everything else in app.css, so that a file of the shell can refine a component.

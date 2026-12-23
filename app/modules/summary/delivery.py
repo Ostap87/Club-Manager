@@ -22,14 +22,14 @@ import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.audit.service import record
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import begin_write, utcnow
 from app.core.i18n import Translator, get_translator
 from app.core.mailer import mailer_for
 from app.core.models import AuditLog, Club, Role, User, UserClub
@@ -52,6 +52,7 @@ log = logging.getLogger("scm.summary")
 
 ENTITY = "summary_letter"  # the change log's entity type of a sent letter
 AUTO = "summary_auto"  # the job's letter of a month (at most one per club and month)
+TAKEN_BACK = "summary_auto_early"  # a claim of a month that was not over: it does not count
 MANUAL = "summary_send"  # «Надіслати зараз»
 KIND = "summary_monthly"  # the kind of a Telegram delivery of the notifications module
 SEND_HOUR = 8  # the club's time on the 1st
@@ -317,18 +318,48 @@ def clock_nonce() -> str:
     return utcnow().isoformat()
 
 
-def already_sent(session: Session, club_id: str, first: date) -> bool:
-    return (
-        session.scalar(
-            select(AuditLog.id).where(
-                AuditLog.club_id == club_id,
-                AuditLog.entity_type == ENTITY,
-                AuditLog.action == AUTO,
-                AuditLog.entity_id == month_key(first),
-            )
+def _claims(session: Session, club_id: str, *months: ColumnElement[bool]) -> dict[str, int]:
+    """By month: how many times it was claimed, less the claims taken back."""
+    rows = session.execute(
+        select(AuditLog.entity_id, AuditLog.action, func.count())
+        .where(
+            AuditLog.club_id == club_id,
+            AuditLog.entity_type == ENTITY,
+            AuditLog.action.in_((AUTO, TAKEN_BACK)),
+            *months,
         )
-        is not None
+        .group_by(AuditLog.entity_id, AuditLog.action)
     )
+    found: dict[str, int] = {}
+    for month, action, n in rows:
+        found[str(month)] = found.get(str(month), 0) + (n if action == AUTO else -n)
+    return found
+
+
+def already_sent(session: Session, club_id: str, first: date) -> bool:
+    """Did the job claim this month's letter?
+
+    After the database is restored from a copy made in the first days of the month,
+    before the letter went, the copy knows nothing of it and the letter goes once more.
+    That is left so on purpose: the program cannot tell it from a letter that never went,
+    and a second letter does less harm than none."""
+    month = month_key(first)
+    return _claims(session, club_id, AuditLog.entity_id == month).get(month, 0) > 0
+
+
+def _take_back_early(session: Session, club_id: str, today: date) -> None:
+    """A claim of a month that is not over was made by a clock that was ahead. The log is
+    not rewritten: an entry takes the claim back, so that the month's own letter goes.
+    Counted, not compared by time: the moments of that clock are later than any of ours.
+    Commits when there is something to take back."""
+    early = AuditLog.entity_id > month_key(default_month(today))
+    if not any(n > 0 for n in _claims(session, club_id, early).values()):
+        return
+    begin_write(session)
+    for month, n in _claims(session, club_id, early).items():
+        for _ in range(n):
+            record(session, TAKEN_BACK, ENTITY, month, summary=f"month={month}", club_id=club_id)
+    session.commit()
 
 
 def due_month(session: Session, club_id: str, now: datetime | None = None) -> date | None:
@@ -364,6 +395,9 @@ def _send_due(session: Session, settings: Settings, club_id: str, now: datetime 
     options = ClubOptions(session, club_id)
     if not options.get(SEND):
         return 0
+    zone = clock.club_timezone(session, club_id)
+    local = now.astimezone(zone) if now else clock.club_local_now(session, club_id)
+    _take_back_early(session, club_id, local.date())
     first = due_month(session, club_id, now)
     if first is None or already_sent(session, club_id, first):
         return 0

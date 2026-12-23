@@ -13,7 +13,12 @@ ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "club_mail",
         "notifications.mail.tab",
-        fields={**_MAIL, "password_length": "notifications.field.password_length"},
+        important=True,
+        fields={
+            **_MAIL,
+            "password_length": "notifications.field.password_length",
+            "password_sealed": "notifications.mail.password",
+        },
         values={
             "preset": choice("notifications.mail.preset."),
             "security": choice("notifications.mail.security."),

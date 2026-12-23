@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    false,
     inspect,
     text,
 )
@@ -117,6 +119,9 @@ CLUB_ROLE_TIER_CHECK = _tier_check()
 
 class Club(IdMixin, TimestampMixin, Base):
     __tablename__ = "club"
+    __audited__ = True
+    # What it holds (the logo) is recorded in words by the code that changes it.
+    __audit_exclude__ = frozenset({"settings"})
 
     name: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str] = mapped_column(String(64), unique=True)
@@ -436,10 +441,13 @@ class ClubOptionValue(IdMixin, Base):
 
 class UserPref(IdMixin, Base):
     """A small preference of one user in one club (see ``app.core.prefs``), for example
-    which dashboard widgets are switched on. Not audited: it changes only the user's own
-    view."""
+    which dashboard widgets are switched on. A choice of the person is audited; a mark the
+    program keeps by itself (what was read, which tour was shown) is not
+    (``set_pref(..., mark=True)``)."""
 
     __tablename__ = "user_pref"
+    __audited__ = True
+    audit_silent = False  # not a column: this change is a mark, not a choice
     __table_args__ = (UniqueConstraint("user_id", "club_id", "key"),)
 
     user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
@@ -534,7 +542,9 @@ class ChangeRequest(IdMixin, Base):
 
 
 class AuditLog(IdMixin, Base):
-    """Append-only. DB triggers reject UPDATE/DELETE (see the core migration)."""
+    """Append-only. DB triggers reject UPDATE, and DELETE of anything but an entry older
+    than the shortest retention that is named in ``audit_removal`` (core_0018); only
+    ``app.core.audit.retention`` writes there."""
 
     __tablename__ = "audit_log"
     __table_args__ = (
@@ -551,4 +561,35 @@ class AuditLog(IdMixin, Base):
     changes: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Kept for the longer of the two terms (``app.core.audit.kinds.is_important``).
+    important: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AuditRemoval(Base):
+    """The entries of the change log that are being removed right now, their term being
+    over: the database lets an entry go only while it is named here. Filled and emptied
+    inside one transaction by ``app.core.audit.retention``; empty at any other time."""
+
+    __tablename__ = "audit_removal"
+
+    entry_id: Mapped[str] = mapped_column(String(26), primary_key=True)
+
+
+class AuditRetentionRun(Base):
+    """The day the job of ``app.core.audit.retention`` last ran for a club; ``scope`` is
+    the club's id, empty for the entries of no club."""
+
+    __tablename__ = "audit_retention_run"
+
+    scope: Mapped[str] = mapped_column(String(26), primary_key=True)
+    last_day: Mapped[date] = mapped_column(Date)
+
+
+class TrashRetentionRun(Base):
+    """The day the job of ``app.core.trash`` last ran for a club (``scope``: its id)."""
+
+    __tablename__ = "trash_retention_run"
+
+    scope: Mapped[str] = mapped_column(String(26), primary_key=True)
+    last_day: Mapped[date] = mapped_column(Date)

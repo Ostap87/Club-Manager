@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -199,6 +200,18 @@ def test_coach_leg_edit_keeps_hidden_athletes(
         db.scalars(select(TeamLegPerson.member_id).where(TeamLegPerson.leg_id == leg["id"]))
     )
     assert linked == set(mids.values())
+
+    # The change log names who goes: once when the leg was made, and when it changes.
+    def people() -> list[Any]:
+        db.expire_all()
+        rows = db.scalars(select(AuditLog.changes).where(AuditLog.entity_id == leg["id"]))
+        return [c["members"] for c in rows if c and "members" in c]
+
+    everybody = sorted(mids.values())
+    assert people() == [[[], everybody]]
+    url = f"/api/v1/teams/{t['id']}/legs/{leg['id']}"
+    assert admin_client.patch(url, json={"member_ids": [mids[world["a1"]]]}).status_code == 200
+    assert [everybody, [mids[world["a1"]]]] in people()
 
 
 def test_shared_athlete_shows_only_shared_fields(

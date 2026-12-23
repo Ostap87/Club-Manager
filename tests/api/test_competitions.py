@@ -175,8 +175,10 @@ def test_results_empty_states_and_place_in_words(admin_client: TestClient) -> No
     page = admin_client.get("/results").text
     # The table scrolls in a named, focusable box; "Участь" is read, not only the dot.
     assert 'role="region"' in page and 'class="sr-only">Участь</span>' in page
-    # On a phone the event name stays; the secondary columns wait for wider screens.
-    assert page.count('class="hidden sm:table-cell"') == 4
+    # On a phone the row opens by a tap, and every column is in it under its name.
+    assert "hidden sm:table-cell" not in page and page.count('class="row-toggle"') == 4
+    for label in ("Дисципліна", "Вагова категорія", "Вік"):
+        assert f'data-label="{label}"' in page
     page = admin_client.get("/results?place=1").text
     assert 'data-empty="filtered"' in page and "Скинути фільтри" in page
 

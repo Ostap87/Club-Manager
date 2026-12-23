@@ -493,7 +493,7 @@ def _sync_account(
             session.commit()
         # 4. quota
         checked = aware(account.quota_checked_at)
-        if checked is None or utcnow() - checked > QUOTA_REFRESH:
+        if checked is None or not timedelta(0) <= utcnow() - checked <= QUOTA_REFRESH:
             with contextlib.suppress(TransientError, PermanentError):
                 q = provider.quota()
                 account.quota_used, account.quota_total = q.used, q.total

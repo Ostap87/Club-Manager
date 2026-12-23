@@ -34,8 +34,10 @@ from app.core import timezones
 from app.core.context import Actor
 from app.core.db import savepoint
 from app.core.errors import ValidationFailed
+from app.core.i18n import Translator
 from app.core.models import ClubOptionValue
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.admin_rights import HEAD_ONLY_MESSAGE
 from app.core.rbac.service import PermissionDenied
 
 log = logging.getLogger(__name__)
@@ -124,6 +126,13 @@ class ClubOption:
     affects: tuple[str, ...] = ()
     # ``choice``: the long list behind "Other..." (all the time zones), shown on demand.
     more_choices: Callable[[], Sequence[OptionChoice]] | None = None
+    # The super-administrator's alone: nobody else is offered it, reads or changes it.
+    head_only: bool = False
+    # A rule about the club's other options: ``check(session, club_id, value)`` raises
+    # ``OptionInvalid``. Asked for a new value and for the default a reset returns to.
+    check: Callable[[Session, str, OptionValue], None] | None = None
+    # What the present value is about to do, in words, under the control (empty: nothing).
+    note: Callable[[Session, str, Translator], str] | None = None
 
     def __post_init__(self) -> None:
         if len(self.key) > 64 or not _KEY_RE.match(self.key):
@@ -262,6 +271,40 @@ TRASH_DAYS_DEFAULT = 90
 TRASH_DAYS_MIN = 30
 TRASH_DAYS_MAX = 365
 
+# Retention of the change log (``app.core.audit.retention``): ordinary and important entries.
+AUDIT_DAYS = "core.audit_days"
+AUDIT_IMPORTANT_DAYS = "core.audit_important_days"
+AUDIT_GROUP = "audit.retention.group"
+AUDIT_DAYS_MIN = 90
+AUDIT_DAYS_MAX = 730
+AUDIT_IMPORTANT_MIN = 365
+AUDIT_IMPORTANT_MAX = 1825
+
+
+def _audit_check_days(session: Session, club_id: str, value: OptionValue) -> None:
+    from app.core.audit import retention  # it reads the options: imported when asked
+
+    retention.check_days(session, club_id, value)
+
+
+def _audit_check_important(session: Session, club_id: str, value: OptionValue) -> None:
+    from app.core.audit import retention
+
+    retention.check_important_days(session, club_id, value)
+
+
+def _audit_note(session: Session, club_id: str, t: Translator) -> str:
+    from app.core.audit import retention
+
+    return retention.pending_text(session, club_id, t, important=False)
+
+
+def _audit_note_important(session: Session, club_id: str, t: Translator) -> str:
+    from app.core.audit import retention
+
+    return retention.pending_text(session, club_id, t, important=True)
+
+
 CORE_OPTIONS: list[ClubOption] = [
     ClubOption(
         key=TIMEZONE,
@@ -307,6 +350,37 @@ CORE_OPTIONS: list[ClubOption] = [
         order=91,
         min=TRASH_DAYS_MIN,
         max=TRASH_DAYS_MAX,
+    ),
+    # The change log ("Журнал змін"): the super-administrator's, as the log itself.
+    ClubOption(
+        key=AUDIT_DAYS,
+        kind=OptionKind.INT,
+        default=AUDIT_DAYS_MIN,
+        label_key="audit.retention.days.label",
+        hint_key="audit.retention.days.hint",
+        affects=("admins",),
+        group=AUDIT_GROUP,
+        order=92,
+        min=AUDIT_DAYS_MIN,
+        max=AUDIT_DAYS_MAX,
+        head_only=True,
+        check=_audit_check_days,
+        note=_audit_note,
+    ),
+    ClubOption(
+        key=AUDIT_IMPORTANT_DAYS,
+        kind=OptionKind.INT,
+        default=AUDIT_IMPORTANT_MIN,
+        label_key="audit.retention.important.label",
+        hint_key="audit.retention.important.hint",
+        affects=("admins",),
+        group=AUDIT_GROUP,
+        order=93,
+        min=AUDIT_IMPORTANT_MIN,
+        max=AUDIT_IMPORTANT_MAX,
+        head_only=True,
+        check=_audit_check_important,
+        note=_audit_note_important,
     ),
 ]
 
@@ -497,9 +571,10 @@ class ClubOptions:
         for a key nobody declared: that is a mistake in the code, not in the data."""
         return _value(self.club_id, _entry(self.session, self.club_id), key)
 
-    def states(self) -> list[OptionState]:
+    def states(self, actor: Actor | None = None) -> list[OptionState]:
         """The options the club can set (core's, and those of the modules that are on
-        for the club), in the order of the page."""
+        for the club), in the order of the page. An option of the super-administrator
+        alone is there only when ``actor`` is one."""
         access = ModuleAccess(self.session, self.club_id)
         entry = _entry(self.session, self.club_id)
         out = []
@@ -507,6 +582,8 @@ class ClubOptions:
             if not _offered(found, access):
                 continue
             option = found.option
+            if option.head_only and not (actor is not None and actor.is_superadmin):
+                continue
             out.append(
                 OptionState(
                     option=option,
@@ -519,9 +596,10 @@ class ClubOptions:
             )
         return sorted(out, key=lambda s: (s.option.order, s.option.key))
 
-    def state(self, key: str) -> OptionState:
-        self._settable(key)
-        return next(s for s in self.states() if s.option.key == key)
+    def state(self, key: str, actor: Actor | None = None) -> OptionState:
+        """One option; ``PermissionDenied`` for one that is not ``actor``'s to see."""
+        self._require_head(self._settable(key), actor)
+        return next(s for s in self.states(actor) if s.option.key == key)
 
     def set(self, key: str, raw: object, actor: Actor) -> OptionValue:
         """Check ``raw`` (a form value or a JSON value) and store it. A value equal to a
@@ -531,7 +609,10 @@ class ClubOptions:
         whose module is off for the club, ``OptionInvalid`` for a bad value."""
         self._require_admin(actor)
         option = self._settable(key)
+        self._require_head(option, actor)
         value = option.clean(raw)
+        if option.check is not None:
+            option.check(self.session, self.club_id, value)
         pins = option.computed_default or not _same(value, option.default_value())
         self._store(option, value if pins else None)
         return value
@@ -539,11 +620,20 @@ class ClubOptions:
     def reset(self, key: str, actor: Actor) -> None:
         """Back to the default: the club's row is removed."""
         self._require_admin(actor)
-        self._store(self._settable(key), None)
+        option = self._settable(key)
+        self._require_head(option, actor)
+        if option.check is not None:
+            option.check(self.session, self.club_id, option.default_value())
+        self._store(option, None)
 
     def _require_admin(self, actor: Actor) -> None:
         if not actor.is_admin or actor.club_id != self.club_id:
             raise PermissionDenied("club.options")
+
+    @staticmethod
+    def _require_head(option: ClubOption, actor: Actor | None) -> None:
+        if option.head_only and not (actor is not None and actor.is_superadmin):
+            raise PermissionDenied("club.options", HEAD_ONLY_MESSAGE)
 
     def _settable(self, key: str) -> ClubOption:
         found = find(key)

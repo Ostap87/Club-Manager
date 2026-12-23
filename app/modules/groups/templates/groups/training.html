@@ -15,7 +15,7 @@
   {% set who = leader(group, coach) %}{% if who %}<span>{{ who }}</span>{% endif %}
 </p>
 {% endblock %}
-{% block actions %}<a class="btn btn-secondary" href="/schedule?week={{ week }}">{{ icon("calendar", "size-4") }}{{ _("groups.change.to_schedule") }}</a>{% endblock %}
+{% block actions %}<a class="btn btn-secondary" href="/schedule?day={{ day }}">{{ icon("calendar", "size-4") }}{{ _("groups.change.to_schedule") }}</a>{% endblock %}
 {% block content %}
 {% if not can_write %}<div class="alert alert-info mb-6 max-w-3xl" role="status" data-read-only>{{ icon("info") }}<p>{{ _("groups.read_only") }}</p></div>{% endif %}
 
@@ -117,7 +117,7 @@
   </div>
   <div class="save-bar" data-save-bar>
     <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
-    <a class="btn btn-ghost" href="/schedule?week={{ week }}">{{ _("common.cancel") }}</a>
+    <a class="btn btn-ghost" href="/schedule?day={{ day }}">{{ _("common.cancel") }}</a>
   </div>
 </form>
 {% elif not change %}

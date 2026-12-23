@@ -1,0 +1,18 @@
+{# The pages of a long list (app.core.web.paging.paginate): back, where we are, on, and
+   every row at once (to print the list or to search in it). One page: nothing.
+
+   Use: {% from "core/partials/_pager.html" import pager_nav with context %}{{ pager_nav(pager) }} #}
+{% from "core/partials/_icons.html" import icon as pager_icon %}
+{% macro pager_nav(p) -%}
+{% if p.pages > 1 %}
+<nav class="pager" aria-label="{{ _('common.pagination') }}" data-pager>
+  {% if p.everything %}
+  <a class="btn btn-ghost btn-sm" href="{{ p.url(1) }}" data-pager-split>{{ _("common.by_pages") }}</a>
+  {% else %}
+  {% if p.page > 1 %}<a class="btn btn-secondary btn-sm" href="{{ p.url(p.page - 1) }}" rel="prev" data-pager-prev>{{ pager_icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
+  <span class="pager-where">{{ _("common.page_of", page=p.page, pages=p.pages) }}<a class="text-link hit-area" href="{{ p.url('all') }}" data-pager-all>{{ _("common.show_all_n", n=p.total) }}</a></span>
+  {% if p.page < p.pages %}<a class="btn btn-secondary btn-sm" href="{{ p.url(p.page + 1) }}" rel="next" data-pager-next>{{ _("common.next") }}{{ pager_icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
+  {% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}

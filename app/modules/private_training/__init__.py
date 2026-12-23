@@ -14,6 +14,7 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     DAY_TRAINING,
+    FAMILY_COACHES,
     PORTAL_CARD,
     PORTAL_TRAININGS,
     PROFILE_SECTION,
@@ -23,7 +24,7 @@ from app.modules.athletes.extensions import (
     VisitSource,
 )
 from app.modules.private_training.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.private_training.portal import CARD, coming
+from app.modules.private_training.portal import CARD, coming, family_coaches
 from app.modules.private_training.router import api, profile_context, web
 from app.modules.private_training.seed import seed
 from app.modules.private_training.service import (
@@ -79,6 +80,7 @@ module = ModuleSpec(
         DAY_TRAINING: [DayTrainings(gives_private, day_trainings)],
         PORTAL_CARD: [CARD],
         PORTAL_TRAININGS: [coming],
+        FAMILY_COACHES: [family_coaches],
         PROFILE_SECTION: [
             ProfileSection(
                 key="private_training",
