@@ -13,6 +13,8 @@ from fastapi.responses import Response
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
+from app.core.rbac.permissions import Decision
+from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.attendance.marking import (
@@ -164,7 +166,12 @@ def day_page(
     )
 
 
-async def _key(request: Request, ctx: ClubCtx) -> SheetKey:
+async def _key(request: Request, ctx: ClubCtx, perms: Perms) -> SheetKey:
+    """The training a form names. Who may only read is refused before the form is looked at."""
+    if not any(
+        perms.decision(f"{ATTENDANCE}.{action}") != Decision.DENY for action in ("create", "update")
+    ):
+        raise PermissionDenied(f"{ATTENDANCE}.create")
     form = await request.form()
     if not form.get("session") and parse_date(form.get("date")) is None:
         raise ValidationFailed({"date": "attendance.error.date"})
@@ -198,7 +205,7 @@ async def mark(
     svc = MarkingService(db, ctx, perms)
     key = SheetKey(ctx.today())
     try:
-        key = await _key(request, ctx)
+        key = await _key(request, ctx, perms)
         fresh = svc.mark(key, athlete_id, status, was=was)
     except ValidationFailed as exc:
         return refused(page, db, exc, key.href() if key.chosen else DAY)
@@ -221,7 +228,7 @@ async def mark_rest(
 ) -> Response:
     key = SheetKey(ctx.today())
     try:
-        key = await _key(request, ctx)
+        key = await _key(request, ctx, perms)
         rest = MarkingService(db, ctx, perms).mark_rest(key, status, page.t)
     except ValidationFailed as exc:
         return refused(page, db, exc, key.href() if key.chosen else DAY)
@@ -235,7 +242,7 @@ async def write_note(
 ) -> Response:
     key = SheetKey(ctx.today())
     try:
-        key = await _key(request, ctx)
+        key = await _key(request, ctx, perms)
         note = str((await request.form()).get("note") or "")
         MarkingService(db, ctx, perms).write_note(key, note)
     except ValidationFailed as exc:

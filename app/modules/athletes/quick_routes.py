@@ -84,9 +84,9 @@ def athlete_quick(
     settings: SettingsDep,
 ) -> Response:
     perms.require(f"{CORE}.read")
+    a = _service(db, ctx, perms, storage, settings.max_upload_mb).repo.get(athlete_id)
     if not page.is_htmx:  # opened as an address of its own
         return redirect(f"/athletes/{athlete_id}")
-    a = _service(db, ctx, perms, storage, settings.max_upload_mb).repo.get(athlete_id)
     v = AthleteView(a, ctx.today(), perms, chat=staff_chat(db, ctx, perms, a))
     response = page.render(
         "athletes/_quick.html",
