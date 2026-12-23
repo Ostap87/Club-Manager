@@ -33,7 +33,7 @@ ALLOWED: dict[tuple[str, str], str] = {
         "entity_type 'athlete' / 'athlete_parent' of one athlete only"
     ),
     ("modules/attendance/qr.py", "_overruled"): "entity_type 'attendance_device' only",
-    ("modules/summary/delivery.py", "already_sent"): ("entity_type 'summary_letter', only the id"),
+    ("modules/summary/delivery.py", "_claims"): "entity_type 'summary_letter', only the counts",
     ("modules/summary/sections.py", "_status_changes"): "entity_type 'athlete' only",
 }
 

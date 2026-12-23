@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core import clock, options, timezones
@@ -659,6 +659,47 @@ def test_a_machine_off_on_the_1st_catches_up_once(
     assert _job(app, datetime(2026, 3, 5, 10, 0, tzinfo=UTC)) == 0
     assert _job(app, datetime(2026, 3, 7, 20, 0, tzinfo=UTC)) == 0
     assert len(TEST_OUTBOX) == 1
+
+
+def test_a_clock_that_was_ahead_does_not_take_a_later_letter(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _world(admin_client, db, seed)
+    _email(db, seed.admin, "boss@example.com")
+    _option(admin_client, "summary.send", True)
+    _mail_on(admin_client)
+    april = datetime(2026, 4, 1, 10, 0, tzinfo=UTC)
+    assert _job(app, april) == 1  # it is still February
+    # The clock is right again; the letters of both months go, each once.
+    for _ in range(2):
+        _job(app, datetime(2026, 2, 20, 10, 0, tzinfo=UTC))
+    assert _job(app) == 1 and _job(app) == 0
+    assert _job(app, april) == 1 and _job(app, april) == 0
+    assert _sent_marks(db).count("2026-03") == 2
+    assert len(TEST_OUTBOX) == 3
+    # The same once more, from the middle of the month after.
+    _job(app, datetime(2026, 4, 20, 10, 0, tzinfo=UTC))
+    assert _job(app, datetime(2026, 4, 2, 10, 0, tzinfo=UTC)) == 0
+
+
+def test_a_restored_copy_may_repeat_the_letter_but_never_loses_it(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The copy was made on the 1st before the letter went: nothing in it says that it did."""
+    _world(admin_client, db, seed)
+    _email(db, seed.admin, "boss@example.com")
+    _option(admin_client, "summary.send", True)
+    _mail_on(admin_client)
+    assert _job(app) == 1
+    guards = db.execute(
+        text("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='audit_log'")
+    ).all()
+    for name, _sql in guards:
+        db.execute(text(f"DROP TRIGGER {name}"))
+    db.execute(delete(AuditLog).where(AuditLog.action == delivery.AUTO))
+    db.commit()
+    assert _job(app, datetime(2026, 3, 3, 10, 0, tzinfo=UTC)) == 1
+    assert _job(app, datetime(2026, 3, 4, 10, 0, tzinfo=UTC)) == 0
 
 
 def test_the_delivery_log_names_the_monthly_kind(
