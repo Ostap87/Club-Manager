@@ -7,7 +7,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from app.core import clock
 from app.core.auth import devices, second_step
+from app.core.context import Actor
+from app.core.start_page import start_page
 
 if TYPE_CHECKING:
     from app.core.web.templating import Page
@@ -15,7 +18,14 @@ if TYPE_CHECKING:
 log = logging.getLogger("scm.auth")
 
 NOTHING: dict[str, Any] = {"devices": [], "second_step": None}
-START_PAGE = "/"
+
+
+def _is_start(page: Page, actor: Actor, path: str) -> bool:
+    """The page the person sees after signing in: the dashboard or a module's own."""
+    if path == "/":
+        return True
+    found = start_page(page.db, clock.club_context(page.db, actor.club_id or "", actor))
+    return found is not None and path == found
 
 
 def sign_in_notices(page: Page) -> dict[str, Any]:
@@ -36,7 +46,7 @@ def sign_in_notices(page: Page) -> dict[str, Any]:
                 auth.user,
                 actor.club_id,
                 page.today(),
-                start_page=path == START_PAGE,
+                start_page=_is_start(page, actor, path),
             ),
         }
     except Exception:

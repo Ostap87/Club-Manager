@@ -56,12 +56,14 @@
       <li>{{ _("auth.2fa.setup_step3") }}</li>
     </ol>
     <div class="flex flex-wrap items-center gap-6">
-      <div class="rounded-xl bg-white p-2 text-black" aria-label="{{ _('auth.2fa.qr_label') }}" role="img" data-qr>{{ setup.qr_svg|safe }}</div>
+      <div class="max-w-full rounded-xl bg-white p-2 text-black [&>svg]:h-auto [&>svg]:max-w-full" aria-label="{{ _('auth.2fa.qr_label') }}" role="img" data-qr>{{ setup.qr_svg|safe }}</div>
       <div class="min-w-0 space-y-1">
         <p class="label">{{ _("auth.2fa.manual_key") }}</p>
-        <p class="flex items-center gap-1"><code class="copy-value block min-w-0 break-all rounded-lg bg-tint/70 px-3 py-2 font-mono text-sm tracking-wider" data-manual-key>{{ setup.manual_key }}</code>{{ copy_btn(setup.manual_key|replace(" ", ""), _("auth.2fa.manual_key")) }}</p>
+        <p class="flex items-center gap-1"><code class="copy-value block min-w-0 break-words rounded-lg bg-tint/70 px-3 py-2 font-mono text-sm tracking-wider" data-manual-key>{{ setup.manual_key }}</code>{{ copy_btn(setup.manual_key|replace(" ", ""), _("auth.2fa.manual_key")) }}</p>
       </div>
     </div>
+    {# On the phone itself there is nothing to scan the code with: the app opens by the link. #}
+    <a href="{{ setup.uri }}" class="btn btn-secondary sm:hidden" data-otpauth>{{ _("auth.2fa.open_app") }}</a>
     <form method="post" action="/account/2fa/confirm" class="flex flex-wrap items-end gap-3">
       {{ csrf() }}
       <div>

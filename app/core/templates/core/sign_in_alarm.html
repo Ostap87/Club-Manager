@@ -15,7 +15,7 @@
     {{ csrf() }}
     <button type="submit" class="btn btn-danger w-full">{{ _("auth.device.not_mine") }}</button>
   </form>
-  <a href="/" class="btn btn-ghost w-full">{{ _("auth.device.alarm.mine") }}</a>
+  <a href="/" class="btn btn-ghost w-full">{{ _("auth.device.mine") }}</a>
   {% else %}
   <p role="status">{{ _("auth.device.alarm." ~ state) }}</p>
   <a href="/" class="btn btn-secondary w-full">{{ _("auth.reset.back_to_login") if not user else _("auth.2fa.continue") }}</a>
