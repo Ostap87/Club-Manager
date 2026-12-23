@@ -260,6 +260,7 @@ def over_cap(
             Delivery.athlete_id.is_not(None),
             Delivery.status != DeliveryStatus.CANCELLED.value,
             Delivery.created_at >= _day_start(now, timezone),
+            Delivery.created_at < now + timedelta(days=1),  # not of a clock that was ahead
         )
     )
     return int(count or 0) >= cap

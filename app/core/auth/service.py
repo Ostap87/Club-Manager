@@ -22,7 +22,7 @@ from app.core.auth.passwords import (
 from app.core.auth.reset_channels import forget_channels
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.models import ClubRole, LoginAttempt, PasswordReset, Role, User, UserSession
 
 # A session waiting for the TOTP code expires after this many minutes.
@@ -90,11 +90,13 @@ class AuthService:
 
     # ---- throttling -------------------------------------------------------------------
     def _recent_failures(self, *, username: str | None = None, ip: str | None = None) -> int:
-        since = utcnow() - timedelta(minutes=self.settings.login_lockout_minutes)
+        window = timedelta(minutes=self.settings.login_lockout_minutes)
         stmt = (
             select(func.count())
             .select_from(LoginAttempt)
-            .where(LoginAttempt.created_at >= since, LoginAttempt.success.is_(False))
+            .where(
+                lately(LoginAttempt.created_at, window, utcnow()), LoginAttempt.success.is_(False)
+            )
         )
         if username is not None:
             stmt = stmt.where(LoginAttempt.username == username)

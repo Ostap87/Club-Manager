@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.auth import service as auth_service
 from app.core.models import AuditLog, Role
-from tests.conftest import ADMIN_PASSWORD, Seed, add_user, page_csrf, web_login
+from tests.conftest import ADMIN_PASSWORD, Seed, add_user, clock_was_ahead, page_csrf, web_login
 
 
 def test_pages_require_login(client: TestClient, seed: Seed) -> None:
@@ -72,7 +74,9 @@ def test_api_login_and_csrf_for_mutations(client: TestClient, seed: Seed) -> Non
     assert r.status_code == 204
 
 
-def test_lockout_after_repeated_failures(client: TestClient, seed: Seed, db: Session) -> None:
+def test_lockout_after_repeated_failures(
+    client: TestClient, seed: Seed, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for _ in range(5):
         r = client.post("/api/v1/auth/login", json={"username": "admin", "password": "bad"})
         assert r.json()["code"] == "auth.login.invalid"
@@ -82,6 +86,10 @@ def test_lockout_after_repeated_failures(client: TestClient, seed: Seed, db: Ses
     actions = list(db.scalars(select(AuditLog.action)))
     assert actions.count("login_failed") == 5
     assert "login_locked" in actions
+    # The failures were written by a clock that was ahead: they lock nobody out now.
+    clock_was_ahead(monkeypatch, auth_service)
+    r = client.post("/api/v1/auth/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    assert r.status_code == 200
 
 
 def test_logout_invalidates_session(admin_client: TestClient) -> None:

@@ -158,6 +158,11 @@ def test_the_sections_for_coaches_are_grouped_as_the_menu(phone: Page) -> None:
 
 @pytest.mark.parametrize("width", [390, 320])
 def test_no_page_scrolls_sideways(phone: Page, width: int) -> None:
+    # Numbers with their copy button and messengers: the widest thing that does not wrap.
+    # Without an own number the one of a parent stands in the right column of the row.
+    parent = {"name": "Марія", "relation": "mother", "phone": f"+380671113{width}"}
+    person = {"first_name": "Іван", "birth_date": "1994-05-06"}
+    _api(phone, "athletes", {**person, "last_name": f"Номер{width}", "parents": [parent]})
     phone.set_viewport_size({"width": width, "height": 844})
     for path in PAGES:
         phone.goto(path)

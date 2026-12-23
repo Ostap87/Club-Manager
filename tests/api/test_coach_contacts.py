@@ -25,6 +25,7 @@ from app.modules.groups.models import (
 from app.modules.private_training.models import PrivateTraining, PrivateTrainingAthlete
 from app.modules.profiles.models import UserProfile
 from tests.api.conftest_b import disable_module
+from tests.api.test_admin import set_level
 from tests.api.test_cabinet_pages import _group, _summary
 from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join
 from tests.conftest import Seed, add_user, page_csrf
@@ -315,6 +316,8 @@ def test_the_coach_is_reminded_and_the_administrator_sees_who_has_not_agreed(
         assert r.status_code == 200 and PHONE not in r.text
         return {row["user_id"]: row["state"] for row in r.json()}
 
+    assert mine() == []  # who may not read groups gets no empty section in the menu
+    set_level(admin_client, seed, "training.group", "read")
     assert [i["href"] for i in mine()] == ["/me#families"]
     assert state() == {seed.coach.id: "no_phone"}
     coach_client.patch("/api/v1/profiles/me", json={"phone": PHONE})

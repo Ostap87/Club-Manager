@@ -158,6 +158,12 @@ def _undecided(q: AttentionQuery) -> Iterator[AttentionItem]:
 
 ATTENTION = [
     AttentionSource(
-        "profiles.families", "profiles.attention.title", _undecided, icon="phone", order=85
+        "profiles.families",
+        "profiles.attention.title",
+        _undecided,
+        icon="phone",
+        order=85,
+        # Who may not read groups leads none: no empty section in the menu for them.
+        permissions=("training.group",),
     )
 ]

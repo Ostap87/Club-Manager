@@ -9,9 +9,10 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.core.start_page import DASHBOARD_HREF
 from app.modules.absence.models import Absence
@@ -417,13 +418,18 @@ def test_without_a_group_there_is_nobody_to_tell(
     assert "ще не додано до групи" in html and "/my/absence/new" not in html
 
 
-def test_a_day_has_a_limit(family: Family) -> None:
+def test_a_day_has_a_limit(family: Family, db: Session) -> None:
     for i in range(DAILY_LIMIT):
         body = {"last_on": (TODAY + timedelta(days=i)).isoformat(), "reason": "personal"}
         assert family.parent.post(f"{family.api}/absences", json=body).status_code == 201
     body = {"last_on": (TODAY + timedelta(days=50)).isoformat(), "reason": "personal"}
     r = family.parent.post(f"{family.api}/absences", json=body)
     assert r.status_code == 422 and "absence.error.limit" in r.text
+    # The rows were written by a clock that was ahead: they block nothing now.
+    db.execute(update(Absence).values(created_at=utcnow() + timedelta(days=30)))
+    db.commit()
+    r = family.parent.post(f"{family.api}/absences", json=body)
+    assert r.status_code == 201, r.text
 
 
 def test_the_first_page_offers_it_beside_the_next_training(

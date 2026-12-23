@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import club_local_now
 from app.core.context import Actor, ClubContext
-from app.core.db import savepoint
+from app.core.db import lately, savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
@@ -317,7 +317,7 @@ class CabinetAbsence:
             select(func.count(Absence.id)).where(
                 Absence.club_id == self.ctx.club_id,
                 Absence.created_by == self.ctx.actor.user_id,
-                Absence.created_at >= self.ctx.local_now().astimezone(UTC) - timedelta(days=1),
+                lately(Absence.created_at, timedelta(days=1), self.ctx.local_now().astimezone(UTC)),
             )
         )
         if int(sent or 0) >= DAILY_LIMIT:

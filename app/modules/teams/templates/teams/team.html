@@ -125,11 +125,11 @@
           <select class="input" id="p-age" name="age"><option value="">—</option>{% for g in age_groups %}<option value="{{ g.key }}"{% if pick.age == g.key %} selected{% endif %}>{{ g.name or _(g.label_key) }}</option>{% endfor %}</select></div>
       </div>
     </div>
-    <form method="post" action="/teams/{{ team.id }}/members" class="mt-3 grid gap-3" x-data="{ count: 0 }">
+    <form method="post" action="/teams/{{ team.id }}/members" class="mt-3 grid gap-3" x-data data-ticks>
       {{ csrf() }}
       {% include "teams/_picker_list.html" %}
       <div class="flex flex-wrap items-center gap-3">
-        <button class="btn btn-primary" type="submit" :disabled="count === 0" data-add-selected>{{ icon("plus", "size-4") }}{{ _("teams.roster.add_selected") }} (<span x-text="count">0</span>)</button>
+        <button class="btn btn-primary" type="submit" data-ticks-need="athlete_ids" data-add-selected>{{ icon("plus", "size-4") }}{{ _("teams.roster.add_selected") }} <span data-ticks-shown hidden>(<span data-ticks-count="athlete_ids">0</span>)</span></button>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="role" value="reserve">{{ _("teams.roster.as_reserve") }}</label>
       </div>
     </form>

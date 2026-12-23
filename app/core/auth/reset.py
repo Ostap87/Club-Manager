@@ -41,7 +41,7 @@ from app.core.auth.reset_channels import ResetChannel, channel_by_key, channels_
 from app.core.auth.service import AuthService, hash_token, normalize_username
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.i18n import get_translator
 from app.core.mailer import mailer_for
 from app.core.models import Club, PasswordReset, User
@@ -165,10 +165,8 @@ class PasswordResetService:
     # ---- asking for a link --------------------------------------------------------------
 
     def _count(self, *, user_id: str | None = None, ip: str | None = None) -> int:
-        since = utcnow() - timedelta(hours=1)
-        stmt = (
-            select(func.count()).select_from(PasswordReset).where(PasswordReset.created_at >= since)
-        )
+        asked = lately(PasswordReset.created_at, timedelta(hours=1), utcnow())
+        stmt = select(func.count()).select_from(PasswordReset).where(asked)
         if user_id is not None:
             stmt = stmt.where(PasswordReset.user_id == user_id)
         if ip is not None:

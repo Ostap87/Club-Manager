@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import club_timezone
 from app.core.context import Actor, ClubContext
-from app.core.db import begin_write, savepoint, utcnow
+from app.core.db import begin_write, lately, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import STAFF_ROLES, Role, User, UserClub
@@ -137,7 +137,7 @@ class CabinetRequests:
             select(func.count(TournamentRequest.id)).where(
                 TournamentRequest.club_id == self.ctx.club_id,
                 TournamentRequest.created_by == self.ctx.actor.user_id,
-                TournamentRequest.created_at >= utcnow() - timedelta(days=1),
+                lately(TournamentRequest.created_at, timedelta(days=1), utcnow()),
             )
         )
         if int(sent or 0) >= DAILY_LIMIT:

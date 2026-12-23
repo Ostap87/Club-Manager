@@ -751,6 +751,10 @@ calls.
   check (`app/modules/medical/jobs.py`), the "storage is low" notice.
 - A stored zone that is not a zone falls back to the installation's, with a warning in
   the log; an `SCM_TIMEZONE` that is not a zone is read as UTC by the clock.
+- The server's clock may be ahead for a while and then put right. A stored mark ("done on
+  that day", "checked at", "seen at") or a counted row dated later than now must not stand
+  for now: bound it from above too. For "not more than N in an hour" there is
+  `app.core.db.lately(column, window, now)`.
 - `clock._utcnow` is the only reader of the system clock for all of this. The tests hold
   it at the moment the run began (so a run over midnight keeps one "today"), and a test
   replaces it to stand just before or after midnight.

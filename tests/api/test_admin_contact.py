@@ -23,7 +23,7 @@ from app.modules.notifications import outgoing
 from app.modules.notifications.admin_contact_notice import KIND, on_admin_contact
 from app.modules.notifications.models import Delivery, Notification, NotificationPref
 from tests.api.conftest_b import disable_module
-from tests.conftest import Seed, add_user, page_csrf, web_login
+from tests.conftest import Seed, add_user, clock_was_ahead, page_csrf, web_login
 
 PASSWORD = "Long-Enough-Pass-2026"
 OWNER_MAIL = "owner-of-install@example.org"
@@ -295,7 +295,9 @@ def test_the_text_is_required_and_limited(
     assert _messages(db) == [] and _notices(db) == []
 
 
-def test_the_limit_of_an_hour(coach_client: TestClient, mail_calls: list[Any], db: Session) -> None:
+def test_the_limit_of_an_hour(
+    coach_client: TestClient, mail_calls: list[Any], db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for i in range(service.HOURLY_LIMIT):
         assert coach_client.post(API, json={"text": f"№{i}"}).status_code == 200
     r = coach_client.post(API, json={"text": "ще один"})
@@ -303,6 +305,8 @@ def test_the_limit_of_an_hour(coach_client: TestClient, mail_calls: list[Any], d
     page = _post(coach_client, text="і ще")
     assert page.status_code == 429 and "Забагато повідомлень за годину" in page.text
     assert service.HOURLY_LIMIT == len(_messages(db)) == len(_notices(db))
+    clock_was_ahead(monkeypatch, service)
+    assert coach_client.post(API, json={"text": "годинник виправлено"}).status_code == 200
 
 
 # ---- the clubs, the change log and the inbox --------------------------------------------------

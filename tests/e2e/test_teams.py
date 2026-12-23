@@ -61,3 +61,41 @@ def test_team_roster_logistics_csv_and_print(page: Page, tmp_path: Path) -> None
     expect(page.locator("[data-print-sheet]")).to_contain_text("Командний")
     expect(page.locator("[data-print]")).to_be_visible()
     expect(page.locator(".sidebar")).to_have_count(0)
+
+
+def test_the_number_of_chosen_follows_the_boxes(page: Page) -> None:
+    login(page)
+    today = server_day()
+    birth = date(today.year - 20, 3, 3).isoformat()
+    for first in ("Перший", "Другий"):
+        create_athlete(page, "Лічений", first, birth)
+    page.goto("/teams/new")
+    page.fill("#f-name", "Лічильник")
+    page.fill("#f-starts_on", (today + timedelta(days=10)).isoformat())
+    page.locator("form button[type=submit]").last.click()
+    expect(page.locator("#roster-add")).to_have_attribute("open", "")
+    boxes, add = page.locator("[data-candidate]"), page.locator("[data-add-selected]")
+    expect(add).to_be_disabled()
+    boxes.nth(0).check()
+    boxes.nth(1).check()
+    expect(add).to_contain_text("(2)")
+
+    # Back: the browser ticks the boxes again, the number and the button follow them.
+    page.goto("/insurance")
+    page.go_back()
+    expect(boxes.nth(1)).to_be_checked()
+    count = page.locator("[data-candidate]:checked").count()
+    assert count == 2
+    expect(add).to_contain_text("(2)")
+    expect(add).to_be_enabled()
+
+    # Another list of athletes comes with nobody ticked.
+    page.fill("#p-q", "Лічений")
+    expect(boxes).to_have_count(2)
+    expect(page.locator("[data-candidate]:checked")).to_have_count(0)
+    expect(add).to_contain_text("(0)")
+    expect(add).to_be_disabled()
+    page.locator("#picker input[type=checkbox]").first.check()  # all of them
+    expect(add).to_contain_text("(2)")
+    add.click()
+    expect(page.locator("[data-member]")).to_have_count(2)

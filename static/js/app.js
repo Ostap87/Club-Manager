@@ -125,6 +125,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // data-ticks-count="name": how many boxes of that name are ticked in the section;
   // data-ticks-names="name name": their data-name, or data-none. Counted from the boxes
   // themselves, also when the browser's Back brings them back ticked ("pageshow").
+  // data-ticks-need="name": a button that waits until a box of that name is ticked;
   // data-ticks-shown / data-ticks-hidden: words that are true only with / without scripts.
   function ticked(root, names) {
     return Array.prototype.filter.call(root.querySelectorAll("input[type=checkbox]:checked"), function (box) {
@@ -143,6 +144,10 @@ document.addEventListener("DOMContentLoaded", function () {
           return box.getAttribute("data-name");
         }).join(", ") || el.getAttribute("data-none");
       });
+      root.querySelectorAll("[data-ticks-need]").forEach(function (el) {
+        if (el.closest("[data-ticks]") !== root) return;
+        el.disabled = !ticked(root, el.getAttribute("data-ticks-need")).length;
+      });
       root.querySelectorAll("[data-ticks-shown]").forEach(function (el) { el.hidden = false; });
       root.querySelectorAll("[data-ticks-hidden]").forEach(function (el) { el.hidden = true; });
     });
@@ -152,6 +157,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (e.target.closest && e.target.closest("[data-ticks]")) tellTicks();
   });
   window.addEventListener("pageshow", tellTicks);
+  document.addEventListener("htmx:afterSettle", tellTicks); // another list of boxes came
 
   // ---- Print: <button data-print> (the theme toggle lives in static/js/theme.js) -------
   document.addEventListener("click", function (e) {

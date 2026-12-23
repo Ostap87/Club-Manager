@@ -22,7 +22,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import STAFF_ROLES, Role, User, UserClub
@@ -68,11 +68,13 @@ def aware(value: datetime) -> datetime:
 
 
 def _mark(raw: Any) -> datetime | None:
-    """A stored "seen" mark as a moment; None when there is none (or it is damaged)."""
+    """A stored "seen" mark as a moment; None when there is none, it is damaged, or it was
+    written by a clock that was ahead: everything until that day would count as seen."""
     try:
-        return aware(datetime.fromisoformat(raw)) if raw else None
+        moment = aware(datetime.fromisoformat(raw)) if raw else None
     except (TypeError, ValueError):
         return None
+    return moment if moment is not None and moment <= utcnow() else None
 
 
 @dataclass(frozen=True)
@@ -154,13 +156,12 @@ class MessageService:
         return list(reversed(rows))
 
     def _sent_lately(self) -> int:
-        since = utcnow() - timedelta(hours=1)
         return int(
             self.session.scalar(
                 select(func.count(CabinetMessage.id)).where(
                     CabinetMessage.club_id == self.ctx.club_id,
                     CabinetMessage.author_user_id == self.ctx.actor.user_id,
-                    CabinetMessage.created_at >= since,
+                    lately(CabinetMessage.created_at, timedelta(hours=1), utcnow()),
                 )
             )
             or 0

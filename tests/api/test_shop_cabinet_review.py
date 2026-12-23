@@ -29,7 +29,7 @@ from app.modules.shop.models import ShopItem, ShopOrder
 from tests.api.conftest_b import disable_module
 from tests.api.test_portal import _account, _athlete, _born, _invite, _join
 from tests.api.test_shop_cabinet import _ask, _family, _item
-from tests.conftest import Seed
+from tests.conftest import Seed, clock_was_ahead
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -164,6 +164,8 @@ def test_daily_limit_counts_cancelled_requests(
     page = c.post(f"/my/shop/items/{item['id']}/order", data={"quantity": "1"})
     assert page.status_code == 422 and "За добу можна залишити не більше" in page.text
     assert len(admin_client.get("/api/v1/shop/orders").json()) == 3
+    clock_was_ahead(monkeypatch, cabinet)
+    _ask(c, item["id"])
 
 
 # ---- should fix 4 and 5: who asked, and whose note it is --------------------------------
