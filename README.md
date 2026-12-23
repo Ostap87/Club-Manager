@@ -606,7 +606,7 @@ at most once per club (recorded in the audit log as `summary_auto` before it goe
 
 ## Club expenses
 
-`/expenses` ("Витрати клубу", menu "Звіти й обмін"; module `expenses`, switchable) records
+`/expenses` ("Витрати клубу", menu "Клуб"; module `expenses`, switchable) records
 what the club paid: the day (not in the future), a category, the amount in the
 installation's currency (`SCM_CURRENCY`), a note and a scan of the receipt (JPEG, PNG,
 WebP or PDF within the upload limit, stored under `uploads/<club>/expenses/`, so it is in

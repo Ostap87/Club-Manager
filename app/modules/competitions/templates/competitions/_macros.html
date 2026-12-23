@@ -178,6 +178,20 @@
     <input class="input" id="{{ prefix }}-notes" name="notes" maxlength="2000" value="{{ (t.notes if t else v.get('notes')) or '' }}">
   </div>
 </div>
+<div class="grid items-end gap-3 md:grid-cols-2">
+  <div>
+    <label class="label" for="{{ prefix }}-club">{{ _("competitions.tfield.member_club_id") }}</label>
+    {% set mc = (t.member_club_id if t else v.get('member_club_id')) or '' %}
+    <select class="input" id="{{ prefix }}-club" name="member_club_id">
+      <option value="">{{ _("competitions.tfield.all_clubs") }}</option>
+      {% for m in c.clubs %}<option value="{{ m.id }}"{% if mc == m.id %} selected{% endif %}>{{ m.label }}</option>{% endfor %}
+      {# A club the viewer does not work with stays as it is. #}
+      {% if t and t.member_club and t.member_club not in c.clubs %}<option value="{{ t.member_club_id }}" selected>{{ t.member_club.label }}</option>{% endif %}
+    </select>
+  </div>
+  <label class="flex min-h-11 items-center gap-3 text-sm"><input class="checkbox" type="checkbox" name="hidden" value="1"{% if (t.hidden if t else v.get('hidden')) %} checked{% endif %}><span>{{ _("competitions.tfield.hidden") }}</span></label>
+</div>
+<p class="field-hint mt-0" data-who-sees>{{ _("competitions.tfield.who_sees") }}</p>
 {%- endmacro %}
 
 {% macro level_badge(level) -%}

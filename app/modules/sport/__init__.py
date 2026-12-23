@@ -12,6 +12,7 @@ from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.sport.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.sport.reports import EXTENSION
+from app.modules.sport.reports import KINDS as REPORT_KINDS
 from app.modules.sport.router import api, web
 from app.modules.sport.seed import seed
 from app.modules.sport.service import (
@@ -91,6 +92,7 @@ module = ModuleSpec(
             )
         ],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         "athlete.profile_section": [
             ProfileSection(
                 key="federations",

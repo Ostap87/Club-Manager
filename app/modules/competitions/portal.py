@@ -1,5 +1,4 @@
-"""The personal cabinet: tournaments the athlete is entered for and how the earlier ones
-went."""
+"""The personal cabinet: the coming tournaments, and how the earlier ones went."""
 
 from __future__ import annotations
 
@@ -9,31 +8,38 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.athletes.extensions import PortalCard
+from app.modules.athletes.extensions import PORTAL_RESULTS, PortalCard
 from app.modules.athletes.models import Athlete
-from app.modules.competitions.models import Registration, RegistrationStatus, Result, Tournament
+from app.modules.competitions.cabinet import coming, other_clubs
+from app.modules.competitions.models import Result
 from app.modules.competitions.service import summarize
 
 RECENT = 5
+OPEN_ROWS = 3  # tournaments on the card besides those the athlete is entered for
 
 
-def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
-    entries = [
-        r
-        for r in session.scalars(
-            select(Registration)
-            .join(Tournament, Tournament.id == Registration.tournament_id)
-            .where(
-                Registration.club_id == club_id,
-                Registration.athlete_id == athlete.id,
-                Registration.deleted_at.is_(None),
-                Registration.status != RegistrationStatus.WITHDRAWN.value,
-                Tournament.deleted_at.is_(None),
-            )
-            .order_by(Tournament.starts_on)
-        )
-        if r.tournament.last_day >= today
-    ]
+def coming_card(
+    session: Session, club_id: str, athlete: Athlete, today: date
+) -> dict[str, Any] | None:
+    """Without the followed clubs: a card does not know who looks at it. The page "all
+    tournaments" shows them."""
+    rows = coming(session, club_id, athlete, today)
+    others = bool(other_clubs(session, club_id, athlete))
+    if not rows and not others:
+        return None
+    entered = [r for r in rows if r.entered]
+    rest = [r for r in rows if not r.entered]
+    return {
+        "athlete": athlete,
+        "rows": [*entered, *rest[:OPEN_ROWS]],
+        "today": today,
+        "others": others,
+    }
+
+
+def results_card(
+    session: Session, club_id: str, athlete: Athlete, _today: date
+) -> dict[str, Any] | None:
     results = list(
         session.scalars(
             select(Result)
@@ -45,16 +51,28 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
             .order_by(Result.event_date.desc(), Result.created_at.desc())
         )
     )
-    if not entries and not results:
+    if not results:
         return None
-    return {"entries": entries, "results": results[:RECENT], "summary": summarize(results)}
+    return {"results": results[:RECENT], "summary": summarize(results)}
 
 
-CARD = PortalCard(
-    key="competitions",
-    label_key="competitions.portal.title",
-    template="competitions/_portal.html",
-    context=card,
-    icon="trophy",
-    order=50,
-)
+CARDS = [
+    PortalCard(
+        key="tournaments",
+        label_key="competitions.portal.upcoming",
+        template="competitions/_portal_coming.html",
+        context=coming_card,
+        icon="calendar",
+        order=48,
+        section=PORTAL_RESULTS,
+    ),
+    PortalCard(
+        key="competitions",
+        label_key="competitions.portal.title",
+        template="competitions/_portal.html",
+        context=results_card,
+        icon="trophy",
+        order=50,
+        section=PORTAL_RESULTS,
+    ),
+]

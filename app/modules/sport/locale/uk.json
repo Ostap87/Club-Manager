@@ -140,5 +140,7 @@
   "sport.error.discipline_federation": "Ця федерація не має такої дисципліни.",
   "sport.error.category_federation": "Ця категорія належить іншій федерації.",
   "sport.error.category_discipline": "Ця категорія призначена для іншої дисципліни.",
+  "sport.report.kind.federations": "Федерації та внески",
+  "sport.report.kind.federations.about": "Хто в якій федерації, номер картки, чи сплачено внесок.",
   "sport.hints.federation": "Федерація проводить змагання та має власні дисципліни, категорії й рівні. У цьому блоці — лише членство у федераціях і членські внески федерацій."
 }

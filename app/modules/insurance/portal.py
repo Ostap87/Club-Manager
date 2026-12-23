@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.athletes.extensions import PortalCard
+from app.modules.athletes.extensions import PORTAL_DOCUMENTS, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.insurance.service import STATUS_BADGE, athlete_status
@@ -35,4 +35,5 @@ CARD = PortalCard(
     context=card,
     icon="shield",
     order=70,
+    section=PORTAL_DOCUMENTS,
 )

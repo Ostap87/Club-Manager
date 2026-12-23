@@ -16,7 +16,7 @@ pytestmark = pytest.mark.e2e
 
 
 def _membership(page: Page) -> None:
-    page.goto("/admin/membership-plans")
+    page.goto("/admin/membership-plans#new-plan")
     plan = page.locator("form[action='/admin/membership-plans']")
     plan.locator("input[name=name]").fill("Платіжний діалог")
     plan.locator("input[name=price]").fill("800")

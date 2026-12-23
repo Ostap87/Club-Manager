@@ -104,11 +104,13 @@ def test_minor_badge_on_profile_and_list(admin_client: TestClient) -> None:
     adult = admin_client.post("/api/v1/athletes", json=ADULT).json()
     page = admin_client.get(f"/athletes/{minor['id']}").text
     assert page.count("data-minor-badge") == 1
-    assert "&lt;18" in page and "Неповнолітній, 12 років" in page
+    # One wording: the words for the eye, the whole phrase for a screen reader.
+    assert "до 18" in page and "Неповнолітній, 12 років" in page and "&lt;18" not in page
     assert "data-minor-badge" not in admin_client.get(f"/athletes/{adult['id']}").text
     for view in ("grid", "table"):
         listed = admin_client.get("/athletes", params={"view": view}).text
         assert listed.count("data-minor-badge") == 1, view
+        assert "&lt;18" not in listed and listed.count(">до 18<") == 1, view
 
 
 def test_parents_api_round_trip(admin_client: TestClient) -> None:

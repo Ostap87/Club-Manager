@@ -23,6 +23,7 @@ def overdue(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=f"overdue:{r.issue.due_on.isoformat()}",
             title=q.t.gettext("equipment.attention.overdue"),
             subject=name,
+            athlete_id=r.athlete.id,
             detail=" · ".join(p for p in (r.item.name, r.item.size, r.item.inventory_number) if p),
             due=r.issue.due_on,
             tone=DANGER,

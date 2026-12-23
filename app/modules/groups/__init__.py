@@ -69,7 +69,7 @@ module = ModuleSpec(
             "clock",
             permission=f"{GROUP}.read",
             order=28,
-            group="athletes",
+            group="training",
             # The first thing a coach opens: what is on today and who comes.
             role_order=(("coach", 4),),
         )

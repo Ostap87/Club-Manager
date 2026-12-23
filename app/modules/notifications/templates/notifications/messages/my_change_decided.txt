@@ -1,2 +1,3 @@
-{% if who %}{{ who }}: {% endif %}{{ _("notifications.my.change.approved") if approved else _("notifications.my.change.rejected") }}
-{% if note %}{{ _("notifications.my.change.note", note=note) }}{% endif %}
+{% if who %}{{ who }}: {% endif %}{% if certificate %}{{ _("notifications.my.certificate.accepted") if approved else _("notifications.my.certificate.declined") }}{% else %}{{ _("notifications.my.change.approved") if approved else _("notifications.my.change.rejected") }}{% endif %}
+
+{% if certificate %}{{ _("notifications.my.certificate.accepted_body") if approved else _("notifications.my.certificate.declined_body") }}{% elif note %}{{ _("notifications.my.change.note", note=note) }}{% endif %}

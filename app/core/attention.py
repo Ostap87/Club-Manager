@@ -82,6 +82,9 @@ class AttentionItem:
     # The page where the person acts, and the words of the button (a locale key).
     href: str = ""
     action_key: str = DEFAULT_ACTION
+    # The id of the athlete it is about, when it is about one: the page then says what
+    # else waits about the same person. The viewer already sees each of those items.
+    athlete_id: str = ""
 
 
 @dataclass

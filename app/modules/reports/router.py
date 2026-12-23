@@ -18,6 +18,7 @@ from app.core.reports import (
     PAGE_SIZE,
     PREVIEW_ALL,
     ReportEngine,
+    ReportKind,
     ReportResult,
     ReportState,
     ResolvedDataset,
@@ -30,6 +31,7 @@ from app.modules.reports.models import ReportTemplate
 from app.modules.reports.service import ReportTemplateService
 
 RESOURCE = "report"
+ROWS = 25  # rows on a page of the web table; the API has its own default
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -58,10 +60,33 @@ def _dataset(engine: ReportEngine, key: str | None) -> ResolvedDataset:
     return ds
 
 
+def _kind(
+    engine: ReportEngine, params: dict[str, list[str]]
+) -> tuple[ReportKind, ResolvedDataset] | None:
+    """The ready report ``k=<key>`` names; 404 for one the viewer is not offered."""
+    key = (params.get("k") or [""])[0]
+    if not key:
+        return None
+    found = next((x for x in engine.kinds() if x[0].key == key), None)
+    if found is None:
+        raise HTTPException(status_code=404)
+    return found
+
+
 def _resolve_state(
     engine: ReportEngine, params: dict[str, list[str]], templates: ReportTemplateService
 ) -> tuple[ResolvedDataset, ReportState, ReportTemplate | None]:
-    """Query string wins; ``t=<id>`` loads a saved template when no other state is given."""
+    """Query string wins; ``t=<id>`` loads a saved template, ``k=<key>`` a ready report,
+    when no other state is given."""
+    ready = _kind(engine, params)
+    if ready is not None:
+        kind, ds = ready
+        if set(params) <= {"k", "ds", "p"}:
+            state = kind.state(ds)
+            state.page = ReportState.from_params(params, ds).page
+        else:
+            state = ReportState.from_params(params, ds)
+        return ds, state, None
     tpl_id = (params.get("t") or [""])[0]
     tpl: ReportTemplate | None = None
     if tpl_id:
@@ -77,8 +102,15 @@ def _resolve_state(
     return ds, state, tpl
 
 
-def _state_query(state: ReportState, tpl: ReportTemplate | None = None, **override: Any) -> str:
+def _state_query(
+    state: ReportState,
+    tpl: ReportTemplate | None = None,
+    kind: ReportKind | None = None,
+    **override: Any,
+) -> str:
     params = state.to_params(**override)
+    if kind is not None:
+        params.append(("k", kind.key))
     if tpl is not None:
         params.append(("t", tpl.id))
     return urlencode(params)
@@ -88,32 +120,43 @@ def _builder_context(request: Request, page: Any, db: Any, ctx: Any, perms: Any)
     engine = _engine(page.t, db, ctx, perms)
     templates = ReportTemplateService(db, ctx)
     ds, state, tpl = _resolve_state(engine, _params(request), templates)
-    result = engine.run(ds, state, PAGE_SIZE)
+    ready = _kind(engine, _params(request))
+    kind = ready[0] if ready else None
+    result = engine.run(ds, state, ROWS)
     chosen = [c.key for c in result.columns]
+    # The filters of a ready report that stay in sight, in the order it names them.
+    main = [f for k in (kind.filters if kind else ()) for f in ds.filters if f.key == k]
+    groups = [
+        (label, [f for f in filters if f not in main]) for label, filters in ds.filter_groups()
+    ]
+    start = kind.state(ds).filters if kind else {}
     return {
         "datasets": engine.datasets(),
         "ds": ds,
         "state": state,
         "tpl": tpl,
         "options": engine.options(ds),
-        "filter_groups": ds.filter_groups(),
+        "kind": kind,
+        "main_filters": main,
+        "filter_groups": [(label, filters) for label, filters in groups if filters],
+        "start_url": f"/reports?k={kind.key}" if kind else f"/reports?ds={ds.key}",
+        # Something differs from what the page opened with: there is a way back.
+        "changed": state.filters != start,
         "chosen_columns": chosen,
         "result": result,
         "rows": [
             [to_cell(v, c.kind, page.t) for c, v in zip(result.columns, values, strict=True)]
             for _o, values in result.rows
         ],
-        "templates": templates.list(ds.key),
-        "query": _state_query(state, tpl),
         "csv_query": urlencode(state.to_params(page=1)),
         "save_query": urlencode(state.to_params(page=1)),
         "sort_url": lambda key: (
             "/reports?"
             + _state_query(
-                state, tpl, sort=key, desc=(state.sort == key and not state.desc), page=1
+                state, tpl, kind, sort=key, desc=(state.sort == key and not state.desc), page=1
             )
         ),
-        "page_url": lambda n: "/reports?" + _state_query(state, tpl, page=n),
+        "page_url": lambda n: "/reports?" + _state_query(state, tpl, kind, page=n),
         "active_filters": len(state.filters),
         "can_save": perms.can(f"{RESOURCE}.create"),
         "can_export": perms.can(f"{RESOURCE}.export"),
@@ -127,6 +170,15 @@ def _builder_context(request: Request, page: Any, db: Any, ctx: Any, perms: Any)
 def reports_page(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
+    """Without an address of its own the page is the list of ready reports."""
+    if not request.query_params:
+        engine = _engine(page.t, db, ctx, perms)
+        _dataset(engine, None)  # refuses who has nothing to report on
+        return page.render(
+            "reports/start.html",
+            kinds=[kind for kind, _ds in engine.kinds()],
+            templates=ReportTemplateService(db, ctx).list(),
+        )
     context = _builder_context(request, page, db, ctx, perms)
     if page.is_htmx and request.headers.get("HX-Target") == "report-results":
         context["oob"] = True
@@ -187,12 +239,9 @@ def reports_delete_template(
     template_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor
 ) -> Response:
     svc = ReportTemplateService(db, ctx)
-    tpl = svc.get(template_id)
-    ds = tpl.dataset
-
-    svc.delete(tpl)
+    svc.delete(svc.get(template_id))
     db.commit()
-    return redirect(f"/reports?ds={ds}", flash=("success", "reports.template.deleted"))
+    return redirect("/reports", flash=("success", "reports.template.deleted"))
 
 
 # ---- JSON API --------------------------------------------------------------------------
@@ -271,6 +320,28 @@ def api_datasets(
         }
         for ds in engine.datasets()
     ]
+
+
+@api.get("/kinds")
+def api_kinds(
+    settings: SettingsDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> list[dict[str, Any]]:
+    """The ready reports the caller is offered. ``filters`` and ``columns`` are what each
+    starts with: send them to ``/run`` as they are or changed."""
+    t = _api_t(settings)
+    out = []
+    for kind, ds in _engine(t, db, ctx, perms).kinds():
+        state = kind.state(ds)
+        out.append(
+            {
+                "key": kind.key,
+                "label": t.gettext(kind.label_key),
+                "about": t.gettext(kind.about_key),
+                "dataset": ds.key,
+                **state.to_dict(),
+            }
+        )
+    return out
 
 
 def _run_api(

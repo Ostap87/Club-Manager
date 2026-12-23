@@ -136,12 +136,15 @@ class NavEntry:
     short: str = ""
     # False: never in the phone's bottom bar.
     bar: bool = True
+    # The place among what the groups hold, for the bottom bar (``NavItem.order_for``).
+    order: int = 0
 
 
 # Menu groups: key -> (label key, icon). Modules put their entries into a group with
 # ``NavItem.group``; an unknown group is treated as "no group".
 NAV_GROUPS: dict[str, tuple[str, str]] = {
     "athletes": ("nav.group.athletes", "users"),
+    "training": ("nav.group.training", "calendar"),
     "competitions": ("nav.group.competitions", "trophy"),
     "comms": ("nav.group.comms", "send"),
     "data": ("nav.group.data", "table"),
@@ -150,9 +153,9 @@ NAV_GROUPS: dict[str, tuple[str, str]] = {
 # What a role opens most comes first. A coach works with people and competitions and
 # then talks to them; an administrator looks at reports before the messengers.
 NAV_GROUP_ORDER: dict[Role, tuple[str, ...]] = {
-    Role.ADMIN: ("athletes", "competitions", "data", "comms", "club"),
-    Role.COACH: ("athletes", "competitions", "comms", "data", "club"),
-    Role.ATHLETE: ("club", "competitions", "athletes", "comms", "data"),
+    Role.ADMIN: ("athletes", "training", "competitions", "data", "comms", "club"),
+    Role.COACH: ("training", "athletes", "competitions", "comms", "data", "club"),
+    Role.ATHLETE: ("club", "training", "competitions", "athletes", "comms", "data"),
 }
 NAV_OPEN_COOKIE = "scm_nav_open"  # expanded groups, written by static/js/app.js
 NAV_PINS_COOKIE = "scm_nav_pins"  # pinned entries, written by POST /nav/pin
@@ -215,6 +218,8 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
                 continue
             if item.permission and not perms.can(item.permission):
                 continue
+            if item.useful is not None and not item.useful(db, actor, perms, access):
+                continue
             items.append(item)
     return items
 
@@ -254,6 +259,9 @@ def _changes_entry(db: Session, actor: Actor, t: Translator, path: str) -> NavEn
         label = "nav.changes" if to_decide else "nav.my_changes"
         return NavEntry(t.gettext(label), "/changes", "inbox", on_page, to_decide + mine)
     return None
+
+
+LAST = 1000  # after every ``NavItem.order``
 
 
 def build_nav(
@@ -311,6 +319,7 @@ def build_nav(
             full=full,
             short=short,
             bar=i.bar,
+            order=i.order_for(role.value),
         )
 
     top, grouped = _grouped(items)
@@ -357,6 +366,7 @@ def build_nav(
                 )
             )
     if quiet and changes is not None:
+        changes.order = LAST
         entries.append(changes)
     return entries
 
@@ -367,17 +377,20 @@ BOTTOM_NAV_SLOTS = 4
 def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
     """The bar at the bottom of a phone screen: the first entries of the menu in the
     menu's own order (top-level ones, the user's pins, then what the groups hold). So it
-    follows the role, and pinning an entry brings it into the bar."""
+    follows the role, and pinning an entry brings it into the bar. The groups share the
+    places by the order of their entries: the first group does not take them all, so an
+    administrator has both the athletes and the schedule at hand."""
+    first = next((n for n, item in enumerate(nav) if item.children), len(nav))
+    held = [e for item in nav[first:] for e in item.children or [item]]
     out: list[NavEntry] = []
     seen: set[str] = set()
-    for item in nav:
-        for e in item.children or [item]:
-            if e.href in seen or not e.bar:
-                continue
-            seen.add(e.href)
-            out.append(e)
-            if len(out) == BOTTOM_NAV_SLOTS:
-                return out
+    for e in [*nav[:first], *sorted(held, key=lambda e: (e.order, e.href))]:
+        if e.href in seen or not e.bar:
+            continue
+        seen.add(e.href)
+        out.append(e)
+        if len(out) == BOTTOM_NAV_SLOTS:
+            break
     return out
 
 

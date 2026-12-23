@@ -66,7 +66,7 @@ def test_every_option_says_whom_it_affects(admin_client: TestClient) -> None:
     # The hint «i» next to the first «типово» badge only.
     assert html.count('data-hint="admin.options.hints.default"') == 1
     # Group headings are card titles.
-    assert re.search(r'data-option-group>\s*<h2 class="card-title">', html)
+    assert re.search(r'data-option-group>\s*<summary.*?<h2 class="fold-title">', html, re.S)
 
 
 def _dom(key: str) -> str:
