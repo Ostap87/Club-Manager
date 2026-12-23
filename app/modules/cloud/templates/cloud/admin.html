@@ -37,7 +37,7 @@
   <div class="mt-4 flex flex-wrap gap-2">
     {% if acc.status == "reauth" %}
     {# A new device flow on the same account row: the queue, the e-mail and the Drive folder ids stay. #}
-    <form method="post" action="/admin/cloud/connect" data-confirm-again data-cloud-reconnect>{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.reconnect") }}</button></form>
+    <form method="post" action="/admin/cloud/connect" data-cloud-reconnect data-confirm-again>{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("cloud") }}{{ _("cloud.reconnect") }}</button></form>
     {% endif %}
     <form method="post" action="/admin/cloud/disconnect" data-confirm-again data-cloud-disconnect data-confirm="{{ _('cloud.disconnect.confirm') }}" data-confirm-label="{{ _('cloud.disconnect.label') }}">{{ csrf() }}<button class="btn btn-secondary" type="submit">{{ icon("cloud-off") }}{{ _("cloud.disconnect.button") }}</button></form>
   </div>
