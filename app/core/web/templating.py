@@ -34,6 +34,7 @@ from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
+from app.core.contact_ways import WAYS, way_links
 from app.core.context import Actor
 from app.core.help.chapters import page_help
 from app.core.i18n import Translator, get_translator
@@ -90,6 +91,9 @@ def build_environment() -> Environment:
     env.filters["num"] = fmt_number
     env.filters["clipboard_phone"] = compact_phone
     env.filters["messenger_links"] = messenger_links
+    # The ways of a person as links, and what the question about them offers.
+    env.globals["way_links"] = way_links
+    env.globals["contact_way_keys"] = WAYS
     env.globals["static"] = static_url
     env.globals["app_version"] = APP_VERSION
     # The phrase after "Affects:" of a settings page (``core/admin/_parts.html``).
