@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -11,9 +11,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember
 from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
+from app.modules.notifications.delivery import MESSAGE_WINDOW_MINUTES, on_cabinet_message
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
@@ -179,6 +181,41 @@ def test_coach_reads_and_writes_only_with_the_right_and_the_own_athletes(
     told = db.scalars(select(Delivery).where(Delivery.kind == "cabinet_message")).all()
     mine_told = sorted(str(d.recipient_user_id) for d in told if d.link == f"/messages/{mine}")
     assert mine_told == sorted([seed.admin.id, seed.coach.id])
+
+
+def test_messages_around_the_edge_of_a_window_make_one_notice(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    child = _athlete(admin_client, "Межовий", _born(20))
+    cabinet = _join(app, _invite(admin_client, child, "self")["url"], "mezha")
+    _say(cabinet, child, "Перше")
+    link = f"/messages/{child}"
+    notice = db.scalars(select(Delivery).where(Delivery.link == link)).one()
+
+    # An edge between two windows of the dedup key, away from the notice's own window.
+    window = MESSAGE_WINDOW_MINUTES * 60
+    edge = datetime.fromtimestamp((utcnow().timestamp() // window + 2) * window, UTC)
+    notice.created_at = edge - timedelta(seconds=5)
+
+    def written(when: datetime) -> str:
+        message = CabinetMessage(
+            club_id=seed.club.id,
+            athlete_id=child,
+            author_name="Межовий",
+            from_staff=False,
+            body="Ще одне",
+            created_at=when,
+        )
+        db.add(message)
+        db.commit()
+        return message.id
+
+    # Ten seconds later, but in the next window: the person has just been told.
+    assert on_cabinet_message(db, seed.club.id, written(edge + timedelta(seconds=5))) == 0
+    # A whole window after the notice: a new one.
+    late = edge + timedelta(seconds=window + 5)
+    assert on_cabinet_message(db, seed.club.id, written(late)) == 1
+    assert len(db.scalars(select(Delivery).where(Delivery.link == link)).all()) == 2
 
 
 def test_announcements_reach_those_they_are_for(

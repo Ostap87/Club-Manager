@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ from app.core.db import utcnow
 from app.core.modules.registry import registry
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.models import Athlete
+from app.modules.membership.models import DiscountGroup, DiscountMember, DiscountRule
 from app.modules.regalia.models import Title
 from tests.api.test_athletes import ADULT
 from tests.api.test_competitions import PAST, _tournament
@@ -254,17 +256,25 @@ def test_every_kind_is_well_formed(app: FastAPI) -> None:
             assert hasattr(parent, "deleted_at"), (kind.key, parent)
 
 
+def add_kinds_missing_from_demo(db: Session, seed: Seed) -> None:
+    """The demo data has no title, discount rule or group; every other kind is there."""
+    club = seed.club.id
+    someone = db.scalar(select(Athlete).where(Athlete.club_id == club).limit(1))
+    assert someone is not None
+    db.add(Title(club_id=club, athlete_id=someone.id, name="Майстер спорту"))
+    db.add(DiscountRule(club_id=club, name="Друга дитина", value=Decimal("10")))
+    joined = DiscountMember(club_id=club, athlete_id=someone.id)
+    db.add(DiscountGroup(club_id=club, name="Друзі", member_rows=[joined]))
+    db.commit()
+
+
 def test_every_kind_names_its_records_and_restores_them(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     """One record of every kind from the demo data goes to the trash: each gets a title
     a person can read, and everything comes back (parents first)."""
     _seed_demo(db, seed)
-    # The demo data has no title; every other kind is there.
-    someone = db.scalar(select(Athlete).where(Athlete.club_id == seed.club.id).limit(1))
-    assert someone is not None
-    db.add(Title(club_id=seed.club.id, athlete_id=someone.id, name="Майстер спорту"))
-    db.commit()
+    add_kinds_missing_from_demo(db, seed)
     deleted: dict[str, str] = {}
     for _module, kind in registry.extensions(TRASH_EXTENSION_POINT):
         row = db.scalar(

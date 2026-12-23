@@ -63,6 +63,8 @@ GROUPS: tuple[ActionGroup, ...] = (
             "password_change",
             "password_reset",
             "password_reset_requested",
+            "password_reset_link",
+            "password_reset_link_failed",
             "password_reset_by_link",
             "password_reset_by_email",
             "session_revoked",
@@ -85,7 +87,7 @@ GROUPS: tuple[ActionGroup, ...] = (
     ActionGroup("requests", ("propose", "approve", "reject", "withdraw")),
     ActionGroup("transfer", ("export", "import", "print")),
     ActionGroup("copies", ("backup",), ("cloud_",)),
-    ActionGroup("comms", (), ("mail_", "telegram_", "summary_")),
+    ActionGroup("comms", (), ("mail_", "telegram_", "summary_", "broadcast_")),
 )
 BY_KEY = {g.key: g for g in GROUPS}
 

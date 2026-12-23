@@ -670,8 +670,10 @@ OUTSIDE_THE_RIGHTS = (
     "/admin/disciplines",
     "/admin/federations",
     "/admin/member-clubs",
+    "/admin/membership-discounts",
     "/admin/membership-plans",
     "/admin/ranks",
+    "/admin/tags",
     "/admin/weight-categories",
     "/api/v1/admin/storage-location",
 )

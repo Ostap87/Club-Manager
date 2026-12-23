@@ -84,6 +84,12 @@ async def _raw(request: Request) -> dict[str, str]:
     return {k: v for k, v in form.items() if isinstance(v, str) and k not in _OWN_FIELDS}
 
 
+@web.get("/athletes/bulk")
+def bulk_start() -> Response:
+    """No action named (the help opens this address): the list, where athletes are chosen."""
+    return redirect("/athletes")
+
+
 @web.get("/athletes/bulk/{key}")
 def bulk_form(
     key: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
