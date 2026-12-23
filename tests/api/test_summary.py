@@ -205,7 +205,7 @@ def test_athletes_counted_at_month_borders_in_the_club_zone(
         "active": "/athletes?status=active",
         "new": "/athletes",
         "trial_new": "/trials?from=2026-02-01&to=2026-02-28&newcomers=1",
-        "left": "/athletes?status=left",
+        "left": "/athletes?status=left&left=1",
     }
     # Nobody came through a trial: the second figure is 0, not hidden.
     assert a["trial_new"] == {"value": 0, "previous": 0, "change": 0}
