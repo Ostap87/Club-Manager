@@ -113,7 +113,7 @@
 {% endif %}
 
 <section class="phone-fold card p-0" aria-labelledby="payments-h">
-  <div class="phone-fold-head"><h2 id="payments-h" class="card-title p-5 sm:pb-3">{{ icon("wallet", "size-5") }}{{ _("membership.summary.payments_title") }}</h2>{{ row_toggle(_("membership.summary.payments_title"), open=not s.debtors) }}</div>
+  <div class="phone-fold-head max-sm:mr-4"><h2 id="payments-h" class="card-title p-5 sm:pb-3">{{ icon("wallet", "size-5") }}{{ _("membership.summary.payments_title") }}</h2>{{ row_toggle(_("membership.summary.payments_title"), open=not s.debtors) }}</div>
   <div class="phone-fold-body">
   {% if s.lines %}
   <div class="table-scroll">

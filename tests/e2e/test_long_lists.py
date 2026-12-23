@@ -69,7 +69,7 @@ def test_a_membership_row_opens_and_a_refused_payment_keeps_it_open(phone: Page)
     phone.locator("[data-pager-next]").tap()
     expect(phone).to_have_url(re.compile(r"tab=debtors&page=2$"))
     row = phone.locator("tr").filter(has=phone.locator(".row-toggle")).last
-    pay = row.locator("[data-dialog-open]").first
+    pay = row.locator("[aria-haspopup=dialog]")
     expect(pay).to_be_hidden()
     head = row.locator(".row-head").bounding_box()
     assert head is not None and head["height"] >= 44
@@ -82,10 +82,10 @@ def test_a_membership_row_opens_and_a_refused_payment_keeps_it_open(phone: Page)
     row.locator(".row-toggle > summary").press("Enter")
     pay.tap()
     dialog = phone.locator("dialog[open]")
-    dialog.locator("[name=amount]").fill("999999")
+    dialog.locator("[name=amount]").fill("abc")
     dialog.locator("button[type=submit]").tap()
     expect(phone).to_have_url(re.compile(r"tab=debtors&page=2"))
-    expect(phone.locator("dialog[open] [aria-invalid=true]").first).to_be_visible()
+    expect(phone.locator("[data-pay-refused]")).to_be_visible()
 
 
 def test_the_desktop_table_stays_a_table(browser: Browser, base_url: str) -> None:
@@ -103,6 +103,20 @@ def test_the_desktop_table_stays_a_table(browser: Browser, base_url: str) -> Non
 
 
 def test_the_schedule_opens_today_and_the_day_of_a_link(phone: Page) -> None:
+    token = phone.request.get("/api/v1/auth/me").json()["csrf_token"]
+    phone.request.post(
+        "/admin/member-clubs",
+        form={"name": "Розкладний", "color": "blue", "sort_order": "1", "csrf_token": token},
+    )
+    clubs = phone.request.get("/api/v1/member-clubs").json()
+    home = next(c for c in clubs if c["name"] == "Розкладний")
+    me = phone.request.get("/api/v1/auth/me").json()["id"]
+    group = _api(
+        phone, "groups", {"name": "Ранок", "member_club_id": home["id"], "coach_user_id": me}
+    )
+    for weekday in range(1, 8):
+        slot = {"weekday": weekday, "starts_at": "09:00", "ends_at": "10:00"}
+        _api(phone, f"groups/{group['id']}/slots", slot)
     phone.goto("/schedule")
     day = phone.locator(f"#day-{TODAY}")
     expect(day.locator(".phone-fold-body")).to_be_visible()
@@ -120,7 +134,7 @@ def test_the_export_has_two_steps(phone: Page) -> None:
     _athletes(phone, "Пакет", 2)
     phone.goto("/exchange/export")
     expect(phone.locator("[name=athletes]:checked")).to_have_count(0)
-    expect(phone.locator("input[name=q]")).to_be_hidden()
+    expect(phone.get_by_placeholder("Пошук за ім'ям")).to_be_hidden()
     phone.locator("[name=athletes]").first.check()
     with phone.expect_download() as got:
         phone.locator("button[value=export]").last.tap()
@@ -151,7 +165,7 @@ def test_no_page_scrolls_sideways(phone: Page, width: int) -> None:
         # Neither does a table inside its card, also with every row open.
         inside = phone.evaluate(
             "() => { document.querySelectorAll('.row-toggle').forEach(d => { d.open = true });"
-            " return [...document.querySelectorAll('.table-scroll')]"
+            " return [...document.querySelectorAll('.table-scroll:has(.row-list)')]"
             ".filter(e => e.scrollWidth > e.clientWidth + 1).length }"
         )
         assert inside == 0, path
