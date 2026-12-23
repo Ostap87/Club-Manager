@@ -9,7 +9,7 @@
   <li class="flex items-center gap-3 py-2">
     <time class="w-24 shrink-0 text-xs tabular-nums text-muted" datetime="{{ r.event_date.isoformat() }}">{{ fmt_date(r.event_date) }}</time>
     {{ medal(r.place) }}
-    <span class="min-w-0 flex-1 truncate text-sm">
+    <span class="min-w-0 flex-1 break-words sm:truncate text-sm">
       <span class="font-medium">{% if r.tournament_id and ctx.show_tournament_links %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</span>
       {% if r.discipline %}<span class="text-muted"> · {{ r.discipline.name }}</span>{% endif %}
       {% if r.weight_class %}<span class="text-muted"> · {{ r.weight_class }}</span>{% endif %}

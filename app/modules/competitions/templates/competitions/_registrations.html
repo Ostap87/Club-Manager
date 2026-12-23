@@ -55,7 +55,7 @@
     <details class="group">
       <summary class="flex cursor-pointer list-none flex-wrap items-center gap-3 py-2.5">
         <time class="w-24 shrink-0 text-xs tabular-nums text-muted" datetime="{{ r.tournament.starts_on.isoformat() }}">{{ fmt_date(r.tournament.starts_on) }}</time>
-        <span class="min-w-0 flex-1 truncate text-sm font-medium">
+        <span class="min-w-0 flex-1 break-words sm:truncate text-sm font-medium">
           {% if ctx.show_tournament_links %}<a class="hover:text-accent-700 dark:hover:text-accent-300" href="/tournaments/{{ r.tournament_id }}">{{ r.tournament.name }}</a>{% else %}{{ r.tournament.name }}{% endif %}
           {% if r.discipline %}<span class="text-ink-500"> · {{ r.discipline.name }}</span>{% endif %}
           {% if r.weight_class %}<span class="text-ink-500"> · {{ r.weight_class }}</span>{% endif %}

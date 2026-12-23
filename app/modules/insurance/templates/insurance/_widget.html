@@ -9,8 +9,8 @@
   <li>
     <a href="/athletes/{{ r.a.id }}#insurance" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-sm font-medium">{{ r.a.full_name }}</span>
-        <span class="block truncate text-xs tabular-nums text-muted">{{ r.policy.provider }} · {{ fmt_date(r.policy.valid_until) }}</span>
+        <span class="block break-words sm:truncate text-sm font-medium">{{ r.a.full_name }}</span>
+        <span class="block break-words sm:truncate text-xs tabular-nums text-muted">{{ r.policy.provider }} · {{ fmt_date(r.policy.valid_until) }}</span>
       </span>
       <span class="badge {% if r.days < 0 %}badge-danger{% else %}badge-warning{% endif %} tabular-nums">{% if r.days >= 0 %}{{ ngettext("insurance.days_left", r.days) }}{% else %}{{ _("insurance.status.expired") }}{% endif %}</span>
     </a>

@@ -7,8 +7,8 @@
   <div class="flex items-start gap-3">
     <span class="avatar">{{ h.initials or "?" }}</span>
     <div class="min-w-0 flex-1">
-      <a href="/helpers/{{ h.id }}" class="block truncate text-base font-semibold hover:underline">{{ h.full_name }}</a>
-      {% if h.position %}<p class="truncate text-sm text-ink-600 dark:text-ink-300" data-position>{{ h.position }}</p>{% endif %}
+      <a href="/helpers/{{ h.id }}" class="block break-words sm:truncate text-base font-semibold hover:underline">{{ h.full_name }}</a>
+      {% if h.position %}<p class="break-words sm:truncate text-sm text-ink-600 dark:text-ink-300" data-position>{{ h.position }}</p>{% endif %}
       <div class="mt-1 flex flex-wrap items-center gap-1.5">
         {% if h.deleted_at %}<span class="badge badge-danger">{{ _("helpers.archived") }}</span>
         {% elif not h.is_active %}<span class="badge badge-muted">{{ _("helpers.inactive") }}</span>{% endif %}
