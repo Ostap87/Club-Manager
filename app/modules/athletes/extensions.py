@@ -187,6 +187,9 @@ class FlagProvider:
     # Only on the coach's page "Today" (/today), which is about what the coach should know
     # before the training: no certificate, a debt, a birthday.
     today_only: bool = False
+    # Whoever has a flag of this provider may not be training: the marking sheet's «the
+    # rest are present» leaves them for the coach to decide (``flags.held``).
+    holds: bool = False
 
 
 @dataclass(frozen=True)
@@ -427,6 +430,9 @@ class SelectionLink:
     permission: str
     icon: str = "arrow-right"
     order: int = 100
+    # A POST route that does the same for one person: it reads the field ``athletes`` of
+    # the form. The window of an athlete's contacts offers it; empty: only for a choice.
+    one: str = ""
 
 
 class BulkAction(ABC):

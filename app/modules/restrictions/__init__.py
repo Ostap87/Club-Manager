@@ -103,7 +103,7 @@ module = ModuleSpec(
             )
         ],
         HEADER_BADGES: [HeaderBadgeProvider(RESTRICTION, header_badges)],
-        FLAGS: [FlagProvider(RESTRICTION, list_flags)],
+        FLAGS: [FlagProvider(RESTRICTION, list_flags, holds=True)],
     },
     audiences=("coach", "athlete"),
     area="athletes",

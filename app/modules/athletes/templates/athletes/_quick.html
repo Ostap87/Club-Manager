@@ -1,0 +1,32 @@
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_phone.html" import call_button, phone_value with context %}
+{# Body of the window: whom to call and the way to the card. #}
+<div class="flex items-start gap-3">
+  <div class="min-w-0 flex-1">
+    <h2 id="athlete-quick-h" class="text-lg font-semibold wrap-break-word">{{ a.full_name }}</h2>
+    {% if a.birth_date %}<p class="text-sm text-muted">{{ _("athletes.quick.age", age=v.age) }}</p>{% endif %}
+  </div>
+  <form method="dialog"><button class="btn-icon" aria-label="{{ _('common.close') }}">{{ icon("x") }}</button></form>
+</div>
+{% if v.can_contacts %}
+{% if calls %}
+<ul class="mt-3 divide-y divide-tint" role="list">
+  {% for c in calls %}
+  <li class="py-3" data-quick-call="{{ c.kind }}">
+    <p class="text-sm font-medium wrap-break-word">{{ c.who }}</p>
+    <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span class="mr-auto">{{ phone_value(c.phone, c.who, text=c.shown) }}</span>
+      {{ call_button(c.phone, _("athletes.call"), c.who, cls="btn btn-primary") }}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="mt-3 text-sm text-muted" data-quick-none>{{ _("athletes.quick.no_phones") }}</p>{% endif %}
+{% else %}<p class="mt-3 text-sm text-muted" data-quick-denied>{{ _("athletes.quick.denied") }}</p>{% endif %}
+<div class="mt-4 flex flex-wrap gap-2">
+  <a class="btn btn-secondary flex-1" href="/athletes/{{ a.id }}">{{ icon("user", "size-4") }}{{ _("athletes.quick.open") }}</a>
+  {% for l in links %}
+  <form method="post" action="{{ l.one }}" class="flex flex-1">{{ csrf() }}<input type="hidden" name="athletes" value="{{ a.id }}"><button class="btn btn-secondary flex-1" type="submit" data-quick-link="{{ l.key }}">{{ icon(l.icon, "size-4") }}{{ _("athletes.quick." ~ l.key) if has_t("athletes.quick." ~ l.key) else _(l.label_key) }}</button></form>
+  {% endfor %}
+</div>
