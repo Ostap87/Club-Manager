@@ -79,7 +79,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
           {% if b.kind == "belt" %}
           <span class="inline-flex items-center gap-2 text-sm font-medium" title="{{ b.title }}">{{ belt(b.color, b.stripes) }}{{ b.label }}</span>
           {% else %}
-          <span class="chip chip-{{ b.color }}" title="{{ b.title }}">{{ b.label }}</span>
+          <span class="chip chip-{{ b.color }} max-w-full whitespace-normal" title="{{ b.title }}">{{ b.label }}</span>
           {% endif %}
           {% endfor %}
         </div>
@@ -202,11 +202,11 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
             {{ kv(_("athletes.parents.name"), p.name, False, "parents" if loop.first else None) }}
             {{ kv(_("athletes.parents.relation"), _("athletes.parents.relation." ~ p.relation) if p.relation else "") }}
             {{ phone_kv(_("athletes.parents.phone"), p.phone, v.parent_phones.get(p.id, ""), None, "/athletes/" ~ a.id ~ "/parents/" ~ p.id ~ "/contact", p.name or "", v.parent_ways.get(p.id)) }}
-            <div class="min-w-0">
+            <div class="min-w-0 max-sm:col-span-2">
               <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.email") }}</dt>
               <dd class="mt-0.5 flex min-w-0 items-center">{% if p.email %}<a class="copy-value min-w-0 break-words text-accent-700 hover:underline dark:text-accent-300" href="{{ p.email|mailto }}">{{ p.email }}</a>{{ copy_btn(p.email, _("athletes.parents.email")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
             </div>
-            <div class="min-w-0">
+            <div class="min-w-0 max-sm:col-span-2">
               <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("athletes.parents.telegram") }}</dt>
               <dd class="mt-0.5 flex min-w-0 items-center">{% if p.telegram %}<a class="truncate text-accent-700 hover:underline dark:text-accent-300" href="https://t.me/{{ p.telegram }}" target="_blank" rel="noopener noreferrer">@{{ p.telegram }}</a>{{ copy_btn("@" ~ p.telegram, _("athletes.parents.telegram")) }}{% else %}<span class="text-ink-400">—</span>{% endif %}</dd>
             </div>

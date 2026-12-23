@@ -70,24 +70,23 @@
       {% if athlete.address %}<div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.address") }}</dt><dd class="mt-1 flex min-w-0 items-center"><span class="copy-value min-w-0 break-words">{{ athlete.address }}</span>{{ copy_btn(athlete.address, _("portal.field.address")) }}</dd></div>{% endif %}
       {% if athlete.emergency_name or emergency_phone %}
       <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt>
-        <dd class="mt-1 [overflow-wrap:anywhere]">
+        <dd class="mt-1 flex flex-wrap items-center gap-x-4 [overflow-wrap:anywhere]">
           {{ copy_value(athlete.emergency_name, _("athletes.field.emergency_name")) }}
-          {% if athlete.emergency_relationship %}{% if athlete.emergency_name %} · {% endif %}{{ athlete.emergency_relationship }}{% endif %}
-          {% if emergency_phone %}{% if athlete.emergency_name or athlete.emergency_relationship %} · {% endif %}{{ tel(emergency_phone, _("athletes.field.emergency_phone")) }}{% endif %}
+          {% if athlete.emergency_relationship %}<span class="text-muted">{{ athlete.emergency_relationship }}</span>{% endif %}
+          {% if emergency_phone %}{{ tel(emergency_phone, _("athletes.field.emergency_phone")) }}{% endif %}
         </dd>
       </div>
       {% endif %}
       {% for p, shown in parents %}
       <div class="sm:col-span-2" data-cabinet-parent><dt class="stat-label">{{ _("athletes.parents.entry", n=loop.index) }}</dt>
-        <dd class="mt-1 [overflow-wrap:anywhere]">
-          {% set sep = joiner(" · ") %}
-          {% if p.name %}{{ sep() }}{{ copy_value(p.name, _("athletes.parents.name")) }}{% endif %}
-          {% if p.relation %}{{ sep() }}{{ _("athletes.parents.relation." ~ p.relation) }}{% endif %}
-          {% if shown %}{{ sep() }}{{ tel(shown, _("athletes.parents.phone")) }}{% endif %}
-          {% if p.email %}{{ sep() }}{{ copy_value(p.email, _("athletes.parents.email")) }}{% endif %}
-          {% if p.telegram %}{{ sep() }}{{ copy_value("@" ~ p.telegram, _("athletes.parents.telegram")) }}{% endif %}
-          {% if p.contact_ways %}<span class="block text-muted" data-own-ways>{{ _("common.ways.title") }}: {{ ways_line(p.contact_ways) }}</span>{% endif %}
-          {% if p.verified_at %} <span class="badge badge-success">{{ _("athletes.parents.verified") }}</span>{% endif %}
+        <dd class="mt-1 flex flex-wrap items-center gap-x-4 [overflow-wrap:anywhere]">
+          {% if p.name %}{{ copy_value(p.name, _("athletes.parents.name")) }}{% endif %}
+          {% if p.relation %}<span class="text-muted">{{ _("athletes.parents.relation." ~ p.relation) }}</span>{% endif %}
+          {% if shown %}{{ tel(shown, _("athletes.parents.phone")) }}{% endif %}
+          {% if p.email %}{{ copy_value(p.email, _("athletes.parents.email")) }}{% endif %}
+          {% if p.telegram %}{{ copy_value("@" ~ p.telegram, _("athletes.parents.telegram")) }}{% endif %}
+          {% if p.contact_ways %}<span class="basis-full text-muted" data-own-ways>{{ _("common.ways.title") }}: {{ ways_line(p.contact_ways) }}</span>{% endif %}
+          {% if p.verified_at %}<span class="badge badge-success">{{ _("athletes.parents.verified") }}</span>{% endif %}
         </dd>
       </div>
       {% endfor %}
