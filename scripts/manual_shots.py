@@ -47,7 +47,7 @@ PHONE = {"width": 390, "height": 844}
 # Addresses may name a record of the demo data: {athlete} is replaced by an id.
 RECORDS = {
     "athlete": "select id from athlete where deleted_at is null order by sort_name limit 1",
-    # A teenager with a photo and a confirmed parent contact: the "<18" mark and the
+    # A teenager with a photo and a confirmed parent contact: the «до 18» mark and the
     # confirmation show on the profile picture of the manual.
     "minor": "select id from athlete where deleted_at is null and photo_key is not null"
     " and birth_date > date('now', '-18 years') and birth_date <= date('now', '-12 years')"
@@ -162,7 +162,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("results-list", "/results"),
     Shot("teams-page", "/teams/{team}"),
     Shot("teams-print", "/teams/{team}/print"),
-    Shot("reports-builder", "/reports"),
+    Shot("reports-builder", "/reports?k=roster"),
     Shot("sharing-form", "/sharing/new"),
     Shot("exchange-export", "/exchange/export"),
     Shot("contacts-list", "/helpers"),

@@ -1,14 +1,16 @@
 {% from "core/partials/_form.html" import csrf with context %}
-<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-  <div>
-    <h2 id="{{ wid }}" class="card-title">{{ _("dashboard.first_steps") }}</h2>
-    <p class="mt-1 text-sm text-muted">{{ _("dashboard.first_steps.progress", done=ctx.done, total=ctx.steps|length) }}</p>
-  </div>
-  <form method="post" action="/dashboard/first-steps/dismiss">
-    {{ csrf() }}
-    <button type="submit" class="btn btn-ghost btn-sm">{{ _("dashboard.first_steps.dismiss") }}</button>
-  </form>
-</div>
+{% from "core/partials/_icons.html" import icon %}
+{% set next = ctx.steps|rejectattr("done")|first %}
+{# One line with the progress and what comes next; the whole list is behind it. #}
+<details class="fold card p-0"{% if no_athletes %} open{% endif %}>
+  <summary class="fold-summary min-h-14 gap-3 px-5 py-2.5">
+    <span class="min-w-0 flex-1">
+      <h2 id="{{ wid }}" class="text-sm font-semibold">{{ _("dashboard.first_steps") }}</h2>
+      <span class="mt-0.5 block text-xs font-normal text-fg-muted">{{ _("dashboard.first_steps.progress", done=ctx.done, total=ctx.steps|length) }}. {{ _("dashboard.first_steps.next", step=_("dashboard.first_steps." ~ next.key)) }}</span>
+    </span>
+    <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+  </summary>
+<div class="px-5 pt-2 pb-5">
 <ol class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
   {% for s in ctx.steps %}
   <li class="flex items-start gap-3 rounded-xl border border-ink-200 p-3 dark:border-ink-700{% if s.done %} opacity-70{% endif %}">
@@ -23,3 +25,9 @@
   </li>
   {% endfor %}
 </ol>
+<form method="post" action="/dashboard/first-steps/dismiss" class="mt-3">
+  {{ csrf() }}
+  <button type="submit" class="btn btn-ghost btn-sm -ml-3">{{ _("dashboard.first_steps.dismiss") }}</button>
+</form>
+</div>
+</details>

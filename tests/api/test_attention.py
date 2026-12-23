@@ -22,10 +22,14 @@ from app.core.attention import (
     AttentionQuery,
     AttentionSource,
 )
+from app.core.context import Actor
 from app.core.db import get_db
 from app.core.models import AuditLog, ClubRole, Role, UserClub
+from app.core.modules.registry import ModuleAccess
+from app.core.rbac.service import PermissionService
+from app.core.ui import hidden_ui
 from app.modules.attention.models import AttentionMark
-from app.modules.attention.service import sweep
+from app.modules.attention.service import has_sources, sweep
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_medical import _cert
 from tests.api.test_membership import _membership, _plan
@@ -656,14 +660,93 @@ def test_long_groups_are_cut_and_paged(
     def shown(address: str) -> list[str]:
         return re.findall(r"№(\d{3})</span>", admin_client.get(address).text)
 
-    assert len(shown("/attention")) == 10
-    assert "Показати всі: 120" in admin_client.get("/attention").text
-    pages = [shown(f"/attention?source=sample.thing&page={n}") for n in (1, 2, 3)]
-    assert [len(p) for p in pages] == [50, 50, 20] and len({n for p in pages for n in p}) == 120
+    # One kind only: its first page at once, no list of one line before it.
+    assert len(shown("/attention")) == 15
+    assert "data-attention-kinds" not in admin_client.get("/attention").text
+    pages = [shown(f"/attention?source=sample.thing&page={n}") for n in range(1, 9)]
+    assert {len(p) for p in pages} == {15} and len({n for p in pages for n in p}) == 120
     for bad in ("0", "99", "x", "²"):
         assert shown(f"/attention?source=sample.thing&page={bad}")
     # An unknown filter is no filter.
-    assert len(shown("/attention?source=nope&state=nope")) == 10
+    assert len(shown("/attention?source=nope&state=nope")) == 15
+
+
+def test_many_items_start_with_the_kinds(
+    admin_client: TestClient, seed: Seed, source: Callable[..., Causes]
+) -> None:
+    """Over ten items: a line per kind with its number, what is overdue first."""
+    causes = source()
+    _everything(admin_client, seed)
+    few = admin_client.get("/attention").text
+    assert "data-attention-kinds" not in few and "data-attention-item" in few
+    causes.items = [
+        AttentionItem(str(n), "x", title="Т", subject=f"№{n}", tone="danger") for n in range(12)
+    ]
+    html = admin_client.get("/attention").text
+    assert "data-attention-kinds" in html and "data-attention-item" not in html
+    kinds = re.findall(r'href="([^"]+)" data-attention-filter="([^"]+)"', html)
+    assert {k for _href, k in kinds} == {i["source"] for i in _all(admin_client)}
+    urgent = {i["source"] for i in _all(admin_client) if i["tone"] == "danger"}
+    assert {k for _href, k in kinds[: len(urgent)]} == urgent
+    href = next(h for h, k in kinds if k == "sample.thing")
+    page = admin_client.get(href).text
+    assert "data-attention-kinds-back" in page and page.count("data-attention-item=") == 12
+
+
+def test_the_same_person_is_named_once_with_the_rest(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, source: Callable[..., Causes]
+) -> None:
+    """An item says what else waits about the same athlete, only of what the viewer sees."""
+    causes = source()
+    _everything(admin_client, seed)
+    debt = _of(admin_client, "membership.debt")[0]
+    assert debt["athlete_id"]
+    causes.put(athlete_id=debt["athlete_id"])
+    page = admin_client.get("/attention?source=sample.thing").text
+    also = page[page.index("data-attention-also") :]
+    assert debt["title"] in also[: also.index("</p>")]
+    assert f'href="{debt["href"]}"' in also[: also.index("</p>")]
+    # A coach without the right to the payments: the item is there, the debt is not named.
+    page = coach_client.get("/attention?source=sample.thing").text
+    assert "data-attention-item" in page and "data-attention-also" not in page
+
+
+def test_the_menu_has_the_page_only_for_who_can_have_items(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    assert set_level(admin_client, seed, "attendance", "read") == 204
+    for resource in ("membership", "medical", "insurance", "equipment.issue", "messages"):
+        set_level(admin_client, seed, resource, "none")
+    if not coach_client.get("/attention").text.count("data-attention-tab"):
+        assert 'href="/attention"' not in coach_client.get("/").text
+    assert coach_client.get("/attention").status_code == 200  # an old link still answers
+    set_level(admin_client, seed, "medical", "read")
+    assert 'href="/attention"' in coach_client.get("/").text
+
+
+def test_the_menu_entry_costs_no_queries(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """The entry is on every page: it is decided by the rights and switches already read."""
+    for resource in ("membership", "medical", "insurance", "equipment.issue", "messages"):
+        set_level(admin_client, seed, resource, "none")
+    seen: list[str] = []
+
+    def watch(_c: Any, _cur: Any, statement: str, *_a: Any) -> None:
+        seen.append(statement)
+
+    for user, role in ((seed.coach, Role.COACH), (seed.admin, Role.ADMIN)):
+        actor = Actor(user.id, user.display_name, seed.club.id, role)
+        perms, access = PermissionService(db, actor), ModuleAccess(db, seed.club.id)
+        perms.can_read("medical")
+        access.is_enabled("medical", role)
+        hidden_ui(db, actor)
+        event.listen(get_db().engine, "before_cursor_execute", watch)
+        try:
+            has_sources(db, actor, perms, access)
+        finally:
+            event.remove(get_db().engine, "before_cursor_execute", watch)
+        assert seen == [], role
 
 
 def test_a_broken_source_takes_no_one_with_it(
@@ -729,7 +812,7 @@ def test_home_block_names_the_most_urgent(
     causes.items.append(AttentionItem("late", "x", title="Т", subject="№0", tone="danger"))
     html = admin_client.get("/").text
     block = html[html.index("data-attention-widget") :]
-    assert re.findall(r"№\d", block[: block.index("</ul>")]) == ["№0", "№1", "№2", "№3", "№4"]
+    assert re.findall(r"№\d", block[: block.index("</ul>")]) == ["№0", "№1", "№2"]
     assert "Усі пункти: 8" in html
 
 

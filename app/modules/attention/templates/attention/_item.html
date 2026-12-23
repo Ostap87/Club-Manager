@@ -1,45 +1,52 @@
-{# One item. Needs: e (Entry), n (a number unique on the page), today, back, snooze_*. #}
+{# One item. Needs: e (Entry), n (a number unique on the page), also (what else waits about
+   the same athlete), today, back, snooze_*. #}
 {% set i = e.item %}
 {% set about = i.title ~ (": " ~ i.subject if i.subject else "") %}
-<li class="flex flex-wrap items-start gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0" data-attention-item="{{ e.source.key }}">
+<li class="flex flex-wrap items-start gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0" data-attention-item="{{ e.source.key }}">
   <div class="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]">
     <p class="flex items-start gap-2 font-medium">
       <span class="dot {{ 'dot-red' if i.tone == 'danger' else 'dot-amber' }} mt-2" aria-hidden="true"></span>
       <span class="min-w-0">{{ i.subject or i.title }}</span>
     </p>
-    <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-4 text-sm text-fg-muted">
+    <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 pl-4 text-sm text-fg-muted">
       {% if i.subject %}<span>{{ i.title }}</span>{% endif %}
       {% if i.detail %}<span class="min-w-0">{{ i.detail }}</span>{% endif %}
       {{ term(i, today) }}
       {% if e.until %}<span class="badge badge-accent tabular-nums" data-attention-until>{{ _("attention.until", date=fmt_date(e.until)) }}</span>{% endif %}
     </p>
+    {% set others = also(e) if e.state == "open" and chosen else [] %}
+    {% if others %}
+    <p class="mt-1 pl-4 text-sm text-fg-muted" data-attention-also>{{ _("attention.also") }}
+      {% for o in others %}{% if o.href %}<a class="text-link hover:underline" href="{{ o.href }}">{{ o.item.title }}</a>{% else %}{{ o.item.title }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {% endif %}
   </div>
-  <div class="flex flex-wrap items-start gap-2 pl-4 sm:pl-0">
+  <div class="flex w-full flex-wrap items-start gap-2 pl-4 max-[359px]:pl-0 sm:w-auto sm:max-w-md sm:pl-0">
     {% if e.href %}<a class="btn btn-secondary btn-sm" href="{{ e.href }}" aria-label="{{ _(i.action_key) }}. {{ about }}" data-attention-act>{{ _(i.action_key) }}</a>{% endif %}
-    {# Kept side by side: on a phone the pair goes under the button of the item. #}
-    <div class="-ml-2 flex flex-wrap items-start gap-2 sm:ml-0">
-      {% if e.state == "open" %}
-      <details class="group" data-attention-snooze>
-        <summary class="btn btn-ghost btn-sm cursor-pointer list-none" aria-label="{{ _('attention.action.snooze') }}. {{ about }}">{{ icon("clock", "size-4") }}{{ _("attention.action.snooze") }}</summary>
-        <form method="post" action="/attention/snooze" class="mt-2 flex flex-wrap items-end gap-2">
+    {% if e.state == "open" %}
+    {# Open, it takes a line of its own under the button. #}
+    <details class="open:w-full" data-attention-snooze>
+      <summary class="btn btn-ghost btn-sm cursor-pointer list-none" aria-label="{{ _('attention.action.aside') }}. {{ about }}">{{ _("attention.action.aside") }}</summary>
+      <div class="mt-2 grid gap-4 rounded-2xl bg-tint/50 p-4">
+        <form method="post" action="/attention/snooze" class="flex flex-wrap items-end gap-2">
           {{ which(e, back) }}
           <div>
             <label class="label" for="until-{{ n }}">{{ _("attention.action.snooze_until") }}</label>
             <input class="input" id="until-{{ n }}" name="until" type="date" required value="{{ snooze_default.isoformat() }}" min="{{ snooze_min.isoformat() }}" max="{{ snooze_max.isoformat() }}">
           </div>
-          <button class="btn btn-primary btn-sm" type="submit">{{ _("attention.action.snooze") }}</button>
+          <button class="btn btn-primary btn-sm" type="submit" data-attention-postpone>{{ _("attention.action.snooze") }}</button>
         </form>
-      </details>
-      <form method="post" action="/attention/resolve">
-        {{ which(e, back) }}
-        <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ _('attention.action.resolve') }}. {{ about }}" data-attention-resolve>{{ icon("check", "size-4") }}{{ _("attention.action.resolve") }}</button>
-      </form>
-      {% else %}
-      <form method="post" action="/attention/reopen">
-        {{ which(e, back) }}
-        <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ _('attention.action.reopen') }}. {{ about }}" data-attention-reopen>{{ icon("restore", "size-4") }}{{ _("attention.action.reopen") }}</button>
-      </form>
-      {% endif %}
-    </div>
+        <form method="post" action="/attention/resolve" class="border-t border-line-soft pt-3">
+          {{ which(e, back) }}
+          <p class="mb-2 text-sm text-fg-muted">{{ _("attention.action.resolve_hint") }}</p>
+          <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{ _('attention.action.resolve') }}. {{ about }}" data-attention-resolve>{{ icon("check", "size-4") }}{{ _("attention.action.resolve") }}</button>
+        </form>
+      </div>
+    </details>
+    {% else %}
+    <form method="post" action="/attention/reopen">
+      {{ which(e, back) }}
+      <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ _('attention.action.reopen') }}. {{ about }}" data-attention-reopen>{{ icon("restore", "size-4") }}{{ _("attention.action.reopen") }}</button>
+    </form>
+    {% endif %}
   </div>
 </li>

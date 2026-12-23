@@ -95,6 +95,7 @@
     .matrix-list .level-select { @apply w-40; }
     .matrix-list-row { @apply px-4; }
   }
+  .fold-body .matrix-list-row { @apply px-0; }
   .matrix-link {
     @apply inline-flex items-center text-sm font-medium text-link hover:underline;
     min-height: var(--control-h);

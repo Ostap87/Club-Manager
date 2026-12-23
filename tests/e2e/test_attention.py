@@ -80,7 +80,7 @@ def test_a_debt_is_postponed_returned_and_opened(page: Page) -> None:
     item = page.locator('[data-attention-item="membership.debt"]').first
     item.locator("[data-attention-snooze] summary").click()
 
-    item.locator("[data-attention-snooze] button[type=submit]").click()
+    item.locator("[data-attention-postpone]").click()
     expect(page).to_have_url(re.compile(r"/attention$"))
     expect(page.locator('[data-attention-item="membership.debt"]')).to_have_count(0)
     page.locator('[data-attention-tab="snoozed"]').click()

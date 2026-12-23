@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Browser, expect
 
+from tests.e2e.conftest import open_folds
 from tests.e2e.test_smoke import login
 
 pytestmark = pytest.mark.e2e
@@ -34,6 +35,7 @@ def test_other_zone_moves_the_focus_to_the_part_of_the_world(
     page = context.new_page()
     login(page)
     page.goto("/admin/options")
+    open_folds(page)
     row = page.locator(ZONE)
     row.locator("select[name='value']").select_option("__other__")
     area = row.locator("select[name='area']")

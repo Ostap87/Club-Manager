@@ -30,7 +30,7 @@ module = ModuleSpec(
             "check",
             permission=f"{ATTENDANCE}.read",
             order=29,
-            group="athletes",
+            group="training",
             roles=STAFF_ROLES,
             role_order=(("coach", 1),),
         )
@@ -44,5 +44,5 @@ module = ModuleSpec(
         HOME_PAGE_EXTENSION_POINT: [HomePage(roles=("coach",), href=PATH, when=starts_here)]
     },
     audiences=("coach",),
-    area="athletes",
+    area="training",
 )

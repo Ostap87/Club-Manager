@@ -6,11 +6,11 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_hint.html" import hint with context %}
 {% from "core/admin/_parts.html" import affects with context %}
+{% from "core/partials/_fold.html" import fold with context %}
 {% set has_logo = brand is not none and brand.logo_url %}
 {% set plate = brand.plate if has_logo else "light" %}
-<section class="card scroll-mt-20" id="logo" aria-labelledby="logo-h" data-logo-card x-data="{ plate: '{{ plate }}', preview: '', busy: false }">
-  <h2 id="logo-h" class="card-title">{{ _("branding.logo.title") }}</h2>
-  <p class="mt-1 text-sm text-muted">{{ _("branding.logo.lead") }}</p>
+{% call fold(_("branding.logo.title"), lead=_("branding.logo.lead"), id="logo", heading=True, open=logo_error is defined and logo_error) %}
+<section aria-label="{{ _('branding.logo.title') }}" data-logo-card x-data="{ plate: '{{ plate }}', preview: '', busy: false }">
   {{ affects(("all",)) }}
 
   <div class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -64,3 +64,4 @@
   {% endif %}
   {% endif %}
 </section>
+{% endcall %}

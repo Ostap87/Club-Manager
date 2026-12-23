@@ -80,9 +80,10 @@ def test_a_private_training_from_the_form_to_the_write_off(
         _fits(page)
         training = page.url
         page.goto("/admin/membership-plans")
+        page.locator(f'details[data-fold="plan-{plan["id"]}"] > summary').click()
         form = page.locator(f'form[action="/admin/membership-plans/{plan["id"]}"]')
         form.locator('input[name="counts_private"]').check()
-        form.locator("button.btn-secondary[type=submit]").click()
+        form.locator("button.btn-primary[type=submit]").click()
         expect(form.locator('input[name="counts_private"]')).to_be_checked()
         page.wait_for_load_state("networkidle")
 

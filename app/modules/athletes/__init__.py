@@ -38,6 +38,7 @@ from app.modules.athletes.list_routes import web as web_list
 from app.modules.athletes.profile_routes import web as web_profile
 from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILTERS
 from app.modules.athletes.reports import DATASET
+from app.modules.athletes.reports import KINDS as REPORT_KINDS
 from app.modules.athletes.router import api, api_disciplines, api_member_clubs, web
 from app.modules.athletes.search import SEARCH
 from app.modules.athletes.seed import seed
@@ -205,6 +206,7 @@ module = ModuleSpec(
         "change.handler": [AthleteChangeHandler(), WeightChangeHandler(), BulkChangeHandler()],
         BULK_ACTIONS: [StatusAction()],
         "report.dataset": [DATASET],
+        "report.kind": REPORT_KINDS,
         "exchange.field_handler": EXCHANGE_HANDLERS,
         INVITE_OPTION: [MEMBER_CLUBS],
         SEARCH_EXTENSION_POINT: SEARCH,

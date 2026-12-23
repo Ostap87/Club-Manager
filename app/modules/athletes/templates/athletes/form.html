@@ -127,7 +127,7 @@
           {{ field_label("f-birth_date", _("athletes.field.birth_date"), required=True) }}
           <input class="input{% if errors.get('birth_date') %} input-invalid{% endif %}" id="f-birth_date" name="birth_date" type="date" required
                  max="{{ today }}" x-model="birth" value="{{ v.get('birth_date') or '' }}"{% if errors.get('birth_date') %} aria-invalid="true" aria-describedby="birth_date-error"{% endif %}>
-          <p class="field-hint" x-show="minor" x-cloak><span class="badge badge-accent">{{ _("athletes.minor") }}</span></p>
+          <p class="field-hint" x-show="minor" x-cloak><span class="badge badge-accent" title="{{ _('athletes.minor') }}"><span aria-hidden="true">{{ _("athletes.minor_short") }}</span><span class="sr-only">{{ _("athletes.minor") }}</span></span></p>
           {{ field_error(errors, "birth_date") }}
         </div>
         <div>

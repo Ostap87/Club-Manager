@@ -148,7 +148,7 @@ def athletes(session: Session, ctx: ClubContext, first: date) -> SectionData | N
         # The athletes list has no filter by the day a card was added.
         "new": "/athletes" if may_list else None,
         "trial_new": newcomers_link(first) if trials_on else None,
-        "left": f"/athletes?status={LEFT}" if may_list else None,
+        "left": f"/athletes?status={LEFT}&left=1" if may_list else None,
     }
     return data
 

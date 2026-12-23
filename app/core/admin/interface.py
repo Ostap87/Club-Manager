@@ -4,6 +4,7 @@ shown to coaches, for all of them or for one person (web + API)."""
 from __future__ import annotations
 
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException
 from fastapi.responses import Response
@@ -68,11 +69,13 @@ def _refuse_off(db: DbSession, actor: Actor, element: str) -> None:
 
 @web.get("/interface")
 def interface_page(
-    page: PageDep, db: DbSession, actor: AdminActor, user: str = ui.DEFAULT
+    page: PageDep, db: DbSession, actor: AdminActor, user: str = ui.DEFAULT, focus: str = ""
 ) -> Response:
+    """``focus``: the element just switched; its section is open and the switch has the
+    focus again."""
     state = _ui_state(db, actor, user)
     state["target"] = state.pop("user")  # "user" is the signed-in user in the layout
-    return page.render("core/admin/interface.html", tab="interface", **state)
+    return page.render("core/admin/interface.html", tab="interface", focus=focus, **state)
 
 
 @web.post("/interface")
@@ -94,8 +97,10 @@ def interface_set(
     except KeyError as e:
         raise HTTPException(422) from e
     db.commit()
-    target = "/admin/interface" + ("" if user == ui.DEFAULT else f"?user={user}")
-    return redirect(target, flash=("success", "common.saved"), htmx=page.is_htmx)
+    query = {"focus": element} if user == ui.DEFAULT else {"user": user, "focus": element}
+    return redirect(
+        f"/admin/interface?{urlencode(query)}", flash=("success", "common.saved"), htmx=page.is_htmx
+    )
 
 
 @web.post("/interface/reset")
