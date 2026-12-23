@@ -1,0 +1,22 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "absence/_macros.html" import reason, when with context %}
+{% block title %}{{ _("absence.staff.title") }}{% endblock %}
+{% block heading %}{{ _("absence.staff.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("absence.staff.lead") }}</p>{% endblock %}
+{% block content %}
+{% if rows %}
+<ul class="card max-w-3xl divide-y divide-tint" data-absence-staff>
+  {% for r in rows %}
+  <li><a class="flex min-h-11 items-center gap-3 p-4 hover:bg-tint" href="/absences/{{ r.notice.id }}">
+    <span class="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
+      <span class="block font-medium">{{ r.athlete.short_name }}</span>
+      <span class="block tabular-nums">{{ when(r.notice, today) }} · {% for g in r.groups %}{{ g.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+      <span class="block text-muted">{{ reason(r.notice) }}</span>
+    </span>{{ icon("chevron-right", "size-4") }}</a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty-state">{{ icon("check") }}<p class="font-medium">{{ _("absence.staff.empty") }}</p><p class="text-sm">{{ _("absence.staff.empty_hint") }}</p></div>
+{% endif %}
+{% endblock %}

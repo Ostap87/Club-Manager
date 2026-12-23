@@ -1,0 +1,22 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "absence/_macros.html" import reason, when with context %}
+{% set n = row.notice %}
+{% block title %}{{ row.athlete.short_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/absences">{{ icon("chevron-left", "size-4") }}{{ _("absence.staff.title") }}</a>{% endblock %}
+{% block heading %}{{ row.athlete.short_name }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("absence.staff.withdrawn" if n.withdrawn_at else "absence.staff.will_not_come") }}</p>{% endblock %}
+{% block content %}
+<section class="card grid max-w-xl gap-4 p-5" data-absence-detail>
+  <dl class="grid gap-4 text-sm [overflow-wrap:anywhere]">
+    <div><dt class="stat-label">{{ _("absence.staff.when") }}</dt><dd class="mt-1 font-medium tabular-nums">{{ when(n, today) }}</dd></div>
+    <div><dt class="stat-label">{{ _("absence.staff.group") }}</dt><dd class="mt-1">{% for g in row.groups %}{{ g.name }}{% if not loop.last %}, {% endif %}{% endfor %}</dd></div>
+    <div><dt class="stat-label">{{ _("absence.field.reason") }}</dt><dd class="mt-1">{{ reason(n) }}</dd></div>
+  </dl>
+  <p class="text-xs text-muted">{{ _("absence.sent_by", name=n.author_name, when=fmt_dt(n.created_at)) }}</p>
+  <div class="flex flex-wrap gap-3">
+    {% if not n.days %}<a class="btn btn-primary min-h-11" href="{{ sheet_href(row.groups[0].id, n.first_on, n.starts_at or '') }}">{{ icon("check", "size-4") }}{{ _("absence.staff.sheet") }}</a>{% endif %}
+    <a class="btn btn-secondary min-h-11" href="/athletes/{{ row.athlete.id }}">{{ icon("user", "size-4") }}{{ _("absence.staff.athlete") }}</a>
+  </div>
+</section>
+{% endblock %}
