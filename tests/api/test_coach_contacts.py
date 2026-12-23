@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
-from app.core.models import AuditLog, ClubRole, UserClub
+from app.core.models import AuditLog, ClubRole, Role, UserClub
 from app.modules.athletes.models import Athlete
 from app.modules.groups.models import (
     TrainingGroup,
@@ -123,8 +123,15 @@ def test_other_families_and_former_athletes_see_nothing(
     # The family of an athlete in no group, and of one whose group has another coach.
     stranger, other = _family(app, admin_client, "Чужий", "tato")
     _nothing(stranger, other)
-    colleague = add_user(db, seed.club, "colleague", "Colleague-Password-2026")
-    group = TrainingGroup(club_id=seed.club.id, name="Інша", coach_user_id=colleague.id)
+    colleague = add_user(db, seed.club, "colleague", "Colleague-Password-2026", Role.COACH)
+    first = db.scalar(select(TrainingGroup))
+    assert first is not None
+    group = TrainingGroup(
+        club_id=seed.club.id,
+        member_club_id=first.member_club_id,
+        name="Інша",
+        coach_user_id=colleague.id,
+    )
     db.add(group)
     db.flush()
     since = TODAY - timedelta(days=30)
@@ -211,13 +218,14 @@ def test_a_substitute_is_named_and_the_own_coach_can_be_called(
 ) -> None:
     parent, aid = family
     _agree(coach_client)
-    other = add_user(db, seed.club, "substitute", "Substitute-Password-2026")
+    other = add_user(db, seed.club, "substitute", "Substitute-Password-2026", Role.COACH)
     db.add(UserProfile(club_id=seed.club.id, user_id=other.id, phone="+380631112233"))
     slot = db.scalar(select(TrainingSlot))
     assert slot is not None
     change = TrainingSessionChange(
         club_id=seed.club.id,
         slot_id=slot.id,
+        group_id=slot.group_id,
         held_on=TOMORROW,
         kind="substitute",
         substitute_user_id=other.id,

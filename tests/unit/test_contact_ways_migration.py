@@ -43,6 +43,12 @@ def test_the_preferred_channel_is_kept_both_ways(tmp_path: Path) -> None:
         )
         for uid, channel in CHANNELS.items():
             c.execute(
+                "INSERT INTO user (id, username, display_name, password_hash, is_active,"
+                " is_superadmin, must_change_password, totp_enabled, created_at, updated_at)"
+                " VALUES (?, ?, ?, 'x', 1, 0, 0, 0, ?, ?)",
+                (uid, uid.lower(), uid, NOW, NOW),
+            )
+            c.execute(
                 "INSERT INTO user_profile (id, user_id, club_id, phone, preferred_channel,"
                 " created_at, updated_at) VALUES (?, ?, 'C1', '+380671112233', ?, ?, ?)",
                 (f"P{uid}", uid, channel, NOW, NOW),
