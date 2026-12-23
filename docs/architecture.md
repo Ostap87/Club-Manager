@@ -164,7 +164,8 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
-| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
+| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings` and `closed`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
+| `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
 | `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool` or `range`) is also offered in the filter panel of the athlete list, with a chip and the CSV export, to those who may read its resource: the membership state |
@@ -909,11 +910,32 @@ choice of kinds and channels. Three sources feed it:
 | --- | --- |
 | a reminder rule with `to_cabinets` (the daily scan) | memberships, medical certificates, insurance, equipment to return, tournaments the athlete is entered for, custom dates |
 | `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
+| `SessionNoticeSent` (module `groups`) | a cancelled or moved training or a substitute, in the words the sender confirmed; never without that confirmation |
 | `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
 
 Notifications does not depend on `messages`: it subscribes to its events only when the
 module is installed, and reads its tables through guarded imports. Neither `messages`
 nor the core knows about notifications. Details: [notifications.md](notifications.md#personal-cabinets).
+
+## Changes of one training
+
+`training_session_change` (module `groups`) holds one change in force per slot and planned
+day: cancelled, moved or a substitute. The weekly slots stay as they are. Everything that
+shows or checks a training of a date reads `app/modules/groups/sessions.py`: `expand` lays
+the changes over the slots and gives `Occurrence`s, where a cancelled training and the
+planned day of a moved one are `struck`.
+
+* **Whose training.** `app.modules.groups.service.coach_trainings(session, ctx, day,
+  user_id=None)` returns the trainings a coach has on a day: with a substitute, theirs and
+  not the coach's. Use it wherever trainings are counted or listed per coach. It also
+  returns the struck ones, to be shown crossed out: skip `Cell.struck` when counting.
+* **Marks.** Attendance asks `RosterSource.closed` before it writes, approves or restores a
+  sheet, and a scan leaves closed trainings out. Memberships count marks by the day of the
+  sheet, so a cancelled training uses up nothing and a moved one counts on its new date. A
+  training that is marked already cannot be cancelled or moved.
+* **Events.** `SessionChanged` after a change is made, edited or withdrawn (ids and dates
+  only). `SessionNoticeSent` when somebody confirmed the notice: once per `version` of the
+  change, which `notified_version` remembers.
 
 ## Audit log
 

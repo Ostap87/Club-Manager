@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "groups/_macros.html" import leader with context %}
+{% from "groups/_change.html" import change_badge, change_details, training_url with context %}
 {% block title %}{{ _("nav.schedule") }}{% endblock %}
 {% block heading %}{{ _("nav.schedule") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}</p>{% endblock %}
@@ -30,17 +31,19 @@
     {% if d.cells %}
     <ul class="grid gap-2">
       {% for c in d.cells %}
-      <li class="rounded-xl border border-tint p-2.5" data-slot="{{ c.group.id }}">
-        <p class="text-sm font-semibold tabular-nums">{{ c.slot.starts_at }}–{{ c.slot.ends_at }}</p>
-        <a class="chip chip-{{ c.group.color }} mt-1 max-w-full hover:opacity-80" href="/schedule/groups/{{ c.group.id }}"><span class="truncate">{{ c.group.name }}</span></a>
-        {% if themes.get(c.group.id) %}<p class="mt-1 text-xs font-medium" data-cell-theme>{{ themes[c.group.id] }}</p>{% endif %}
+      <li class="rounded-xl border border-tint p-2.5" data-slot="{{ c.group.id }}"{% if c.change %} data-state="{{ c.state }}"{% endif %}>
+        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold tabular-nums">{% if c.struck %}<s>{{ c.starts_at }}–{{ c.ends_at }}</s>{% else %}<span>{{ c.starts_at }}–{{ c.ends_at }}</span>{% endif %}{{ change_badge(c) }}</p>
+        <a class="chip chip-{{ c.group.color }} mt-1 max-w-full hover:opacity-80" href="/schedule/groups/{{ c.group.id }}"><span class="truncate{% if c.struck %} line-through{% endif %}">{{ c.group.name }}</span></a>
+        {% if themes.get(c.group.id) and not c.struck %}<p class="mt-1 text-xs font-medium" data-cell-theme>{{ themes[c.group.id] }}</p>{% endif %}
         {% set who = leader(c.group, coaches) %}
-        {% if c.slot.place or who %}<p class="mt-1 truncate text-xs text-ink-500 dark:text-ink-400" data-cell-leader>{{ [c.slot.place, who]|select|join(" · ") }}</p>{% endif %}
+        {% if c.place or who %}<p class="mt-1 truncate text-xs text-ink-500 dark:text-ink-400" data-cell-leader>{{ [c.place, who]|select|join(" · ") }}</p>{% endif %}
+        {% if c.change %}<div class="mt-1 grid gap-0.5 text-xs [overflow-wrap:anywhere]" data-change-details>{{ change_details(c, people) }}</div>{% endif %}
         {% if club_labels|length > 1 %}<p class="truncate text-xs text-ink-500 dark:text-ink-400" data-cell-club>{{ club_labels.get(c.group.member_club_id, "") }}</p>{% endif %}
         <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span class="inline-flex items-center gap-1 tabular-nums text-ink-500 dark:text-ink-400" title="{{ _('groups.count.members') }}">{{ icon("users", "size-3.5") }}{{ c.members }}</span>
           {% if c.present is not none %}<span class="badge badge-success tabular-nums" title="{{ _('groups.schedule.marked') }}" data-marked>{{ icon("check", "size-3.5") }}{{ c.present }}</span>{% endif %}
           {% if c.href %}<a class="ml-auto font-medium text-accent-700 hover:underline dark:text-accent-400" href="{{ c.href }}" data-mark>{{ _("groups.schedule.open") if c.present is not none else _("groups.schedule.mark") }}</a>{% endif %}
+          {% if can_write %}<a class="{% if not c.href %}ml-auto {% endif %}btn btn-ghost btn-sm btn-icon" href="{{ training_url(c) }}" aria-label="{{ _('groups.change.open') }}: {{ c.group.name }}, {{ c.day.strftime('%d.%m') }} {{ c.starts_at }}" title="{{ _('groups.change.open') }}" data-change-link>{{ icon("pencil", "size-4") }}</a>{% endif %}
         </div>
       </li>
       {% endfor %}

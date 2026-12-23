@@ -1,0 +1,5 @@
+{# Why a training of the schedule cannot be marked. `c`: extensions.Closed. #}
+{% macro closed_text(c) -%}
+<p class="pt-0.5 text-xs">{% if c.moved %}{{ _("attendance.closed.moved_to", date=fmt_date(c.day), time=c.time) if c.day else _("attendance.closed.moved") }}{% else %}{{ _("attendance.closed.cancelled") }}{% endif %}</p>
+{% if c.reason %}<p class="text-xs">{{ _("attendance.closed.reason", reason=c.reason) }}</p>{% endif %}
+{%- endmacro %}

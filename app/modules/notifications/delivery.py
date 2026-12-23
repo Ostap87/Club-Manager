@@ -11,6 +11,7 @@ import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, case, null, or_, select, update
@@ -20,7 +21,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
-from app.core.clock import club_timezone, local_now_in
+from app.core.clock import club_local_now, club_timezone, local_now_in
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
@@ -1183,6 +1184,35 @@ def on_announcement(session: Session, club_id: str, announcement_id: str) -> int
         session,
         club_id,
         announcement_id,
+        cap=s.cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
+    )
+
+
+def session_notice_reach(
+    session: Session, club_id: str, athlete_ids: Iterable[str], today: date
+) -> dict[str, Any] | None:
+    """``groups.session_notice``: the fields of ``NoticeReach``, with the end of the quiet
+    hours when they are on now."""
+    reach = cabinet.session_notice_reach(session, club_id, athlete_ids, today)
+    if reach is None:
+        return None
+    s, timezone = get_notify_settings(), _timezone(session, club_id)
+    end = cabinet.quiet_until(
+        club_local_now(session, club_id), timezone, s.quiet_from, s.quiet_until
+    )
+    return {**reach, "quiet_until": s.quiet_until if end is not None else None}
+
+
+def on_session_notice(session: Session, club_id: str, change_id: str, version: int) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_session_notice(
+        session,
+        club_id,
+        change_id,
+        version,
         cap=s.cabinet_daily_cap,
         timezone=_timezone(session, club_id),
     )
