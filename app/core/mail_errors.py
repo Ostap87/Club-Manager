@@ -152,7 +152,7 @@ def from_send_mail(err: str | None) -> str | None:
         return "recipients"
     if err in ("tls", "cert", "timeout", "dns", "refused"):
         return err
-    m = re.fullmatch(r"unreachable \((\w+)\)", err)
+    m = re.fullmatch(r"unreachable \((\w+)\)(?:, may have been sent)?", err)
     if m:
         return {
             "TimeoutError": "timeout",
