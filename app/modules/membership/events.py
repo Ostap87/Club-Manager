@@ -28,3 +28,12 @@ class MembershipExpiring(DomainEvent):
     membership_id: str
     athlete_id: str
     end_date: date
+
+
+@dataclass(frozen=True, kw_only=True)
+class PaymentDetailsChanged(DomainEvent):
+    """An administrator changed where the club is paid. The values are not here: who may
+    see them opens the settings or the change log."""
+
+    details_id: str
+    member_club_id: str | None = None

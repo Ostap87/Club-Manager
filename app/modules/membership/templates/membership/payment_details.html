@@ -1,0 +1,47 @@
+{# Where people pay the club: one set for the whole club and one for each member club with an
+   account of its own. Administrators only (membership/payment_routes.py). #}
+{% extends "core/admin/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, error_summary, field_error, field_label, input, invalid_attrs with context %}
+{% block settings_content %}
+{% set club = row.club %}
+{% if rows|length > 2 or club %}
+<nav class="tabs mb-4 max-w-3xl" aria-label="{{ _('membership.pay.sets') }}" data-pay-sets>
+  {% for r in rows %}
+  {% set current = (r.club.id if r.club else "") == (club.id if club else "") %}
+  <a class="tab{% if current %} tab-active{% endif %}" href="{{ page_url }}{% if r.club %}?club={{ r.club.id }}{% endif %}"{% if current %} aria-current="page"{% endif %}>{{ r.club.name if r.club else _("membership.pay.common") }}{% if r.filled %}<span class="ml-1.5 text-success-fg">{{ icon("check", "size-4") }}</span><span class="sr-only">{{ _("membership.pay.filled") }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% if club %}
+<p class="mb-4 max-w-3xl text-sm text-muted" data-pay-own>{{ _("membership.pay.own_hint", club=club.name) }}{% if not row.filled and common %} {{ _("membership.pay.own_used", club=club.name) }}{% endif %}</p>
+{% elif not row.filled %}
+<div class="alert alert-info mb-4 max-w-3xl" data-pay-empty>{{ icon("info") }}<div><p class="font-medium">{{ _("membership.pay.empty") }}</p><p class="text-sm">{{ _("membership.pay.empty_hint") }}</p></div></div>
+{% endif %}
+<form method="post" action="{{ page_url }}{% if club %}?club={{ club.id }}{% endif %}" class="grid max-w-3xl gap-5" data-pay-form novalidate>
+  {{ csrf() }}
+  {% set ns = namespace(labels={}) %}
+  {% for f in limits %}{% set ns.labels = dict(ns.labels, **{f: _("membership.pay.field." ~ f)}) %}{% endfor %}
+  {{ error_summary(errors, ns.labels) }}
+  <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="pay-account">
+    <h2 id="pay-account" class="card-title sm:col-span-2">{{ icon("wallet", "size-5") }}{{ _("membership.pay.section.account") }}</h2>
+    <div class="sm:col-span-2">{{ input("recipient", ns.labels.recipient, v.recipient, errors=errors, maxlength=limits.recipient, autocomplete="off", hint=_("membership.pay.hint.recipient")) }}</div>
+    <div class="sm:col-span-2">{{ input("iban", ns.labels.iban, v.iban, errors=errors, maxlength=50, autocomplete="off", classes="tabular-nums", attrs={"spellcheck": "false", "autocapitalize": "characters"}, hint=_("membership.pay.hint.iban")) }}</div>
+    {{ input("tax_code", ns.labels.tax_code, v.tax_code, errors=errors, maxlength=20, autocomplete="off", classes="tabular-nums", attrs={"inputmode": "numeric"}, hint=_("membership.pay.hint.tax_code")) }}
+    {{ input("bank", ns.labels.bank, v.bank, errors=errors, maxlength=limits.bank, autocomplete="off") }}
+    <div class="sm:col-span-2">{{ input("purpose", ns.labels.purpose, v.purpose, errors=errors, maxlength=limits.purpose, autocomplete="off", hint=_("membership.pay.hint.purpose", default=default_purpose)) }}</div>
+  </section>
+  <section class="card grid gap-4 p-5" aria-labelledby="pay-other">
+    <h2 id="pay-other" class="card-title">{{ icon("tag", "size-5") }}{{ _("membership.pay.section.other") }}</h2>
+    {{ input("card_number", ns.labels.card_number, v.card_number, errors=errors, maxlength=30, autocomplete="off", classes="tabular-nums", attrs={"inputmode": "numeric"}, hint=_("membership.pay.hint.card_number")) }}
+    {{ input("pay_url", ns.labels.pay_url, v.pay_url, type="url", errors=errors, maxlength=limits.pay_url, autocomplete="off", hint=_("membership.pay.hint.pay_url")) }}
+    <div>
+      {{ field_label("f-note", ns.labels.note) }}
+      <textarea class="input{% if errors.note %} input-invalid{% endif %}" id="f-note" name="note" rows="3" maxlength="{{ limits.note }}"{{ invalid_attrs(errors, "note", "f-note-hint") }}>{{ v.note }}</textarea>
+      <p class="field-hint" id="f-note-hint">{{ _("membership.pay.hint.note") }}</p>
+      {{ field_error(errors, "note") }}
+    </div>
+  </section>
+  <div><button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("common.save") }}</button></div>
+</form>
+{% endblock %}

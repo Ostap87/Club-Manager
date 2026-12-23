@@ -1,5 +1,6 @@
 """Membership tables: plans (price list), memberships of athletes, their payments and
-their freeze periods, the discount rules and the families and groups joined by hand."""
+their freeze periods, the discount rules, the families and groups joined by hand, and the
+details people pay the club by."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Date, ForeignKey, Index, Integer, Numeric, String
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
@@ -190,3 +191,44 @@ class DiscountMember(BusinessModel, Base):
     )
 
     group: Mapped[DiscountGroup] = relationship(back_populates="member_rows")
+
+
+_COMMON = "member_club_id IS NULL AND deleted_at IS NULL"
+_OWN = "member_club_id IS NOT NULL AND deleted_at IS NULL"
+
+
+class PaymentDetails(BusinessModel, Base):
+    """How to pay the club; with ``member_club_id``, how to pay that member club (it then
+    replaces the club's set as a whole). See :mod:`app.modules.membership.payment_details`."""
+
+    __tablename__ = "membership_payment_details"
+    __table_args__ = (
+        Index(
+            "uq_membership_payment_details_common",
+            "club_id",
+            unique=True,
+            sqlite_where=text(_COMMON),
+            postgresql_where=text(_COMMON),
+        ),
+        Index(
+            "uq_membership_payment_details_member_club",
+            "club_id",
+            "member_club_id",
+            unique=True,
+            sqlite_where=text(_OWN),
+            postgresql_where=text(_OWN),
+        ),
+    )
+
+    member_club_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("member_club.id", ondelete="CASCADE"), nullable=True
+    )
+    recipient: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    iban: Mapped[str | None] = mapped_column(String(29), nullable=True)  # without spaces
+    tax_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    bank: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # A template: ``{name}`` the athlete, ``{month}`` the month paid for.
+    purpose: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    card_number: Mapped[str | None] = mapped_column(String(19), nullable=True)
+    pay_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)

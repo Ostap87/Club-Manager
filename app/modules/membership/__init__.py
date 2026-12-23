@@ -27,7 +27,11 @@ from app.modules.athletes.extensions import (
 from app.modules.membership import widgets
 from app.modules.membership.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.membership.audit import ENTITIES as AUDIT_ENTITIES
-from app.modules.membership.events import MembershipExpiring, PaymentRecorded
+from app.modules.membership.events import (
+    MembershipExpiring,
+    PaymentDetailsChanged,
+    PaymentRecorded,
+)
 from app.modules.membership.handlers import (
     MembershipChangeHandler,
     MembershipFreezeChangeHandler,
@@ -35,6 +39,7 @@ from app.modules.membership.handlers import (
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.options import OPTIONS
 from app.modules.membership.portal import CARD as PORTAL
+from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
 from app.modules.membership.profile_summary import summary as block_summary
 from app.modules.membership.reports import EXTENSION
 from app.modules.membership.router import (
@@ -49,7 +54,13 @@ from app.modules.membership.service import MEMBERSHIP, PAYMENT, debt_flags
 from app.modules.membership.trainings import sheet_flags
 from app.modules.membership.trash import KINDS as TRASH_KINDS
 
-__all__ = ["MembershipExpiring", "PaymentRecorded", "daily_check", "module"]
+__all__ = [
+    "MembershipExpiring",
+    "PaymentDetailsChanged",
+    "PaymentRecorded",
+    "daily_check",
+    "module",
+]
 
 module = ModuleSpec(
     name="membership",
@@ -108,6 +119,16 @@ module = ModuleSpec(
             affects=("all",),
             affects_note_key="membership.discount.affects_note",
         ),
+        AdminTab(
+            "payment_details",
+            "membership.pay.title",
+            "/admin/payment-details",
+            "document",
+            46,  # after the member clubs: each may have an account of its own
+            lead_key="membership.pay.lead",
+            affects=("cabinet",),
+            affects_note_key="membership.pay.affects_note",
+        ),
     ],
     ui_elements=[
         *(
@@ -125,7 +146,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
-        PORTAL_CARD: [PORTAL],
+        PORTAL_CARD: [PORTAL, PORTAL_DETAILS],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "membership.daily_check",

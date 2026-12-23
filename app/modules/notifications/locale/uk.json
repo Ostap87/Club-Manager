@@ -399,5 +399,9 @@
   "notifications.telegram.private_only": "Підключити сповіщення можна лише в особистому чаті з ботом, не в групі. Цей код більше не діє: отримайте новий у програмі (Мій профіль → Сповіщення) і надішліть його боту особисто.",
   "notifications.telegram.chat_id": "Id цього чату: {id}",
   "notifications.status.unread": "Нове",
-  "notifications.show_all_items": "Показати всі"
+  "notifications.show_all_items": "Показати всі",
+  "notifications.kind.payment_details": "Зміна реквізитів для оплати",
+  "notifications.msg.payment_details.title": "Змінено реквізити для оплати",
+  "notifications.msg.payment_details.body": "Автор зміни: {author}. За цими реквізитами батьки переказують гроші клубу.",
+  "notifications.msg.payment_details.where": "Перевірте, чи все правильно, на сторінці «Реквізити для оплати»."
 }

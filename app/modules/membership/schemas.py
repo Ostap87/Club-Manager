@@ -264,3 +264,26 @@ class DiscountOfferOut(BaseModel):
     discount_amount: Decimal
     price: Decimal
     currency: str
+
+
+class PaymentDetailsIn(BaseModel):
+    """How to pay the club, or the member club ``member_club_id``. Every field may be left
+    out. ``iban`` and ``card_number``: spaces do not matter, the check digits must fit.
+    ``purpose``: a template with ``{name}`` (the athlete) and ``{month}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    member_club_id: str | None = None
+    recipient: str | None = None
+    iban: str | None = None
+    tax_code: str | None = None
+    bank: str | None = None
+    purpose: str | None = None
+    card_number: str | None = None
+    pay_url: str | None = None
+    note: str | None = None
+
+
+class PaymentDetailsOut(PaymentDetailsIn):
+    member_club_name: str | None = None
+    filled: bool

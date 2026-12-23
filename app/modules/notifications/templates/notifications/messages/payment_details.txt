@@ -1,0 +1,4 @@
+{{ _("notifications.msg.payment_details.title") }}
+{% if author %}{{ _("notifications.msg.payment_details.body", author=author) }}{% endif %}
+
+{{ _("notifications.msg.payment_details.where") }}

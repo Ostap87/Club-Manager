@@ -73,7 +73,10 @@ STORAGE_LOW = "storage_low"  # the storage_monitor module
 TRASH_PURGE_SOON = "trash_purge_soon"  # :mod:`.trash_notice`
 RETURN_QUEUED = "group_return_queued"  # :mod:`.return_notice`
 APPOINTER_LEFT = "appointer_left"  # :mod:`.appointees_notice`
-ADMIN_KINDS = frozenset({STORAGE_LOW, TRASH_PURGE_SOON, RETURN_QUEUED, APPOINTER_LEFT})
+PAYMENT_DETAILS = "payment_details"  # :mod:`.payment_details_notice`
+ADMIN_KINDS = frozenset(
+    {STORAGE_LOW, TRASH_PURGE_SOON, RETURN_QUEUED, APPOINTER_LEFT, PAYMENT_DETAILS}
+)
 # The super-administrator's alone, written straight to his in-app list, never queued in a
 # club's delivery log: :mod:`.admin_contact_notice`.
 ADMIN_CONTACT = "admin_contact"
