@@ -24,6 +24,7 @@ from sqlalchemy.schema import CreateIndex
 from app.core import clock, options, timezones
 from app.core.backup import create_backup
 from app.core.models import AuditLog, Club, ClubRole, RoleGrant, UserClub
+from app.core.money import NBSP
 from app.core.rbac.defaults import BUILT_IN, built_in_level
 from app.core.rbac.permissions import Level, resources
 from app.core.rbac.presets import PRESETS, level_for
@@ -65,6 +66,12 @@ def _png(size: tuple[int, int] = (40, 60)) -> bytes:
     out = io.BytesIO()
     Image.new("RGB", size, (200, 30, 30)).save(out, "PNG")
     return out.getvalue()
+
+
+def _names(html: str, amount: str) -> bool:
+    """Whether a page names the sum, however it is written: «4 321,09» has a no-break space.
+    Give a sum with kopiykas: bare digits also turn up in the version of a static file."""
+    return amount in html.replace(NBSP, "").replace(" ", "").replace(",", ".")
 
 
 def _categories(client: TestClient) -> dict[str, str]:
@@ -437,7 +444,7 @@ def _refused_writes(client: TestClient, e: dict[str, Any], one: str, cat: str) -
 def test_coach_without_the_right_sees_nothing(
     admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    e = _add(admin_client, "2026-02-10", "4321")
+    e = _add(admin_client, "2026-02-10", "4321.09")
     files = {"file": ("r.pdf", PDF, "application/pdf")}
     admin_client.post(f"{API}/{e['id']}/receipt", files=files)
     assert 'href="/expenses"' in nav_hrefs(admin_client)
@@ -448,8 +455,9 @@ def test_coach_without_the_right_sees_nothing(
         assert set_level(admin_client, seed, resource, "read") == 204
     assert _card(admin_client, "2026-02") is not None
     assert _card(coach_client, "2026-02") is None
+    assert _names(admin_client.get("/summary?month=2026-02").text, "4321.09")
     page = coach_client.get("/summary?month=2026-02")
-    assert page.status_code == 200 and "4321" not in page.text.replace(" ", "")
+    assert page.status_code == 200 and not _names(page.text, "4321.09")
     assert "data-summary-expenses" not in page.text
 
 
@@ -602,14 +610,15 @@ def test_summary_card_of_an_administrator(admin_client: TestClient) -> None:
 def test_coach_with_the_right_sees_expenses_without_the_income_of_the_club(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
-    _income(admin_client, "777", "2026-02-05")
+    _income(admin_client, "777.13", "2026-02-05")
     _add(admin_client, "2026-02-10", "100")
     for resource in ("summary", "membership", "membership.payment", "expense"):
         assert set_level(admin_client, seed, resource, "read") == 204
     card = _card(coach_client, "2026-02")
     assert card is not None and card["expenses"]["value"] == "100.00"
     assert card["income"] is None and card["balance"] is None
-    assert "777" not in coach_client.get("/summary?month=2026-02").text
+    assert _names(admin_client.get("/summary?month=2026-02").text, "777.13")
+    assert not _names(coach_client.get("/summary?month=2026-02").text, "777.13")
 
 
 def test_letters_name_expenses_only_to_those_with_the_right(
