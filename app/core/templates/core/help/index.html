@@ -36,10 +36,15 @@
   <a class="btn btn-ghost mt-4" href="/help">{{ icon("chevron-left", "size-4") }}{{ _("manual.all") }}</a>
 </section>
 {% elif sections %}
-<div class="space-y-8" data-manual-toc>
+{# On a phone the contents are the names of the sections: a tap opens one (app.js). #}
+<div class="space-y-3 sm:space-y-8" data-manual-toc>
   {% for key, chapters in sections %}
-  <section aria-labelledby="sec-{{ key }}">
-    <h2 id="sec-{{ key }}" class="section-title mb-3">{{ _("manual.section." ~ key) }}</h2>
+  <details class="fold" open data-fold-narrow="1" data-manual-section="{{ key }}">
+    <summary class="fold-summary min-h-11 px-0 py-2">
+      <h2 class="section-title min-w-0 flex-1">{{ _("manual.section." ~ key) }}</h2>
+      <span class="text-xs tabular-nums text-muted" aria-hidden="true">{{ chapters|length }}</span>
+      <span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+    </summary>
     <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {% for c in chapters %}
       <li>
@@ -50,7 +55,7 @@
       </li>
       {% endfor %}
     </ul>
-  </section>
+  </details>
   {% endfor %}
 </div>
 {% else %}

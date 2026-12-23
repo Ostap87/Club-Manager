@@ -10,7 +10,7 @@
   }
   .topbar-inner { @apply mx-auto flex h-14 max-w-[96rem] items-center gap-2 px-4 sm:px-6 lg:px-8; }
   .topbar-brand {
-    @apply flex min-w-0 flex-1 items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2
+    @apply flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2
       focus-visible:outline-focus md:flex-none;
   }
   .topbar-name { @apply min-w-0 truncate text-sm font-semibold md:max-w-64; }

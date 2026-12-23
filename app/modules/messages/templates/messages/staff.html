@@ -51,7 +51,7 @@
     </section>
   </div>
 
-  <section class="card p-5" aria-labelledby="thread-h" data-message-thread>
+  <section class="card p-5{% if not current %} max-lg:hidden{% endif %}" aria-labelledby="thread-h" data-message-thread>
     {% if current %}
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <h2 id="thread-h" class="card-title min-w-0 flex-1"><span class="min-w-0 break-words sm:truncate">{{ current.full_name }}</span></h2>
