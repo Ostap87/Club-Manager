@@ -186,6 +186,7 @@ def _tournaments_page(
         past=past,
         counts=svc.registration_counts([t.id for t in upcoming + past]),
         can_write=svc.can_write(),
+        can_show=svc.can_show(),
         today=today,
         errors=errors,
         v=v,
@@ -301,6 +302,8 @@ def _detail_page(
         reg_edit_decision=reg_svc.decision("update").value,
         res_decision=res_svc.decision("create").value,
         is_past=t.starts_on <= today,
+        unseen=t.hidden and t.last_day >= today,
+        can_show=svc.can_show(),
         today=today,
         errors=errors,
         v={},
@@ -333,6 +336,19 @@ async def tournament_update(
     return redirect(
         f"/tournaments/{t.id}", flash=("success", "competitions.flash.tournament_saved")
     )
+
+
+@web.post("/tournaments/{tournament_id}/show")
+def tournament_show(
+    tournament_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, back: str = ""
+) -> Response:
+    """One tap: the personal cabinets show the tournament from now on."""
+    svc = TournamentService(db, ctx, perms)
+    t = svc.get(tournament_id)
+    svc.show(t)
+    db.commit()
+    url = "/tournaments" if back == "list" else f"/tournaments/{t.id}"
+    return redirect(url, flash=("success", "competitions.flash.shown"))
 
 
 @web.post("/tournaments/{tournament_id}/delete")

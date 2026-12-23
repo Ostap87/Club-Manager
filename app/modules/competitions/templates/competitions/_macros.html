@@ -191,6 +191,7 @@
   </div>
   <label class="flex min-h-11 items-center gap-3 text-sm"><input class="checkbox" type="checkbox" name="hidden" value="1"{% if (t.hidden if t else v.get('hidden')) %} checked{% endif %}><span>{{ _("competitions.tfield.hidden") }}</span></label>
 </div>
+<p class="field-hint mt-0" data-who-sees>{{ _("competitions.tfield.who_sees") }}</p>
 {%- endmacro %}
 
 {% macro level_badge(level) -%}

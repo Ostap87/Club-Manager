@@ -4,7 +4,8 @@ Revision ID: competitions_0002
 Revises: competitions_0001
 Create Date: 2026-12-23 13:00:00
 
-The tournaments entered before get no member club: they are for everybody.
+The tournaments entered before get no member club and stay out of the cabinets: nobody
+entered them for the families to see. The staff show them one by one.
 """
 
 from collections.abc import Sequence
@@ -32,6 +33,8 @@ def upgrade() -> None:
             ondelete="SET NULL",
         )
         batch_op.create_index(batch_op.f("ix_tournament_member_club_id"), ["member_club_id"])
+    tournament = sa.table("tournament", sa.column("hidden", sa.Boolean()))
+    op.execute(tournament.update().values(hidden=sa.true()))
 
 
 def downgrade() -> None:

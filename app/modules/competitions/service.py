@@ -249,6 +249,15 @@ class TournamentService:
         self.session.flush()
         return obj
 
+    def can_show(self) -> bool:
+        return self.perms.can(f"{TOURNAMENT}.update")
+
+    def show(self, obj: Tournament) -> None:
+        """Let the cabinets show the tournament."""
+        self.perms.require(f"{TOURNAMENT}.update")
+        self.repo.update(obj, {"hidden": False})
+        self.session.flush()
+
     def delete(self, obj: Tournament) -> None:
         if not self.ctx.actor.is_admin:
             raise PermissionDenied(f"{TOURNAMENT}.delete")

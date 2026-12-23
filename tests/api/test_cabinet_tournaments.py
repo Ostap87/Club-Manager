@@ -9,7 +9,10 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app.core.db import utcnow
+from app.modules.athletes.models import MemberClub
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_portal import _athlete, _born, _invite, _join
@@ -143,3 +146,45 @@ def test_a_coach_gives_a_tournament_only_to_an_own_club(
     t = family.add("Чужий", 3, family.other)
     r = coach_client.patch(f"/api/v1/tournaments/{t}", json={"location": "Луцьк"})
     assert r.status_code == 200 and r.json()["member_club_id"] == family.other
+
+
+def test_a_hidden_one_is_shown_by_one_tap(
+    family: Family, coach_client: TestClient, seed: Seed
+) -> None:
+    t = family.add("Чернетка", 6, family.own, hidden=True)
+    assert set_level(family.admin, seed, "tournament", "read") == 204
+    show = f"/tournaments/{t}/show"
+    for path in ("/tournaments", f"/tournaments/{t}"):
+        html = coach_client.get(path).text
+        assert "не видно родинам" in html.lower() and show not in html
+        assert show in family.admin.get(path).text
+    token = {"csrf_token": coach_client.headers["X-CSRF-Token"]}
+    assert coach_client.post(show, data=token).status_code == 403
+    assert family.names() == []
+    token = {"csrf_token": family.admin.headers["X-CSRF-Token"]}
+    r = family.admin.post(f"{show}?back=list", data=token)
+    assert r.status_code == 200 and "data-hidden-tournaments" not in r.text
+    assert family.names() == ["Чернетка"]
+    # The form says who will see a tournament and offers the clubs.
+    assert "data-who-sees" in r.text and f'<option value="{family.own}"' in r.text
+
+
+def test_a_removed_club_does_not_show_its_tournaments_to_all(family: Family, db: Session) -> None:
+    gone = club(family.admin, "Клуб В")
+    t = family.add("Чужий", 5, gone)
+    row = db.get(MemberClub, gone)
+    assert row is not None
+    row.deleted_at = utcnow()
+    db.commit()
+    r = family.admin.delete(f"/api/v1/admin/trash/member_club/{gone}")
+    assert r.status_code == 204, r.text
+    now = family.admin.get(f"/api/v1/tournaments/{t}").json()
+    assert (now["member_club_id"], now["hidden"]) == (None, True)
+    assert family.names() == []
+
+
+def test_the_card_offers_the_other_clubs_when_there_is_nothing_of_the_own(family: Family) -> None:
+    family.add("Чужий", 5, family.other)
+    html = family.parent.get("/my").text
+    assert "/my/tournaments?a=" in html and "вашого клубу поки немає" in html
+    assert "Чужий" not in html

@@ -10,11 +10,24 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Any
 
-from sqlalchemy import Boolean, Date, ForeignKey, Integer, String, Text, false
+from sqlalchemy import (
+    Boolean,
+    Connection,
+    Date,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    event,
+    false,
+    update,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
+from app.modules.athletes.models import MemberClub
 
 
 class TournamentLevel(StrEnum):
@@ -119,3 +132,14 @@ class Result(BusinessModel, Base):
     discipline = relationship("Discipline", lazy="joined")
     athlete = relationship("Athlete", lazy="select")
     rank = relationship("Rank", lazy="joined")
+
+
+@event.listens_for(MemberClub, "before_delete")
+def _hide_tournaments_of(_mapper: Any, connection: Connection, club: MemberClub) -> None:
+    """A member club goes for good and its tournaments lose their link to it. Without a
+    club a tournament is for everybody, so they leave the cabinets first."""
+    connection.execute(
+        update(Tournament.__table__)  # type: ignore[arg-type]
+        .where(Tournament.__table__.c.member_club_id == club.id)
+        .values(hidden=True)
+    )

@@ -24,7 +24,8 @@ def coming_card(
     """Without the followed clubs: a card does not know who looks at it. The page "all
     tournaments" shows them."""
     rows = coming(session, club_id, athlete, today)
-    if not rows:
+    others = bool(other_clubs(session, club_id, athlete))
+    if not rows and not others:
         return None
     entered = [r for r in rows if r.entered]
     rest = [r for r in rows if not r.entered]
@@ -32,7 +33,7 @@ def coming_card(
         "athlete": athlete,
         "rows": [*entered, *rest[:OPEN_ROWS]],
         "today": today,
-        "others": bool(other_clubs(session, club_id, athlete)),
+        "others": others,
     }
 
 

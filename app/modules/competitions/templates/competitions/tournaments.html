@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge with context %}
-{% set c = {"federations": federations, "levels": levels} %}
+{% set c = {"federations": federations, "levels": levels, "clubs": clubs} %}
 
 {% macro row(t, past) -%}
 <a href="/tournaments/{{ t.id }}" class="flex items-center gap-4 px-5 py-3 hover:bg-tint/40">
@@ -16,6 +16,7 @@
       {{ [t.location, t.federation.short_name if t.federation else none, t.organizer]|select|join(" · ") or fmt_date(t.starts_on) }}
     </p>
   </div>
+  {% if t.hidden and not past %}<span class="badge badge-warning hidden sm:inline-flex">{{ _("competitions.hidden.badge") }}</span>{% endif %}
   {{ level_badge(t.level) }}
   {% if not past %}
     {% set days = (t.starts_on - today).days %}
@@ -34,6 +35,21 @@
 {% if can_write %}<a href="#new-t" class="btn btn-primary" data-guide="tournament-add">{{ icon("plus", "size-4") }}{{ _("competitions.tournaments.add") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
+{% set unseen = upcoming|selectattr("hidden")|list %}
+{% if unseen %}
+<section class="card mb-6 p-5" aria-labelledby="hid-h" data-hidden-tournaments>
+  <h2 id="hid-h" class="card-title mb-1">{{ icon("alert", "size-5") }}{{ _("competitions.hidden.title") }}</h2>
+  <p class="mb-3 text-sm text-muted">{{ _("competitions.hidden.hint") }}</p>
+  <ul class="divide-y divide-tint">
+    {% for t in unseen %}
+    <li class="flex flex-wrap items-center gap-3 py-2">
+      <span class="min-w-40 flex-1 text-sm [overflow-wrap:anywhere]"><span class="font-medium">{{ t.name }}</span> <span class="text-muted tabular-nums">{{ fmt_date(t.starts_on) }}</span></span>
+      {% if can_show %}<form method="post" action="/tournaments/{{ t.id }}/show?back=list">{{ csrf() }}<button class="btn btn-secondary min-h-11" type="submit" aria-label="{{ _('competitions.hidden.show_label', name=t.name) }}">{{ _("competitions.hidden.show") }}</button></form>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <section aria-labelledby="up-h" data-guide="tournament-list">
   <h2 id="up-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.tournaments.upcoming") }}</h2>
   <div class="card divide-y divide-tint p-0">
