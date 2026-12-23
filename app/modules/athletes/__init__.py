@@ -29,7 +29,7 @@ from app.modules.athletes.bulk_status import StatusAction
 from app.modules.athletes.contact_routes import api as api_contact
 from app.modules.athletes.contact_routes import web as web_contact
 from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
-from app.modules.athletes.extensions import BULK_ACTIONS
+from app.modules.athletes.extensions import BULK_ACTIONS, FLAGS, FlagProvider
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
 from app.modules.athletes.import_router import api as api_import
 from app.modules.athletes.import_router import web as web_import
@@ -208,6 +208,7 @@ module = ModuleSpec(
         "exchange.field_handler": EXCHANGE_HANDLERS,
         INVITE_OPTION: [MEMBER_CLUBS],
         SEARCH_EXTENSION_POINT: SEARCH,
+        FLAGS: [FlagProvider(CORE, widgets.birthday_flags, today_only=True)],
     },
     audiences=(),
     toggleable=False,  # a base function: the club is a list of its athletes

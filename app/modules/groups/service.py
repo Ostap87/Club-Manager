@@ -1174,7 +1174,7 @@ def group_service(session: Session, ctx: ClubContext) -> GroupService:
 def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Training]:
     """``attendance.roster_source`` shortcuts: the trainings of the day by the schedule,
     each with the way to its marking sheet (or to the recorded session for those who
-    only read attendance)."""
+    only read attendance; none while the training is not marked)."""
     svc = group_service(session, ctx)
     if not svc.perms.can(f"{GROUP}.read") or not in_range(day):
         return []
@@ -1183,13 +1183,10 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
     today = ctx.today()
     week = svc.week(monday_of(day), today=today)
     access = svc.attendance_access()
-    known = access.read or access.mark
-    # What is off is told only for the days that can be marked, as the trainings are.
-    cells = [
-        c
-        for c in week[day.isoweekday() - 1].cells
-        if c.href or (c.change is not None and known and day <= today)
-    ]
+    # The marking page is the viewer's to open, and the day can be marked: without either
+    # a training has no address.
+    known = (access.read or access.mark) and day <= today
+    cells = week[day.isoweekday() - 1].cells
     # Several member clubs may have a group of the same name: say whose it is.
     clubs = {c.id: c.label for c in svc.clubs()}
     if len({c.group.member_club_id for c in cells}) < 2:
@@ -1206,7 +1203,7 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
             found.append(
                 Training(
                     label=c.group.name,
-                    href=sheet_href(c.group.id, day, c.slot.starts_at),
+                    href=sheet_href(c.group.id, day, c.slot.starts_at) if known else "",
                     time=c.slot.starts_at,
                     end=c.slot.ends_at,
                     note=" · ".join(p for p in (own_club, c.slot.place) if p),
@@ -1214,15 +1211,16 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
                     total=c.members,
                     own=c.own,
                     closed=off,
+                    source=source_of(c.group.id),
                 )
             )
-        if c.struck or not c.href:
+        if c.struck:
             continue
         substitute = people.get(c.training.substitute_id or "")
         found.append(
             Training(
                 label=c.group.name,
-                href=c.href,
+                href=c.href or "",
                 time=c.starts_at,
                 # The end the coach set on the schedule: a QR scan counts until then.
                 end=c.ends_at,
@@ -1241,6 +1239,7 @@ def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[Trainin
                 total=c.members,
                 present=c.present,
                 own=c.own,
+                source=source_of(c.group.id),
             )
         )
     return sorted(found, key=lambda x: x.time)

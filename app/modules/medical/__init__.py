@@ -10,9 +10,11 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     ATHLETE_FILES,
+    FLAGS,
     PORTAL_CARD,
     PROFILE_SECTION,
     SHEET_SECTION,
+    FlagProvider,
     ProfileSection,
 )
 from app.modules.medical import widgets
@@ -27,7 +29,7 @@ from app.modules.medical.portal import CARD as PORTAL
 from app.modules.medical.reports import EXTENSION
 from app.modules.medical.router import api, web
 from app.modules.medical.seed import seed
-from app.modules.medical.service import MEDICAL
+from app.modules.medical.service import MEDICAL, today_flags
 from app.modules.medical.sheet import SHEET
 from app.modules.medical.summary import summary as block_summary
 from app.modules.medical.trash import KINDS as TRASH_KINDS
@@ -71,6 +73,7 @@ module = ModuleSpec(
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         ATHLETE_FILES: [FILES],
+        FLAGS: [FlagProvider(MEDICAL, today_flags, today_only=True)],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "medical.daily_check",

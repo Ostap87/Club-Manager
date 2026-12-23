@@ -39,3 +39,7 @@ class NeedsConfirmation(ValidationFailed):
         """``True`` (an API call) confirms whatever is found; a form's token only what
         the person was shown."""
         return confirm is True or (isinstance(confirm, str) and confirm == self.token)
+
+
+class NotAuthenticated(Exception):
+    pass

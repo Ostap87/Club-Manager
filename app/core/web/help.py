@@ -36,6 +36,8 @@ web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1/help", tags=["help"])
 
 IMAGE_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:webp|png)$")
+# A link to another chapter, as the renderer writes it.
+CHAPTER_LINK = re.compile(r'<a href="/help/([a-z0-9-]+)(?:#[^"]*)?">(.*?)</a>', re.DOTALL)
 
 
 @dataclass
@@ -73,7 +75,25 @@ def picture(lang: str, name: str) -> Picture | None:
     return None
 
 
-def show(chapter: Chapter, t: Translator, *, anchors: str = "s", lazy: bool = True) -> Shown:
+def _only_readable(html: str, readable: set[str]) -> str:
+    """Links to chapters the reader does not have (a module switched off, another role)
+    become plain text: they would lead to a page that is not there."""
+
+    def link(m: re.Match[str]) -> str:
+        return m.group(0) if m.group(1) in readable else m.group(2)
+
+    return CHAPTER_LINK.sub(link, html)
+
+
+def show(
+    chapter: Chapter,
+    t: Translator,
+    readable: list[Chapter],
+    *,
+    anchors: str = "s",
+    lazy: bool = True,
+) -> Shown:
+    """``readable``: the chapters this reader has; links to others are not links."""
     try:
         done = render(
             chapter.body,
@@ -85,7 +105,8 @@ def show(chapter: Chapter, t: Translator, *, anchors: str = "s", lazy: bool = Tr
     except Exception:  # one chapter that cannot be shown must not take the others away
         log.exception("Manual chapter %s cannot be shown", chapter.slug)
         return Shown(chapter, f"<p>{escape(chapter.body)}</p>", [])
-    return Shown(chapter, done.html, [h for h in done.headings if h.level == 2])
+    html = _only_readable(done.html, {c.slug for c in readable})
+    return Shown(chapter, html, [h for h in done.headings if h.level == 2])
 
 
 def by_section(chapters: list[Chapter]) -> list[tuple[str, list[Chapter]]]:
@@ -115,7 +136,7 @@ def manual_index(
 @web.get("/help/print")
 def manual_print(page: PageDep, db: DbSession, actor: ActorDep, perms: Perms) -> Response:
     chapters = visible_chapters(db, actor, perms, page.t.lang)
-    shown = {c.slug: show(c, page.t, anchors=f"{c.slug}-", lazy=False) for c in chapters}
+    shown = {c.slug: show(c, page.t, chapters, anchors=f"{c.slug}-", lazy=False) for c in chapters}
     return page.render(
         "core/help/print.html",
         sections=[(key, [shown[c.slug] for c in found]) for key, found in by_section(chapters)],
@@ -136,7 +157,7 @@ def manual_chapter(
     own = chapter.audience != "cabinet" or actor.role == Role.ATHLETE
     return page.render(
         "core/help/chapter.html",
-        shown=show(chapter, page.t),
+        shown=show(chapter, page.t, chapters),
         sections=by_section(chapters),
         previous=chapters[index - 1] if index else None,
         following=chapters[index + 1] if index + 1 < len(chapters) else None,
@@ -177,4 +198,8 @@ def api_chapter(
     chapter = next((c for c in chapters if c.slug == slug), None)
     if chapter is None:
         raise HTTPException(status_code=404)
-    return {**_brief(chapter), "markdown": chapter.body, "html": show(chapter, page.t).html}
+    return {
+        **_brief(chapter),
+        "markdown": chapter.body,
+        "html": show(chapter, page.t, chapters).html,
+    }

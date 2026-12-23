@@ -29,7 +29,7 @@ from tests.api.test_coach_appoint import (
 )
 from tests.api.test_notifications import _deliveries
 from tests.api.test_notifications_send_checks import _dispatch, _inbox
-from tests.conftest import Seed, add_user, page_csrf
+from tests.conftest import Seed, add_user, grant_powers, page_csrf
 
 TOO_MANY_TEXT = "Досягнуто ліміту активних запрошень"
 
@@ -116,7 +116,7 @@ def test_a_coach_with_the_administrators_powers_keeps_his_own_team(
 ) -> None:
     deputy_id, deputy = _staff(app, admin_client, db, "deputy", "head_coach")
     helper_id, _helper = _appoint(app, deputy, "assistant", "helper")
-    r = admin_client.put(f"/api/v1/admin/admin-rights/people/{deputy_id}", json={"enabled": True})
+    r = grant_powers(admin_client, db, deputy_id)
     assert r.status_code == 204, r.text
     # On the administrator's path he is named as nobody's appointer.
     deputy = _signed_in(app, "deputy")

@@ -276,7 +276,8 @@ def test_promoting_to_admin_needs_an_address(
     assert admin_client.patch(url, json={**body, "email": ""}).status_code == 422
     db.expire_all()
     assert db.get(User, seed.coach.id).memberships[0].role == Role.COACH.value  # type: ignore[union-attr]
-    r = admin_client.patch(url, json={**body, "email": "coach@example.com"})
+    address = "coach@example.com"
+    r = admin_client.patch(url, json={**body, "email": address, "confirmed_email": address})
     assert r.status_code == 200, r.text
 
 
@@ -286,7 +287,8 @@ def test_an_admin_address_can_be_replaced_not_removed(
     _set_email(db, seed.coach, "coach@example.com")
     url = f"/api/v1/admin/users/{seed.coach.id}"
     body = {"display_name": "Coach", "role": "admin", "is_active": True}
-    assert admin_client.patch(url, json=body).status_code == 200  # now an administrator
+    confirmed = {**body, "confirmed_email": "coach@example.com"}
+    assert admin_client.patch(url, json=confirmed).status_code == 200  # now an administrator
     r = admin_client.patch(url, json={**body, "email": ""})
     assert r.status_code == 422
     assert r.json()["detail"]["errors"]["email"] == "admin.users.error.email_required"

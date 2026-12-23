@@ -78,6 +78,9 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
     ("app/modules/attendance/templates/attendance/device.html", "bg-black"): (
         "letterbox behind the camera picture: black in every style and mode, as any video"
     ),
+    ("app/modules/today/templates/today/scan.html", "bg-black"): (
+        "letterbox around the camera picture, as on the entrance device"
+    ),
     # The scrim behind the phone menu is black @40 % in light and dark, darker than
     # --color-overlay (@30 %, under dialogs); no token carries it yet.
     ("app/core/templates/core/layout.html", "bg-black/40"): "phone menu scrim (black @40 %)",

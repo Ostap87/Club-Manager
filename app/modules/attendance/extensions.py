@@ -60,7 +60,9 @@ class Training:
     """A training of the day the viewer may mark or look at."""
 
     label: str  # the name of the group
-    href: str  # the marking sheet, or the recorded session for those who only read
+    # The marking sheet, or the recorded session for those who only read; empty: a
+    # training nobody has marked yet, for those who only read.
+    href: str
     time: str = ""  # "17:00"
     note: str = ""  # the member club, the place
     color: str = "slate"
@@ -71,6 +73,8 @@ class Training:
     # hour before its start until its end; a source that does not say is taken as
     # ``app.modules.attendance.qr.DEFAULT_LENGTH`` long.
     end: str = ""
+    # "group:<id>": whose training it is, for the page "Today".
+    source: str = ""
     closed: Closed | None = None  # it does not take place: crossed out, no sheet
 
 
@@ -82,6 +86,8 @@ class RosterSource:
     resolve: Callable[[Session, ClubContext, str, date], Roster | None]
     # (session, ctx, day) -> the trainings of that day, in the order of the day
     trainings: Callable[[Session, ClubContext, date], list[Training]] | None = None
+    # What the viewer must be allowed to read for ``trainings`` to answer at all.
+    resource: str = ""
     # (session, ctx, value, day, start as "HH:MM" or "") -> why the training of that day
     # and hour cannot be marked, or None
     closed: Callable[[Session, ClubContext, str, date, str], Closed | None] | None = None

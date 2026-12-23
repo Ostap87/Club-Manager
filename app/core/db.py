@@ -139,6 +139,18 @@ def _begin(dialect: str) -> str | None:
     return "BEGIN IMMEDIATE" if dialect == "sqlite" else None
 
 
+def begin_write(session: Session) -> None:
+    """Begin the transaction that is going to write, before anything is read for it: on
+    SQLite with the write lock, unless one is open already (see ``savepoint``). Elsewhere
+    a transaction is open from the first statement, and rows are locked one by one."""
+    connection = session.connection()
+    begin = _begin(connection.dialect.name)
+    if begin is not None:
+        raw = connection.connection.dbapi_connection
+        if raw is not None and not raw.in_transaction:
+            connection.exec_driver_sql(begin)
+
+
 @contextmanager
 def savepoint(session: Session) -> Iterator[SessionTransaction]:
     """``session.begin_nested()`` that keeps its promise on SQLite too. The only way to
@@ -163,12 +175,7 @@ def savepoint(session: Session) -> Iterator[SessionTransaction]:
     exception inside rolls back to the savepoint only and goes on to the caller. The
     block gets the savepoint itself, to give its writes up without an exception:
     ``nested.rollback()``, then leave the block as usual."""
-    connection = session.connection()
-    begin = _begin(connection.dialect.name)
-    if begin is not None:
-        raw = connection.connection.dbapi_connection
-        if raw is not None and not raw.in_transaction:
-            connection.exec_driver_sql(begin)
+    begin_write(session)
     with session.begin_nested() as nested:
         yield nested
 

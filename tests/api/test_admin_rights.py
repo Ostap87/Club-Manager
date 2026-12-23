@@ -38,7 +38,15 @@ from app.core.settings_nav import build as build_admin_tabs
 from app.modules.athletes.models import Athlete
 from tests.api.conftest_b import athlete
 from tests.api.test_roles import _insert
-from tests.conftest import ADMIN_PASSWORD, Seed, add_user, make_settings, page_csrf, web_login
+from tests.conftest import (
+    ADMIN_PASSWORD,
+    Seed,
+    add_user,
+    grant_powers,
+    make_settings,
+    page_csrf,
+    web_login,
+)
 
 PASSWORD = "Long-Enough-Pass-2026"
 RIGHTS = "/api/v1/admin/admin-rights"
@@ -369,7 +377,7 @@ def test_coach_given_admin_powers_has_them_in_that_club_only(
     db.commit()
     before = _signed_in(app, "coach", "Coach-Pass-2026!")
     assert before.get("/api/v1/admin/users").status_code == 403
-    r = admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True})
+    r = grant_powers(admin_client, db, coach.id)
     assert r.status_code == 204, r.text
     # The sessions ended: the new tier applies from the next sign-in.
     assert before.get("/api/v1/auth/me").status_code == 401
@@ -428,13 +436,13 @@ def test_only_superadmin_gives_admin_powers(
     coach = seed.coach
     _refused(deputy.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True}))
     # Only a coach-tier person; never an administrator or the super-administrator.
-    r = admin_client.put(f"{RIGHTS}/people/{seed.admin.id}", json={"enabled": True})
+    r = grant_powers(admin_client, db, seed.admin.id)
     assert r.status_code == 422
     # The user page offers it to the super-administrator only.
     assert "data-admin-powers" in admin_client.get(f"/admin/users/{coach.id}").text
     assert "data-admin-powers" not in deputy.get(f"/admin/users/{coach.id}").text
     # A coach with the powers is an administrator for the others: hands off.
-    admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True})
+    grant_powers(admin_client, db, coach.id)
     pw = {"password": "Brand-New-Pass-2026"}
     _refused(deputy.post(f"/api/v1/admin/users/{coach.id}/password", json=pw))
     _refused(deputy.delete(f"/api/v1/admin/users/{coach.id}"))
@@ -446,9 +454,7 @@ def test_coach_with_powers_invites_staff_until_the_powers_go(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     coach = seed.coach
-    assert (
-        admin_client.put(f"{RIGHTS}/people/{coach.id}", json={"enabled": True}).status_code == 204
-    )
+    assert grant_powers(admin_client, db, coach.id).status_code == 204
     c = _signed_in(app, "coach", "Coach-Pass-2026!")
     tokens = []
     for _ in range(2):
@@ -481,7 +487,7 @@ def test_a_powered_coach_never_raises_his_own_coach_levels(
     other = _staff(admin_client, db, "other", "coach")
     deputy_id = _staff(admin_client, db, "deputy", "admin")
     for person in (me, other):
-        r = admin_client.put(f"{RIGHTS}/people/{person}", json={"enabled": True})
+        r = grant_powers(admin_client, db, person)
         assert r.status_code == 204, r.text
     for person in (me, deputy_id):
         body = {"user_id": person, "right": "admin.permissions", "level": "write"}
@@ -569,7 +575,7 @@ def test_a_demoted_admin_loses_their_admin_rights(
     ).all()
     assert len(dropped) == 2  # one entry per removed right
     # The powers given later start from the defaults.
-    assert admin_client.put(f"{RIGHTS}/people/{deputy}", json={"enabled": True}).status_code == 204
+    assert grant_powers(admin_client, db, deputy).status_code == 204
     person = {p["id"]: p for p in admin_client.get(RIGHTS).json()["people"]}[deputy]
     assert person["own"] == []
     assert person["levels"]["admin.modules"] == "none"
@@ -582,7 +588,7 @@ def test_role_leaving_the_coach_tier_drops_the_powers_levels(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     coach = _staff(admin_client, db, "trainer", "coach")
-    assert admin_client.put(f"{RIGHTS}/people/{coach}", json={"enabled": True}).status_code == 204
+    assert grant_powers(admin_client, db, coach).status_code == 204
 
     def give() -> None:
         r = admin_client.put(
@@ -613,7 +619,7 @@ def test_role_leaving_the_coach_tier_drops_the_powers_levels(
     # A cabinet role, set from code: the same.
     body = {"display_name": "Trainer", "role": "coach", "is_active": True}
     assert admin_client.patch(f"/api/v1/admin/users/{coach}", json=body).status_code == 200
-    assert admin_client.put(f"{RIGHTS}/people/{coach}", json={"enabled": True}).status_code == 204
+    assert grant_powers(admin_client, db, coach).status_code == 204
     give()
     membership = db.get(UserClub, (coach, seed.club.id))
     assert membership is not None
@@ -623,7 +629,7 @@ def test_role_leaving_the_coach_tier_drops_the_powers_levels(
     # Back to coach and given the powers again: the defaults, not the old levels.
     membership.set_club_role("coach")
     db.commit()
-    assert admin_client.put(f"{RIGHTS}/people/{coach}", json={"enabled": True}).status_code == 204
+    assert grant_powers(admin_client, db, coach).status_code == 204
     person = {p["id"]: p for p in admin_client.get(RIGHTS).json()["people"]}[coach]
     assert person["own"] == []
     assert person["levels"]["admin.modules"] == "none"

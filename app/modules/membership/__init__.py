@@ -45,7 +45,7 @@ from app.modules.membership.router import (
     web_router,
 )
 from app.modules.membership.seed import seed
-from app.modules.membership.service import MEMBERSHIP, PAYMENT
+from app.modules.membership.service import MEMBERSHIP, PAYMENT, debt_flags
 from app.modules.membership.trainings import sheet_flags
 from app.modules.membership.trash import KINDS as TRASH_KINDS
 
@@ -138,8 +138,11 @@ module = ModuleSpec(
         "change.handler": [MembershipChangeHandler(), MembershipFreezeChangeHandler()],
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         "report.extension": [EXTENSION],
-        # Trainings left, on the attendance sheet only.
-        FLAGS: [FlagProvider(MEMBERSHIP, sheet_flags, training_only=True)],
+        # Trainings left, on the attendance sheet only; a debt, on the page "Today" only.
+        FLAGS: [
+            FlagProvider(MEMBERSHIP, sheet_flags, training_only=True),
+            FlagProvider(PAYMENT, debt_flags, today_only=True),
+        ],
         PROFILE_SECTION: [
             ProfileSection(
                 key="membership",

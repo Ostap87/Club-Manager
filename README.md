@@ -351,6 +351,28 @@ removed a scan's mark, the same card no longer changes it. Every scan is in the 
 except scans over the rate limit. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
 `/api/v1/attendance/devices`. Details: [docs/architecture.md](docs/architecture.md).
 
+## Today: the coach's page on a phone
+
+`/today` ("Сьогодні") is where a coach starts (`/` leads there): the trainings of the day by
+the schedule, the coach's own first. A tap opens a training, a tap on an athlete marks
+"present", the next one "absent"; the button at the right is «Поважна причина». Every tap is
+saved at once. «Решта присутні» / «Решта відсутні» mark those who have no mark yet.
+
+- **Badges** next to an athlete come through `athlete.flags`, each with its own right: no
+  valid certificate (`medical`), a debt (`membership.payment`, and the tab «Боржники» not
+  hidden), a used-up membership (`membership`), a restriction (`athlete.restriction`), a
+  newcomer (`trial`), a birthday. A badge the user may not see is neither in the page nor in
+  the API.
+- **Quick actions:** «Сканувати QR» (the coach's phone reads the athletes' QR cards for this
+  training; it needs HTTPS and a browser with `BarcodeDetector`), and the actions other
+  modules offer through `training.action`: «Додати пробного».
+- **Rights:** the levels of `attendance` and the coach's member clubs, as on `/attendance`.
+  Hiding "Відвідуваність" from a coach does not switch off "Сьогодні"; its own switch does.
+- **Start page:** Settings → Система → Що бачать тренери, «"Сьогодні" відкривається
+  першою», for all the coaches or for one. The home page stays at `/?home=1`.
+- **API:** `GET /api/v1/today`, `GET /api/v1/today/training?source=&time=`,
+  `POST /api/v1/today/marks`, `/rest`, `/scan`. Module `today`; it has no tables.
+
 ## User manual
 
 "Довідка" (`/help`, at the bottom of the menu for every role) is the manual for the people
@@ -771,15 +793,15 @@ tells a person without an address that the password cannot be recovered.
 
 The feature is on only while both are true: `SCM_PUBLIC_URL` is set (links are never
 built from the request's `Host` header) and the club's mail is set up. The mail is
-entered once by an administrator in Settings -> "Зв'язок" -> "Автоматичні листи"
+entered once by the super-administrator in Settings -> "Зв'язок" -> "Автоматичні листи"
 (`/admin/club-mail`): a provider preset (Gmail fills `smtp.gmail.com:587`, STARTTLS),
 the club's address, the app password and a sender name, plus "Надіслати пробний лист"
 to the administrator's own address. The password is write-only and stored encrypted
 with a key derived from the application secret; a change of server, port, encryption or
-login needs it typed again, so it is never sent anywhere else. "Без шифрування (лише
-локальний сервер)" may be saved without a password: then the server is used without a
-login. `SCM_NOTIFY_SMTP_*` on the server, when
-set, wins and the page is read-only. Reminders by e-mail use the same settings
+login needs it typed again, so it is never sent anywhere else. An administrator with the
+`admin.options` right sees these settings and sends the test letter, but does not change
+them. "Без шифрування (лише локальний сервер)" may be saved without a password: then the
+server is used without a login. `SCM_NOTIFY_SMTP_*` on the server, when set, wins and the page is read-only. Reminders by e-mail use the same settings
 ([docs/notifications.md](docs/notifications.md#e-mail-smtp)).
 
 **A link sent by an administrator.** On the user's page an administrator with
@@ -794,6 +816,14 @@ coach with the administrator's powers) is the super-administrator's to reset, on
 excepted. The change log gets `password_reset_link` without the link and the address, and
 `password_reset_link_failed` when no channel took it: such a link is dropped and does not
 count for the person.
+
+**A person who becomes an administrator** (the role, or the administrator's powers of a
+coach) starts with a new password: the super-administrator confirms that the account's
+address is the person's own, the old password, sessions, waiting links and the linked
+Telegram chat stop working, and the page sends the link for a new password at once. When it
+cannot be sent, the page asks for a temporary password. In the API `confirmed_email` carries
+the confirmation, and the caller sends the link. Audited as `sign_in_renewed`. Accounts that
+are administrators already are not touched.
 
 Without mail, an administrator still sets a temporary password on the user's page, and
 `python -m app.cli reset-password --username NAME` gives a locked-out super-admin a

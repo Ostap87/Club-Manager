@@ -62,6 +62,10 @@ class AuditEntity:
     # Column -> the table of the record it names, where the column has no foreign key
     # (``coach_user_id`` -> ``user``): the value is shown as that record's title.
     refs: Mapping[str, str] = field(default_factory=dict)
+    # An explicit entry with one change per record, written ``<prefix>.<id>`` (a mark of
+    # the attendance sheet): prefix -> the table of that record. The change is labelled
+    # with the record's title, its values are formatted by ``values[<prefix>]``.
+    keyed: Mapping[str, str] = field(default_factory=dict)
     # Columns whose value is itself a list (an explicit entry's ``{"fields": ["a", "b"]}``):
     # a list of two there is that list, not a before/after pair.
     lists: frozenset[str] = frozenset()
@@ -148,6 +152,15 @@ def field_key(table: str | None, column: str, has: Callable[[str], bool]) -> str
         candidates.append(f"{module}.field.{column}")
     candidates.append(f"{COMMON_PREFIX}{column}")
     return next((key for key in candidates if has(key)), None)
+
+
+def keyed_record(table: str | None, column: str) -> tuple[str, str, str] | None:
+    """``(prefix, table, id)`` of a change written per record (``AuditEntity.keyed``)."""
+    entity = entities().get(table or "")
+    prefix, dot, record_id = column.partition(".")
+    if entity is None or not dot or prefix not in entity.keyed:
+        return None
+    return prefix, entity.keyed[prefix], record_id
 
 
 def ref_table(table: str | None, column: str) -> str | None:

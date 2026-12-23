@@ -44,6 +44,12 @@ class TelegramResetChannel:
     def reaches(self, session: Session, settings: Settings, user_id: str) -> bool:
         return bool(_chat(session, user_id))
 
+    def forget(self, session: Session, user_id: str) -> None:
+        for pref in session.scalars(
+            select(NotificationPref).where(NotificationPref.user_id == user_id)
+        ):
+            pref.forget_addresses()
+
     def send(
         self, session: Session, settings: Settings, club_id: str, user_id: str, text: str
     ) -> bool:

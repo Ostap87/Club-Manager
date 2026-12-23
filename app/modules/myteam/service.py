@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.account_lock import hold_account, let_go_on_refusal
 from app.core.auth.service import AuthService
 from app.core.config import Settings
 from app.core.context import Actor
@@ -326,12 +327,14 @@ class AppointService:
 
     # ---- removal --------------------------------------------------------------------
 
+    @let_go_on_refusal
     def remove(self, user_id: str) -> User:
         """Take the person out of the club: the account is switched off (never deleted),
         their sessions end and their unused invitations stop working. The administrator
         switches it on again from the users page. An account that belongs to other clubs
         too is the administrator's to handle."""
         self.require_write()
+        hold_account(self.db, self.appointee(user_id).user)
         person = self.appointee(user_id)
         user = person.user
         clubs = self.db.scalar(
@@ -340,6 +343,7 @@ class AppointService:
         if (clubs or 0) > 1:
             raise PermissionDenied(APPOINT, OTHER_CLUBS)
         if not user.is_active:
+            self.db.rollback()
             return user
         user.is_active = False
         auth = AuthService(self.db, self.settings)

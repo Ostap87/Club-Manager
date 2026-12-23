@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.core.auth.account_lock import hold_account
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
 from app.core.clock import club_local_now, club_timezone, local_now_in
@@ -982,6 +983,14 @@ def _handle_update(upd: TelegramUpdate) -> None:
         return
     expires = _aware(pref.link_code_expires_at)
     if expires is None or expires < upd.now:
+        upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
+        return
+    owner = session.get(User, pref.user_id)
+    if owner is not None:
+        hold_account(session, owner)
+    session.refresh(pref)
+    if pref.link_code != arg.upper():  # dropped a moment ago
+        session.rollback()
         upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
         return
     if pref.telegram_chat_id and pref.telegram_chat_id != str(chat_id):

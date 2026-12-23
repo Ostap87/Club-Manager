@@ -34,7 +34,7 @@ FACT_BLOCKS = {
 
 
 def _home(client: TestClient) -> str:
-    r = client.get("/")
+    r = client.get("/?home=1")
     assert r.status_code == 200, r.text
     return r.text
 

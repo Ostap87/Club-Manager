@@ -154,11 +154,25 @@ def _form(
 
 @web.get("/trials/new")
 def trial_new(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, athlete: str = ""
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    athlete: str = "",
+    group: str = "",
+    day: str = "",
+    time: str = "",
 ) -> Response:
+    """``group``, ``day`` and ``time``: the form opened from a training (the action
+    "add a trial"), filled in with it and ready for a new person."""
     perms.require(f"{TRIAL}.create")
     svc = TrialService(db, ctx, perms)
-    return _form(page, svc, {"athlete_id": athlete[:26], "first_contact_on": ctx.today()})
+    values: dict[str, Any] = {"athlete_id": athlete[:26], "first_contact_on": ctx.today()}
+    if group:
+        values.update(group_id=group[:26], trial_date=day[:10], trial_time=time[:5])
+        if perms.can("athlete.core.create"):
+            values["mode"] = "new"
+    return _form(page, svc, values)
 
 
 @web.post("/trials/new")
