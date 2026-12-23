@@ -37,6 +37,8 @@ def policies(q: AttentionQuery) -> Iterator[AttentionItem]:
 
 def uploads(q: AttentionQuery) -> Iterator[AttentionItem]:
     """Photos of new policies that families sent and nobody has looked at yet."""
+    if blocked_path(q.session, q.ctx.actor, "/insurance"):
+        return
     for w in StaffUploads(q.session, q.ctx, q.perms, None).waiting():
         yield AttentionItem(
             key=w.upload.id,
