@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep, time
 from typing import Any, cast
 
 import pytest
@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.auth import devices, page_notices, second_step, totp
+from app.core.auth import devices, page_notices, second_step, sign_in_changes, totp
 from app.core.auth import reset as reset_module
 from app.core.auth.confirm import CONFIRM_FIELD
 from app.core.auth.devices import DEVICE_COOKIE
@@ -29,7 +29,7 @@ from app.core.auth.service import AuthService, hash_token
 from app.core.auth.twofactor import TwoFactorService
 from app.core.config import Settings
 from app.core.context import Actor
-from app.core.db import get_db, utcnow
+from app.core.db import begin_write, get_db, utcnow
 from app.core.i18n import get_translator
 from app.core.models import (
     AuditLog,
@@ -39,6 +39,7 @@ from app.core.models import (
     PasswordReset,
     RecoveryCode,
     Role,
+    SignInChange,
     User,
     UserPref,
     UserSession,
@@ -618,6 +619,45 @@ def _change_email(c: TestClient, email: str) -> None:
     assert r.status_code == 200, r.text
 
 
+def _told(mailbox: list[Any]) -> set[tuple[str, bool]]:
+    """Who got a letter, and whether it had a link."""
+    return {(m[0], PUBLIC in m[2]) for m in mailbox}
+
+
+NEW_PASSWORD = "Sunflower-Kettle-58"
+
+
+def _devices(c: TestClient) -> list[str]:
+    return [d["id"] for d in c.get("/api/v1/auth/devices/new").json()]
+
+
+def _answer(c: TestClient, device: str, now: str = COACH_PASSWORD) -> Any:
+    new = NEW_PASSWORD if now == COACH_PASSWORD else "Autumn-Ladder-93"
+    body = {"current_password": now, "new_password": new}
+    return c.post(f"/api/v1/auth/devices/{device}/not-mine", json=body)
+
+
+def _age(db: Session, days: int) -> None:
+    """The devices and the changes happened this much earlier."""
+    db.rollback()
+    for model, names in (
+        (KnownDevice, ("created_at", "noticed_at", "alarm_expires_at", "last_seen_at")),
+        (SignInChange, ("created_at",)),
+    ):
+        for row in db.scalars(select(model)):  # type: ignore[var-annotated]
+            for name in names:
+                if (at := getattr(row, name)) is not None:
+                    setattr(row, name, at - timedelta(days=days))
+    db.commit()
+
+
+def test_every_change_of_the_address_is_told_to_both(
+    coach_client: TestClient, mailbox: list[Any]
+) -> None:
+    _change_email(coach_client, "new@example.com")
+    assert _told(mailbox) == {("coach@example.com", False), ("new@example.com", False)}
+
+
 def test_the_address_a_stranger_set_does_not_get_the_link(
     app: FastAPI, stranger: TestClient, mailbox: list[Any], db: Session, seed: Seed
 ) -> None:
@@ -627,8 +667,12 @@ def test_the_address_a_stranger_set_does_not_get_the_link(
     mailbox.clear()
     _press(app, path)
     assert _coach(db, seed).email == "coach@example.com"
-    assert len(mailbox) == 1
-    assert "coach@example.com" in str(mailbox[0]) and "example.net" not in str(mailbox[0])
+    # Told to both; only the address that stands gets the link.
+    assert _told(mailbox) == {
+        ("coach@example.com", True),
+        ("coach@example.com", False),
+        ("third@example.net", False),
+    }
     assert _actions(db, "sign_in_restored") == 1
 
 
@@ -649,19 +693,217 @@ def test_a_second_browser_of_the_stranger_does_not_keep_the_address(
     assert _coach(db, seed).email == "coach@example.com"
 
 
-def test_two_step_sign_in_a_stranger_set_up_does_not_shut_the_owner_out(
-    app: FastAPI, stranger: TestClient, mailbox: list[Any], db: Session, seed: Seed
+def test_the_link_of_a_letter_never_touches_the_second_step(
+    app: FastAPI,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
 ) -> None:
+    """The letter lies in a former mailbox and somebody else reads it: the "stranger" is
+    the owner's own new phone here."""
     path = _alarm(mailbox)
+    _change_email(stranger, "new@example.com")
+    _secret, codes = _set_up(stranger)
+    key = _coach(db, seed).totp_secret
+    mailbox.clear()
+    with TestClient(app) as guest:
+        page = guest.get(path).text
+        r = guest.post(path, data={"csrf_token": page_csrf(guest, path)})
+    for text in (page, r.text):
+        assert "data-second-step-stays" in text and "адміністратора клубу" in text
+    coach = _coach(db, seed)
+    assert coach.totp_enabled and coach.totp_secret == key
+    assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == len(codes)
+    assert ("new@example.com", False) in _told(mailbox)
+    # The password alone opens nothing.
+    link = next(m for letter in mailbox if (m := RESET_RE.search(_text(letter))))
+    with TestClient(app) as c:
+        token = link.group(0).rsplit("/", 1)[1]
+        body = {"token": token, "new_password": NEW_PASSWORD}
+        assert c.post("/api/v1/auth/password/reset", json=body).status_code == 204
+        assert _password_step(c, "coach", NEW_PASSWORD).startswith("/login/2fa")
+
+
+def test_after_the_link_a_known_device_can_still_take_the_codes_of_a_stranger_away(
+    app: FastAPI, coach_client: TestClient, mailbox: list[Any], db: Session, seed: Seed
+) -> None:
+    secret, codes = _set_up(coach_client)
+    with TestClient(app) as c:
+        _password_step(c, "coach", COACH_PASSWORD)
+        data = {"code": codes[0], "csrf_token": page_csrf(c, "/login/2fa"), "next": "/"}
+        assert c.post("/login/2fa", data=data, follow_redirects=False).status_code == 303
+        c.headers["X-CSRF-Token"] = c.get("/api/v1/auth/me").json()["csrf_token"]
+        r = c.post("/api/v1/auth/2fa/recovery-codes", json={"code": _code(secret, 1)})
+        assert r.status_code == 200, r.text
+    _press(app, _alarm(mailbox))
+    link = next(m for letter in mailbox if (m := RESET_RE.search(_text(letter))))
+    coach = _coach(db, seed)
+    coach.totp_last_step = None
+    db.commit()
+    with TestClient(app, cookies={DEVICE_COOKIE: coach_client.cookies[DEVICE_COOKIE]}) as own:
+        body = {"token": link.group(0).rsplit("/", 1)[1], "new_password": NEW_PASSWORD}
+        assert own.post("/api/v1/auth/password/reset", json=body).status_code == 204
+        _password_step(own, "coach", NEW_PASSWORD)
+        data = {"code": _code(secret), "csrf_token": page_csrf(own, "/login/2fa"), "next": "/"}
+        assert own.post("/login/2fa", data=data, follow_redirects=False).status_code == 303
+        own.headers["X-CSRF-Token"] = own.get("/api/v1/auth/me").json()["csrf_token"]
+        (device,) = _devices(own)
+        assert _answer(own, device, NEW_PASSWORD).json()["second_step_kept"] is False
+        assert _devices(own) == []
+    coach = _coach(db, seed)
+    assert coach.totp_enabled
+    assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 0
+
+
+def test_an_answer_in_the_program_takes_the_second_step_of_a_stranger_away(
+    coach_client: TestClient, stranger: TestClient, db: Session, seed: Seed
+) -> None:
     _set_up(stranger)
-    _press(app, path)
+    (device,) = _devices(coach_client)
+    page = coach_client.get(f"/account/devices/{device}/not-mine").text
+    assert "резервні коди перестануть діяти" in page and "data-second-step-stays" not in page
+    r = _answer(coach_client, device)
+    assert r.json() == {"channels_lost": [], "second_step_kept": False}
     coach = _coach(db, seed)
     assert (coach.totp_enabled, coach.totp_secret, coach.totp_next_secret) == (False, None, None)
     assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 0
 
 
-def test_two_step_sign_in_a_stranger_moved_goes_back_to_the_phone_of_the_owner(
-    app: FastAPI, coach_client: TestClient, mailbox: list[Any], db: Session, seed: Seed
+def test_a_later_device_whose_link_is_over_does_not_keep_its_second_step(
+    app: FastAPI, coach_client: TestClient, stranger: TestClient, db: Session, seed: Seed
+) -> None:
+    with TestClient(app) as second:
+        web_login(second, "coach", COACH_PASSWORD)
+        _set_up(second)
+    _age(db, 9)
+    first = _devices(coach_client)[-1]
+    assert _answer(coach_client, first).json()["second_step_kept"] is False
+    assert _coach(db, seed).totp_enabled is False
+
+
+def test_a_later_device_with_its_own_link_stands_until_it_is_answered(
+    app: FastAPI, coach_client: TestClient, stranger: TestClient, db: Session, seed: Seed
+) -> None:
+    with TestClient(app) as second:
+        web_login(second, "coach", COACH_PASSWORD)
+        _set_up(second)
+    later, first = _devices(coach_client)
+    assert _answer(coach_client, first).json()["second_step_kept"] is True
+    assert _coach(db, seed).totp_enabled and _devices(coach_client) == [later]
+    r = _answer(coach_client, later, NEW_PASSWORD)
+    assert r.status_code == 200 and _coach(db, seed).totp_enabled is False
+
+
+def test_changes_older_than_thirty_days_are_left_and_dropped_daily(
+    coach_client: TestClient, stranger: TestClient, db: Session, seed: Seed
+) -> None:
+    _set_up(stranger)
+    device = _devices(coach_client)[0]
+    old = utcnow() - timedelta(days=31)
+    db.execute(update(SignInChange).values(created_at=old))
+    db.commit()
+    _answer(coach_client, device)
+    assert _coach(db, seed).totp_enabled
+    sign_in_changes.drop_old(db)
+    assert db.scalar(select(func.count()).select_from(SignInChange)) == 0
+
+
+def test_a_device_nobody_answered_about_may_never_answer_itself(
+    app: FastAPI, coach_client: TestClient, stranger: TestClient, db: Session, seed: Seed
+) -> None:
+    _age(db, 31)
+    with TestClient(app) as phone:
+        web_login(phone, "coach", COACH_PASSWORD)
+        _set_up(phone)
+        assert _devices(stranger) == []
+        device = db.scalars(
+            select(KnownDevice.id)
+            .where(KnownDevice.user_id == seed.coach.id)
+            .order_by(KnownDevice.created_at.desc())
+        ).first()
+        assert device and _answer(stranger, device).status_code == 404
+        assert phone.get("/api/v1/auth/me").status_code == 200
+    assert _coach(db, seed).totp_enabled
+
+
+def test_a_session_whose_device_was_forgotten_answers_nothing(
+    app: FastAPI, coach_client: TestClient, stranger: TestClient, db: Session, seed: Seed
+) -> None:
+    """Many sign-ins push the oldest device out; its session is no older one for that."""
+    db.rollback()
+    db.execute(delete(KnownDevice).where(KnownDevice.noticed_at.is_not(None)))
+    db.commit()
+    with TestClient(app) as phone:
+        web_login(phone, "coach", COACH_PASSWORD)
+        _set_up(phone)
+        (device,) = _devices(coach_client)
+        assert _devices(stranger) == []
+        assert _answer(stranger, device).status_code == 404
+    assert _coach(db, seed).totp_enabled
+
+
+def test_an_address_the_administrator_sets_is_told_to_both(
+    admin_client: TestClient, mailbox: list[Any], db: Session, seed: Seed
+) -> None:
+    url = f"/api/v1/admin/users/{seed.coach.id}"
+    for email, told in (
+        (None, {"coach@example.com"}),
+        ("first@example.com", {"first@example.com"}),
+        ("second@example.com", {"first@example.com", "second@example.com"}),
+        ("second@example.com", set()),
+    ):
+        mailbox.clear()
+        assert admin_client.patch(url, json={"email": email}).status_code == 200
+        assert _told(mailbox) == {(to, False) for to in told}
+
+
+def test_a_session_from_before_the_upgrade_does_not_touch_the_second_step(
+    app: FastAPI,
+    coach_client: TestClient,
+    stranger: TestClient,
+    db: Session,
+    seed: Seed,
+) -> None:
+    db.rollback()
+    row = db.scalars(select(KnownDevice).where(KnownDevice.noticed_at.is_not(None))).one()
+    db.execute(update(UserSession).where(UserSession.device_id == row.id).values(device_id=None))
+    db.delete(row)
+    db.commit()
+    with TestClient(app) as phone:
+        web_login(phone, "coach", COACH_PASSWORD)
+        _set_up(phone)
+        (device,) = _devices(stranger)
+        page = stranger.get(f"/account/devices/{device}/not-mine").text
+        assert "data-second-step-stays" in page and "резервні коди перестануть діяти" not in page
+        assert _answer(stranger, device).json()["second_step_kept"] is True
+        assert phone.get("/api/v1/auth/me").status_code == 401
+    assert _coach(db, seed).totp_enabled
+
+
+def test_an_account_whose_sign_in_was_renewed_gets_nothing_old_back(
+    app: FastAPI,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+    settings: Settings,
+) -> None:
+    path = _alarm(mailbox)
+    _change_email(stranger, "new@example.com")
+    AuthService(db, settings).renew_sign_in(_coach(db, seed))
+    db.commit()
+    with TestClient(app) as guest:
+        assert guest.get(path).status_code == 404
+        assert guest.post(path, data={"csrf_token": page_csrf(guest)}).status_code == 404
+    assert _coach(db, seed).email == "new@example.com"
+    assert db.scalar(select(func.count()).select_from(SignInChange)) == 0
+
+
+@pytest.mark.parametrize("by", ["link", "program"])
+def test_two_step_sign_in_a_stranger_moved_goes_back_only_by_an_answer_in_the_program(
+    app: FastAPI, coach_client: TestClient, mailbox: list[Any], db: Session, seed: Seed, by: str
 ) -> None:
     _secret, codes = _set_up(coach_client)
     key = _coach(db, seed).totp_secret
@@ -670,7 +912,6 @@ def test_two_step_sign_in_a_stranger_moved_goes_back_to_the_phone_of_the_owner(
         data = {"code": codes[0], "csrf_token": page_csrf(c, "/login/2fa"), "next": "/"}
         assert c.post("/login/2fa", data=data, follow_redirects=False).status_code == 303
         c.headers["X-CSRF-Token"] = c.get("/api/v1/auth/me").json()["csrf_token"]
-        path = _alarm(mailbox)
         body = {"password": COACH_PASSWORD, "code": codes[1]}
         r = c.post("/api/v1/auth/2fa/replace", json=body)
         r = c.post("/api/v1/auth/2fa/confirm", json={"code": _code(r.json()["secret"])})
@@ -678,7 +919,11 @@ def test_two_step_sign_in_a_stranger_moved_goes_back_to_the_phone_of_the_owner(
         body = {"password": COACH_PASSWORD, "code": r.json()["recovery_codes"][0]}
         assert c.post("/api/v1/auth/2fa/disable", json=body).status_code in (200, 204)
     assert _coach(db, seed).totp_enabled is False
-    _press(app, path)
+    if by == "link":
+        _press(app, _alarm(mailbox))
+        assert _coach(db, seed).totp_enabled is False
+        return
+    assert _answer(coach_client, _devices(coach_client)[0]).status_code == 200
     coach = _coach(db, seed)
     assert coach.totp_enabled and coach.totp_secret == key
     assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 0
@@ -804,7 +1049,7 @@ def test_the_earlier_chat_comes_back_and_gets_the_link(
     assert OLD_CHAT not in told and NEW_CHAT not in told
 
 
-@pytest.mark.parametrize("why", ["other_account", "blocked", "refused"])
+@pytest.mark.parametrize("why", ["blocked", "refused"])
 @pytest.mark.parametrize("by", ["link", "page", "api"])
 def test_an_earlier_chat_that_cannot_be_used_stays_out_and_the_page_says_so(
     app: FastAPI,
@@ -820,9 +1065,7 @@ def test_an_earlier_chat_that_cannot_be_used_stays_out_and_the_page_says_so(
     path = _alarm(mailbox)
     _link(db, coach_client, OLD_CHAT)
     _link(db, stranger, NEW_CHAT)
-    if why == "other_account":
-        db.add(NotificationPref(user_id=seed.admin.id, telegram_chat_id=OLD_CHAT))
-    elif why == "blocked":
+    if why == "blocked":
         db.add(TgConversation(club_id=seed.club.id, chat_id=OLD_CHAT, blocked=True))
     else:
         db.add(
@@ -854,10 +1097,28 @@ def test_an_earlier_chat_that_cannot_be_used_stays_out_and_the_page_says_so(
         else:
             body = {"current_password": COACH_PASSWORD, "new_password": new}
             r = coach_client.post(f"/api/v1/auth/devices/{device}/not-mine", json=body)
-            assert r.status_code == 200 and r.json() == {"channels_lost": ["telegram"]}
+            assert r.status_code == 200 and r.json()["channels_lost"] == ["telegram"]
     assert OLD_CHAT not in r.text and NEW_CHAT not in r.text
     assert _chat(db, seed.coach) is None
     assert not [t for chat, t in TEST_TELEGRAM_OUTBOX if chat in (OLD_CHAT, NEW_CHAT)]
+
+
+def test_an_earlier_chat_of_several_accounts_of_one_person_comes_back(
+    app: FastAPI,
+    bot: None,
+    coach_client: TestClient,
+    stranger: TestClient,
+    mailbox: list[Any],
+    db: Session,
+    seed: Seed,
+) -> None:
+    path = _alarm(mailbox)
+    _link(db, coach_client, OLD_CHAT)
+    _link(db, stranger, NEW_CHAT)
+    db.add(NotificationPref(user_id=seed.admin.id, telegram_chat_id=OLD_CHAT))
+    db.commit()
+    _press(app, path)
+    assert _chat(db, seed.coach) == _chat(db, seed.admin) == OLD_CHAT
 
 
 def test_a_chat_the_owner_linked_afterwards_stays(
@@ -900,14 +1161,14 @@ def test_a_code_the_owner_did_not_use_keeps_nothing_of_the_stranger(
 
 @pytest.fixture
 def slow_count(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A wrong try is written a moment later, so a gap before it would be seen."""
-    real = AuthService.record_failure
+    """A try is counted a moment later, so a gap before it would be seen."""
+    real = AuthService.begin_try
 
-    def late(self: AuthService, *a: Any, **kw: Any) -> None:
+    def late(self: AuthService, *a: Any, **kw: Any) -> Any:
         sleep(0.1)
-        real(self, *a, **kw)
+        return real(self, *a, **kw)
 
-    monkeypatch.setattr(AuthService, "record_failure", late)
+    monkeypatch.setattr(AuthService, "begin_try", late)
 
 
 def _at_once(send: Callable[[], Any], limit: int) -> None:
@@ -972,6 +1233,101 @@ def test_sign_ins_at_once_get_no_more_tries_than_the_limit(
         wrong = {"username": "coach", "password": "Wrong-Horse-77"}
         _at_once(lambda: c.post("/api/v1/auth/login", json=wrong), limit)
         assert db.scalar(select(func.count()).select_from(LoginAttempt)) == limit
+
+
+def test_right_answers_leave_no_trace_in_the_count(
+    coach_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    url = "/api/v1/auth/confirm"
+    for _ in range(settings.login_max_attempts - 1):
+        assert coach_client.post(url, json={"secret": "Wrong-Horse-77"}).status_code == 400
+    for _ in range(3):
+        assert coach_client.post(url, json={"secret": COACH_PASSWORD}).status_code == 200
+    db.rollback()
+    counts = db.scalars(
+        select(UserSession.failed_confirms).where(UserSession.user_id == seed.coach.id)
+    )
+    assert counts.all() == [settings.login_max_attempts - 1]
+    assert coach_client.post(url, json={"secret": "Wrong-Horse-77"}).status_code == 400
+    r = coach_client.post(url, json={"secret": COACH_PASSWORD})
+    assert r.status_code == 400 and "auth.login.locked" in r.text
+
+
+@pytest.mark.parametrize("secret", ["aaaaabbbbb", "Wrong-Horse-77"])
+def test_nobody_waits_while_the_hashes_are_compared(
+    coach_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch, secret: str
+) -> None:
+    _set_up(coach_client)
+    compared, waits = [], []
+
+    def slow(_hash: str | None, _text: str) -> bool:
+        compared.append(1)
+        started = monotonic()
+        with get_db().session() as other:  # a second writer, in the middle of the check
+            begin_write(other)
+            other.rollback()
+        waits.append(monotonic() - started)
+        return False
+
+    monkeypatch.setattr("app.core.auth.confirm.verify_password", slow)
+    monkeypatch.setattr("app.core.auth.totp.verify_password", slow)
+    r = coach_client.post("/api/v1/auth/confirm", json={"secret": secret})
+    assert r.status_code == 400
+    # The recovery codes are looked through only for a text of their form.
+    assert len(compared) == (11 if secret == "aaaaabbbbb" else 1)
+    assert max(waits) < 2
+
+
+def test_a_new_password_is_hashed_with_nothing_held(
+    coach_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def free(password: str) -> str:
+        with get_db().session() as other:
+            begin_write(other)
+            other.rollback()
+        return hash_password(password)
+
+    monkeypatch.setattr("app.core.auth.service.hash_password", free)
+    monkeypatch.setattr("app.core.auth.totp.hash_password", free)
+    _set_up(coach_client)
+    body = {"current_password": COACH_PASSWORD, "new_password": NEW_PASSWORD}
+    r = coach_client.post("/api/v1/auth/password", json=body)
+    assert r.status_code in (200, 204), r.text
+
+
+def _next_phone(c: TestClient) -> str:
+    _secret, codes = _set_up(c)
+    body = {"password": COACH_PASSWORD, "code": codes[0]}
+    r = c.post("/api/v1/auth/2fa/replace", json=body)
+    assert r.status_code == 200, r.text
+    return str(r.json()["secret"])
+
+
+def test_codes_for_a_waiting_phone_are_counted(
+    coach_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    secret = _next_phone(coach_client)
+    url = "/api/v1/auth/2fa/confirm"
+    for _ in range(settings.login_max_attempts):
+        assert coach_client.post(url, json={"code": "000000"}).json()["code"].startswith("auth.2fa")
+    r = coach_client.post(url, json={"code": _code(secret)})
+    assert r.status_code == 400 and r.json()["code"] == "auth.login.locked"
+
+
+def test_the_key_of_a_waiting_phone_lives_half_an_hour(
+    coach_client: TestClient, db: Session, seed: Seed, settings: Settings
+) -> None:
+    secret = _next_phone(coach_client)
+    coach = _coach(db, seed)
+    old = coach.totp_secret
+    fernet = totp._fernet(settings.resolved_secret_key())
+    late = int(time() - 31 * 60)
+    coach.totp_next_secret = "f1:" + fernet.encrypt_at_time(secret.encode(), late).decode()
+    db.commit()
+    r = coach_client.post("/api/v1/auth/2fa/confirm", json={"code": _code(secret)})
+    assert r.status_code == 400 and r.json()["code"] == "auth.2fa.next_expired"
+    coach = _coach(db, seed)
+    assert coach.totp_enabled and coach.totp_secret == old
 
 
 def test_a_new_password_set_before_the_letter_went_out_stays(
