@@ -855,7 +855,9 @@ def test_an_address_the_administrator_sets_is_told_to_both(
         ("second@example.com", set()),
     ):
         mailbox.clear()
-        assert admin_client.patch(url, json={"email": email}).status_code == 200
+        body = {"display_name": seed.coach.display_name, "is_active": True, "email": email}
+        r = admin_client.patch(url, json=body)
+        assert r.status_code == 200, r.text
         assert _told(mailbox) == {(to, False) for to in told}
 
 
