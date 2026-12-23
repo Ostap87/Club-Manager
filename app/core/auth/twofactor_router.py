@@ -310,8 +310,8 @@ def admin_2fa_reset(
     target = _reset_target(db, actor, user_id)
     try:
         TwoFactorService(db, settings).reset(actor, target)
-    except TwoFactorError:
-        return redirect("/admin/2fa", flash=("error", "error.forbidden"))
+    except TwoFactorError as e:
+        return redirect("/admin/2fa", flash=("error", e.key))
     return redirect("/admin/2fa", flash=("success", "auth.2fa.reset_done"))
 
 
@@ -464,6 +464,6 @@ def api_reset(user_id: str, db: DbSession, settings: SettingsDep, actor: AdminAc
     target = _reset_target(db, actor, user_id)
     try:
         TwoFactorService(db, settings).reset(actor, target)
-    except TwoFactorError:
-        return JSONResponse({"detail": "forbidden"}, status_code=403)
+    except TwoFactorError as e:
+        return JSONResponse({"detail": "forbidden", "message": e.key}, status_code=403)
     return Response(status_code=204)

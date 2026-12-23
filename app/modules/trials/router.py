@@ -4,9 +4,9 @@ the quick change of a status, the public links (administrators) and ``/api/v1/tr
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,8 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.service import PermissionService
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.duplicates import PossibleDuplicates
+from app.modules.athletes.schemas import DuplicatesOut
 from app.modules.trials.models import Trial, TrialLink
 from app.modules.trials.public import PUBLIC_PATH, LinkService
 from app.modules.trials.schemas import (
@@ -130,13 +132,15 @@ def _form(
     svc: TrialService,
     values: Mapping[str, Any],
     errors: dict[str, str] | None = None,
+    needs: PossibleDuplicates | None = None,
 ) -> Response:
     return page.render(  # type: ignore[no-any-return]
         "trials/new.html",
-        status_code=422 if errors else 200,
+        status_code=409 if needs else 422 if errors else 200,
+        needs=needs,
         v=values,
         errors=errors or {},
-        athletes=svc.athletes(),
+        athletes=svc.athletes(str(values.get("athlete_id") or "")),
         groups=svc.groups(),
         clubs=svc.member_clubs(),
         note_max=NOTE_MAX,
@@ -184,7 +188,10 @@ async def trial_create(
             raw.pop(k, None)
     svc = TrialService(db, ctx, perms)
     try:
-        svc.create(raw)
+        svc.create(raw, confirm_duplicate=str(form.get("confirm_duplicate") or ""))
+    except PossibleDuplicates as exc:
+        db.rollback()
+        return _form(page, svc, values, needs=exc)
     except ValidationFailed as exc:
         db.rollback()
         return _form(page, svc, values, exc.errors)
@@ -444,15 +451,27 @@ def api_link_off(link_id: str, db: DbSession, ctx: ClubCtx, actor: AdminActor) -
     return Response(status_code=204)
 
 
-@api.post("/trials", response_model=TrialOut, status_code=201)
-def api_create(body: TrialIn, db: DbSession, ctx: ClubCtx, perms: Perms) -> TrialOut:
+@api.post(
+    "/trials", response_model=TrialOut, status_code=201, responses={409: {"model": DuplicatesOut}}
+)
+def api_create(
+    body: TrialIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    confirm_duplicate: Annotated[
+        bool, Query(description="Create the person although the club has a possible duplicate")
+    ] = False,
+) -> TrialOut:
+    """409 when the new ``person`` looks like an athlete of the club: send the
+    ``athlete_id`` of that one, or ``confirm_duplicate=true``."""
     raw: dict[str, Any] = body.model_dump(exclude={"person"}, exclude_none=True)
     if body.person is not None and not body.athlete_id:
         raw.update(body.person.model_dump(exclude_none=True))
     elif not body.athlete_id:
         raise ValidationFailed({"athlete_id": "trials.error.athlete"})
     svc = TrialService(db, ctx, perms)
-    trial = svc.create(raw)
+    trial = svc.create(raw, confirm_duplicate=confirm_duplicate)
     db.commit()
     return _out(svc.row(trial.id), perms)
 

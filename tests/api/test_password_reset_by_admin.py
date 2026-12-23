@@ -477,3 +477,62 @@ def test_limit_per_administrator_does_not_use_up_the_networks(
     with TestClient(app) as guest:
         _forgot(guest, "coach")
     assert TEST_OUTBOX[-1][0] == ADDRESS
+
+
+# ---- which club's mail carries it, and new powers ----------------------------------------
+
+
+@pytest.mark.parametrize("here", ["coach", "admin", "powers"])
+def test_an_administrators_link_goes_by_the_mail_of_a_club_they_administer(
+    app: FastAPI, ready: TestClient, db: Session, seed: Seed, here: str
+) -> None:
+    """The first club has mail, the second one has none."""
+    other = Club(name="Second Club", slug="second-club")
+    db.add(other)
+    db.flush()
+    person = add_user(db, other, "person", ADMIN_PASSWORD, Role.ADMIN)
+    db.add(
+        UserClub(
+            user_id=person.id,
+            club_id=seed.club.id,
+            role=(Role.ADMIN if here == "admin" else Role.COACH).value,
+            admin_rights=here == "powers",
+        )
+    )
+    db.commit()
+    _set_email(db, person, "person@example.com")
+    with TestClient(app) as anyone:
+        _forgot(anyone, "person")
+    assert len(TEST_OUTBOX) == (0 if here == "coach" else 1)
+    if here == "coach":
+        _refused_for(ready, person.id, "no_mail")
+    # Without the powers anywhere the first club with mail writes, as to anybody.
+    TEST_OUTBOX.clear()
+    for club in (seed.club.id, other.id):
+        membership = db.get(UserClub, (person.id, club))
+        assert membership is not None
+        membership.set_club_role("coach")
+        membership.admin_rights = False
+    db.commit()
+    assert _send(ready, person.id).status_code == 200
+    assert len(TEST_OUTBOX) == 1
+
+
+@pytest.mark.parametrize("gain", ["role", "powers"])
+def test_new_powers_begin_with_a_new_sign_in(
+    app: FastAPI, ready: TestClient, db: Session, seed: Seed, gain: str
+) -> None:
+    coach = seed.coach.id
+    with TestClient(app) as phone:
+        web_login(phone, seed.coach.username, COACH_PASSWORD)
+        assert phone.get("/api/v1/auth/me").status_code == 200
+        assert _send(ready, coach).status_code == 200
+        [token] = _links(TEST_OUTBOX[-1][2])
+        if gain == "role":
+            body = {"display_name": "Coach", "role": "admin", "is_active": True}
+            r = ready.patch(f"/api/v1/admin/users/{coach}", json=body)
+        else:
+            r = ready.put(f"/api/v1/admin/admin-rights/people/{coach}", json={"enabled": True})
+        assert r.status_code in (200, 204), r.text
+        assert phone.get("/api/v1/auth/me").status_code == 401
+        assert "data-reset-invalid" in phone.get(f"/password/reset/{token}").text

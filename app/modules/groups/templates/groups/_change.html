@@ -1,0 +1,27 @@
+{% from "core/partials/_icons.html" import icon %}
+{# One changed training, the same words everywhere (the schedule, the group, the cabinet).
+   `o`: sessions.Occurrence or service.Cell; `people`: substitutes by id. #}
+{% macro short_day(day) -%}
+{{ _("groups.weekday.short." ~ day.isoweekday()) }} {{ day.strftime("%d.%m") }}
+{%- endmacro %}
+
+{% macro change_badge(o) -%}
+{% if o.state == "cancelled" %}<span class="badge badge-danger" data-change="cancelled">{{ icon("x", "size-3.5") }}{{ _("groups.change.state.cancelled") }}</span>
+{%- elif o.state in ("moved", "moved_away", "moved_here") %}<span class="badge badge-warning" data-change="{{ o.state }}">{{ icon("clock", "size-3.5") }}{{ _("groups.change.state." ~ o.state) }}</span>
+{%- elif o.state == "substitute" %}<span class="badge badge-accent" data-change="substitute">{{ icon("user", "size-3.5") }}{{ _("groups.change.state.substitute") }}</span>{% endif %}
+{%- endmacro %}
+
+{# Where to, where from, who and why: one line each. #}
+{% macro change_details(o, people) -%}
+{% set c = o.change %}
+{% if o.state == "moved_away" %}<p data-change-to>{{ _("groups.change.takes_place", when=short_day(c.new_date) ~ ", " ~ c.new_starts_at ~ "–" ~ c.new_ends_at) }}{% if c.new_place %} · {{ c.new_place }}{% endif %}</p>
+{% elif o.state == "moved_here" %}<p data-change-from>{{ _("groups.change.instead_of") }} <s class="tabular-nums">{{ short_day(c.held_on) }}, {{ o.slot.starts_at }}–{{ o.slot.ends_at }}</s></p>
+{% elif o.state == "moved" %}<p data-change-from>{{ _("groups.change.instead_of") }} <s class="tabular-nums">{{ o.slot.starts_at }}–{{ o.slot.ends_at }}{% if o.slot.place and o.slot.place != o.place %} · {{ o.slot.place }}{% endif %}</s></p>{% endif %}
+{% if not o.struck and people.get(c.substitute_user_id) %}<p data-change-substitute>{{ _("groups.change.led_by", name=people[c.substitute_user_id].display_name) }}</p>{% endif %}
+{% if c.reason %}<p data-change-reason>{{ _("groups.change.reason", reason=c.reason) }}</p>{% endif %}
+{%- endmacro %}
+
+{# The address of the page of one training. #}
+{% macro training_url(o) -%}
+/schedule/groups/{{ o.slot.group_id }}/trainings/{{ o.slot.id }}/{{ (o.change.held_on if o.change else o.day).isoformat() }}
+{%- endmacro %}

@@ -43,6 +43,7 @@ from app.modules.attendance.service import (
     ATTENDANCE,
     STATUSES,
     AttendanceService,
+    closed_key,
     parse_time,
 )
 
@@ -238,7 +239,8 @@ class TodayService:
             day,
             existing,
             rows,
-            can_mark=self.attendance.decision(existing) != Decision.DENY,
+            can_mark=training.closed is None
+            and self.attendance.decision(existing) != Decision.DENY,
         )
 
     def _existing(self, roster: Roster, source: str, time: str) -> AttendanceSession | None:
@@ -255,6 +257,7 @@ class TodayService:
             member_club_id=sheet.roster.member_club_id,
             day=sheet.day,
             time=sheet.training.time,
+            off=sheet.training.closed is not None,
         )
         found: list[tuple[int, Action]] = []
         for module, item in registry.extensions(TRAINING_ACTION):
@@ -304,7 +307,9 @@ class TodayService:
             today = self.ctx.today()
             if day is not None and day != today:  # the page was left open overnight
                 raise ValidationFailed({"day": "today.error.day"})
-            _training, roster = self._training(source, time)
+            training, roster = self._training(source, time)
+            if training.closed is not None:  # cancelled or moved while the page was open
+                raise ValidationFailed({"source": closed_key(training.closed)})
             self.session.scalar(
                 select(MemberClub.id)
                 .where(MemberClub.id == roster.member_club_id)

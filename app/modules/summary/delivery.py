@@ -36,6 +36,7 @@ from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.options import ClubOptions
 from app.core.rbac.service import PermissionService
+from app.core.storage import storage_settings
 from app.core.ui import module_hidden
 from app.modules.summary.options import ADMINS_AND_COACHES, RECIPIENTS, SEND
 from app.modules.summary.service import (
@@ -177,6 +178,41 @@ def letters(session: Session, settings: Settings, club_id: str, first: date) -> 
         if composed is not None:
             out.append(Letter(r, *composed))
     return out
+
+
+def _said(text: str) -> set[tuple[str, str]]:
+    """What a letter speaks of: (title of the section, name of the figure), no numbers."""
+    out, title = set(), ""
+    for line in text.splitlines():
+        if line.startswith("- "):
+            out.add((title, line.partition(":")[0]))
+        elif line:
+            title = line
+    return out
+
+
+def still_allowed(session: Session, club_id: str, user_id: str, link: str, text: str) -> bool:
+    """A queued Telegram letter, right before it goes: is the user still a recipient, and
+    would a letter composed now still name every figure this one names? A right taken away
+    after queueing (or an administrator who is a coach now) keeps the letter from going."""
+    found = next((r for r in recipients(session, club_id) if r.user_id == user_id), None)
+    user = session.get(User, user_id)
+    if found is None or user is None:
+        return False
+    said = _said(text)
+    if not said:
+        return True
+    year, _, month = link.rpartition("month=")[2].partition("-")
+    if not (year.isdigit() and month.isdigit()):
+        return False  # figures of an unknown month: nothing to compare them with
+    t = get_translator(storage_settings().default_locale)
+    titles = {title for title, _figure in said}
+    ctx = clock.club_context(session, club_id, _actor(club_id, user, found.role))
+    now = SummaryService(session, ctx).build(
+        date(int(year), int(month), 1), only=lambda s: t.gettext(s.title_key) in titles
+    )
+    composed = compose(t, "", now, "")
+    return composed is not None and said <= _said(composed[1])
 
 
 def _telegram_targets(session: Session, club_id: str, user_id: str) -> list[str]:

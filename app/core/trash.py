@@ -68,6 +68,7 @@ from app.core.mailer import mailer_for
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.options import TRASH_DAYS, TRASH_PURGE, ClubOptions
+from app.core.purge import PurgeKept
 from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound, TenantRepository
 
@@ -121,7 +122,9 @@ class TrashKind:
     for a record nothing else hangs on. A kind without ``purge`` cannot be removed from
     the trash, by hand or by the daily job. ``purge_note`` is one sentence for the
     confirm dialog about what goes with the record ("medical certificates: 2"); it
-    gets the language's translator.
+    gets the language's translator. ``purge_refusal`` says in words why the record must
+    not go yet (empty: it may); the page shows it instead of the button, and ``purge``
+    itself raises ``PurgeKept`` for the same reason.
     """
 
     key: str
@@ -133,6 +136,7 @@ class TrashKind:
     order: int = 100
     purge: Callable[[Session, ClubContext, Any], None] | None = None
     purge_note: Callable[[Session, ClubContext, Any, Any], str] | None = None
+    purge_refusal: Callable[[Session, ClubContext, Any, Any], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +157,8 @@ class TrashItem:
     days_left: int | None = None
     # What goes with the record when it is purged, in words (when a translator was given).
     purge_note: str = ""
+    # Why the record is kept for now, in words; ``purgeable`` is False then.
+    purge_refusal: str = ""
 
 
 @dataclass(frozen=True)
@@ -165,10 +171,12 @@ class Retention:
 
 @dataclass
 class PurgeReport:
-    """What a purge of many records did: removed records by kind, and how many failed."""
+    """What a purge of many records did: removed records by kind, how many failed and how
+    many are ``kept`` on purpose (``purge.PurgeKept``)."""
 
     counts: dict[str, int] = field(default_factory=dict)
     failed: int = 0
+    kept: int = 0
 
     @property
     def total(self) -> int:
@@ -738,7 +746,11 @@ class TrashService:
     def _item(self, kind: TrashKind, row: Any, deleted_by: str | None, t: Any = None) -> TrashItem:
         keep = self.retention
         purge_on = days_left = None
-        if kind.purge is not None and self.automatic:
+        note = refusal = ""
+        if t is not None and kind.purge is not None:
+            refusal = self._words(kind, kind.purge_refusal, row, t)
+            note = "" if refusal else self._words(kind, kind.purge_note, row, t)
+        if kind.purge is not None and self.automatic and not refusal:
             purge_on = max(purge_day(row.deleted_at, keep.days, self._zone()), self.hold_until())
             days_left = max(0, (purge_on - self.ctx.today()).days)
         return TrashItem(
@@ -748,17 +760,18 @@ class TrashService:
             deleted_at=row.deleted_at,
             deleted_by=deleted_by,
             blocked_by=self._blocked_by(kind, row),
-            purgeable=kind.purge is not None,
+            purgeable=kind.purge is not None and not refusal,
             purge_on=purge_on,
             days_left=days_left,
-            purge_note=self._note(kind, row, t) if t is not None else "",
+            purge_note=note,
+            purge_refusal=refusal,
         )
 
-    def _note(self, kind: TrashKind, row: Any, t: Any) -> str:
-        if kind.purge is None or kind.purge_note is None:
+    def _words(self, kind: TrashKind, say: Any, row: Any, t: Any) -> str:
+        if say is None:
             return ""
         try:
-            return kind.purge_note(self.session, self.ctx, row, t) or ""
+            return say(self.session, self.ctx, row, t) or ""
         except Exception:
             log.exception("Trash: no purge note for %s %s", kind.key, row.id)
             return ""
@@ -796,6 +809,9 @@ class TrashService:
                     continue
                 try:
                     self._purge(kind, row)
+                except PurgeKept:
+                    report.kept += 1
+                    continue
                 except Exception as e:
                     # The type only: a message may carry personal data.
                     log.error("Trash: %s %s was not purged: %s", kind.key, id_, type(e).__name__)

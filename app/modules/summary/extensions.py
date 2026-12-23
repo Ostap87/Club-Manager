@@ -11,7 +11,10 @@ or ``None`` (nothing to say, or the viewer may not see it). It must scope by ``c
 (tenant and the coach's member clubs) and check the viewer's rights itself. The data is a
 JSON-friendly ``dict``: the page gives it to ``template`` as ``data``, the API returns it
 as it is. ``lines(data, t)`` gives the plain-text lines of the letter: totals only, never a
-name, a phone, an address or money of one athlete. A section of a module that is switched
+name, a phone, an address or money of one athlete. Each line is ``name: value`` with a
+fixed name: a queued letter is compared by these names before it goes
+(``delivery.still_allowed``), so a number before the colon would cancel it.
+A section of a module that is switched
 off for the club (or for the viewer's role) is skipped; so is one whose ``requires`` names
 such a module.
 """

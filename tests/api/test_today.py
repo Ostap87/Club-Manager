@@ -659,3 +659,76 @@ def test_write_to_the_group_opens_the_window_with_the_group(
     assert re.search(rf'<input[^>]*value="{gym.group["id"]}"[^>]*\bchecked', window.text)
     disable_module(admin_client, "broadcast", role="coach")
     assert "broadcast" not in keys()
+
+
+# ---- trainings changed for one date ----------------------------------------------------------
+
+
+def _change(admin: TestClient, gym: Gym, **body: Any) -> None:
+    slot = admin.get(f"/api/v1/groups/{gym.group['id']}").json()["slots"][0]["id"]
+    url = f"/api/v1/groups/{gym.group['id']}/trainings/{slot}/{TODAY.isoformat()}/change"
+    r = admin.put(url, json=body)
+    assert r.status_code == 200, r.text
+
+
+def test_a_cancelled_training_is_crossed_out_and_cannot_be_marked(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, gym: Gym, db: Session
+) -> None:
+    for resource in ("trial", "broadcast"):
+        set_level(admin_client, seed, resource, "write")
+    assert {a["key"] for a in _sheet(coach_client, gym)["actions"]} == {"trial", "broadcast"}
+    _change(admin_client, gym, kind="cancelled", reason="Зал зачинено")
+    found = coach_client.get(API).json()["trainings"]
+    assert [(t["time"], t["closed"]["moved"], t["closed"]["reason"]) for t in found] == [
+        ("18:00", False, "Зал зачинено")
+    ]
+    page = unescape(coach_client.get("/today").text)
+    assert "data-closed" in page and "Зал зачинено" in page
+
+    sheet = _sheet(coach_client, gym)
+    assert not sheet["can_mark"] and sheet["closed"]["reason"] == "Зал зачинено"
+    # Nobody comes to try it, but the group can be told.
+    assert [a["key"] for a in sheet["actions"]] == ["broadcast"]
+    page = _page(coach_client, gym)
+    assert "data-today-closed" in page and "data-today-mark" not in page
+    r = coach_client.get("/today/scan", params=gym.key, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/today/training?")
+
+    # A page opened before the change writes nothing.
+    assert _mark(coach_client, gym, gym.a, "present").status_code == 422
+    r = coach_client.post(f"{API}/rest", json={**gym.key, "status": "present"})
+    assert r.status_code == 422
+    form = {**gym.key, "athlete_id": gym.a, "status": "present"}
+    r = coach_client.post("/today/mark", data=form, headers={"HX-Request": "true"})
+    assert r.status_code == 204 and "HX-Trigger" in r.headers
+    assert _statuses(db) == {}
+
+
+def test_a_moved_training_is_marked_at_its_new_hour(
+    admin_client: TestClient, coach_client: TestClient, gym: Gym, db: Session
+) -> None:
+    _change(
+        admin_client,
+        gym,
+        kind="moved",
+        reason="Змагання",
+        new_date=TODAY.isoformat(),
+        new_starts_at="20:15",
+        new_ends_at="21:15",
+    )
+    found = coach_client.get(API).json()["trainings"]
+    assert [(t["time"], t["closed"] and t["closed"]["time"]) for t in found] == [
+        ("18:00", "20:15"),
+        ("20:15", None),
+    ]
+    assert _mark(coach_client, gym, gym.a, "present").status_code == 422
+    assert _mark(coach_client, gym, gym.a, "present", time="20:15").status_code == 200
+    assert _statuses(db) == {gym.a: "present"}
+
+
+def test_a_substitute_has_the_training_among_the_own(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, gym: Gym
+) -> None:
+    _change(admin_client, gym, kind="substitute", substitute_user_id=seed.admin.id)
+    assert [t["own"] for t in coach_client.get(API).json()["trainings"]] == [False]
+    assert [t["own"] for t in admin_client.get(API).json()["trainings"]] == [True]

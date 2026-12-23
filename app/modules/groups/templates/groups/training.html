@@ -1,0 +1,126 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, field_error, field_label, invalid_attrs, error_summary, required_mark with context %}
+{% from "groups/_change.html" import short_day with context %}
+{% from "groups/_macros.html" import leader with context %}
+{% set planned = _("groups.weekday." ~ target.day.isoweekday()) ~ ", " ~ fmt_date(target.day) %}
+{% block title %}{{ _("groups.change.title") }} · {{ group.name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb [overflow-wrap:anywhere]" href="/schedule/groups/{{ group.id }}">{{ icon("chevron-left", "size-4") }}{{ group.name }}</a>{% endblock %}
+{% block heading %}{{ _("groups.change.title") }}{% endblock %}
+{% block subheading %}
+<p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted" data-training>
+  <span class="chip chip-{{ group.color }} max-w-full whitespace-normal [overflow-wrap:anywhere]">{{ group.name }}</span>
+  <span class="tabular-nums">{{ planned }}, {{ slot.starts_at }}–{{ slot.ends_at }}</span>
+  {% if slot.place %}<span>{{ slot.place }}</span>{% endif %}
+  {% set who = leader(group, coach) %}{% if who %}<span>{{ who }}</span>{% endif %}
+</p>
+{% endblock %}
+{% block actions %}<a class="btn btn-secondary" href="/schedule?week={{ week }}">{{ icon("calendar", "size-4") }}{{ _("groups.change.to_schedule") }}</a>{% endblock %}
+{% block content %}
+{% if not can_write %}<div class="alert alert-info mb-6 max-w-3xl" role="status" data-read-only>{{ icon("info") }}<p>{{ _("groups.read_only") }}</p></div>{% endif %}
+
+{% if change %}
+<section class="card mb-6 max-w-3xl p-5" aria-labelledby="now-h" data-change-now="{{ change.kind }}">
+  <h2 id="now-h" class="card-title mb-2">{{ icon("info", "size-5") }}{{ _("groups.change.kind." ~ change.kind) }}</h2>
+  <div class="grid gap-1 text-sm">
+    {% if change.kind != "substitute" %}<p><s class="tabular-nums">{{ short_day(target.day) }}, {{ slot.starts_at }}–{{ slot.ends_at }}{% if slot.place %} · {{ slot.place }}{% endif %}</s></p>{% endif %}
+    {% if change.kind == "moved" %}<p class="font-medium tabular-nums">{{ short_day(change.new_date) }}, {{ change.new_starts_at }}–{{ change.new_ends_at }}{% if change.new_place %} · {{ change.new_place }}{% endif %}</p>{% endif %}
+    {% if people.get(change.substitute_user_id) %}<p>{{ _("groups.change.led_by", name=people[change.substitute_user_id].display_name) }}</p>{% endif %}
+    {% if change.reason %}<p class="[overflow-wrap:anywhere]">{{ _("groups.change.reason", reason=change.reason) }}</p>{% endif %}
+  </div>
+  {% if can_write %}
+  <form class="mt-4" method="post" action="{{ url }}/withdraw" data-confirm="{{ _('groups.change.withdraw_confirm') }}" data-confirm-title="{{ _('groups.change.withdraw') }}" data-confirm-label="{{ _('groups.change.withdraw') }}">
+    {{ csrf() }}
+    <button class="btn btn-secondary btn-sm" type="submit" data-withdraw>{{ icon("history", "size-4") }}{{ _("groups.change.withdraw") }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if notice and can_write %}
+<section class="card mb-6 max-w-3xl p-5" id="notice" aria-labelledby="notice-h" data-notice="{{ 'sent' if notice.sent else 'draft' }}">
+  <h2 id="notice-h" class="card-title mb-2">{{ icon("bell", "size-5") }}{{ _("groups.notice.title") }}</h2>
+  {% if notice.sent %}
+  <p class="flex items-start gap-2 text-sm" data-notice-sent>{{ icon("check", "size-4") }}<span>{{ _("groups.notice.sent_by", when=fmt_dt(subject.notified_at), name=sender.display_name) if sender else _("groups.notice.sent_at", when=fmt_dt(subject.notified_at)) }}</span></p>
+  <p class="mt-3 whitespace-pre-line rounded-xl bg-tint/60 p-3 text-sm [overflow-wrap:anywhere]">{{ notice.text }}</p>
+  {% elif notice.past %}
+  <p class="text-sm text-muted">{{ _("groups.notice.past") }}</p>
+  {% elif notice.reach is none %}
+  <p class="text-sm text-muted" data-notice-off>{{ _("groups.notice.off") }}</p>
+  {% elif not notice.reach.accounts %}
+  <p class="text-sm text-muted" data-notice-nobody>{{ _("groups.notice.nobody") }}</p>
+  {% else %}
+  <form method="post" action="{{ url }}/notice" novalidate class="grid gap-3" data-notice-form>
+    {{ csrf() }}
+    <input type="hidden" name="version" value="{{ subject.version }}">
+    {% if errors.notice_text %}{{ error_summary(errors, {"notice_text": _("groups.notice.text")}) }}{% endif %}
+    {% if not change %}<p class="text-sm">{{ _("groups.notice.called_off") }}</p>{% endif %}
+    <div>
+      {{ field_label("f-notice_text", _("groups.notice.text"), required=True) }}
+      <textarea class="input{% if errors.notice_text %} input-invalid{% endif %}" id="f-notice_text" name="notice_text" rows="6" maxlength="{{ notice_max }}" required{{ invalid_attrs(errors, "notice_text", "notice_text-hint") }}>{{ notice_text }}</textarea>
+      <p class="field-hint" id="notice_text-hint">{{ _("groups.notice.text_hint") }}</p>
+      {{ field_error(errors, "notice_text") }}
+    </div>
+    <p class="text-sm" data-notice-reach>{{ ngettext("groups.notice.reach", notice.reach.accounts, telegram=notice.reach.telegram, email=notice.reach.email) }}</p>
+    {% if notice.reach.quiet_until and (notice.reach.telegram or notice.reach.email) %}<p class="alert alert-info text-sm" data-notice-quiet>{{ _("groups.notice.quiet", time=notice.reach.quiet_until) }}</p>{% endif %}
+    <div><button class="btn btn-primary max-sm:w-full" type="submit" data-notice-send>{{ icon("send", "size-4") }}{{ _("groups.notice.send") }}</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if can_write %}
+{# Which fields are shown follows the chosen kind; without scripts all of them are. #}
+<form method="post" action="{{ url }}" novalidate class="card max-w-3xl p-0" data-change-form x-data="{ kind: '{{ v.kind if v.kind in kinds else '' }}' }">
+  {{ csrf() }}
+  <div class="grid gap-5 p-5">
+    <h2 class="card-title">{{ icon("pencil", "size-5") }}{{ _("groups.change.edit") if change else _("groups.change.new") }}</h2>
+    {{ error_summary({} if errors.notice_text else errors, {
+      "kind": _("groups.change.what"),
+      "new_date": _("groups.field.new_date"),
+      "new_starts_at": _("groups.field.starts_at"),
+      "new_ends_at": _("groups.field.ends_at"),
+      "new_place": _("groups.field.new_place"),
+      "substitute_user_id": _("groups.field.substitute_user_id"),
+      "reason": _("groups.field.reason"),
+    }) }}
+    <fieldset{{ invalid_attrs(errors, "kind") }}>
+      <legend class="label">{{ _("groups.change.what") }} {{ required_mark() }}</legend>
+      <div class="grid gap-2 sm:grid-cols-3">
+        {% for k in kinds %}
+        <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-tint px-3 py-2.5 text-sm hover:bg-tint/55">
+          <input class="radio" type="radio" name="kind" value="{{ k }}"{% if loop.first %} id="f-kind"{% endif %} x-model="kind"{% if v.kind == k %} checked{% endif %}>
+          <span>{{ _("groups.change.choose." ~ k) }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {{ field_error(errors, "kind") }}
+    </fieldset>
+    <div class="grid gap-4 sm:grid-cols-2" x-show="kind === 'moved'" data-fields="moved">
+      {{ input("new_date", _("groups.field.new_date"), v.new_date, type="date", errors=errors, required=True, classes="tabular-nums") }}
+      {{ input("new_place", _("groups.field.new_place"), v.new_place, errors=errors, maxlength=place_max) }}
+      {{ input("new_starts_at", _("groups.field.starts_at"), v.new_starts_at, type="time", errors=errors, required=True, classes="tabular-nums") }}
+      {{ input("new_ends_at", _("groups.field.ends_at"), v.new_ends_at, type="time", errors=errors, classes="tabular-nums", hint=_("groups.field.new_ends_at_hint")) }}
+    </div>
+    <div x-show="kind === 'moved' || kind === 'substitute'" data-fields="substitute">
+      {{ field_label("f-substitute_user_id", _("groups.field.substitute_user_id")) }}
+      <select class="input{% if errors.substitute_user_id %} input-invalid{% endif %}" id="f-substitute_user_id" name="substitute_user_id"{{ invalid_attrs(errors, "substitute_user_id", "substitute_user_id-hint") }}>
+        <option value="">{{ hidden_substitute.display_name if hidden_substitute else _("groups.field.substitute_none") }}</option>
+        {% for u in substitutes %}<option value="{{ u.id }}"{% if v.substitute_user_id == u.id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
+      </select>
+      <p class="field-hint" id="substitute_user_id-hint">{{ _("groups.field.substitute_hint") }}</p>
+      {{ field_error(errors, "substitute_user_id") }}
+    </div>
+    <div>
+      {{ input("reason", _("groups.field.reason"), v.reason, errors=errors, maxlength=reason_max, hint=_("groups.field.reason_hint")) }}
+    </div>
+  </div>
+  <div class="save-bar" data-save-bar>
+    <button class="btn btn-primary max-sm:flex-1" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <a class="btn btn-ghost" href="/schedule?week={{ week }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% elif not change %}
+<div class="card empty-state max-w-3xl">{{ icon("calendar") }}<p>{{ _("groups.change.as_planned") }}</p></div>
+{% endif %}
+{% endblock %}

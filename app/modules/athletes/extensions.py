@@ -42,15 +42,22 @@ only and takes no viewer: see :mod:`app.modules.athletes.family`.
 insurance policies with their scans). When the athlete is deleted for good the page
 names them in the warning, the rows go with the athlete and the files are removed once
 that is committed. A deletion into the trash keeps them all.
+
+``athlete.bulk_action``: an action over many athletes at once, offered over the chosen
+athletes of the list (move to a group, change the status, add a tag). The module says
+what would change for whom and changes it; the confirmation, the rights, the journal, the
+proposal of a coach and "all or nothing" are :mod:`app.modules.athletes.bulk`.
 """
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -71,6 +78,7 @@ TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
 ATHLETE_FILES = "athlete.files"
+BULK_ACTIONS = "athlete.bulk_action"
 FAMILY_LINKS = "athlete.family_links"
 
 
@@ -188,6 +196,7 @@ class TrainingRef:
     member_club_id: str
     day: date
     time: str  # "18:00"
+    off: bool = False  # it does not take place: cancelled, or moved to another time
 
 
 @dataclass(frozen=True)
@@ -328,6 +337,10 @@ class AthleteDocuments:
     label_key: str
     count: int
     keys: tuple[str, ...] = ()
+    # Why the athlete must not be deleted for good yet (an i18n key; None: nothing holds
+    # them), and what exactly it is about ("Kimono, K-01").
+    refusal_key: str | None = None
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -340,3 +353,100 @@ class AthleteFiles:
     # (session, club id, athlete id) -> what the module keeps, or None
     documents: Callable[[Session, str, str], AthleteDocuments | None]
     order: int = 100
+
+
+# ---- actions over many athletes ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BulkChange:
+    """What one athlete had and will have: JSON-safe values that ``BulkAction.show`` puts
+    into words."""
+
+    athlete: Athlete
+    before: Any
+    after: Any
+
+
+@dataclass(frozen=True)
+class BulkSkip:
+    """An athlete the action leaves alone, and why (an i18n key)."""
+
+    athlete: Athlete
+    reason_key: str
+    # The athlete already is what was asked for. Not an obstacle: a proposal that waits
+    # for a decision is still applied when somebody made one of its changes meanwhile.
+    settled: bool = False
+
+
+@dataclass
+class BulkPlan:
+    changes: list[BulkChange] = field(default_factory=list)
+    skips: list[BulkSkip] = field(default_factory=list)
+
+
+class BulkAction(ABC):
+    """One entry of «Дії» over the chosen athletes."""
+
+    key: str  # part of the address: "status"
+    label_key: str
+    icon: str = "pencil"
+    # Who may do it: "write" does it, "propose" sends one request about all the athletes.
+    permission: str
+    order: int = 100
+    # The fields of the form (``values``: what was sent, ``errors``: field -> key, ``ctx``:
+    # the answer of ``context``).
+    template: str
+
+    def context(self, session: Session, ctx: ClubContext) -> dict[str, Any]:
+        """What the form needs: the groups to choose from."""
+        return {}
+
+    @abstractmethod
+    def clean(self, session: Session, ctx: ClubContext, raw: Mapping[str, Any]) -> dict[str, Any]:
+        """JSON-safe parameters from a form or an API body; ``ValidationFailed`` with field
+        errors. Also called with its own result when a proposal is approved."""
+
+    @abstractmethod
+    def target(
+        self, session: Session, ctx: ClubContext, params: Mapping[str, Any], t: Translator
+    ) -> str:
+        """The aim of the action in words: the name of the group."""
+
+    @abstractmethod
+    def plan(
+        self,
+        session: Session,
+        ctx: ClubContext,
+        athletes: Sequence[Athlete],
+        params: Mapping[str, Any],
+    ) -> BulkPlan:
+        """Who changes how and who is left alone. Changes nothing; every athlete is in one
+        of the two lists."""
+
+    @abstractmethod
+    def apply(
+        self, session: Session, ctx: ClubContext, plan: BulkPlan, params: Mapping[str, Any]
+    ) -> None:
+        """Make the changes of the plan, inside the caller's savepoint and
+        ``audit_batch``, with exactly one journal entry per athlete, before and after.
+        Any exception undoes everything. Never commits."""
+
+    def show(self, session: Session, ctx: ClubContext, value: Any, t: Translator) -> str:
+        """``BulkChange.before`` or ``after`` in words."""
+        return str(value) if value else "\u2014"
+
+
+def named_once(session: Session, model: Any, club_id: str, ids: Sequence[str]) -> dict[str, str]:
+    """id -> name of the club's groups or tags for ``BulkAction.show``, deleted ones too.
+    ``show`` is asked for every athlete: each name is read once per request."""
+    cache: dict[tuple[str, str, str], str | None] = session.info.setdefault("bulk.names", {})
+    keys = {i: (model.__tablename__, club_id, i) for i in ids}
+    unknown = [i for i, key in keys.items() if key not in cache]
+    if unknown:
+        rows = session.execute(
+            select(model.id, model.name).where(model.club_id == club_id, model.id.in_(unknown))
+        )
+        cache.update(dict.fromkeys((keys[i] for i in unknown), None))
+        cache.update({keys[i]: name for i, name in rows})
+    return {i: name for i, key in keys.items() if (name := cache[key]) is not None}

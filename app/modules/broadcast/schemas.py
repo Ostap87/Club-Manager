@@ -59,8 +59,9 @@ class BroadcastOut(BaseModel):
     title: str
     text: str
     status: str = Field(description="draft | scheduled | sending | done | cancelled")
-    reason: str | None = Field(description="Cancelled by the server: missed | no_rights")
+    reason: str | None = Field(description="Cancelled by the server: missed | no_rights | too_late")
     message_type: str
+    payload: dict[str, Any] = Field(description="The own data of the kind of message (a poll)")
     selection: SelectionIn
     audience: str
     about_money: bool

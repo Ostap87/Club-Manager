@@ -22,10 +22,14 @@ from app.modules.athletes import widgets
 from app.modules.athletes.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.athletes.basket import api as api_basket
 from app.modules.athletes.basket import web as web_basket
+from app.modules.athletes.bulk import BulkChangeHandler
+from app.modules.athletes.bulk_routes import api as api_bulk
+from app.modules.athletes.bulk_routes import web as web_bulk
+from app.modules.athletes.bulk_status import StatusAction
 from app.modules.athletes.contact_routes import api as api_contact
 from app.modules.athletes.contact_routes import web as web_contact
 from app.modules.athletes.exchange import HANDLERS as EXCHANGE_HANDLERS
-from app.modules.athletes.extensions import FLAGS, FlagProvider
+from app.modules.athletes.extensions import BULK_ACTIONS, FLAGS, FlagProvider
 from app.modules.athletes.handlers import AthleteChangeHandler, WeightChangeHandler
 from app.modules.athletes.import_router import api as api_import
 from app.modules.athletes.import_router import web as web_import
@@ -48,6 +52,7 @@ from app.modules.athletes.trash import KINDS as TRASH_KINDS
 api_router = APIRouter()
 api_router.include_router(api_import)  # before /athletes/{id}
 api_router.include_router(api_basket)  # before /athletes/{id}: owns /athletes/selection
+api_router.include_router(api_bulk)  # before /athletes/{id}: owns /athletes/bulk
 api_router.include_router(api)
 api_router.include_router(api_disciplines)
 api_router.include_router(api_member_clubs)
@@ -58,6 +63,7 @@ web_router.include_router(web_sharing)
 web_router.include_router(web_import)  # before /athletes/{id}: owns /athletes/import
 web_router.include_router(web_sheet)  # before /athletes/{id}: owns /athletes/sheets
 web_router.include_router(web_basket)  # before /athletes/{id}: owns /athletes/csv
+web_router.include_router(web_bulk)  # before /athletes/{id}: owns /athletes/bulk
 web_router.include_router(web_list)  # before /athletes/{id}: owns /athletes/export.csv
 web_router.include_router(web)  # before /athletes/{id}: owns /athletes/new
 web_router.include_router(web_profile)
@@ -196,7 +202,8 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
-        "change.handler": [AthleteChangeHandler(), WeightChangeHandler()],
+        "change.handler": [AthleteChangeHandler(), WeightChangeHandler(), BulkChangeHandler()],
+        BULK_ACTIONS: [StatusAction()],
         "report.dataset": [DATASET],
         "exchange.field_handler": EXCHANGE_HANDLERS,
         INVITE_OPTION: [MEMBER_CLUBS],

@@ -72,13 +72,15 @@ RULE_KINDS: tuple[str, ...] = (
     RuleKind.MEMBERSHIP_DEBT.value,
     RuleKind.MEDICAL_EXPIRING.value,
     RuleKind.INSURANCE_EXPIRING.value,
+    RuleKind.EQUIPMENT_RETURN.value,
     RuleKind.TOURNAMENT_UPCOMING.value,
     RuleKind.CUSTOM.value,
 )
 CLUB_REPLY = "club_reply"
 ANNOUNCEMENT = "announcement"
 CHANGE_DECIDED = "change_decided"
-EVENT_KINDS: tuple[str, ...] = (CLUB_REPLY, ANNOUNCEMENT, CHANGE_DECIDED)
+SESSION_CHANGE = "session_change"
+EVENT_KINDS: tuple[str, ...] = (SESSION_CHANGE, CLUB_REPLY, ANNOUNCEMENT, CHANGE_DECIDED)
 # What a cabinet account may choose on its settings page (all on by default).
 KINDS: tuple[str, ...] = RULE_KINDS + EVENT_KINDS
 PARENTS_ONLY = frozenset({RuleKind.MEMBERSHIP_DEBT.value})
@@ -452,6 +454,7 @@ def rule_items(
 _CONTEXT_KEYS = (
     *("until", "days", "plan", "debt", "provider", "event", "on", "location", "text"),
     "left",  # trainings left on a membership
+    *("item", "overdue"),  # a thing of the club to return
     "frozen_until",  # the last frozen day of a membership that is frozen now
 )
 
@@ -656,6 +659,91 @@ def on_announcement(
     return q.queued
 
 
+def _heard_ids(session: Session, athlete_ids: Iterable[str]) -> list[str]:
+    """Without the athletes of a deleted or switched-off member club (as ``_heard``)."""
+    ids = list(athlete_ids)
+    heard = set(
+        session.scalars(
+            select(Athlete.id).where(Athlete.id.in_(ids), clubs.alive(Athlete.member_club_id))
+        )
+    )
+    return [i for i in ids if i in heard]
+
+
+def session_notice_reach(
+    session: Session, club_id: str, athlete_ids: Iterable[str], today: date
+) -> dict[str, Any] | None:
+    """Whom a notice about a changed training would reach now; None while the cabinets do
+    not hear this module."""
+    if not cabinets_ready(session, club_id):
+        return None
+    told: list[str] = []
+    accounts: dict[str, set[str]] = {}
+    for athlete_id, owners in owners_of(
+        session, club_id, _heard_ids(session, athlete_ids), today
+    ).items():
+        for o in owners:
+            pref = pref_of(session, o.user_id)
+            if not o.may_hear(SESSION_CHANGE, today) or not wants(pref, SESSION_CHANGE):
+                continue
+            accounts[o.user_id] = {c for c, _address in channels_of(session, o.user_id, pref)}
+            if athlete_id not in told:
+                told.append(athlete_id)
+    return {
+        "athlete_ids": tuple(told),
+        "accounts": len(accounts),
+        "telegram": sum(Channel.TELEGRAM.value in c for c in accounts.values()),
+        "email": sum(Channel.EMAIL.value in c for c in accounts.values()),
+    }
+
+
+def session_change_path(athlete_id: str, change_id: str) -> str:
+    """The cabinet's page at the changed training. The notice is found by its change
+    again right before sending (``_session_change_up``)."""
+    return f"/my?a={athlete_id}#change-{change_id}"
+
+
+def on_session_notice(
+    session: Session, club_id: str, change_id: str, version: int, *, cap: int, timezone: str
+) -> int:
+    """Somebody confirmed the notice about a changed training: tell the cabinets of the
+    athletes of the group, once per version of the change."""
+    from app.modules.groups.models import TrainingGroup, TrainingSessionChange
+    from app.modules.groups.sessions import athletes_of
+
+    if not cabinets_ready(session, club_id):
+        return 0
+    change = session.get(TrainingSessionChange, change_id)
+    if (
+        change is None
+        or change.club_id != club_id
+        or change.deleted_at is not None
+        or change.version != version
+        or change.notified_version != version
+        or not change.notice_text
+    ):
+        return 0
+    group = session.get(TrainingGroup, change.group_id)
+    if group is None:
+        return 0
+    today = club_today(session, club_id)
+    ids = _heard_ids(session, athletes_of(session, club_id, change.group_id, today))
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    for athlete_id, found in owners_of(session, club_id, ids, today).items():
+        q.add(
+            Notice(
+                kind=SESSION_CHANGE,
+                athlete_id=athlete_id,
+                key=(SESSION_CHANGE, change.id, version),
+                context={"group": group.name, "text": change.notice_text},
+                path=session_change_path(athlete_id, change.id),
+            ),
+            found,
+        )
+    session.commit()
+    return q.queued
+
+
 def on_change_decided(
     session: Session, club_id: str, change_id: str, *, cap: int, timezone: str
 ) -> int:
@@ -700,6 +788,25 @@ def _announcement_up(session: Session, d: Delivery, athlete: Athlete, today: dat
         == d.dedup_key
         for news_id in session.scalars(_shown(session, d.club_id, athlete, today))
     )
+
+
+def _session_change_up(session: Session, d: Delivery, today: date) -> bool:
+    """The changed training a queued notice tells about is still changed that way and
+    still ahead: the change may have been edited or withdrawn while the notice waited
+    for the end of the quiet hours. The change is named by the link of the notice, its
+    version by the dedup key."""
+    if "groups" not in registry or not ModuleAccess(session, d.club_id).is_enabled("groups"):
+        return False
+    from app.modules.groups.models import TrainingSessionChange
+
+    change_id = (d.link or "").partition("#change-")[2]
+    change = session.get(TrainingSessionChange, change_id) if change_id else None
+    if change is None or change.club_id != d.club_id or change.deleted_at is not None:
+        return False
+    if max(change.held_on, change.new_date or change.held_on) < today:
+        return False
+    key = (SESSION_CHANGE, change.id, change.version)
+    return notice_key(key, d.athlete_id or "", d.channel, d.recipient_user_id or "") == d.dedup_key
 
 
 def announcement_club(session: Session, d: Delivery) -> str | None:
@@ -753,6 +860,8 @@ def still_allowed(session: Session, d: Delivery, today: date | None = None) -> b
         if rule is None or not rule.to_cabinets:
             return False
     if kind == ANNOUNCEMENT and not _announcement_up(session, d, found.athlete, today):
+        return False
+    if kind == SESSION_CHANGE and not _session_change_up(session, d, today):
         return False
     if d.channel == Channel.IN_APP.value:
         return True

@@ -21,8 +21,10 @@ from app.modules.groups.models import (
     TrainingGroup,
     TrainingGroupMember,
     TrainingPlan,
+    TrainingSessionChange,
     TrainingSlot,
 )
+from app.modules.groups.sessions import CANCELLED
 
 # name, colour, ages (from, to), has a discipline, weekdays, start, end
 DEMO = (
@@ -31,6 +33,7 @@ DEMO = (
     ("Дорослі", "indigo", (16, 200), True, (2, 4), "19:00", "20:30"),
 )
 SATURDAY = (6, "11:00", "12:30")  # one more training of the adults
+CANCEL_REASON = "Зал зайнято змаганнями"
 # What each group works on this week: a theme and the details.
 PLANS = (
     (
@@ -116,15 +119,27 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             if i == len(DEMO) - 1:
                 slots.append(SATURDAY)
             for weekday, starts_at, ends_at in slots:
+                slot = TrainingSlot(
+                    club_id=ctx.club_id,
+                    group_id=group.id,
+                    weekday=weekday,
+                    starts_at=starts_at,
+                    ends_at=ends_at,
+                    place=PLACES[i % len(PLACES)],
+                    started_on=since,
+                )
+                db.add(slot)
+            if i == 0:
+                # One training of the next week is cancelled, to see how it looks.
+                db.flush()
                 db.add(
-                    TrainingSlot(
+                    TrainingSessionChange(
                         club_id=ctx.club_id,
                         group_id=group.id,
-                        weekday=weekday,
-                        starts_at=starts_at,
-                        ends_at=ends_at,
-                        place=PLACES[i % len(PLACES)],
-                        started_on=since,
+                        slot_id=slot.id,
+                        held_on=since + timedelta(days=5 * 7 + slot.weekday - 1),
+                        kind=CANCELLED,
+                        reason=CANCEL_REASON,
                     )
                 )
             for a in athletes:

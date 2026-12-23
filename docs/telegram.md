@@ -223,6 +223,49 @@ Other behaviour:
 - **Audit:** it records actions with counts and hashed chat ids only, never message texts
   or chat ids.
 
+## Polls
+
+The module `polls` adds a kind of message to the broadcasts. The text goes through the
+notifications' queue like any broadcast; the job `polls.tick` (every minute) then sends the
+poll to each private chat that has got the text, one message per athlete, and closes it.
+
+- **Named poll:** Telegram's own (`sendPoll`, `is_anonymous: false`). The bot learns the
+  answers from the update `poll_answer`; an empty one means that the vote was taken back.
+- **Anonymous poll:** a message with buttons (`callback_query`), not Telegram's own. Of an
+  anonymous native poll the bot gets totals only, so an athlete who answered in the cabinet
+  too would be counted twice. With several choices allowed no poll is sent at all: the
+  message leads to the cabinet's form.
+- **Whose answer counts:** only that of the person of the private chat the message was sent
+  to. A forwarded native poll keeps its identifier, so answers of others are ignored. The
+  person must still be one the club writes to about the athlete: an answer from a chat that
+  was unlinked or said `/stop`, or of a parent whose access has ended, does not count.
+- **One answer per athlete**, whichever parent and whichever channel: the last one counts;
+  an anonymous vote is final. `poll_answer` has no time in it, so "last" is the last one
+  read: an answer in Telegram read a minute after one in the cabinet replaces it.
+- **The deadline:** Telegram closes a native poll itself when the deadline is less than
+  about 30 days ahead (`close_date`), otherwise, or when it is closed by hand, the job calls
+  `stopPoll`. The application checks the deadline when it reads the answer, once a minute.
+  An answer to a poll that Telegram closes itself was given in time, so it counts also when
+  it is read later (for a day, as long as Telegram keeps it); in the other cases an answer
+  given in the last minute may come too late.
+- **Not sent twice:** when the connection breaks after `sendPoll` has left, the poll may be
+  in the chat, so it is not sent again; its first answer tells the application which poll it
+  is, when only one such poll is in the chat (otherwise the answers do not count, and the
+  results say how many chats have not got the poll). A message with buttons is tried up to three times: a
+  press names its message.
+- **What anonymity means:** `poll_recipient.answered` says that the athlete's vote is used
+  (that is how the second one is refused) and `poll_tally` counts the votes; neither has a
+  time or an author, the change log has no entry, and the pages, the API and the CSV show
+  only how many have voted. The totals appear after the closing, from three votes on; the
+  split by channel only when no channel has one or two. Not covered: somebody with access
+  to the server who compares copies of the database made before and after a vote.
+
+Limits (the application's in brackets), from the source of Telegram's Bot API server 10.5
+(`tdlib/telegram-bot-api`, `tdlib/td`), read on 2026-12-22: a question up to 300 characters
+(250, the rest is for the child's name in a parent's chat), an option 1-100 characters,
+2-12 options (2-10), `close_date` 5 to 2,628,000 seconds ahead, `callback_data` up to
+64 bytes, updates are kept for 24 hours.
+
 ## Settings (`SCM_TELEGRAM_*`)
 
 | Variable | Default | Meaning |

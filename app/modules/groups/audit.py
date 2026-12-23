@@ -36,6 +36,12 @@ ENTITIES: list[AuditEntity] = [
         title=owned("training_plan", "group_id", "training_group", "week_start"),
     ),
     AuditEntity(
+        "training_session_change",
+        "entity.training_session_change",
+        values={"kind": choice("groups.change.kind.")},
+        title=owned("training_session_change", "group_id", "training_group", "held_on"),
+    ),
+    AuditEntity(
         "training_slot",
         "entity.training_slot",
         values={"weekday": choice("groups.weekday.")},

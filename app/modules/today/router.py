@@ -21,6 +21,7 @@ from app.modules.attendance.service import ATTENDANCE, parse_date
 from app.modules.today.schemas import (
     ActionOut,
     AthleteOut,
+    ClosedOut,
     DayOut,
     ExtraOut,
     FlagOut,
@@ -168,6 +169,8 @@ def scan_page(
     if perms.decision(f"{ATTENDANCE}.create") == Decision.DENY:
         raise PermissionDenied(f"{ATTENDANCE}.create")
     sheet = TodayService(db, ctx, perms).sheet(source, time, page.t)
+    if sheet.training.closed is not None:
+        return redirect(training_href(source, time))
     return page.render(
         "today/scan.html",
         headers=dict(CAMERA),
@@ -192,6 +195,7 @@ def _sheet_out(svc: TodayService, sheet: Sheet, t: Translator) -> SheetOut:
         day=sheet.day,
         session_id=sheet.session.id if sheet.session else None,
         can_mark=sheet.can_mark,
+        closed=ClosedOut.model_validate(sheet.training.closed) if sheet.training.closed else None,
         present=sheet.present,
         unmarked=sheet.unmarked,
         athletes=[
@@ -220,7 +224,8 @@ def api_today(db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep) 
     return DayOut(
         day=ctx.today(),
         trainings=[
-            TrainingOut(**{k: getattr(item, k) for k in fields}) for item in svc.trainings()
+            TrainingOut.model_validate({k: getattr(item, k) for k in fields})
+            for item in svc.trainings()
         ],
         extra=[
             ExtraOut(

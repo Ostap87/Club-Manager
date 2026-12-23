@@ -40,8 +40,12 @@ class MessageType:
     # ``link(session, broadcast, recipient)``: a path of the application for the person.
     link: Callable[[Session, Broadcast, BroadcastRecipient], str | None] | None = None
     # ``check(session, ctx, broadcast)``: errors by field (i18n keys) on the last step and
-    # at the confirmation, when the time of sending is known (a deadline before it).
+    # at the confirmation, when the time of sending is known (a deadline before it); when a
+    # planned broadcast is due (an error cancels it); before it is sent again.
     check: Callable[[Session, ClubContext, Broadcast], dict[str, str]] | None = None
+    # ``expired(session, broadcast)``: the message has lost its point while it waited in
+    # the queue (its poll is closed): what is not sent yet is cancelled.
+    expired: Callable[[Session, Broadcast], bool] | None = None
     # ``result_url(session, broadcast)``: a page with the results, linked from the
     # broadcast's own page once it was sent.
     result_url: Callable[[Session, Broadcast], str | None] | None = None

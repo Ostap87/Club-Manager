@@ -25,11 +25,12 @@
 {% if v.cr.status == "pending" and v.has_conflict %}
 <div class="alert alert-warning mb-4">{{ icon("alert") }}<p>{{ _("changes.conflict_hint") }}</p></div>
 {% endif %}
+{% if needs %}{% include needs.template %}{% endif %}
 
 <div class="card overflow-x-auto p-0">
   <table class="table">
     <thead><tr>
-      <th scope="col">{{ _("admin.audit.field") }}</th>
+      <th scope="col">{{ _(v.row_head_key) }}</th>
       {% if v.cr.action == "update" %}
       <th scope="col">{{ _("changes.col.before") }}</th>
       <th scope="col">{{ _("changes.col.current") if v.cr.status == "pending" else _("changes.col.before") }}</th>
@@ -39,7 +40,7 @@
     <tbody>
       {% for r in v.rows %}
       <tr class="{% if r.conflict and v.cr.status == 'pending' %}bg-amber-50/60 dark:bg-amber-950/20{% endif %}">
-        <th scope="row" class="!normal-case !tracking-normal text-sm font-medium !text-ink-900 dark:!text-ink-100">{{ r.label }}</th>
+        <th scope="row" class="!normal-case !tracking-normal text-sm font-medium !text-ink-900 dark:!text-ink-100">{{ r.label }}{% if r.problem %}<span class="mt-0.5 flex items-center gap-1 text-xs font-normal text-warning-fg" data-change-problem>{{ icon("alert", "size-3.5") }}{{ r.problem }}</span>{% endif %}</th>
         {% if v.cr.action == "update" %}
         <td class="text-muted">{{ r.before }}</td>
         <td class="{% if r.changed %}diff-old{% endif %}">{{ r.current }}</td>
@@ -59,8 +60,9 @@
 {% elif can_decide %}
 <form method="post" class="card mt-4 grid gap-3" x-data data-change-decide>
   {{ csrf() }}
+  {% if needs %}<input type="hidden" name="confirm" value="{{ needs.token }}">{% endif %}
   <label class="label" for="decision-note">{{ _("changes.note") }}</label>
-  <textarea class="input" id="decision-note" name="note" rows="2" maxlength="2000"></textarea>
+  <textarea class="input" id="decision-note" name="note" rows="2" maxlength="2000">{{ note|default("") }}</textarea>
   <div class="flex flex-wrap justify-end gap-2">
     <button class="btn btn-secondary" type="submit" formaction="/changes/{{ v.cr.id }}/reject">{{ icon("x") }}{{ _("changes.reject") }}</button>
     <button class="btn btn-primary" type="submit" formaction="/changes/{{ v.cr.id }}/approve">{{ icon("check") }}{{ _("changes.approve") }}</button>

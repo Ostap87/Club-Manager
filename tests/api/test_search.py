@@ -71,7 +71,8 @@ def _contact_athlete(
         "phone": phone,
         "email": email,
     }
-    r = admin.post("/api/v1/athletes", json=body)
+    # Several people share these contacts, so the duplicate warning is answered.
+    r = admin.post("/api/v1/athletes", json=body, params={"confirm_duplicate": "true"})
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
 

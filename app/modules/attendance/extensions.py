@@ -8,7 +8,9 @@ session shows the same people. A source may also name the trainings of a day
 sheet is opened from a phone. A scan of an athlete's QR code at an entrance device reads
 the same trainings to find the one the athlete came to (``app.modules.attendance.qr``):
 the sheet a training links to names its roster and its start, and ``Training.end`` says
-when it is over.
+when it is over. A training that does not take place (cancelled, or moved to another
+date) stays in the list with ``Training.closed``, crossed out; ``RosterSource.closed``
+refuses the marks and the scans for it.
 
 ``attendance.scan_notice``: a module that knows a reason to send a scanned athlete to
 the coach (the membership ran out) says so. The device then shows one neutral line and
@@ -43,6 +45,17 @@ class Roster:
 
 
 @dataclass(frozen=True)
+class Closed:
+    """Why a training of the schedule cannot be marked on its planned day."""
+
+    moved: bool = False  # it takes place at another time; False: cancelled
+    reason: str = ""  # for the staff and the cabinets, never for the entrance device
+    # Where a moved training went.
+    day: date | None = None
+    time: str = ""  # "19:00"
+
+
+@dataclass(frozen=True)
 class Training:
     """A training of the day the viewer may mark or look at."""
 
@@ -62,6 +75,7 @@ class Training:
     end: str = ""
     # "group:<id>": whose training it is, for the page "Today".
     source: str = ""
+    closed: Closed | None = None  # it does not take place: crossed out, no sheet
 
 
 @dataclass(frozen=True)
@@ -74,6 +88,9 @@ class RosterSource:
     trainings: Callable[[Session, ClubContext, date], list[Training]] | None = None
     # What the viewer must be allowed to read for ``trainings`` to answer at all.
     resource: str = ""
+    # (session, ctx, value, day, start as "HH:MM" or "") -> why the training of that day
+    # and hour cannot be marked, or None
+    closed: Callable[[Session, ClubContext, str, date, str], Closed | None] | None = None
 
 
 @dataclass(frozen=True)

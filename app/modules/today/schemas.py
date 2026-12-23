@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.attendance.models import MarkStatus
 
@@ -32,6 +32,15 @@ class ScanIn(TrainingKey):
     code: str = Field(max_length=200)
 
 
+class ClosedOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    moved: bool = Field(description="It takes place at another time; false: cancelled")
+    reason: str
+    day: date | None = Field(description="Where a moved training went")
+    time: str
+
+
 class TrainingOut(BaseModel):
     source: str
     time: str
@@ -41,6 +50,7 @@ class TrainingOut(BaseModel):
     own: bool
     total: int
     present: int | None = Field(description="null: not marked yet")
+    closed: ClosedOut | None = Field(description="It does not take place: cannot be marked")
 
 
 class FlagOut(BaseModel):
@@ -96,6 +106,7 @@ class SheetOut(BaseModel):
     day: date
     session_id: str | None
     can_mark: bool
+    closed: ClosedOut | None
     present: int
     unmarked: int
     athletes: list[AthleteOut]
