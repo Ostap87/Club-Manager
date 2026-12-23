@@ -88,5 +88,7 @@
   "medical.show_all": "Показати всіх ({count})",
   "medical.file.add": "Завантажити скан",
   "medical.empty_none": "Ще немає активних спортсменів.",
+  "medical.report.kind.medical": "Медичні довідки",
+  "medical.report.kind.medical.about": "У кого довідка дійсна, у кого закінчилась або її немає.",
   "medical.flag.invalid": "Немає дійсної довідки"
 }

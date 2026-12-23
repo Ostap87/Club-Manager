@@ -201,5 +201,7 @@
   "attendance.scan.failed": "Немає зв'язку із сервером. Спробуйте ще раз.",
   "attendance.scan.retry": "Код не встигли прочитати. Відскануйте ще раз.",
   "attendance.scan.gone": "Цей пристрій вимкнено. Зверніться до адміністратора.",
+  "attendance.report.kind.absent": "Хто давно не приходив",
+  "attendance.report.kind.absent.about": "Спортсмени без тренувань за 14 днів чи інший строк, з телефонами.",
   "attendance.sessions.reset": "Скинути фільтри"
 }

@@ -137,5 +137,7 @@
   "regalia.grading.to_no_belt": "До спортсменів без пояса",
   "regalia.grading.empty.no_athletes": "Ще немає активних спортсменів. Спочатку додайте спортсменів і запишіть їм пояси, тоді тут з'явиться, кому час до підвищення.",
   "regalia.grading.phone_months": "{done}/{need} міс.",
+  "regalia.report.kind.belts": "Пояси та розряди",
+  "regalia.report.kind.belts.about": "Хто який пояс має і з якого дня, розряди та звання.",
   "regalia.grading.phone_trainings": "{done}/{need} трен."
 }

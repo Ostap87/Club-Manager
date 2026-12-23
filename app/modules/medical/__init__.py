@@ -27,6 +27,7 @@ from app.modules.medical.handlers import MedicalChangeHandler
 from app.modules.medical.jobs import daily_check
 from app.modules.medical.portal import CARD as PORTAL
 from app.modules.medical.reports import EXTENSION
+from app.modules.medical.reports import KINDS as REPORT_KINDS
 from app.modules.medical.router import api, web
 from app.modules.medical.seed import seed
 from app.modules.medical.service import MEDICAL, today_flags
@@ -85,6 +86,7 @@ module = ModuleSpec(
         ],
         "change.handler": [MedicalChangeHandler()],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         "exchange.field_handler": [EXCHANGE_HANDLER],
         SHEET_SECTION: [SHEET],
         PROFILE_SECTION: [

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.i18n import get_translator
 from app.core.models import AuditLog
 from app.core.reports import csv_safe
 from tests.api.conftest_b import club
@@ -51,8 +52,8 @@ def test_admin_builder_filters_and_exports(admin_client: TestClient, db: Session
 
 
 def test_empty_states_and_reset(admin_client: TestClient) -> None:
+    assert "data-templates-empty" in admin_client.get("/reports").text
     html = admin_client.get("/reports", params={"ds": "athletes"}).text
-    assert "data-templates-empty" in html
     assert 'data-empty="none"' in html and "data-empty-reset" not in html
     assert "Змініть або скиньте фільтри." not in html
     assert "data-filters-reset" not in html
@@ -64,6 +65,75 @@ def test_empty_states_and_reset(admin_client: TestClient) -> None:
     html = admin_client.get("/reports", params={"ds": "athletes"}).text
     assert re.search(r'<div [^>]*role="region"[^>]*data-report-table', html)
     assert "data-empty=" not in html
+
+
+def _kinds(client: TestClient) -> list[str]:
+    html = client.get("/reports").text
+    shown = re.findall(r'href="/reports\?k=([a-z]+)" data-report-kind="([a-z]+)"', html)
+    assert all(a == b for a, b in shown)
+    assert [k for k, _ in shown] == [k["key"] for k in client.get("/api/v1/reports/kinds").json()]
+    return [k for k, _ in shown]
+
+
+def test_start_page_lists_the_ready_reports(admin_client: TestClient) -> None:
+    kinds = _kinds(admin_client)
+    assert kinds[:4] == ["roster", "contacts", "absent", "memberships"]
+    assert {"medical", "insurance", "documents", "belts", "medals", "federations"} <= set(kinds)
+    html = admin_client.get("/reports").text
+    assert "data-report-own" in html and "data-report-table" not in html
+    t = get_translator("uk")
+    for kind in admin_client.get("/api/v1/reports/kinds").json():
+        page = admin_client.get("/reports", params={"k": kind["key"]})
+        assert page.status_code == 200, kind
+        assert kind["label"] in page.text and kind["about"] in page.text
+        assert kind["columns"] and not t.has(kind["label"])  # translated, not a key
+        # What the page shows is what the API runs.
+        r = admin_client.post("/api/v1/reports/run", json=kind)
+        assert r.status_code == 200, r.text
+
+
+def test_a_ready_report_opens_with_its_filters_and_keeps_changes(
+    admin_client: TestClient,
+) -> None:
+    _add(admin_client, "Активний", 30)
+    _add(admin_client, "Минулий", 30)
+    gone = next(
+        a["id"]
+        for a in admin_client.get("/api/v1/athletes").json()["items"]
+        if "Минулий" in a["last_name"]
+    )
+    r = admin_client.patch(f"/api/v1/athletes/{gone}", json={"status": "left"})
+    assert r.status_code == 200, r.text
+    html = admin_client.get("/reports", params={"k": "roster"}).text
+    assert "Активний" in html and "Минулий" not in html
+    # Its own filters first, the rest in one fold; nothing to reset yet.
+    assert html.index('name="f.club"') < html.index("data-report-more")
+    assert html.index("data-report-more") < html.index('name="f.minor"')
+    assert 'name="k" value="roster"' in html and "data-filters-reset" not in html
+    # The form sends every field: a filter taken off stays off, the way back is the report.
+    html = admin_client.get("/reports", params={"k": "roster", "ds": "athletes", "c": "name"}).text
+    assert "Минулий" in html
+    assert re.search(r'href="/reports\?k=roster"[^>]*data-filters-reset', html)
+    assert admin_client.get("/reports", params={"k": "nope"}).status_code == 404
+
+
+def test_a_ready_report_needs_the_right_to_what_it_tells(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    set_level(admin_client, seed, "athlete.core", "read")
+    set_level(admin_client, seed, "report", "read")
+    for resource in ("athlete.contacts", "membership", "medical", "insurance"):
+        set_level(admin_client, seed, resource, "none")
+    kinds = _kinds(coach_client)
+    assert "roster" in kinds
+    assert not {"contacts", "memberships", "medical", "insurance"} & set(kinds)
+    for key in ("contacts", "memberships"):
+        assert coach_client.get("/reports", params={"k": key}).status_code == 404
+        file = coach_client.get("/reports/export.csv", params={"k": key})
+        assert file.status_code in (403, 404)
+    set_level(admin_client, seed, "report", "none")
+    assert coach_client.get("/reports").status_code in (403, 404)
+    assert coach_client.get("/api/v1/reports/kinds").status_code in (403, 404)
 
 
 def test_coach_read_level_can_view_but_not_export_or_save(

@@ -16,6 +16,7 @@ from app.modules.competitions.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.competitions.portal import CARD as PORTAL
 from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
+from app.modules.competitions.reports import KINDS as REPORT_KINDS
 from app.modules.competitions.router import (
     api,
     home_overweight,
@@ -152,6 +153,7 @@ module = ModuleSpec(
             ),
         ],
         "report.extension": [EXTENSION],
+        "report.kind": REPORT_KINDS,
         "athlete.profile_section": [
             # Registrations first: the two blocks share one profile context (summary.py).
             ProfileSection(

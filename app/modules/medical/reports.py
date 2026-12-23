@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, RunContext
+from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
 from app.modules.medical import domain
 from app.modules.medical.domain import STATUSES, Status
@@ -89,3 +89,19 @@ EXTENSION = DatasetExtension(
     ],
     prepare=_prepare,
 )
+
+
+KINDS = [
+    ReportKind(
+        "medical",
+        "medical.report.kind.medical",
+        "medical.report.kind.medical.about",
+        columns=("name", "medical_status", "medical_valid_until", "phone", "club"),
+        filters=("medical_status", "club"),
+        needs=("medical_status",),
+        preset={"status": ["active", "paused"]},
+        sort="medical_valid_until",
+        icon="heart",
+        order=50,
+    )
+]

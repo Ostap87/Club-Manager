@@ -10,7 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.reports import Chip, DatasetExtension, ReportColumn, ReportFilter, RunContext
+from app.core.reports import (
+    Chip,
+    DatasetExtension,
+    ReportColumn,
+    ReportFilter,
+    ReportKind,
+    RunContext,
+)
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.reports import DATASET
 from app.modules.regalia.grading import awards_by_athlete
@@ -146,3 +153,18 @@ EXTENSION = DatasetExtension(
     ],
     prepare=_prepare,
 )
+
+
+KINDS = [
+    ReportKind(
+        "belts",
+        "regalia.report.kind.belts",
+        "regalia.report.kind.belts.about",
+        columns=("name", "belt", "belt_stripes", "belt_since", "sport_ranks", "titles"),
+        filters=("rank", "stripes", "club"),
+        needs=("belt",),
+        preset={"status": ["active", "paused"]},
+        icon="star",
+        order=70,
+    )
+]

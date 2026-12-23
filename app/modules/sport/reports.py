@@ -10,7 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.reports import Chip, DatasetExtension, ReportColumn, ReportFilter, RunContext
+from app.core.reports import (
+    Chip,
+    DatasetExtension,
+    ReportColumn,
+    ReportFilter,
+    ReportKind,
+    RunContext,
+)
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.reports import DATASET
 from app.modules.sport.models import FederationMembership
@@ -124,3 +131,18 @@ EXTENSION = DatasetExtension(
     ],
     prepare=_prepare,
 )
+
+
+KINDS = [
+    ReportKind(
+        "federations",
+        "sport.report.kind.federations",
+        "sport.report.kind.federations.about",
+        columns=("name", "federations", "federation_numbers", "federation_fees", "club"),
+        filters=("federation", "fee", "club"),
+        needs=("federations",),
+        preset={"status": ["active", "paused"]},
+        icon="id-badge",
+        order=90,
+    )
+]
