@@ -5,7 +5,7 @@
 {% from "groups/_change.html" import change_badge, change_details, training_url with context %}
 {% block title %}{{ _("nav.schedule") }}{% endblock %}
 {% block heading %}{{ _("nav.schedule") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}{% if can_mark %} {{ _("groups.schedule.lead_mark") }}{% endif %}</p>{% endblock %}
 {% block content %}
 {% include "groups/_tabs.html" %}
 <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -48,7 +48,7 @@
         <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span class="inline-flex items-center gap-1 tabular-nums text-ink-500 dark:text-ink-400" title="{{ _('groups.count.members') }}">{{ icon("users", "size-3.5") }}{{ c.members }}</span>
           {% if c.present is not none %}<span class="badge badge-success tabular-nums" title="{{ _('groups.schedule.marked') }}" data-marked>{{ icon("check", "size-3.5") }}{{ c.present }}</span>{% endif %}
-          {% if c.href %}<a class="ml-auto font-medium text-accent-700 hover:underline dark:text-accent-400" href="{{ c.href }}" data-mark>{{ _("groups.schedule.open") if c.present is not none else _("groups.schedule.mark") }}</a>{% endif %}
+          {% if c.href %}<a class="hit-area ml-auto font-medium text-accent-700 hover:underline dark:text-accent-400" href="{{ c.href }}" data-mark>{{ _("groups.schedule.open") if c.present is not none else _("groups.schedule.mark") }}</a>{% endif %}
           {% if can_write %}<a class="{% if not c.href %}ml-auto {% endif %}btn btn-ghost btn-sm btn-icon" href="{{ training_url(c) }}" aria-label="{{ _('groups.change.open') }}: {{ c.group.name }}, {{ c.day.strftime('%d.%m') }} {{ c.starts_at }}" title="{{ _('groups.change.open') }}" data-change-link>{{ icon("pencil", "size-4") }}</a>{% endif %}
         </div>
       </li>

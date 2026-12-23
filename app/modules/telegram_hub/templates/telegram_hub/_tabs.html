@@ -5,7 +5,7 @@
   {% endfor %}
 </nav>
 {% if not bot_configured %}
-<div class="alert alert-info mb-6" role="status" data-tg-no-bot>{{ icon("info", "size-5") }}<div>{{ _("telegram_hub.no_bot") }}{% if dry_run %} {{ _("telegram_hub.dry_run_note") }}{% endif %}</div></div>
+<div class="alert alert-info mb-6" role="status" data-tg-no-bot>{{ icon("info", "size-5") }}<div>{{ _("telegram_hub.no_bot" if actor.is_admin else "telegram_hub.no_bot_staff") }}{% if dry_run %} {{ _("telegram_hub.dry_run_note") }}{% endif %}</div></div>
 {% elif dry_run %}
 <div class="alert alert-info mb-6" role="status">{{ icon("info", "size-5") }}<div>{{ _("telegram_hub.dry_run_note") }}</div></div>
 {% endif %}

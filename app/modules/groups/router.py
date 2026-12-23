@@ -139,6 +139,7 @@ def schedule_page(
         ),
         club_labels={c.id: c.label for c in svc.clubs()} if not club_id else {},
         can_write=svc.can_write(),
+        can_mark=any(c.href for d in days for c in d.cells),
     )
 
 
