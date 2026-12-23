@@ -11,7 +11,7 @@
   <li><a class="flex min-h-11 items-center gap-3 p-4 hover:bg-tint" href="/absences/{{ r.notice.id }}">
     <span class="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
       <span class="block font-medium">{{ r.athlete.short_name }}</span>
-      <span class="block tabular-nums">{{ when(r.notice, today) }} · {% for g in r.groups %}{{ g.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+      <span class="block tabular-nums">{{ when(r, today) }} · {% for g in r.groups %}{{ g.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
       <span class="block text-muted">{{ reason(r.notice) }}</span>
     </span>{{ icon("chevron-right", "size-4") }}</a></li>
   {% endfor %}

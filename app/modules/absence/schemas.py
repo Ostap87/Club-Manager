@@ -25,10 +25,11 @@ class AbsenceOut(BaseModel):
     id: str
     athlete_id: str
     group_id: str | None
+    # Of one training: its day and hour as the schedule has them now.
     first_on: date
     last_on: date
     starts_at: str | None
-    reason: str
+    reason: str | None = Field(description="Not told to the staff once withdrawn")
     note: str | None
     author_name: str
     created_at: datetime
@@ -51,3 +52,4 @@ class ComingOut(BaseModel):
 class StaffAbsenceOut(AbsenceOut):
     athlete_name: str
     groups: list[str]
+    held: bool = Field(description="False: the training was cancelled since")

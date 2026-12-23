@@ -18,6 +18,7 @@ from app.modules.absence.models import Absence
 from app.modules.absence.service import DAILY_LIMIT, reasons
 from app.modules.athletes.models import member_club_coach
 from app.modules.attendance.models import AttendanceMark
+from app.modules.groups.models import TrainingGroupMember
 from app.modules.notifications import delivery
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
@@ -254,6 +255,114 @@ def test_the_coach_is_told_once_and_without_the_reason(
     assert family.parent.post(path).status_code == 200
     db.expire_all()
     assert not delivery.still_allowed(db, row, {})
+
+
+def _queue(db: Session, seed: Seed, notice: str) -> list[Delivery]:
+    db.expire_all()
+    delivery.on_absence_withdrawn(db, seed.club.id, notice)
+    kind = delivery.ABSENCE_BACK_KIND
+    return list(db.scalars(select(Delivery).where(Delivery.kind == kind)))
+
+
+def test_the_coach_hears_of_a_withdrawal_only_after_the_first_notice(
+    family: Family, db: Session, seed: Seed
+) -> None:
+    first = family.skip()
+    withdraw = f"{family.api}/absences/{first['id']}/withdraw"
+    db.query(Delivery).delete()
+    db.commit()
+    assert delivery.on_absence(db, seed.club.id, first["id"]) == 1
+    assert family.parent.post(withdraw).status_code == 200
+    assert _queue(db, seed, first["id"]) == []  # the first one still waited
+    second = family.skip()
+    delivery.on_absence(db, seed.club.id, second["id"])
+    for d in db.scalars(select(Delivery).where(Delivery.kind == delivery.ABSENCE_KIND)):
+        d.status = "sent"
+    db.commit()
+    path = f"{family.api}/absences/{second['id']}/withdraw"
+    assert family.parent.post(path).status_code == 200
+    told = _queue(db, seed, second["id"])
+    assert [(d.recipient_user_id, d.link) for d in told] == [
+        (seed.coach.id, f"/absences/{second['id']}")
+    ]
+    assert "застуда" not in told[0].title + told[0].body and "прийде" in told[0].title
+    assert delivery.still_allowed(db, told[0], {})
+    assert len(_queue(db, seed, second["id"])) == 1  # once
+
+
+def test_withdrawn_it_tells_the_staff_no_reason(family: Family, coach_client: TestClient) -> None:
+    notice = family.skip()
+    path = f"{family.api}/absences/{notice['id']}/withdraw"
+    assert family.parent.post(path).status_code == 200
+    seen = coach_client.get(f"/api/v1/absences/{notice['id']}").json()
+    assert (seen["reason"], seen["note"]) == (None, None) and seen["withdrawn_at"]
+    html = coach_client.get(f"/absences/{notice['id']}").text
+    assert "усе-таки прийде" in html and "застуда" not in html and "Хвороба" not in html
+
+
+def test_the_notice_follows_a_moved_training(
+    family: Family, admin_client: TestClient, coach_client: TestClient, db: Session
+) -> None:
+    day, moved = TODAY + WEEK, TODAY + WEEK + timedelta(days=1)
+    notice = family.skip(day)
+    move = {"kind": "moved", "new_starts_at": "10:00", "new_ends_at": "11:00", "reason": "Зал"}
+    _change(admin_client, family.group, family.slot, day, new_date=moved.isoformat(), **move)
+    assert family.said(db, moved, "10:00") == {family.child: "Хвороба: застуда"}
+    assert family.said(db, day) == {}
+    listed = coach_client.get("/api/v1/absences").json()
+    assert [(r["first_on"], r["starts_at"]) for r in listed] == [(moved.isoformat(), "10:00")]
+    mine = family.parent.get(f"{family.api}/absences").json()
+    assert [(r["first_on"], r["starts_at"]) for r in mine] == [(moved.isoformat(), "10:00")]
+    rows = family.parent.get(f"{family.api}/trainings").json()
+    assert [r["notice_id"] for r in rows if r["day"] == moved.isoformat()] == [notice["id"]]
+    # Far away, it is still the same training; back in its place, the notice is back too.
+    far = TODAY + timedelta(days=40)
+    _change(admin_client, family.group, family.slot, day, new_date=far.isoformat(), **move)
+    assert family.said(db, far, "10:00") == {family.child: "Хвороба: застуда"}
+    assert coach_client.get("/api/v1/absences").json() == []
+
+
+def test_the_staff_list_only_a_training_that_is_held_with_the_athlete_in_the_group(
+    family: Family, admin_client: TestClient, coach_client: TestClient, db: Session
+) -> None:
+    notice = family.skip()
+    path = f"/api/v1/absences/{notice['id']}"
+    _cancel(admin_client, family.group, family.slot)
+    assert coach_client.get("/api/v1/absences").json() == []
+    assert family.parent.get(f"{family.api}/absences").json() == []
+    assert coach_client.get(path).json()["held"] is False
+    assert "Це тренування скасовано" in coach_client.get(f"/absences/{notice['id']}").text
+    other = family.skip(TODAY + WEEK)
+    assert [r["id"] for r in coach_client.get("/api/v1/absences").json()] == [other["id"]]
+    for m in db.scalars(select(TrainingGroupMember)):
+        m.left_on = TODAY
+    db.commit()
+    assert coach_client.get("/api/v1/absences").json() == []
+    assert coach_client.get(f"/api/v1/absences/{other['id']}").status_code == 404
+
+
+def test_a_word_said_after_the_training_began(
+    family: Family, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at(monkeypatch, "18:01")
+    body = {"last_on": TODAY.isoformat(), "reason": "illness"}
+    r = family.parent.post(f"{family.api}/absences", json=body)
+    assert r.status_code == 422 and "absence.error.begun" in r.text
+    body["last_on"] = (TODAY + WEEK).isoformat()
+    assert family.parent.post(f"{family.api}/absences", json=body).status_code == 201
+    assert family.said(db) == {}  # today's had begun before
+    assert family.said(db, TODAY + WEEK) == {family.child: "Хвороба"}
+
+
+def test_the_notices_go_with_the_athlete(
+    family: Family, admin_client: TestClient, db: Session
+) -> None:
+    family.skip()
+    assert admin_client.delete(f"/api/v1/athletes/{family.child}").status_code == 204
+    r = admin_client.delete(f"/api/v1/admin/trash/athlete/{family.child}")
+    assert r.status_code == 204, r.text
+    db.expire_all()
+    assert db.scalar(select(Absence.id)) is None
 
 
 def test_without_a_group_there_is_nobody_to_tell(

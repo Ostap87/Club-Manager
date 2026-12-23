@@ -14,13 +14,13 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.clock import club_local_now
 from app.core.context import Actor, ClubContext
-from app.core.db import savepoint, utcnow
+from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
@@ -28,12 +28,12 @@ from app.core.models import STAFF_ROLES, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound, TenantRepository
-from app.modules.absence.events import AbsenceReported
+from app.modules.absence.events import AbsenceReported, AbsenceWithdrawn
 from app.modules.absence.models import Absence
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.groups import sessions
-from app.modules.groups.models import TrainingGroup, TrainingGroupMember
+from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSessionChange
 from app.modules.groups.service import GROUP, GroupService, group_service
 from app.modules.groups.sessions import Occurrence
 
@@ -64,12 +64,33 @@ class Coming:
 
 
 @dataclass(frozen=True)
-class StaffRow:
-    """A notice with the groups the viewer may see the sheets of."""
+class Said:
+    """A notice with the training it is about, on the day and at the hour the training has
+    now. ``training`` is ``None`` for a notice about several days, and when the training
+    does not take place any more."""
 
     notice: Absence
-    athlete: Athlete
-    groups: tuple[TrainingGroup, ...]
+    training: Occurrence | None = None
+
+    @property
+    def first_on(self) -> date:
+        return self.training.day if self.training is not None else self.notice.first_on
+
+    @property
+    def last_on(self) -> date:
+        return self.training.day if self.training is not None else self.notice.last_on
+
+    @property
+    def starts_at(self) -> str | None:
+        return self.training.starts_at if self.training is not None else self.notice.starts_at
+
+
+@dataclass(frozen=True)
+class StaffRow(Said):
+    """What the staff read: with the groups the viewer may see the sheets of."""
+
+    athlete: Athlete = None  # type: ignore[assignment]
+    groups: tuple[TrainingGroup, ...] = ()
 
 
 def _aware(value: datetime) -> datetime:
@@ -83,21 +104,70 @@ def _at(day: date, start: str | None, now: datetime) -> datetime:
     return datetime.combine(day, time.fromisoformat(start), tzinfo=now.tzinfo)
 
 
-def _about(n: Absence, group_id: str, slot_id: str | None, day: date, start: str) -> bool:
+def planned(o: Occurrence) -> date:
+    """The training's day by the schedule: it stays when the training is moved."""
+    return o.change.held_on if o.change is not None else o.day
+
+
+def _about(n: Absence, o: Occurrence) -> bool:
     """Is the notice about this training (whether it was taken back or not)?"""
     if n.days:
-        return n.first_on <= day <= n.last_on
-    if n.first_on != day:
+        return n.first_on <= o.day <= n.last_on
+    if n.first_on != planned(o):
         return False
-    if slot_id is not None and n.training == slot_id:
-        return True
-    # The slot was replaced by another one at the same hour, or the sheet has no hour.
-    return n.group_id == group_id and (not start or n.starts_at == start)
+    # Or the slot was replaced by another one at the same hour.
+    return n.training == o.slot.id or (
+        n.group_id == o.slot.group_id and n.starts_at == o.slot.starts_at
+    )
 
 
 def _holds(n: Absence, begins: datetime) -> bool:
-    """Taken back before the training began, a notice says nothing about it."""
+    """Said after the training began, or taken back before it, a notice says nothing
+    about it."""
+    if _aware(n.created_at) >= begins:
+        return False
     return n.withdrawn_at is None or _aware(n.withdrawn_at) >= begins
+
+
+def _touches(first: date, last: date) -> Any:
+    """The notices that may be about these days: one about a single training keeps its
+    day by the schedule, so a training moved here counts too."""
+    c = TrainingSessionChange
+    moved = exists().where(
+        c.club_id == Absence.club_id,
+        c.slot_id == Absence.training,
+        c.held_on == Absence.first_on,
+        c.deleted_at.is_(None),
+        c.withdrawn_at.is_(None),
+        c.new_date >= first,
+        c.new_date <= last,
+    )
+    return or_(
+        and_(Absence.first_on <= last, Absence.last_on >= first),
+        and_(Absence.training != "", moved),
+    )
+
+
+def with_trainings(session: Session, club_id: str, notices: Iterable[Absence]) -> list[Said]:
+    """Each notice with its training as the schedule has it now."""
+    notices = list(notices)
+    single = [n for n in notices if not n.days and n.group_id]
+    held: list[Occurrence] = []
+    if single:
+        groups = sorted({str(n.group_id) for n in single})
+        first, last = min(n.first_on for n in single), max(n.first_on for n in single)
+        changes = sessions.changes_of(session, club_id, groups, first, last)
+        days = [first, last, *(c.new_date for c in changes if c.new_date is not None)]
+        slots = sessions.slots_of(session, club_id, groups)
+        held = [o for o in sessions.expand(slots, changes, min(days), max(days)) if not o.struck]
+
+    def training(n: Absence) -> Occurrence | None:
+        if n.days:
+            return None
+        found = [o for o in held if _about(n, o)]
+        return next((o for o in found if o.slot.id == n.training), found[0] if found else None)
+
+    return [Said(n, training(n)) for n in notices]
 
 
 def notices_of(
@@ -115,8 +185,7 @@ def notices_of(
         Absence.club_id == club_id,
         Absence.deleted_at.is_(None),
         Absence.athlete_id.in_(list(athlete_ids)),
-        Absence.first_on <= last,
-        Absence.last_on >= first,
+        _touches(first, last),
     )
     if not withdrawn:
         stmt = stmt.where(Absence.withdrawn_at.is_(None))
@@ -181,22 +250,24 @@ def coming(session: Session, club_id: str, athlete: Athlete, now: datetime) -> l
         Coming(
             o,
             g,
-            next((n for n in live if _about(n, g.id, o.slot.id, o.day, o.starts_at)), None),
+            next((n for n in live if _about(n, o)), None),
         )
         for o, g in trainings(session, club_id, athlete.id, today, last)
         if _at(o.day, o.starts_at, now) > now
     ]
 
 
-def last_start(session: Session, n: Absence, now: datetime) -> datetime:
+def last_start(session: Session, said: Said, now: datetime) -> datetime:
     """When the last training the notice is about begins: until then it can be taken
     back."""
+    n = said.notice
+    if not n.days:
+        return _at(said.first_on, said.starts_at, now)
     held = [
         _at(o.day, o.starts_at, now)
-        for o, g in trainings(session, n.club_id, n.athlete_id, n.first_on, n.last_on)
-        if _about(n, g.id, o.slot.id, o.day, o.starts_at)
+        for o, _g in trainings(session, n.club_id, n.athlete_id, n.first_on, n.last_on)
     ]
-    return max(held) if held else _at(n.last_on, n.starts_at, now)
+    return max(held) if held else _at(n.last_on, None, now)
 
 
 class CabinetAbsence:
@@ -217,11 +288,20 @@ class CabinetAbsence:
         last = today + timedelta(days=MAX_DAYS)
         return bool(_memberships(self.session, self.ctx.club_id, [athlete.id], today, last))
 
-    def active(self, athlete: Athlete) -> list[Absence]:
-        """The notices that can still be taken back, the nearest first."""
+    def active(self, athlete: Athlete) -> list[Said]:
+        """The notices that can still be taken back, the nearest first. A training that
+        was cancelled needs no notice any more."""
         now = self.ctx.local_now()
         rows = notices_of(self.session, self.ctx.club_id, [athlete.id], now.date(), date.max)
-        return [n for n in rows if last_start(self.session, n, now) > now]
+        found = [
+            s
+            for s in with_trainings(self.session, self.ctx.club_id, rows)
+            if (s.notice.days or s.training is not None) and last_start(self.session, s, now) > now
+        ]
+        return sorted(found, key=lambda s: (s.first_on, s.starts_at or ""))
+
+    def said(self, notice: Absence) -> Said:
+        return with_trainings(self.session, self.ctx.club_id, [notice])[0]
 
     def _clean_reason(self, reason: Any, note: Any, errors: dict[str, str]) -> tuple[str, Any]:
         reason = str(reason or "")
@@ -237,7 +317,7 @@ class CabinetAbsence:
             select(func.count(Absence.id)).where(
                 Absence.club_id == self.ctx.club_id,
                 Absence.created_by == self.ctx.actor.user_id,
-                Absence.created_at >= utcnow() - timedelta(days=1),
+                Absence.created_at >= self.ctx.local_now().astimezone(UTC) - timedelta(days=1),
             )
         )
         if int(sent or 0) >= DAILY_LIMIT:
@@ -248,6 +328,8 @@ class CabinetAbsence:
         notice = Absence(
             athlete_id=athlete.id,
             author_name=(self.ctx.actor.display_name or "")[:200],
+            # The moment the checks were made at, in UTC like every stored one.
+            created_at=self.ctx.local_now().astimezone(UTC),
             **values,
         )
         try:
@@ -287,9 +369,10 @@ class CabinetAbsence:
             athlete,
             group_id=c.group.id,
             training=c.training.slot.id,
-            starts_at=c.training.starts_at,
-            first_on=c.training.day,
-            last_on=c.training.day,
+            # As the schedule has it: the notice follows the training when it is moved.
+            starts_at=c.training.slot.starts_at,
+            first_on=planned(c.training),
+            last_on=planned(c.training),
             reason=reason,
             note=text,
         )
@@ -312,9 +395,21 @@ class CabinetAbsence:
         live = notices_of(self.session, self.ctx.club_id, [athlete.id], begin, end)
         if not _memberships(self.session, self.ctx.club_id, [athlete.id], begin, end):
             raise ValidationFailed({"_": "absence.error.group"})
+        if end == today and self._begun(athlete):
+            raise ValidationFailed({"last_on": "absence.error.begun"})
         if any(n.days and n.first_on <= begin and n.last_on >= end for n in live):
             raise ValidationFailed({"_": "absence.error.told"})
         return self._add(athlete, first_on=begin, last_on=end, reason=reason, note=text)
+
+    def _begun(self, athlete: Athlete) -> bool:
+        """Has the last training of today begun already?"""
+        now = self.ctx.local_now()
+        today = now.date()
+        starts = [
+            _at(o.day, o.starts_at, now)
+            for o, _g in trainings(self.session, self.ctx.club_id, athlete.id, today, today)
+        ]
+        return bool(starts) and max(starts) <= now
 
     def get(self, athlete: Athlete, notice_id: str) -> Absence:
         n = self.repo.get(notice_id)
@@ -329,11 +424,20 @@ class CabinetAbsence:
         if n.withdrawn_at is not None:
             return n
         now = self.ctx.local_now()
-        if last_start(self.session, n, now) <= now:
+        if last_start(self.session, self.said(n), now) <= now:
             raise ValidationFailed({"_": "absence.error.late"})
         # The very moment the check above was made at, in UTC like every stored one.
         self.repo.update(n, {"withdrawn_at": now.astimezone(UTC)})
         self.session.flush()
+        bus.publish(
+            self.session,
+            AbsenceWithdrawn(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                notice_id=n.id,
+                athlete_id=athlete.id,
+            ),
+        )
         return n
 
 
@@ -388,47 +492,46 @@ class StaffAbsence:
                 )
             )
         }
-        first, last = min(n.first_on for n in notices), max(n.last_on for n in notices)
+        said = with_trainings(self.session, self.ctx.club_id, notices)
+        first, last = min(s.first_on for s in said), max(s.last_on for s in said)
         inside: dict[str, list[tuple[TrainingGroupMember, TrainingGroup]]] = {}
         for m, g in _memberships(self.session, self.ctx.club_id, ids, first, last):
             if g.id in self.groups:
                 inside.setdefault(m.athlete_id, []).append((m, g))
         rows = []
-        for n in notices:
-            athlete = athletes.get(n.athlete_id)
+        for s in said:
+            athlete = athletes.get(s.notice.athlete_id)
             if athlete is None:
                 continue
-            if n.days:
-                found = tuple(
-                    g
-                    for m, g in inside.get(n.athlete_id, [])
-                    if m.joined_on <= n.last_on and (m.left_on is None or m.left_on > n.first_on)
-                )
-            else:
-                one = self.groups.get(n.group_id or "")
-                found = (one,) if one is not None else ()
+            found = tuple(
+                g
+                for m, g in inside.get(athlete.id, [])
+                if (s.notice.days or g.id == s.notice.group_id)
+                and m.joined_on <= s.last_on
+                and (m.left_on is None or m.left_on > s.first_on)
+            )
             if found:
-                rows.append(StaffRow(n, athlete, found))
+                rows.append(StaffRow(s.notice, s.training, athlete, found))
         return rows
 
     def upcoming(self, days: int = AHEAD_DAYS) -> list[StaffRow]:
         """The notices in force from today on, by day and name."""
         today = self.ctx.today()
+        last = today + timedelta(days=days)
         stmt = select(Absence).where(
             Absence.club_id == self.ctx.club_id,
             Absence.deleted_at.is_(None),
             Absence.withdrawn_at.is_(None),
-            Absence.last_on >= today,
-            Absence.first_on <= today + timedelta(days=days),
+            _touches(today, last),
         )
-        rows = self._rows(self.session.scalars(stmt))
+        rows = [
+            r
+            for r in self._rows(self.session.scalars(stmt))
+            if r.notice.days or (r.training is not None and today <= r.training.day <= last)
+        ]
         return sorted(
             rows,
-            key=lambda r: (
-                max(r.notice.first_on, today),
-                r.notice.starts_at or "",
-                r.athlete.sort_name,
-            ),
+            key=lambda r: (max(r.first_on, today), r.starts_at or "", r.athlete.sort_name),
         )
 
     def get(self, notice_id: str) -> StaffRow:
@@ -441,18 +544,21 @@ class StaffAbsence:
     def missing_on(self, day: date) -> list[Athlete]:
         """Whose training of ``day`` in a group of the viewer's is covered by a notice."""
         found: dict[str, Athlete] = {}
-        held = {
-            (o.slot.group_id, o.slot.id): o
+        now = self.ctx.local_now()
+        held = [
+            o
             for o in sessions.trainings_between(
                 self.session, self.ctx.club_id, list(self.groups), day, day
             )
             if not o.struck
-        }
+        ]
         for r in self.upcoming(0):
             mine = {g.id for g in r.groups}
             if any(
-                g in mine and _about(r.notice, g, slot, day, o.starts_at)
-                for (g, slot), o in held.items()
+                o.slot.group_id in mine
+                and _about(r.notice, o)
+                and _holds(r.notice, _at(o.day, o.starts_at, now))
+                for o in held
             ):
                 found.setdefault(r.athlete.id, r.athlete)
         return list(found.values())
@@ -462,25 +568,21 @@ def _leaders(session: Session, notice: Absence) -> list[tuple[str, ...]]:
     """Per training ahead the notice is about, who leads it, the first being the one to
     tell: the substitute, the group's coach, the responsible person."""
     now = club_local_now(session, notice.club_id)
+    said = with_trainings(session, notice.club_id, [notice])[0]
     return [
         tuple(u for u in (o.substitute_id, g.coach_user_id, g.responsible_user_id) if u)
         for o, g in trainings(
-            session, notice.club_id, notice.athlete_id, notice.first_on, notice.last_on
+            session, notice.club_id, notice.athlete_id, said.first_on, said.last_on
         )
-        if _about(notice, g.id, o.slot.id, o.day, o.starts_at)
-        and _at(o.day, o.starts_at, now) > now - LATE_WORD
+        if _about(notice, o) and _at(o.day, o.starts_at, now) > now - LATE_WORD
     ]
 
 
-def readers(session: Session, notice: Absence) -> list[str]:
-    """Whom to tell: one person per training, the first of its leaders who is active staff
-    and may open the notice with their own rights."""
-    if notice.withdrawn_at is not None or notice.deleted_at is not None:
-        return []
-    chains = _leaders(session, notice)
-    ids = {u for chain in chains for u in chain}
+def may_read(session: Session, notice: Absence, user_ids: Iterable[str]) -> set[str]:
+    """Who of these is active staff and may open the notice with their own rights."""
+    ids = set(user_ids)
     if not ids:
-        return []
+        return set()
     access = ModuleAccess(session, notice.club_id)
     rows = session.scalars(
         select(UserClub)
@@ -502,8 +604,25 @@ def readers(session: Session, notice: Absence) -> list[str]:
         except NotFound:
             continue
         allowed.add(row.user_id)
+    return allowed
+
+
+def readers(session: Session, notice: Absence) -> list[str]:
+    """Whom to tell: one person per training, the first of its leaders who may read it."""
+    if notice.withdrawn_at is not None or notice.deleted_at is not None:
+        return []
+    chains = _leaders(session, notice)
+    allowed = may_read(session, notice, {u for chain in chains for u in chain})
     told = {next((u for u in chain if u in allowed), None) for chain in chains}
     return sorted(u for u in told if u)
+
+
+def readers_back(session: Session, notice: Absence, told: Iterable[str]) -> list[str]:
+    """Who of those told about the notice is to hear that the athlete comes after all:
+    nobody once its trainings are over."""
+    if notice.withdrawn_at is None or notice.deleted_at is not None:
+        return []
+    return sorted(may_read(session, notice, told)) if _leaders(session, notice) else []
 
 
 # ---- attendance.absence_notice ----------------------------------------------------------
@@ -525,15 +644,20 @@ def reasons(
     kind, _, group_id = source.partition(":")
     if kind != "group" or not group_id or not ModuleAccess(session, club_id).is_enabled(MODULE):
         return {}
-    held = sessions.trainings_between(session, club_id, [group_id], day, day)
-    slot = next((o.slot.id for o in held if not o.struck and o.starts_at == start), None)
+    held = [
+        o
+        for o in sessions.trainings_between(session, club_id, [group_id], day, day)
+        if not o.struck and (not start or o.starts_at == start)
+    ]
     begins = _at(day, start or None, club_local_now(session, club_id))
     t = get_translator("uk")
     found: dict[str, str] = {}
     ids = list(athlete_ids)
     for i in range(0, len(ids), 500):
         for n in notices_of(session, club_id, ids[i : i + 500], day, day, withdrawn=True):
-            if not (_about(n, group_id, slot, day, start) and _holds(n, begins)):
+            # An extra training is on no schedule: only the word about days covers it.
+            about = n.first_on <= day <= n.last_on if n.days else any(_about(n, o) for o in held)
+            if not (about and _holds(n, begins)):
                 continue
             # A word about this very training says more than one about the week.
             if n.athlete_id not in found or not n.days:

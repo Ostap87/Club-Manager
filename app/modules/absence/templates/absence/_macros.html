@@ -14,7 +14,7 @@
 
 {# What a notice is about: one training or some days. #}
 {% macro when(n, today) -%}
-{% if not n.days %}{{ day_word(n.first_on, today) }}, {{ n.starts_at }}{% elif n.first_on == n.last_on %}{{ day_word(n.first_on, today) }}{% else %}{{ _("absence.span", first=short_day(n.first_on), last=short_day(n.last_on)) }}{% endif %}
+{% if not n.notice.days %}{{ day_word(n.first_on, today) }}, {{ n.starts_at }}{% elif n.first_on == n.last_on %}{{ day_word(n.first_on, today) }}{% else %}{{ _("absence.span", first=short_day(n.first_on), last=short_day(n.last_on)) }}{% endif %}
 {%- endmacro %}
 
 {# The trainings ahead, each with its button. #}

@@ -16,13 +16,13 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import Role
 from app.core.web.templating import PageDep, redirect
-from app.modules.absence.models import Absence
 from app.modules.absence.schemas import AbsenceIn, AbsenceOut, ComingOut, StaffAbsenceOut
 from app.modules.absence.service import (
     MAX_DAYS,
     NOTE_MAX,
     REASONS,
     CabinetAbsence,
+    Said,
     StaffAbsence,
     StaffRow,
     coming,
@@ -190,16 +190,33 @@ def home_today(session: Session, ctx: ClubContext) -> list[tuple[str, str | None
 # ---- API ------------------------------------------------------------------------------
 
 
-def _out(n: Absence) -> AbsenceOut:
-    return AbsenceOut.model_validate(n, from_attributes=True)
+def _out(s: Said) -> AbsenceOut:
+    n = s.notice
+    return AbsenceOut(
+        id=n.id,
+        athlete_id=n.athlete_id,
+        group_id=n.group_id,
+        first_on=s.first_on,
+        last_on=s.last_on,
+        starts_at=s.starts_at,
+        reason=n.reason,
+        note=n.note,
+        author_name=n.author_name,
+        created_at=n.created_at,
+        withdrawn_at=n.withdrawn_at,
+    )
 
 
 def _staff_out(r: StaffRow) -> StaffAbsenceOut:
-    return StaffAbsenceOut(
-        **_out(r.notice).model_dump(),
+    out = StaffAbsenceOut(
+        **_out(r).model_dump(),
         athlete_name=r.athlete.full_name,
         groups=[g.name for g in r.groups],
+        held=r.notice.days or r.training is not None,
     )
+    if out.withdrawn_at is not None:  # nobody needs to know why any more
+        out.reason = out.note = None
+    return out
 
 
 @api.get(
@@ -250,7 +267,7 @@ def api_my_absence_send(
     else:
         notice = svc.skip_days(athlete, body.first_on, body.last_on, body.reason, body.note)
     db.commit()
-    return _out(notice)
+    return _out(svc.said(notice))
 
 
 @api.post(
@@ -263,9 +280,10 @@ def api_my_absence_withdraw(
 ) -> AbsenceOut:
     """Take the notice back, until its last training begins."""
     athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
-    notice = CabinetAbsence(db, ctx).withdraw(athlete, notice_id)
+    svc = CabinetAbsence(db, ctx)
+    notice = svc.withdraw(athlete, notice_id)
     db.commit()
-    return _out(notice)
+    return _out(svc.said(notice))
 
 
 @api.get("/absences", response_model=list[StaffAbsenceOut])
