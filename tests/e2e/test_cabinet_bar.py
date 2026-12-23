@@ -17,12 +17,14 @@ PASSWORD = "Cabinet-Bar-Pass-2026"
 # The longest words the bar may show: any entry of the menu gets there when it is pinned.
 LONGEST = ["Адміністратор", "Повідомлення", "Відвідуваність", "Спорядження"]
 
-# Words of the labels that stand on more than one line; the smallest place; sideways scroll.
+# Words of the labels that stand on more than one line; the part of a place the longest word
+# leaves free; the smallest place; sideways scroll.
 LOOK = """async (style) => {
   document.documentElement.dataset.style = style;
   document.body.getBoundingClientRect();  // the layout asks for the fonts of the style
   await document.fonts.ready;
   const broken = [];
+  let room = 1;
   for (const label of document.querySelectorAll('.bottom-nav-label')) {
     const node = label.firstChild;
     if (!label.offsetHeight) continue;
@@ -32,12 +34,15 @@ LOOK = """async (style) => {
       range.setEnd(node, word.index + word[0].length);
       const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
       if (lines.size > 1) broken.push(word[0]);
+      const place = label.closest('.bottom-nav-item').clientWidth;
+      room = Math.min(room, 1 - range.getBoundingClientRect().width / place);
     }
   }
   const places = [...document.querySelectorAll('.bottom-nav-item')]
     .map((e) => e.getBoundingClientRect()).filter((r) => r.width);
   return {
     broken,
+    room,
     width: Math.min(...places.map((r) => r.width)),
     height: Math.min(...places.map((r) => r.height)),
     wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -50,6 +55,7 @@ def _check(page: Page, screen: int) -> None:
         seen = page.evaluate(LOOK, style)
         where = (screen, style, seen)
         assert seen["broken"] == [], where
+        assert seen["room"] >= 0.02, where  # systems round the widths of letters differently
         assert seen["width"] >= 44 and seen["height"] >= 44, where
         assert seen["wide"] <= 0, where
 

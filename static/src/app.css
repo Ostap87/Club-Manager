@@ -861,12 +861,15 @@
   }
   .bottom-nav-item svg { @apply size-5; }
   /* Two words go on two lines. A place is 72px wide on a 360px phone, and the longest words of
-     the menu («Відвідуваність») take nearly all of it: so no padding at the sides, and smaller
-     letters on a narrower screen. With larger letters set in the browser a long word breaks
+     the menu («Відвідуваність») would take all of it: so no padding at the sides, and smaller
+     letters on narrow screens, with some room left, since systems round widths differently. With larger letters set in the browser a long word breaks
      rather than runs under its neighbour. */
   .bottom-nav-label { @apply line-clamp-2 max-w-full text-center; overflow-wrap: anywhere; }
+  @media (max-width: 399px) {
+    .bottom-nav-item { @apply text-[0.59375rem]; letter-spacing: -0.02em; }
+  }
   @media (max-width: 359px) {
-    .bottom-nav-item { @apply text-[0.5625rem]; letter-spacing: -0.02em; }
+    .bottom-nav-item { @apply text-[0.53125rem]; }
   }
   .bottom-nav-active { @apply text-link; }
   .bottom-nav-count {
