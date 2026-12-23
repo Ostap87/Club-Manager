@@ -266,6 +266,7 @@
   "auth.password.no_upper": "Пароль має містити щонайменше одну велику літеру.",
   "auth.password.no_lower": "Пароль має містити щонайменше одну малу літеру.",
   "auth.password.no_digit": "Пароль має містити щонайменше одну цифру.",
+  "auth.password.same": "Новий пароль має відрізнятися від поточного.",
   "auth.password.current_wrong": "Поточний пароль невірний.",
   "auth.reset.forgot_link": "Забули пароль?",
   "auth.reset.forgot_title": "Відновлення пароля",
