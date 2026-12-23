@@ -1,5 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "competitions/_macros.html" import medal, record, year_chart, summary_stats with context %}
 
 {% block title %}{{ _("nav.results") }}{% endblock %}
@@ -7,18 +9,32 @@
 {% block subheading %}{{ _("competitions.results.hint") }}{% endblock %}
 
 {% block content %}
-<div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-  <section class="card p-5" aria-labelledby="sum-h">
-    <h2 id="sum-h" class="card-title mb-4">{{ icon("sparkles", "size-5") }}{{ _("competitions.results.summary") }}</h2>
-    {{ summary_stats(summary) }}
+<div class="grid gap-2 sm:gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+  {# On a phone the figures open by a tap: the list of results comes first. #}
+  <section class="phone-fold card p-5 max-sm:py-2" aria-labelledby="sum-h">
+    <div class="phone-fold-head">
+      <h2 id="sum-h" class="card-title sm:mb-4">{{ icon("sparkles", "size-5") }}{{ _("competitions.results.summary") }}</h2>
+      {{ row_toggle(_("competitions.results.summary")) }}
+    </div>
+    <div class="phone-fold-body max-sm:py-2">{{ summary_stats(summary) }}</div>
   </section>
-  <section class="card p-5" aria-labelledby="chart-h">
-    <h2 id="chart-h" class="card-title mb-4">{{ icon("trophy", "size-5") }}{{ _("competitions.chart.medals_by_year") }}</h2>
+  <section class="phone-fold card p-5 max-sm:py-2" aria-labelledby="chart-h">
+    <div class="phone-fold-head">
+      <h2 id="chart-h" class="card-title sm:mb-4">{{ icon("trophy", "size-5") }}{{ _("competitions.chart.medals_by_year") }}</h2>
+      {{ row_toggle(_("competitions.chart.medals_by_year")) }}
+    </div>
+    <div class="phone-fold-body max-sm:py-2">
     {% if chart %}{{ year_chart(chart) }}{% else %}<div class="empty-state empty-state-inline">{{ icon("trophy") }}<p>{{ _("competitions.empty") }}</p></div>{% endif %}
+    </div>
   </section>
 </div>
 
-<form method="get" action="/results" class="mt-6 flex flex-wrap items-end gap-3 print:hidden">
+<form method="get" action="/results" class="phone-fold mt-2 sm:mt-6 print:hidden max-sm:card max-sm:px-5 max-sm:py-2">
+  <div class="phone-fold-head sm:hidden">
+    <span class="card-title">{{ icon("filter", "size-5") }}{{ _("competitions.results.filters") }}</span>
+    {{ row_toggle(_("competitions.results.filters"), open=f.year or f.discipline or f.place) }}
+  </div>
+  <div class="phone-fold-body flex flex-wrap items-end gap-3 max-sm:py-2">
   <div>
     <label class="label" for="f-year">{{ _("competitions.results.year") }}</label>
     <select class="input" id="f-year" name="year">
@@ -43,39 +59,51 @@
   </div>
   <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("competitions.results.apply") }}</button>
   {% if f.year or f.discipline or f.place %}<a class="btn btn-ghost" href="/results">{{ icon("x", "size-4") }}{{ _("competitions.results.reset") }}</a>{% endif %}
+  </div>
 </form>
 
 {% if results %}
 <section class="card table-scroll mt-4 p-0" tabindex="0" role="region" aria-label="{{ _('nav.results') }}" data-results-table>
-  <table class="table">
+  <table class="table row-list">
     <thead>
       <tr>
         <th scope="col">{{ _("competitions.field.event_date") }}</th>
         <th scope="col">{{ _("competitions.field.place") }}</th>
         <th scope="col">{{ _("competitions.athlete") }}</th>
         <th scope="col">{{ _("competitions.field.event_name") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.field.discipline_id") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.field.weight_class") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.stat.record") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("competitions.age") }}</th>
+        <th scope="col">{{ _("competitions.field.discipline_id") }}</th>
+        <th scope="col">{{ _("competitions.field.weight_class") }}</th>
+        <th scope="col">{{ _("competitions.stat.record") }}</th>
+        <th scope="col">{{ _("competitions.age") }}</th>
       </tr>
     </thead>
     <tbody>
       {% for r in results %}
       <tr>
-        <td class="whitespace-nowrap tabular-nums text-muted">{{ fmt_date(r.event_date) }}</td>
-        <td>{{ medal(r.place, label=true) }}</td>
-        <td><a class="font-medium hover:text-link" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a></td>
-        <td>{% if r.tournament_id and perms.can_read("tournament") %}<a class="hover:text-link" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</td>
-        <td class="hidden text-muted sm:table-cell">{{ r.discipline.name if r.discipline else "—" }}</td>
-        <td class="hidden text-muted sm:table-cell">{{ r.weight_class or "—" }}</td>
-        <td class="hidden text-muted sm:table-cell">{{ record(r) or "—" }}</td>
-        <td class="hidden tabular-nums text-muted sm:table-cell">{{ ages[r.id] }}</td>
+        <td class="whitespace-nowrap tabular-nums text-muted" data-label="{{ _('competitions.field.event_date') }}">{{ fmt_date(r.event_date) }}</td>
+        <td class="max-sm:hidden">{{ medal(r.place, label=true) }}</td>
+        <td class="row-head">
+          <span class="flex items-center gap-3">
+            <span class="shrink-0 sm:hidden">{{ medal(r.place, label=true) }}</span>
+            <span class="min-w-0">
+              <a class="font-medium hover:text-link" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a>
+              <span class="line-clamp-1 text-xs text-muted sm:hidden">{{ fmt_date(r.event_date) }} · {{ r.event_name }}</span>
+            </span>
+          </span>
+          {{ row_toggle(r.athlete.full_name ~ ", " ~ r.event_name) }}
+        </td>
+        <td class="max-sm:order-first max-sm:col-span-2" data-label="{{ _('competitions.field.event_name') }}">{% if r.tournament_id and perms.can_read("tournament") %}<a class="hover:text-link" href="/tournaments/{{ r.tournament_id }}">{{ r.event_name }}</a>{% else %}{{ r.event_name }}{% endif %}</td>
+        <td class="text-muted{% if not r.discipline %} cell-empty{% endif %}" data-label="{{ _('competitions.field.discipline_id') }}">{{ r.discipline.name if r.discipline else "—" }}</td>
+        <td class="text-muted{% if not r.weight_class %} cell-empty{% endif %}" data-label="{{ _('competitions.field.weight_class') }}">{{ r.weight_class or "—" }}</td>
+        <td class="text-muted{% if not r.fights %} cell-empty{% endif %}" data-label="{{ _('competitions.stat.record') }}">{{ record(r) or "—" }}</td>
+        <td class="tabular-nums text-muted" data-label="{{ _('competitions.age') }}">{{ ages[r.id] }}</td>
+        <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ r.athlete_id }}#results">{{ icon("user", "size-4") }}{{ _("competitions.results.open_athlete") }}</a></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </section>
+{{ pager_nav(pager) }}
 {% elif f.year or f.discipline or f.place %}
 <div class="card empty-state mt-4" data-empty="filtered">
   {{ icon("trophy") }}<p>{{ _("competitions.results.empty") }}</p>

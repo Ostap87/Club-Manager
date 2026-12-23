@@ -257,5 +257,7 @@
   "competitions.weight.stale_badge": "давно",
   "competitions.report.kind.medals": "Медалі та виступи",
   "competitions.report.kind.medals.about": "Хто виступав, скільки медалей, перемог і поразок.",
-  "competitions.status_of": "Статус: {name}"
+  "competitions.status_of": "Статус: {name}",
+  "competitions.results.filters": "Фільтри",
+  "competitions.results.open_athlete": "Картка спортсмена"
 }

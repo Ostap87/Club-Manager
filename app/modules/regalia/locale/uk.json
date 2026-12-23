@@ -139,5 +139,6 @@
   "regalia.grading.phone_months": "{done}/{need} міс.",
   "regalia.report.kind.belts": "Пояси та розряди",
   "regalia.report.kind.belts.about": "Хто який пояс має і з якого дня, розряди та звання.",
-  "regalia.grading.phone_trainings": "{done}/{need} трен."
+  "regalia.grading.phone_trainings": "{done}/{need} трен.",
+  "regalia.grading.open_athlete": "Картка спортсмена"
 }
