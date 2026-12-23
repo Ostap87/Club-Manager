@@ -36,6 +36,7 @@ ENTITIES: list[AuditEntity] = [
         fields={
             "duration_months": "membership.field.duration_months",
             "sessions_count": "membership.field.sessions_count",
+            "counts_private": "membership.plans.counts_private",
         },
         values={"price": money()},
         title=named("membership_plan", "name"),
