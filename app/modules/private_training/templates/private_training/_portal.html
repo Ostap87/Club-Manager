@@ -1,5 +1,7 @@
 {# The personal cabinet: the athlete's own private trainings. No links to the staff pages. #}
 {% from "athletes/_status.html" import status_badge %}
+{% from "athletes/_coach_contact.html" import coach_contact with context %}
+{% set shown = namespace(contacts=[]) %}
 <div class="grid gap-4" data-portal-private>
   {% for key, rows in card.blocks %}
   <div>
@@ -14,6 +16,7 @@
           {% if row.t.held_on == card.today %}<span class="badge badge-accent">{{ _("private_training.portal.today") }}</span>{% endif %}
         </p>
         <p class="[overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">{% if row.coach %}{{ _("private_training.portal.coach", name=row.coach) }}{% endif %}{% if row.discipline %}{% if row.coach %} · {% endif %}{{ row.discipline }}{% endif %}{% if row.t.place %}{% if row.coach or row.discipline %} · {% endif %}{{ row.t.place }}{% endif %}</p>
+        {% if row.contact and row.contact not in shown.contacts %}{% set shown.contacts = shown.contacts + [row.contact] %}{{ coach_contact(row.contact, name=False) }}{% endif %}
       </li>
       {% endfor %}
     </ul>

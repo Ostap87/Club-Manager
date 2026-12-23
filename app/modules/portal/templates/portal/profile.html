@@ -6,6 +6,7 @@
 {% from "core/partials/_phone.html" import phone_link with context %}
 {# The family's own numbers: a tap calls, but no messengers to write to oneself. #}
 {% macro tel(shown, what) %}<span class="inline-flex max-w-full items-center">{{ phone_link(shown, cls="hit-area min-w-0 tabular-nums hover:underline") }}{{ copy_btn(shown|clipboard_phone, what) }}</span>{% endmacro %}
+{% macro ways_line(ways) %}{% for w in ways %}{{ loop.index }}. {{ _("common.way." ~ w) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endmacro %}
 {% block title %}{{ _("nav.my.profile") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
 {% block heading %}{{ athlete.full_name }}{% endblock %}
@@ -65,6 +66,7 @@
       {% if athlete.joined_date %}<div><dt class="stat-label">{{ _("portal.field.joined_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.joined_date) }}</dd></div>{% endif %}
       <div><dt class="stat-label">{{ _("portal.field.phone") }}</dt><dd class="mt-1 flex items-center tabular-nums">{% if phone %}{{ tel(phone, _("portal.field.phone")) }}{% else %}—{% endif %}</dd></div>
       <div><dt class="stat-label">{{ _("portal.field.email") }}</dt><dd class="mt-1 flex min-w-0 items-center">{% if athlete.email %}<span class="copy-value break-all">{{ athlete.email }}</span>{{ copy_btn(athlete.email, _("portal.field.email")) }}{% else %}—{% endif %}</dd></div>
+      {% if athlete.contact_ways %}<div class="sm:col-span-2" data-own-ways><dt class="stat-label">{{ _("athletes.field.contact_ways") }}</dt><dd class="mt-1">{{ ways_line(athlete.contact_ways) }}</dd></div>{% endif %}
       {% if athlete.address %}<div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.address") }}</dt><dd class="mt-1 flex min-w-0 items-center"><span class="copy-value min-w-0 break-words">{{ athlete.address }}</span>{{ copy_btn(athlete.address, _("portal.field.address")) }}</dd></div>{% endif %}
       {% if athlete.emergency_name or emergency_phone %}
       <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt>
@@ -84,6 +86,7 @@
           {% if shown %}{{ sep() }}{{ tel(shown, _("athletes.parents.phone")) }}{% endif %}
           {% if p.email %}{{ sep() }}{{ copy_value(p.email, _("athletes.parents.email")) }}{% endif %}
           {% if p.telegram %}{{ sep() }}{{ copy_value("@" ~ p.telegram, _("athletes.parents.telegram")) }}{% endif %}
+          {% if p.contact_ways %}<span class="block text-muted" data-own-ways>{{ _("common.ways.title") }}: {{ ways_line(p.contact_ways) }}</span>{% endif %}
           {% if p.verified_at %} <span class="badge badge-success">{{ _("athletes.parents.verified") }}</span>{% endif %}
         </dd>
       </div>

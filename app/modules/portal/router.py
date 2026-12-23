@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
+from app.core.contact_ways import FIELD as WAYS_FIELD
+from app.core.contact_ways import FORM_FIELD, ways_from_form
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
@@ -22,6 +24,7 @@ from app.core.models import Invitation, Role
 from app.core.storage import StorageDep, file_response
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.coach_contacts import out as contact_out
 from app.modules.athletes.domain import age_on, format_phone
 from app.modules.athletes.extensions import (
     PORTAL_DOCUMENTS,
@@ -212,6 +215,8 @@ async def cabinet_edit_save(
     raw: dict[str, Any] = {f: str(form.get(f) or "") for f in SELF_FIELDS if f in form}
     if any(k.startswith("parent_") for k in form):
         raw["parents"] = parents_from_form(form.get)
+    if form.get(f"{FORM_FIELD}1") is not None:
+        raw[WAYS_FIELD] = ways_from_form(form.get)
     try:
         made = svc.propose(current.athlete, raw, today)
     except ValidationFailed as exc:
@@ -455,7 +460,10 @@ def api_my_summary(athlete_id: str, db: DbSession, ctx: ClubCtx) -> CabinetSumma
     athlete = PortalService(db, ctx).my_athlete(athlete_id, ctx.today()).athlete
     first = pages.first_page(db, ctx, athlete, get_translator("uk"))
     return CabinetSummaryOut(
-        trainings=[NextTrainingOut(**asdict(x)) for x in first.trainings],
+        trainings=[
+            NextTrainingOut(**{**asdict(x), "contact": contact_out(x.contact)})
+            for x in first.trainings
+        ],
         lines=[BriefOut(**asdict(b)) for b in first.briefs],
         sections=first.sections,
     )

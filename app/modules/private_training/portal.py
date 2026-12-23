@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.core.i18n import Translator
 from app.core.models import User
+from app.modules.athletes.coach_contacts import family_contacts
+from app.modules.athletes.coach_contacts import out as contact_out
 from app.modules.athletes.extensions import PORTAL_TRAINING, PortalCard, PortalTraining
 from app.modules.athletes.models import Athlete, Discipline
 from app.modules.private_training.models import (
@@ -56,12 +58,23 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     ).all()
     if not ahead and not past:
         return None
+    planned = TrainingStatus.PLANNED.value
+    contacts = family_contacts(
+        session, club_id, athlete, {t.coach_user_id for t, *_ in ahead if t.status == planned}
+    )
     return {
         "blocks": [
             (
                 key,
                 [
-                    {"t": t, "coach": coach, "discipline": discipline}
+                    {
+                        "t": t,
+                        "coach": coach,
+                        "discipline": discipline,
+                        "contact": contacts.get(t.coach_user_id or "")
+                        if key == "ahead" and t.status == planned
+                        else None,
+                    }
                     for t, coach, discipline in rows
                 ],
             )
@@ -84,7 +97,8 @@ def coming(
         .where(day >= today, PrivateTraining.status != TrainingStatus.HELD.value)
         .order_by(day, hour, PrivateTraining.id)
         .limit(AHEAD)
-    )
+    ).all()
+    contacts = family_contacts(session, club_id, athlete, {r[0].coach_user_id for r in rows})
     found = []
     for training, coach, _discipline in rows:
         # A training past midnight ends before it starts by the clock: not over yet.
@@ -102,9 +116,25 @@ def coming(
                 off=off,
                 state=t.gettext("private_training.status.cancelled") if off else "",
                 tone="danger" if off else "muted",
+                contact=None if off else contacts.get(training.coach_user_id or ""),
             )
         )
     return found
+
+
+def family_coaches(session: Session, club_id: str, today: date) -> set[str]:
+    """``athlete.family_coaches``: the coaches of the private trainings ahead."""
+    return set(
+        session.scalars(
+            select(PrivateTraining.coach_user_id).where(
+                PrivateTraining.club_id == club_id,
+                PrivateTraining.deleted_at.is_(None),
+                PrivateTraining.held_on >= today,
+                PrivateTraining.status == TrainingStatus.PLANNED.value,
+                PrivateTraining.coach_user_id.is_not(None),
+            )
+        )
+    )
 
 
 def out(card: dict[str, Any]) -> dict[str, Any]:
@@ -116,6 +146,7 @@ def out(card: dict[str, Any]) -> dict[str, Any]:
                 "duration_min": row["t"].duration_min,
                 "status": row["t"].status,
                 "coach": row["coach"],
+                "coach_contact": contact_out(row["contact"]),
                 "discipline": row["discipline"],
                 "place": row["t"].place,
             }

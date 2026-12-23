@@ -2,6 +2,7 @@
    to the rest. Everything else is on the pages it leads to (portal/pages.py). #}
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "athletes/_coach_contact.html" import coach_contact with context %}
 {% block title %}{{ _("nav.portal") }}{% endblock %}
 {% block heading %}{{ athlete.short_name }}{% endblock %}
 {% block content %}
@@ -13,6 +14,7 @@
     {% if first.trainings %}
     <section class="card p-4 sm:p-5" aria-labelledby="next-h" data-portal-next>
       <h2 id="next-h" class="card-title mb-2">{{ icon("clock", "size-5") }}{{ _("portal.next.title" if first.trainings|rejectattr("off")|list|length < 2 else "portal.next.title_many") }}</h2>
+      {% set shown = namespace(contacts=[]) %}
       <ul class="grid gap-3">
         {% for x in first.trainings %}
         <li data-portal-training="{{ 'off' if x.off else 'on' }}">
@@ -22,6 +24,8 @@
           </p>
           <p class="mt-0.5 text-sm break-words">{{ [x.title, x.place, x.coach]|select|join(" · ") }}</p>
           {% if x.note %}<p class="mt-0.5 text-sm text-muted break-words">{{ x.note }}</p>{% endif %}
+          {# Once, when the same coach holds the next one of the day too. #}
+          {% if x.contact and x.contact not in shown.contacts %}{% set shown.contacts = shown.contacts + [x.contact] %}{{ coach_contact(x.contact, name=x.contact.name != x.coach) }}{% endif %}
           {% if x.action and x.action.done %}
           <p class="mt-2 flex flex-wrap items-center gap-x-3 text-sm" data-portal-action="done"><span class="badge badge-warning">{{ x.action.label }}</span><a class="link inline-flex min-h-11 items-center" href="{{ x.action.href }}">{{ x.action.hint }}</a></p>
           {% elif x.action %}

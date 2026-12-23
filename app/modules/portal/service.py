@@ -478,5 +478,18 @@ INVITE_OPTION = InviteOption(
 )
 
 
+def first_step(session: Session, club_id: str, user: User) -> str:
+    """``invitation.first_step``: a new cabinet begins with the contacts of the family."""
+    athlete_id = session.scalar(
+        select(PortalLink.athlete_id).where(
+            PortalLink.club_id == club_id,
+            PortalLink.user_id == user.id,
+            PortalLink.ended_at.is_(None),
+            PortalLink.deleted_at.is_(None),
+        )
+    )
+    return f"/my/edit?a={athlete_id}&first=1" if athlete_id else ""
+
+
 def invitation_relation(inv: Invitation) -> str:
     return str(_option(inv).get("relation") or "self")
