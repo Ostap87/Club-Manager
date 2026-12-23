@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -83,6 +84,22 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     others = [item for item, name in zip(items, files, strict=True) if where[name] != part]
     config.hook.pytest_deselected(items=others)
     items[:] = mine
+
+
+def grant_powers(admin: TestClient, db: Session, user_id: str) -> Any:
+    """The super-administrator gives a coach the administrator's powers. The person then
+    sets a new password; here the same one again, so that a test signs in as before."""
+    user = db.get(User, user_id)
+    assert user is not None
+    db.refresh(user)
+    kept = user.password_hash, user.must_change_password
+    body = {"enabled": True, "confirmed_email": user.email}
+    r = admin.put(f"/api/v1/admin/admin-rights/people/{user_id}", json=body)
+    if r.status_code == 204:
+        db.refresh(user)
+        user.password_hash, user.must_change_password = kept
+        db.commit()
+    return r
 
 
 def club_now() -> datetime:

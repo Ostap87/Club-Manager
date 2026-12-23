@@ -86,10 +86,20 @@ def reaching(
     return out
 
 
+def forget_channels(session: Session, user_id: str) -> None:
+    """Every module drops the account's address on its channel, also one that is off now.
+    A channel may leave out ``forget(session, user_id)``. Not committed."""
+    for _module, item in registry.extensions(RESET_CHANNEL_EXTENSION_POINT):
+        forget = getattr(item, "forget", None)
+        if forget is not None:
+            forget(session, user_id)
+
+
 __all__ = [
     "RESET_CHANNEL_EXTENSION_POINT",
     "ResetChannel",
     "channel_by_key",
     "channels_for",
+    "forget_channels",
     "reaching",
 ]
