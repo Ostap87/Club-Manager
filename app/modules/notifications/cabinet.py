@@ -764,10 +764,43 @@ def on_change_decided(
             kind=CHANGE_DECIDED,
             athlete_id=cr.entity_id,
             key=(CHANGE_DECIDED, cr.id, cr.status),
-            context={"approved": cr.status == "approved", "note": cr.decision_note or ""},
+            context={
+                "certificate": False,
+                "approved": cr.status == "approved",
+                "note": cr.decision_note or "",
+            },
             path="/my",
         ),
         [found],
+    )
+    session.commit()
+    return q.queued
+
+
+def on_certificate_decided(
+    session: Session, club_id: str, upload_id: str, *, cap: int, timezone: str
+) -> int:
+    """The staff confirmed or declined a photo of a certificate: tell the accounts that own
+    the athlete. Why it was declined is read in the cabinet, not in the message. It goes
+    under the kind of the club's other decisions."""
+    from app.modules.medical.models import ACCEPTED, DECLINED, CertificateUpload
+
+    if not cabinets_ready(session, club_id):
+        return 0
+    row = session.get(CertificateUpload, upload_id)
+    if row is None or row.club_id != club_id or row.status not in (ACCEPTED, DECLINED):
+        return 0
+    today = club_today(session, club_id)
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    q.add(
+        Notice(
+            kind=CHANGE_DECIDED,
+            athlete_id=row.athlete_id,
+            key=(CHANGE_DECIDED, row.id, row.status),
+            context={"certificate": True, "approved": row.status == ACCEPTED, "note": ""},
+            path=f"/my/medical?a={row.athlete_id}",
+        ),
+        owners_of(session, club_id, [row.athlete_id], today).get(row.athlete_id, []),
     )
     session.commit()
     return q.queued

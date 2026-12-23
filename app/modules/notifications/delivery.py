@@ -629,6 +629,21 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
             return False
         whole_club = ClubContext(d.club_id, Actor(None, None, d.club_id, Role.ADMIN))
         return user_id in MessageService(session, whole_club).staff_readers(athlete)
+    if d.kind in (ABSENCE_KIND, ABSENCE_BACK_KIND):
+        # Taken back, or the training has begun, or the right to the group's sheet is gone:
+        # nobody hears it.
+        if "absence" not in registry:
+            return False
+        from app.modules.absence.models import Absence
+        from app.modules.absence.service import readers, readers_back
+
+        notice_id = _link_id(d.link, "/absences/")
+        notice = session.get(Absence, notice_id) if notice_id else None
+        if notice is None or notice.club_id != d.club_id:
+            return False
+        if d.kind == ABSENCE_BACK_KIND:
+            return user_id in readers_back(session, notice, [user_id])
+        return user_id in readers(session, notice)
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
         # (administrators only, or also coaches; the module on for coaches and not
@@ -1236,6 +1251,15 @@ def on_change_decided(session: Session, club_id: str, change_id: str) -> int:
     )
 
 
+def on_certificate_decided(session: Session, club_id: str, upload_id: str) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_certificate_decided(
+        session, club_id, upload_id, cap=s.cabinet_daily_cap, timezone=_timezone(session, club_id)
+    )
+
+
 def _timezone(session: Session, club_id: str) -> str:
     """The name of the club's time zone (``app.core.clock``)."""
     return club_timezone(session, club_id).key
@@ -1244,6 +1268,103 @@ def _timezone(session: Session, club_id: str) -> str:
 MESSAGE_KIND = "cabinet_message"
 SUMMARY_KIND = "summary_monthly"  # the monthly letter of the summary module (Telegram)
 MESSAGE_WINDOW_MINUTES = 10
+ABSENCE_KIND = "absence_notice"
+ABSENCE_BACK_KIND = "absence_withdrawn"
+
+
+def on_absence(session: Session, club_id: str, notice_id: str) -> int:
+    """An athlete will not come: tell whoever leads the training, once per notice, on the
+    channels each chose. The reason may be an illness, so it stays in the application."""
+    from app.modules.absence.models import Absence
+    from app.modules.absence.service import readers, with_trainings
+
+    if not enabled_for(session, club_id, {}):
+        return 0
+    notice = session.get(Absence, notice_id)
+    if notice is None or notice.club_id != club_id:
+        return 0
+    athlete = session.get(Athlete, notice.athlete_id)
+    if athlete is None or athlete.deleted_at is not None:
+        return 0
+    said = with_trainings(session, club_id, [notice])[0]
+    rendered = render(
+        ABSENCE_KIND,
+        name=athlete.short_name,
+        first=said.first_on,
+        last=said.last_on,
+        time=said.starts_at or "",
+    )
+    n = 0
+    for user_id in readers(session, notice):
+        role = member_role(session, club_id, user_id)
+        pref = pref_of(session, user_id)
+        if role is None:
+            continue
+        for channel, address in user_channels(pref):
+            recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
+            if queue(
+                session,
+                club_id=club_id,
+                kind=ABSENCE_KIND,
+                recipient=recipient,
+                rendered=rendered,
+                key=dedup_key(ABSENCE_KIND, notice.id, channel, recipient.address),
+                path=f"/absences/{notice.id}",
+            ):
+                n += 1
+    session.commit()
+    return n
+
+
+def on_absence_withdrawn(session: Session, club_id: str, notice_id: str) -> int:
+    """The athlete comes after all: tell those the first notice has reached, on the same
+    channels. A first notice that still waits is not sent any more (``_event_allowed``),
+    so there is nothing to take back."""
+    from app.modules.absence.models import Absence
+    from app.modules.absence.service import readers_back, with_trainings
+
+    if not enabled_for(session, club_id, {}):
+        return 0
+    notice = session.get(Absence, notice_id)
+    athlete = session.get(Athlete, notice.athlete_id) if notice is not None else None
+    if notice is None or notice.club_id != club_id or athlete is None or athlete.deleted_at:
+        return 0
+    path = f"/absences/{notice.id}"
+    out = session.scalars(
+        select(Delivery).where(
+            Delivery.club_id == club_id,
+            Delivery.kind == ABSENCE_KIND,
+            Delivery.link == path,
+            Delivery.status.in_([DeliveryStatus.SENDING.value, DeliveryStatus.SENT.value]),
+        )
+    ).all()
+    allowed = readers_back(session, notice, {str(d.recipient_user_id) for d in out})
+    said = with_trainings(session, club_id, [notice])[0]
+    rendered = render(
+        ABSENCE_BACK_KIND,
+        name=athlete.short_name,
+        first=said.first_on,
+        last=said.last_on,
+        time=said.starts_at or "",
+    )
+    n = 0
+    for d in out:
+        user_id = str(d.recipient_user_id)
+        role = member_role(session, club_id, user_id)
+        if user_id not in allowed or role is None:
+            continue
+        if queue(
+            session,
+            club_id=club_id,
+            kind=ABSENCE_BACK_KIND,
+            recipient=Recipient(d.channel, d.recipient, user_id=user_id, role=role),
+            rendered=rendered,
+            key=dedup_key(ABSENCE_BACK_KIND, notice.id, d.channel, d.recipient),
+            path=path,
+        ):
+            n += 1
+    session.commit()
+    return n
 
 
 def on_cabinet_message(session: Session, club_id: str, message_id: str) -> int:

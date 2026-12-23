@@ -1,0 +1,7 @@
+{# The personal cabinet: the nearest trainings and "I will not come". #}
+{% from "absence/_macros.html" import coming_list with context %}
+{{ coming_list(card.rows, card.athlete, card.today) }}
+<div class="mt-4 flex flex-wrap gap-2 border-t border-tint pt-4">
+  <a class="btn btn-ghost min-h-11" href="/my/absence/new?a={{ card.athlete.id }}">{{ _("absence.days") }}</a>
+  <a class="btn btn-ghost min-h-11" href="/my/absence?a={{ card.athlete.id }}">{{ _("absence.all") }}</a>
+</div>

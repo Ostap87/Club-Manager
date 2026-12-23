@@ -1,0 +1,41 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, error_summary, field_error, field_label, input, invalid_attrs, required_mark with context %}
+{% from "absence/_macros.html" import day_word with context %}
+{% set title = _("absence.form.title") if training else _("absence.days") %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/absence?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("absence.my.title") }}</a>{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ athlete.short_name }}{% if training %} · <span class="tabular-nums">{{ day_word(training.training.day, today) }}, {{ training.training.starts_at }}</span> · {{ training.group.name }}{% endif %}</p>{% endblock %}
+{% block content %}
+<form method="post" action="/my/absence/new?a={{ athlete.id }}{% if key %}&amp;t={{ key }}{% endif %}" class="card grid max-w-xl gap-5 p-5" novalidate data-absence-form>
+  {{ csrf() }}
+  {% if errors._ %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(errors._) }}</p></div>{% endif %}
+  {% set shown = {} %}
+  {% for k, val in errors.items() if k != "_" %}{% set _x = shown.update({k: val}) %}{% endfor %}
+  {{ error_summary(shown, {"reason": _("absence.field.reason"), "note": _("absence.field.note"), "first_on": _("absence.field.first_on"), "last_on": _("absence.field.last_on")}, ids={"reason": "reason-illness"}) }}
+  {% if not training %}
+  <div class="grid gap-4 sm:grid-cols-2">
+    {{ input("first_on", _("absence.field.first_on"), v.first_on or today.isoformat(), type="date", errors=errors, required=True, attrs={"min": today.isoformat(), "max": latest.isoformat()}) }}
+    {{ input("last_on", _("absence.field.last_on"), v.last_on, type="date", errors=errors, required=True, attrs={"min": today.isoformat(), "max": latest.isoformat()}) }}
+  </div>
+  {% endif %}
+  <fieldset{{ invalid_attrs(errors, "reason") }}>
+    <legend class="label">{{ _("absence.field.reason") }} {{ required_mark() }}</legend>
+    {% for r in reasons %}
+    <label class="flex min-h-11 items-center gap-3"><input id="reason-{{ r }}" class="size-5 shrink-0" type="radio" name="reason" value="{{ r }}" required{% if v.reason == r %} checked{% endif %}><span>{{ _("absence.reason." ~ r) }}</span></label>
+    {% endfor %}
+    {{ field_error(errors, "reason") }}
+  </fieldset>
+  <div>
+    {{ field_label("f-note", _("absence.field.note")) }}
+    <textarea class="input" id="f-note" name="note" rows="2" maxlength="{{ note_max }}"{{ invalid_attrs(errors, "note", "note-hint") }}>{{ v.note }}</textarea>
+    <p class="field-hint" id="note-hint">{{ _("absence.field.note_hint") }}</p>
+    {{ field_error(errors, "note") }}
+  </div>
+  <div class="flex flex-wrap gap-3">
+    <button class="btn btn-primary min-h-11" type="submit">{{ icon("send", "size-4") }}{{ _("absence.send") }}</button>
+    <a class="btn btn-ghost min-h-11" href="/my/absence?a={{ athlete.id }}">{{ _("common.cancel") }}</a>
+  </div>
+</form>
+{% endblock %}

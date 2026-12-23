@@ -851,8 +851,8 @@ def test_unlinking_telegram_on_a_fresh_account_keeps_every_kind(
 def test_tournament_reminder_only_for_those_still_entered(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    """Entered, withdrawn and not entered: only the first is reminded, as the cabinet's
-    own tournament card shows only that entry."""
+    """Entered, withdrawn and not entered: only the first is reminded, as the cabinet
+    marks only that child as entered."""
     from app.modules.competitions.models import Registration
 
     parent, first, second, user = _family(app, admin_client, db)
@@ -879,9 +879,11 @@ def test_tournament_reminder_only_for_those_still_entered(
     assert [(d.athlete_id, d.kind) for d in told] == [(first, "my.tournament_upcoming")]
     assert told[0].title == "Оля: 🏆 Турнір: Кубок Дніпра" and told[0].link == "/my"
     assert _mine(db, stranger) == []
-    # The cabinet agrees: the tournament is on the first child's page only.
-    assert "Кубок Дніпра" in parent.get(f"/my?a={first}").text
-    assert "Кубок Дніпра" not in parent.get(f"/my?a={second}").text
+    # The cabinet shows a coming tournament to both, and only the first child as entered.
+    for athlete, entered in ((first, True), (second, False)):
+        rows = parent.get(f"/api/v1/my/athletes/{athlete}/tournaments").json()
+        assert [(t["name"], t["entered"]) for t in rows] == [("Кубок Дніпра", entered)]
+        assert ("Заявлено" in parent.get(f"/my?a={athlete}").text) is entered
     del kid
 
 
