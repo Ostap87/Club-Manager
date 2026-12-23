@@ -847,7 +847,8 @@ def test_the_number_of_queries_does_not_grow_with_the_club(admin_client: TestCli
     grow("вгдеєжз")
     assert len(_all(admin_client)) == 27
     assert _queries(admin_client) == few
-    assert few <= 52  # one query for each kind of request from the cabinets
+    # One query for each kind of request from the cabinets, one for opened cards.
+    assert few <= 53
 
 
 def test_the_entry_leaves_the_bar_of_a_phone_alone(admin_client: TestClient) -> None:
