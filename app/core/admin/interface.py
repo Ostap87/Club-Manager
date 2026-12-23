@@ -11,17 +11,26 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.core import ui
+from app.core.admin.functions import AREAS, area_label_key
 from app.core.admin.permissions import PermissionMatrixService
 from app.core.auth.deps import AdminActor, DbSession
 from app.core.context import Actor
+from app.core.i18n import Translator
 from app.core.models import Role
-from app.core.modules.registry import ModuleAccess
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers (``app/core/admin/router.py``), which add the admin
 # area's guard: /admin{path} and /api/v1/admin{path}.
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["admin"])
+
+
+def _area(module: str) -> str:
+    """The group of the menu the section stands in."""
+    spec = registry.get(module)
+    area = spec.function_area if spec is not None else ""
+    return area if area in AREAS else "service"
 
 
 def _ui_state(db: DbSession, actor: AdminActor, user: str) -> dict[str, Any]:
@@ -40,6 +49,7 @@ def _ui_state(db: DbSession, actor: AdminActor, user: str) -> dict[str, Any]:
             "label_key": s.label_key,
             # Off for the club or for the coaches: no switches here (they would do nothing).
             "off": s.off,
+            "area": _area(s.module),
             "all_hidden": ui.all_hidden_by_default(db, actor.club_id, s.module, hidden=hidden),
             "elements": [
                 {
@@ -59,6 +69,28 @@ def _ui_state(db: DbSession, actor: AdminActor, user: str) -> dict[str, Any]:
     return {"user": user, "coaches": coaches, "sections": sections}
 
 
+def _groups(sections: list[dict[str, Any]], t: Translator) -> list[dict[str, Any]]:
+    """The sections by the groups of the menu, with what a closed group has to say."""
+    out = []
+    for area in AREAS:
+        inside = [s for s in sections if s["area"] == area]
+        if not inside:
+            continue
+        elements = [e for s in inside if not s["off"] for e in s["elements"]]
+        out.append(
+            {
+                "area": area,
+                "label_key": area_label_key(area),
+                "names": ", ".join(t.gettext(s["label_key"]) for s in inside),
+                "sections": inside,
+                "keys": [e["key"] for e in elements],
+                "hidden": sum(not e["visible"] for e in elements),
+                "total": len(elements),
+            }
+        )
+    return out
+
+
 def _refuse_off(db: DbSession, actor: Actor, element: str) -> None:
     """An element of a function that is off for the club or for the coaches is not set."""
     assert actor.club_id is not None
@@ -75,7 +107,10 @@ def interface_page(
     focus again."""
     state = _ui_state(db, actor, user)
     state["target"] = state.pop("user")  # "user" is the signed-in user in the layout
-    return page.render("core/admin/interface.html", tab="interface", focus=focus, **state)
+    groups = _groups(state["sections"], page.t)
+    return page.render(
+        "core/admin/interface.html", tab="interface", focus=focus, groups=groups, **state
+    )
 
 
 @web.post("/interface")
