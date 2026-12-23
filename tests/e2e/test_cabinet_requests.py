@@ -1,5 +1,6 @@
-"""A parent on a phone: says that the child will not come, sends the photo of a certificate
-and chooses whose tournaments to follow; the staff see the notice and confirm the photo."""
+"""A parent on a phone: says that the child will not come, sends the photos of a certificate
+and of a policy, asks to take part in a tournament and chooses whose tournaments to follow;
+the staff see the notice, confirm the photos and answer the request."""
 
 from __future__ import annotations
 
@@ -150,6 +151,25 @@ def test_a_parent_asks_from_the_phone(page: Page, phone: Page) -> None:
     expect(phone.locator("[data-medical-upload=pending]")).to_have_count(0)
     expect(phone.locator("main")).to_contain_text("Дійсна")
 
+    # The photo of a policy, with the last day the family knows.
+    phone.goto("/my/insurance")
+    _fits(phone)
+    until = (today + timedelta(days=200)).isoformat()
+    phone.fill("[name=valid_until]", until)
+    phone.locator("[data-insurance-send] input[type=file]").set_input_files(
+        {"name": "photo.jpg", "mimeType": "image/jpeg", "buffer": picture.getvalue()}
+    )
+    expect(phone.locator("[data-insurance-upload=pending]")).to_be_visible()
+    _fits(phone)
+    page.goto("/insurance")
+    page.locator("[data-insurance-uploads] a", has_text="Запитенко").click()
+    expect(page.locator("[name=valid_until]")).to_have_value(until)
+    page.fill("[name=provider]", "Демо-Страх")
+    page.get_by_role("button", name="Підтвердити поліс").click()
+    page.wait_for_load_state()
+    phone.goto("/my/insurance")
+    expect(phone.locator("main")).to_contain_text("Чинна")
+
     # The tournaments of the own club at once, those of another one when asked for.
     phone.goto("/my/tournaments")
     _fits(phone)
@@ -159,3 +179,25 @@ def test_a_parent_asks_from_the_phone(page: Page, phone: Page) -> None:
     phone.get_by_label("Сусідній").check()
     phone.get_by_role("button", name="Зберегти").tap()
     expect(foreign).to_be_visible()
+
+    # "I want to take part": a button, a few words, and the answer of the staff.
+    cup = phone.locator("[data-coming]", has_text="Кубок Запитного")
+    ask = cup.locator("[data-ask] summary")
+    box = ask.bounding_box()
+    assert box is not None and box["height"] >= 44
+    ask.tap()
+    cup.locator("[name=note]").fill("Приїдемо самі")
+    _fits(phone)
+    cup.get_by_role("button", name="Надіслати заявку").tap()
+    expect(cup).to_contain_text("Заявку надіслано, чекає на тренера")
+    _fits(phone)
+    page.goto("/attention")
+    page.locator("a[href*='#request-']").first.click()
+    request = page.locator("[data-request]", has_text="Запитенко")
+    expect(request).to_contain_text("Приїдемо самі")
+    request.get_by_role("button", name="Додати до списку клубу").click()
+    expect(request).to_have_count(0)
+    phone.goto("/my/tournaments")
+    expect(cup).to_contain_text("Заявлено")
+    expect(cup).to_contain_text("Це ще не підтвердження від організатора")
+    _fits(phone)
