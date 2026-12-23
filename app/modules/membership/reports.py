@@ -6,11 +6,12 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, false, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
+from app.core.rbac.service import PermissionService
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain, trainings
@@ -30,8 +31,12 @@ def _current(session: Session, ctx: ClubContext) -> dict[str, Membership]:
     return current_by_athlete(rows)
 
 
-def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
-    return [(s, t.gettext(f"membership.report.state.{s}")) for s in STATES]
+def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """The states to choose from; who owes, only for those who may read payments."""
+    money = PermissionService(session, ctx.actor).can_read(PAYMENT)
+    return [
+        (s, t.gettext(f"membership.report.state.{s}")) for s in STATES if money or s != "debtors"
+    ]
 
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
@@ -40,6 +45,9 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     if value == "none":
         return stmt.where(Athlete.id.not_in(list(current)))
     if value == "debtors":
+        # Also in a saved report of somebody else: without the right it finds nobody.
+        if not rc.can_read(PAYMENT):
+            return stmt.where(false())
         ids = [a for a, m in current.items() if domain.debt(m) > 0]
     elif value in ("expired", "used_up", "expiring", "active", "frozen"):
         usage = trainings.usage_of(rc.session, rc.ctx.club_id, current.values())

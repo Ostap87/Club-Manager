@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
+from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.service import CORE, MemberClubService
 from app.modules.regalia.grading import STATES, GradingService, Row, Rules
@@ -33,6 +34,7 @@ def _page(
     club: str,
     errors: dict[str, str],
     values: dict[str, Any] | None = None,
+    number: str = "",
 ) -> Response:
     clubs = list(MemberClubService(db, ctx).visible())
     club_id = club if club in {c.id for c in clubs} else ""
@@ -41,10 +43,13 @@ def _page(
         show = "ready" if data.counts["ready"] else "all"
     if show != "all":
         data.rows = [r for r in data.rows if r.state == show]
+    pager = paginate(data.rows, number, "/grading", {"show": show, "club": club_id})
+    data.rows = list(pager.rows)
     return page.render(  # type: ignore[no-any-return]
         "regalia/grading.html",
         status_code=422 if errors else 200,
         data=data,
+        pager=pager,
         show=show,
         tabs=SHOW,
         total=sum(data.counts.values()),
@@ -69,9 +74,11 @@ def grading_page(
     perms: Perms,
     show: str = "",
     club: str = "",
+    number: Annotated[str, Query(alias="page")] = "",
 ) -> Response:
     perms.require(f"{REGALIA}.read")
-    return _page(page, db, ctx, GradingService(db, ctx, perms), show, club, {})
+    svc = GradingService(db, ctx, perms)
+    return _page(page, db, ctx, svc, show, club, {}, number=number)
 
 
 @web.post("/grading/rules")

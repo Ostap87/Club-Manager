@@ -1,4 +1,5 @@
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "core/partials/_phone.html" import phone_value with context %}
 {# Sort state travels with the filter form so a filter change keeps the current sort. #}
 <input type="hidden" name="s" value="{{ state.sort }}">
@@ -26,8 +27,22 @@
   <a href="{{ start_url }}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("reports.reset_filters") }}</a>{% endif %}
 </div>
 {% else %}
+{# What a closed row of a phone says beside its name: the first values of the other columns. #}
+{% macro brief(cells) -%}
+{% set said = [] %}
+{% for c in cells if c.kind != "empty" and said|length < 3 %}{% set _x = said.append(c.chips|map(attribute="label")|join(", ") if c.kind == "chips" else c.label) %}{% endfor %}
+<span class="order-1 line-clamp-1 text-xs text-muted sm:hidden" data-row-brief>{{ said|select|join(" · ") }}</span>
+{%- endmacro %}
+{# On a phone the rows are cards that open by a tap (core/partials/_rows.html): the heads that sort move here. #}
+{% set sorted_by = result.columns|selectattr("key", "equalto", state.sort)|first %}
+<details class="fold report-fold mb-2 sm:hidden" data-report-sort>
+  <summary class="fold-summary"><span class="min-w-0 flex-1">{{ _("reports.sort") }}{% if sorted_by %}: <span class="font-normal">{{ _(sorted_by.label_key) }} {{ "↓" if state.desc else "↑" }}</span>{% endif %}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+  <div class="flex flex-wrap gap-2 pb-2">
+    {% for c in result.columns %}<a class="pill{% if state.sort == c.key %} ring-2 ring-accent-500{% endif %}" href="{{ sort_url(c.key) }}" hx-get="{{ sort_url(c.key) }}" hx-target="#report-results" hx-push-url="true"{% if state.sort == c.key %} aria-current="true"{% endif %}>{{ _(c.label_key) }}</a>{% endfor %}
+  </div>
+</details>
 <div class="card table-scroll p-0" tabindex="0" role="region" aria-label="{{ _(ds.spec.label_key) }}" data-report-table>
-  <table class="table">
+  <table class="table row-list">
     <thead>
       <tr>
         {% for c in result.columns %}
@@ -49,6 +64,7 @@
         {% set column = result.columns[loop.index0] %}
         {% set kind = column.kind %}
         <td class="{{ 'text-right tabular-nums whitespace-nowrap' if cell.kind == 'number' else '' }}{{ ' whitespace-nowrap' if kind == 'date' else '' }}">
+          {% if loop.first %}{{ brief(row[1:]) }}{{ row_toggle(cell.label or _("reports.row")) }}{% elif cell.kind == "empty" %}<span class="cell-none" hidden></span>{% else %}<span class="cell-label">{{ _(result.columns[loop.index0].label_key) }}</span>{% endif %}
           {% if cell.kind == "empty" %}<span class="text-fg-faint">—</span>
           {% elif cell.kind == "link" %}<a class="font-medium text-fg hover:text-link" href="{{ cell.href }}">{{ cell.label }}</a>
           {% elif cell.kind == "chips" %}<div class="flex flex-wrap gap-1">{% for c in cell.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}</div>
@@ -57,6 +73,9 @@
           {% else %}{{ cell.label }}{% endif %}
         </td>
         {% endfor %}
+        {# On a phone the name opens the row, so the way to the person (or the call) is in it. #}
+        {% if row and row[0].kind == "link" %}<td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="{{ row[0].href }}" data-open-row>{{ icon("user", "size-4") }}{{ _("reports.open_row") }}</a></td>
+        {% elif row and row[0].kind == "phone" %}<td class="row-wide sm:hidden">{% for number in row[0].label.split(", ")|select %}{{ phone_value(number, _(result.columns[0].label_key)) }}{% endfor %}</td>{% endif %}
       </tr>
       {% endfor %}
     </tbody>

@@ -96,13 +96,62 @@ document.addEventListener("DOMContentLoaded", function () {
     var id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch (err) { return; }
     var target = id && document.getElementById(id);
-    var fold = target && target.closest("details.fold-item");
-    if (!fold) return;
+    if (!target) return;
+    // What is folded on a phone only (core/partials/_rows.html): its handle stands beside it.
+    var part = target.closest(".row-list > tbody > tr, .phone-fold");
+    var handle = part && part.querySelector(".row-toggle");
+    if (handle) handle.open = true;
+    var fold = target.closest("details.fold-item");
+    if (!fold && !handle) return;
     for (; fold; fold = fold.parentElement && fold.parentElement.closest("details.fold-item")) fold.open = true;
     target.scrollIntoView();
   }
   document.addEventListener("DOMContentLoaded", openFold);
   window.addEventListener("hashchange", openFold);
+
+  // A field the browser refuses (too short, required) inside a closed row: the row opens, or
+  // the browser has nowhere to show the reason and the button seems to do nothing.
+  document.addEventListener("invalid", function (e) {
+    for (var el = e.target.parentElement; el; el = el.parentElement) {
+      if (el.tagName === "DETAILS") el.open = true;
+      if (el.matches(".row-list > tbody > tr, .phone-fold")) {
+        var handle = el.querySelector(".row-toggle");
+        if (handle) handle.open = true;
+      }
+    }
+  }, true);
+
+  // ---- What is ticked now: <section data-ticks> ------------------------------------------
+  // data-ticks-count="name": how many boxes of that name are ticked in the section;
+  // data-ticks-names="name name": their data-name, or data-none. Counted from the boxes
+  // themselves, also when the browser's Back brings them back ticked ("pageshow").
+  // data-ticks-shown / data-ticks-hidden: words that are true only with / without scripts.
+  function ticked(root, names) {
+    return Array.prototype.filter.call(root.querySelectorAll("input[type=checkbox]:checked"), function (box) {
+      return names.split(" ").indexOf(box.name) >= 0;
+    });
+  }
+  function tellTicks() {
+    document.querySelectorAll("[data-ticks]").forEach(function (root) {
+      root.querySelectorAll("[data-ticks-count]").forEach(function (el) {
+        if (el.closest("[data-ticks]") !== root) return;
+        el.textContent = ticked(root, el.getAttribute("data-ticks-count")).length;
+      });
+      root.querySelectorAll("[data-ticks-names]").forEach(function (el) {
+        if (el.closest("[data-ticks]") !== root) return;
+        el.textContent = ticked(root, el.getAttribute("data-ticks-names")).map(function (box) {
+          return box.getAttribute("data-name");
+        }).join(", ") || el.getAttribute("data-none");
+      });
+      root.querySelectorAll("[data-ticks-shown]").forEach(function (el) { el.hidden = false; });
+      root.querySelectorAll("[data-ticks-hidden]").forEach(function (el) { el.hidden = true; });
+    });
+  }
+  document.addEventListener("DOMContentLoaded", tellTicks);
+  document.addEventListener("change", function (e) {
+    if (e.target.closest && e.target.closest("[data-ticks]")) tellTicks();
+  });
+  window.addEventListener("pageshow", tellTicks);
 
   // ---- Print: <button data-print> (the theme toggle lives in static/js/theme.js) -------
   document.addEventListener("click", function (e) {

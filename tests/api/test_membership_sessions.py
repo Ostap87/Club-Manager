@@ -1023,11 +1023,13 @@ def test_a_fresh_short_pass_is_not_running_out(admin_client: TestClient) -> None
     page = admin_client.get("/membership").text
     row = next(r for r in re.findall(r"<tr>(.*?)</tr>", page, re.S) if f"/athletes/{a2}" in r)
     action = re.search(r"data-row-action>(.*?)</div>", row, re.S)
-    assert action and re.sub(r"<svg.*?</svg>", "", action.group(1)).strip() == (
-        f'<a class="btn btn-ghost btn-sm max-sm:min-w-11 max-sm:justify-center" '
-        f'href="/membership/{m2}" aria-label="Відкрити абонемент: Сплачений Тест" '
-        "data-open-row></a>"
-    )
+    assert action
+    links = re.findall(r"<a [^>]*>", action.group(1))
+    assert f'href="/membership/{m2}" aria-label="Відкрити абонемент: Сплачений Тест"' in links[0]
+    assert "data-open-row" in links[0]
+    # Only the opened row of a phone adds the way to the person; a wide screen has one action.
+    assert len(links) == 2 and "sm:hidden" in links[1] and f'href="/athletes/{a2}"' in links[1]
+    assert "<button" not in action.group(1) and "data-renew" not in action.group(1)
 
 
 def test_old_news_is_not_told_to_whoever_appears_later(
@@ -1377,7 +1379,7 @@ def test_more_than_five_hundred_athletes(admin_client: TestClient, db: Session, 
 
     usage = usage_of(db, cid, memberships)
     assert len(usage) == many and {(u.used, u.left, u.over) for u in usage.values()} == {(2, 1, 0)}
-    listed = admin_client.get("/membership", params={"tab": "expiring"}).text
+    listed = admin_client.get("/membership", params={"tab": "expiring", "page": "all"}).text
     cells = re.findall(r"data-sessions-cell>(.*?)</td>", listed, re.S)
     assert len(cells) == many and all("1 з 3" in _text(c) for c in cells)
     actor = Actor(seed.admin.id, "admin", cid, Role.ADMIN)

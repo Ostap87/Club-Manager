@@ -355,6 +355,8 @@
   "membership.report.kind.memberships": "Абонементи й борги",
   "membership.report.kind.memberships.about": "У кого діє абонемент, у кого закінчується, хто винен.",
   "membership.flag.debt": "Борг {sum}",
+  "membership.open_row": "Відкрити абонемент",
+  "membership.open_athlete": "Картка спортсмена",
   "entity.membership_payment_details": "Реквізити для оплати",
   "membership.pay.title": "Реквізити для оплати",
   "membership.pay.lead": "Куди батьки та спортсмени переказують гроші за тренування. Вони бачать це у своєму кабінеті на сторінці «Оплата» й копіюють одним дотиком.",

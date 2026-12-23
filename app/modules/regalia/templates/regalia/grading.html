@@ -1,5 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "athletes/_belt.html" import belt %}
 {% from "regalia/_duration.html" import duration with context %}
@@ -44,14 +46,14 @@
 {% if data.rows %}
 <div class="card p-0">
   <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _('regalia.grading.title') }}">
-  <table class="table table-compact" data-grading>
+  <table class="table table-compact row-list" data-grading>
     <thead>
       <tr>
         <th scope="col">{{ _("regalia.grading.col.athlete") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("regalia.grading.col.now") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("regalia.grading.col.next") }}</th>
-        <th scope="col" class="hidden sm:table-cell">{{ _("regalia.grading.col.time") }}</th>
-        {% if data.with_trainings %}<th scope="col" class="hidden sm:table-cell">{{ _("regalia.grading.col.trainings") }}</th>{% endif %}
+        <th scope="col">{{ _("regalia.grading.col.now") }}</th>
+        <th scope="col">{{ _("regalia.grading.col.next") }}</th>
+        <th scope="col">{{ _("regalia.grading.col.time") }}</th>
+        {% if data.with_trainings %}<th scope="col">{{ _("regalia.grading.col.trainings") }}</th>{% endif %}
         <th scope="col">{{ _("regalia.grading.col.state") }}</th>
       </tr>
     </thead>
@@ -59,37 +61,41 @@
       {% for r in data.rows %}
       {% set s = r.step %}
       <tr data-grading-state="{{ r.state }}">
-        <td>
-          <a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ r.athlete.id }}?tab=sport#regalia">{{ r.athlete.full_name }}</a>
-          {% if r.athlete.live_club and clubs|length > 1 %}<span class="block text-xs text-muted">{{ r.athlete.live_club.label }}</span>{% endif %}
-          {# On a phone the belt, step and progress columns are hidden: one line says it all. #}
+        <td class="row-head">
+          <span class="flex flex-wrap items-center gap-x-2"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ r.athlete.id }}?tab=sport#regalia">{{ r.athlete.full_name }}</a><span class="badge {{ tones[r.state] }} sm:hidden">{{ _("regalia.grading.state." ~ r.state) }}</span></span>
+          {% if r.athlete.live_club and clubs|length > 1 %}<span class="block text-xs text-muted max-sm:hidden">{{ r.athlete.live_club.label }}</span>{% endif %}
+          {# On a phone a row is the name, the state and one line; the belts and the progress
+             open by a tap. #}
           <span class="mt-0.5 block text-xs tabular-nums text-muted sm:hidden" data-grading-phone>{{ r.current.rank.label }} → {% if s.kind == "stripe" %}{{ _("regalia.grading.next_stripe", n=s.stripes) }}{% else %}{{ s.rank.label }}{% endif %} · {{ _("regalia.grading.phone_months", done=s.months, need=s.need.months) }}{% if data.with_trainings %} · {{ _("regalia.grading.phone_trainings", done=s.trainings, need=s.need.trainings) }}{% endif %}</span>
+          {{ row_toggle(r.athlete.full_name) }}
         </td>
-        <td class="hidden sm:table-cell">
-          <span class="flex items-center gap-2">{{ belt(r.current.rank.color, r.current.stripes) }}<span>{{ r.current.rank.label }}</span></span>
+        <td data-label="{{ _('regalia.grading.col.now') }}">
+          <span class="flex items-center gap-x-2 max-sm:flex-wrap">{{ belt(r.current.rank.color, r.current.stripes) }}<span>{{ r.current.rank.label }}</span></span>
           <span class="block text-xs tabular-nums text-muted">{{ _("regalia.grading.since", date=fmt_date(r.current.since)) }}</span>
         </td>
-        <td class="hidden sm:table-cell">
-          <span class="flex items-center gap-2">{{ belt(s.rank.color, s.stripes) }}<span>{% if s.kind == "stripe" %}{{ _("regalia.grading.next_stripe", n=s.stripes) }}{% else %}{{ s.rank.label }}{% endif %}</span></span>
+        <td data-label="{{ _('regalia.grading.col.next') }}">
+          <span class="flex items-center gap-x-2 max-sm:flex-wrap">{{ belt(s.rank.color, s.stripes) }}<span>{% if s.kind == "stripe" %}{{ _("regalia.grading.next_stripe", n=s.stripes) }}{% else %}{{ s.rank.label }}{% endif %}</span></span>
         </td>
-        <td class="hidden tabular-nums sm:table-cell">
+        <td class="tabular-nums" data-label="{{ _('regalia.grading.col.time') }}">
           <span class="whitespace-nowrap">{{ duration(s.months) }}{% if s.need.months %}<span class="text-muted"> / {{ duration(s.need.months) }}</span>{% endif %}</span>
           {{ meter(s.months_share, s.months >= s.need.months) }}
           <span class="block text-xs text-muted">{{ _("regalia.grading.since", date=fmt_date(s.since)) }}</span>
         </td>
         {% if data.with_trainings %}
-        <td class="hidden tabular-nums sm:table-cell">
+        <td class="tabular-nums" data-label="{{ _('regalia.grading.col.trainings') }}">
           <span class="whitespace-nowrap">{{ s.trainings }}{% if s.need.trainings %}<span class="text-muted"> / {{ s.need.trainings }}</span>{% endif %}</span>
           {{ meter(s.trainings_share, s.trainings >= s.need.trainings) }}
         </td>
         {% endif %}
-        <td><span class="badge {{ tones[r.state] }}">{{ _("regalia.grading.state." ~ r.state) }}</span></td>
+        <td class="max-sm:hidden"><span class="badge {{ tones[r.state] }}">{{ _("regalia.grading.state." ~ r.state) }}</span></td>
+        <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ r.athlete.id }}?tab=sport#regalia">{{ icon("user", "size-4") }}{{ _("regalia.grading.open_athlete") }}</a></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
 </div>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state" data-grading-empty>
   {{ icon("star") }}

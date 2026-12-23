@@ -298,7 +298,7 @@ class MembershipService:
                 )
             )
         rows = [r for r in rows if _in_tab(r, tab)]
-        return sorted(rows, key=lambda r: (r.ends, r.athlete.sort_name))
+        return sorted(rows, key=lambda r: (r.ends, r.athlete.sort_name, r.athlete.id))
 
     # ---- trainings ----------------------------------------------------------------------
 

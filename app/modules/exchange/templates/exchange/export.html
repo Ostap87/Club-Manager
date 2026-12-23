@@ -1,12 +1,16 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_fold.html" import fold with context %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_form.html" import csrf, field_error, invalid_attrs with context %}
 {% block title %}{{ _("exchange.title") }}{% endblock %}
 {% block heading %}{{ _("exchange.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("exchange.subtitle") }}</p>{% endblock %}
 {% block content %}
 {% include "exchange/_tabs.html" %}
 
+{% set filtered = params.q or params.club or params.discipline %}
+<form method="get" action="/exchange/export" id="x-filter" data-filters>{% if v.preset %}<input type="hidden" name="preset" value="{{ v.preset }}">{% endif %}</form>
 {% if presets %}
 <form method="get" action="/exchange/export" class="mb-4 flex flex-wrap items-end gap-2" data-presets>
   <div>
@@ -26,116 +30,129 @@
 {% endif %}{% endfor %}
 {% endif %}
 
-<form method="get" action="/exchange/export" class="mb-4 flex flex-wrap items-end gap-2" data-filters>
-  <input class="input max-w-xs" type="search" name="q" value="{{ params.q }}" placeholder="{{ _('exchange.export.search') }}" aria-label="{{ _('exchange.export.search') }}">
-  <select class="input max-w-xs" name="club" aria-label="{{ _('exchange.export.all_clubs') }}">
-    <option value="">{{ _("exchange.export.all_clubs") }}</option>
-    {% for c in clubs %}<option value="{{ c.id }}"{% if params.club == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
-  </select>
-  <select class="input max-w-xs" name="discipline" aria-label="{{ _('exchange.export.all_disciplines') }}">
-    <option value="">{{ _("exchange.export.all_disciplines") }}</option>
-    {% for d in disciplines %}<option value="{{ d.id }}"{% if params.discipline == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
-  </select>
-  {% if v.preset %}<input type="hidden" name="preset" value="{{ v.preset }}">{% endif %}
-  <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("exchange.export.filter") }}</button>
-  {% if params.q or params.club or params.discipline %}<a class="btn btn-ghost" href="/exchange/export{% if v.preset %}?preset={{ v.preset }}{% endif %}" data-filters-reset>{{ icon("x", "size-4") }}{{ _("exchange.export.reset") }}</a>{% endif %}
-</form>
-
-<form method="post" action="/exchange/export" class="grid gap-6" x-data="{ all: false }" data-allow-resubmit>
+<form method="post" action="/exchange/export" class="grid gap-4 sm:gap-6" data-allow-resubmit>
   {{ csrf() }}
   {% for k in ("q", "club", "discipline") %}<input type="hidden" name="{{ k }}" value="{{ params[k] }}">{% endfor %}
 
-  <section class="card grid gap-3 p-5" aria-labelledby="x-athletes">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 id="x-athletes" class="card-title">{{ icon("users", "size-5") }}{{ _("exchange.export.athletes") }} <span class="badge badge-muted">{{ athletes|length }}</span></h2>
-      {% if athletes %}
-      <label class="flex items-center gap-2 text-sm">
-        <input type="checkbox" class="checkbox" x-model="all" @change="$root.querySelectorAll('[data-athlete]').forEach(e => e.checked = all)">
-        {{ _("exchange.export.select_all") }}
-      </label>
-      {% endif %}
+  {# ---- 1. Whom: the list, or everybody it holds. Nobody is chosen beforehand: the file
+     leaves the club. ---- #}
+  <section class="card grid gap-3 p-5" aria-labelledby="x-athletes" x-data data-ticks>
+    <h2 id="x-athletes" class="card-title">{{ _("exchange.export.step_whom") }}</h2>
+    <div class="phone-fold">
+      <div class="phone-fold-head sm:hidden">
+        <span class="flex items-center gap-2 text-sm font-medium">{{ icon("filter", "size-4") }}{{ _("exchange.export.find") }}</span>
+        {{ row_toggle(_("exchange.export.find"), open=filtered) }}
+      </div>
+      <div class="phone-fold-body flex flex-wrap items-end gap-2">
+        <input form="x-filter" class="input max-w-xs" type="search" name="q" value="{{ params.q }}" placeholder="{{ _('exchange.export.search') }}" aria-label="{{ _('exchange.export.search') }}">
+        <select form="x-filter" class="input max-w-xs" name="club" aria-label="{{ _('exchange.export.all_clubs') }}">
+          <option value="">{{ _("exchange.export.all_clubs") }}</option>
+          {% for c in clubs %}<option value="{{ c.id }}"{% if params.club == c.id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </select>
+        <select form="x-filter" class="input max-w-xs" name="discipline" aria-label="{{ _('exchange.export.all_disciplines') }}">
+          <option value="">{{ _("exchange.export.all_disciplines") }}</option>
+          {% for d in disciplines %}<option value="{{ d.id }}"{% if params.discipline == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        </select>
+        <button form="x-filter" class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("exchange.export.filter") }}</button>
+        {% if filtered %}<a class="btn btn-ghost" href="/exchange/export{% if v.preset %}?preset={{ v.preset }}{% endif %}" data-filters-reset>{{ icon("x", "size-4") }}{{ _("exchange.export.reset") }}</a>{% endif %}
+      </div>
     </div>
-    <p class="text-sm text-muted">{{ _("exchange.export.athletes_hint") }}</p>
     {% if athletes %}
-    <div class="grid max-h-96 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+    <div class="flex flex-wrap items-center justify-between gap-x-3">
+      <label class="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" class="checkbox" name="everyone" value="1"{% if v.everyone %} checked{% endif %} data-everyone
+               @change="$root.querySelectorAll('[data-athlete]').forEach(e => e.checked = $el.checked)">
+        {{ _("exchange.export.select_all", n=athletes|length) }}
+      </label>
+      <span class="text-sm tabular-nums text-muted" role="status" data-chosen hidden data-ticks-shown>{{ _("exchange.export.chosen") }} <span data-ticks-count="athletes">{{ v.athletes|length }}</span></span>
+    </div>
+    <div class="grid max-h-60 gap-1.5 overflow-y-auto sm:max-h-96 sm:grid-cols-2 lg:grid-cols-3" tabindex="0" role="group" aria-label="{{ _('exchange.export.athletes') }}">
       {% for a in athletes %}
       <label class="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-tint/75">
-        <input type="checkbox" class="checkbox" name="athletes" value="{{ a.id }}" data-athlete{% if a.id in v.athletes %} checked{% endif %}>
+        <input type="checkbox" class="checkbox shrink-0" name="athletes" value="{{ a.id }}" data-athlete{% if a.id in v.athletes %} checked{% endif %} @change="if (!$el.checked) $root.querySelector('[data-everyone]').checked = false">
         <span class="min-w-0 break-words sm:truncate">{{ a.full_name }}</span>
         <span class="ml-auto text-xs tabular-nums text-muted">{{ a.birth_date.strftime("%d.%m.%Y") }}</span>
       </label>
       {% endfor %}
     </div>
+    <p class="text-xs text-muted">{{ _("exchange.export.athletes_hint") }}</p>
     {% else %}
-    <div class="empty-state empty-state-inline" data-empty="{{ 'filtered' if params.q or params.club or params.discipline else 'none' }}">
+    <div class="empty-state empty-state-inline" data-empty="{{ 'filtered' if filtered else 'none' }}">
       {{ icon("users") }}<p>{{ _("exchange.export.empty") }}</p>
-      {% if params.q or params.club or params.discipline %}<a href="/exchange/export{% if v.preset %}?preset={{ v.preset }}{% endif %}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("exchange.export.reset_filters") }}</a>{% endif %}
+      {% if filtered %}<a href="/exchange/export{% if v.preset %}?preset={{ v.preset }}{% endif %}" class="btn btn-secondary mt-3" data-empty-reset>{{ icon("x", "size-4") }}{{ _("exchange.export.reset_filters") }}</a>{% endif %}
     </div>
     {% endif %}
     {{ field_error(errors, "athletes") }}
   </section>
 
-  <section class="card grid gap-4 p-5" aria-labelledby="x-fields">
-    <h2 id="x-fields" class="card-title">{{ icon("columns", "size-5") }}{{ _("exchange.export.fields") }}</h2>
-    <p class="text-sm text-muted">{{ _("exchange.export.fields_hint") }}</p>
-    <div class="divide-y divide-line-soft">
-    {% for g in groups %}
-    {% set chosen = g.columns|selectattr("key", "in", v.columns)|list|length %}
-    <details class="fold report-fold" data-export-group x-data="{ n: {{ chosen }} }" @change="n = $el.querySelectorAll('input:checked').length">
-      <summary class="fold-summary"><span class="min-w-0 flex-1">{{ _(g.label_key) }}</span><span class="text-xs font-normal text-fg-muted tabular-nums"><span x-text="n">{{ chosen }}</span> / {{ g.columns|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
-      <fieldset class="flex flex-wrap gap-2 pt-1 pb-4">
-        <legend class="sr-only">{{ _(g.label_key) }}</legend>
-        {% for c in g.columns %}
-        <label class="pill">
-          <input type="checkbox" name="columns" value="{{ c.key }}" class="sr-only"{% if c.key in v.columns %} checked{% endif %}>
-          {{ _(c.label_key) }}{% if c.key in importable %}<span class="badge badge-accent">{{ _("exchange.export.importable") }}</span>{% endif %}
-        </label>
-        {% endfor %}
-      </fieldset>
-    </details>
-    {% endfor %}
+  {# ---- 2. What: the name and the date of birth are chosen; the rest opens. ---- #}
+  {# The line under the title is what is ticked now (app.js, data-ticks); without scripts it
+     says only what was ticked when the page came. #}
+  {% set labels = [] %}
+  {% for g in groups %}{% for c in g.columns if c.key in v.columns %}{% set _x = labels.append(_(c.label_key)) %}{% endfor %}{% endfor %}
+  {% for c in categories if c.key in v.files %}{% set _x = labels.append(_(c.label_key)) %}{% endfor %}
+  <section class="card p-0" data-ticks aria-labelledby="x-fields">
+    <div class="px-5 pt-5 pb-3">
+      <h2 id="x-fields" class="card-title">{{ _("exchange.export.step_what") }}</h2>
+      <p class="mt-2 text-sm" data-fields-chosen><span data-ticks-hidden>{{ _("exchange.export.ticked_first") }} </span><span data-ticks-names="columns files" data-none="{{ _('exchange.export.nothing') }}">{{ labels|join(", ") if labels else _("exchange.export.nothing") }}</span></p>
     </div>
-    {{ field_error(errors, "columns") }}
-
-    <fieldset>
-      <legend class="mb-2 text-xs font-semibold tracking-wide text-ink-500 uppercase dark:text-ink-400">{{ _("exchange.export.files") }}</legend>
-      {% if categories %}
-      <div class="flex flex-wrap gap-2">
+    <div class="fold-list border-t border-line-soft">
+    {% call fold(_("exchange.export.change_fields"), id="x-columns", open=errors.columns or errors.preset_name) %}
+      <p class="text-sm text-muted">{{ _("exchange.export.fields_hint") }}</p>
+      <div class="divide-y divide-line-soft">
+      {% for g in groups %}
+      {% set chosen = g.columns|selectattr("key", "in", v.columns)|list|length %}
+      <details class="fold report-fold" data-export-group data-ticks>
+        <summary class="fold-summary"><span class="min-w-0 flex-1">{{ _(g.label_key) }}</span><span class="text-xs font-normal text-fg-muted tabular-nums"><span data-ticks-shown hidden><span data-ticks-count="columns">{{ chosen }}</span> / </span>{{ g.columns|length }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+        <fieldset class="flex flex-wrap gap-2 pt-1 pb-4">
+          <legend class="sr-only">{{ _(g.label_key) }}</legend>
+          {% for c in g.columns %}
+          <label class="pill">
+            <input type="checkbox" name="columns" value="{{ c.key }}" data-name="{{ _(c.label_key) }}" class="sr-only"{% if c.key in v.columns %} checked{% endif %}>
+            {{ _(c.label_key) }}{% if c.key in importable %}<span class="badge badge-accent">{{ _("exchange.export.importable") }}</span>{% endif %}
+          </label>
+          {% endfor %}
+        </fieldset>
+      </details>
+      {% endfor %}
+      </div>
+      {{ field_error(errors, "columns") }}
+      <div class="mt-2 flex flex-wrap items-end gap-2 border-t border-line-soft/75 pt-4">
+        <div>
+          <label class="label" for="x-preset-name">{{ _("exchange.export.preset_name") }}</label>
+          <input class="input{% if errors.preset_name %} input-invalid{% endif %}" id="x-preset-name" name="preset_name" maxlength="80"{{ invalid_attrs(errors, "preset_name") }}>
+          {{ field_error(errors, "preset_name") }}
+        </div>
+        <button class="btn btn-secondary" type="submit" name="action" value="save_preset" formnovalidate>{{ icon("save", "size-4") }}{{ _("exchange.export.preset_save") }}</button>
+      </div>
+    {% endcall %}
+    {% call fold(_("exchange.export.files"), id="x-files", open=v.files, lead=_("exchange.export.files_lead") if categories else _("exchange.export.no_files")) %}
+      <fieldset class="flex flex-wrap gap-2">
+        <legend class="sr-only">{{ _("exchange.export.files") }}</legend>
         {% for c in categories %}
         <label class="pill">
-          <input type="checkbox" name="files" value="{{ c.key }}" class="sr-only"{% if c.key in v.files %} checked{% endif %}>
+          <input type="checkbox" name="files" value="{{ c.key }}" data-name="{{ _(c.label_key) }}" class="sr-only"{% if c.key in v.files %} checked{% endif %}>
           {{ _(c.label_key) }}{% if c.sensitive %}<span class="badge badge-warning">{{ _("exchange.export.sensitive") }}</span>{% endif %}
         </label>
         {% endfor %}
+      </fieldset>
+    {% endcall %}
+    {% call fold(_("exchange.export.passphrase"), id="x-pass", open=errors.passphrase or errors.passphrase_confirm, lead=_("exchange.export.passphrase_lead")) %}
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="x-passphrase">{{ _("exchange.export.passphrase") }}</label>
+          <input class="input" id="x-passphrase" name="passphrase" type="password" autocomplete="new-password" minlength="10" maxlength="1024">
+          {{ field_error(errors, "passphrase") }}
+        </div>
+        <div>
+          <label class="label" for="x-passphrase2">{{ _("exchange.export.passphrase_confirm") }}</label>
+          <input class="input" id="x-passphrase2" name="passphrase_confirm" type="password" autocomplete="new-password" maxlength="1024">
+          {{ field_error(errors, "passphrase_confirm") }}
+        </div>
+        <p class="field-hint sm:col-span-2">{{ _("exchange.export.passphrase_hint") }}</p>
       </div>
-      {% else %}
-      <p class="text-sm text-muted">{{ _("exchange.export.no_files") }}</p>
-      {% endif %}
-    </fieldset>
-
-    <div class="flex flex-wrap items-end gap-2 border-t border-line-soft/75 pt-4">
-      <div>
-        <label class="label" for="x-preset-name">{{ _("exchange.export.preset_name") }}</label>
-        <input class="input" id="x-preset-name" name="preset_name" maxlength="80">
-        {{ field_error(errors, "preset_name") }}
-      </div>
-      <button class="btn btn-secondary" type="submit" name="action" value="save_preset" formnovalidate>{{ icon("save", "size-4") }}{{ _("exchange.export.preset_save") }}</button>
+    {% endcall %}
     </div>
-  </section>
-
-  <section class="card grid gap-4 p-5 sm:grid-cols-2" aria-labelledby="x-pass">
-    <h2 id="x-pass" class="card-title sm:col-span-2">{{ icon("lock", "size-5") }}{{ _("exchange.export.passphrase") }}</h2>
-    <div>
-      <label class="label" for="x-passphrase">{{ _("exchange.export.passphrase") }}</label>
-      <input class="input" id="x-passphrase" name="passphrase" type="password" autocomplete="new-password" minlength="10" maxlength="1024">
-      {{ field_error(errors, "passphrase") }}
-    </div>
-    <div>
-      <label class="label" for="x-passphrase2">{{ _("exchange.export.passphrase_confirm") }}</label>
-      <input class="input" id="x-passphrase2" name="passphrase_confirm" type="password" autocomplete="new-password" maxlength="1024">
-      {{ field_error(errors, "passphrase_confirm") }}
-    </div>
-    <p class="field-hint sm:col-span-2">{{ _("exchange.export.passphrase_hint") }}</p>
   </section>
 
   <div class="flex flex-wrap gap-2">

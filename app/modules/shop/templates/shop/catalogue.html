@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 {% block title %}{{ _("nav.shop") }}{% endblock %}
 {% block heading %}{{ _("nav.shop") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.lead") }}</p>{% endblock %}
@@ -27,16 +28,17 @@
 {% endif %}
 
 {% if items %}
-<ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" data-shop-items data-guide="shop-items">
+{# A phone: a line with a small picture; the card from 640 px. A tap opens the item. #}
+<ul class="grid gap-2 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" data-shop-items data-guide="shop-items">
   {% for i in items %}
   <li>
-    <a href="/shop/items/{{ i.id }}" class="card card-hover flex h-full flex-col overflow-hidden p-0{% if not i.is_active %} opacity-60{% endif %}" data-shop-item="{{ i.id }}">
-      <div class="grid aspect-square place-items-center bg-tint/70 text-ink-300 dark:text-ink-600">
+    <a href="/shop/items/{{ i.id }}" class="card card-hover flex h-full items-center overflow-hidden p-0 sm:flex-col sm:items-stretch{% if not i.is_active %} opacity-60{% endif %}" data-shop-item="{{ i.id }}">
+      <div class="grid aspect-square w-16 shrink-0 place-items-center self-stretch bg-tint/70 max-sm:aspect-auto max-sm:[&_svg]:size-7 sm:w-full text-ink-300 dark:text-ink-600">
         {% if i.photo_key %}<img class="size-full object-cover" src="{{ photo_url(i, 'thumb') }}" alt="" loading="lazy">{% else %}{{ icon("package", "size-14") }}{% endif %}
       </div>
-      <div class="flex flex-1 flex-col gap-2 p-4">
-        <p class="font-semibold">{{ i.name }}</p>
-        <p class="text-lg font-semibold tabular-nums">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-muted">{{ _("shop.price.ask") }}</span>{% endif %}</p>
+      <div class="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2 sm:gap-2 sm:p-4">
+        <p class="font-semibold break-words max-sm:text-sm">{{ i.name }}</p>
+        <p class="font-semibold tabular-nums max-sm:text-sm sm:text-lg">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-muted">{{ _("shop.price.ask") }}</span>{% endif %}</p>
         <div class="mt-auto flex flex-wrap items-center gap-2 text-xs">
           <span class="badge {{ availability_badge[i.availability] }}">{{ _("shop.availability." ~ i.availability) }}</span>
           {% if not i.is_active %}<span class="badge badge-muted">{{ _("shop.item.inactive") }}</span>{% endif %}
@@ -47,6 +49,7 @@
   </li>
   {% endfor %}
 </ul>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state">
   {{ icon("package") }}

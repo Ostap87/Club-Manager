@@ -79,13 +79,16 @@ def _export_page(
 ) -> Response:
     from app.modules.athletes.service import DisciplineService
 
+    athletes = svc.visible_athletes(**params)
+    # The box stays ticked only while it is true: nobody of the list is left out.
+    v["everyone"] = v["everyone"] and {a.id for a in athletes} <= set(v["athletes"])
     return page.render(
         "exchange/export.html",
         status_code=status_code,
         tab="export",
         can_export=svc.can_export(),
         can_import=svc.can_import(),
-        athletes=svc.visible_athletes(**params),
+        athletes=athletes,
         params=params,
         clubs=svc.member_clubs(),
         disciplines=DisciplineService(svc.session, svc.ctx).list(active_only=True),
@@ -124,6 +127,7 @@ def export_page(
     preset = next((p for p in svc.presets() if p.id == preset_id), None)
     v = {
         "athletes": [],
+        "everyone": False,
         "columns": preset.columns if preset else ["full_name", "birth_date"],
         "files": preset.file_categories if preset else [],
         "preset": preset_id,
@@ -135,11 +139,17 @@ def _export_submitted(page: Page, svc_args: tuple[Any, ...], form: Any) -> Respo
     svc = _svc(*svc_args)
     v = {
         "athletes": [str(x) for x in form.getlist("athletes")],
+        "everyone": form.get("everyone") == "1",
         "columns": [str(x) for x in form.getlist("columns")],
         "files": [str(x) for x in form.getlist("files")],
         "preset": "",
     }
     params = {k: str(form.get(k) or "") for k in ("q", "club", "discipline")}
+    # Without scripts the box alone is sent: everybody the list holds now. With them the
+    # people come along, and only those go: whoever was added since the page was opened
+    # was never seen in the list.
+    if v["everyone"] and not v["athletes"]:
+        v["athletes"] = [a.id for a in svc.visible_athletes(**params)]
     if form.get("action") == "save_preset":
         try:
             svc.save_preset(str(form.get("preset_name") or ""), v["columns"], v["files"])
