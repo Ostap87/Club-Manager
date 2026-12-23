@@ -25,8 +25,9 @@
   <ul class="card divide-y divide-tint overflow-hidden p-0" role="list">
     {% for t, extra in items %}
     {% if extra %}{{ extra_row(t, extra) }}{% else %}
+    {% set opens = not (t.closed and (t.source, t.time) in live) %}
     <li>
-      <a class="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-tint/55" {% if not (t.closed and (t.source, t.time) in live) %}href="{{ href(t.source, t.time) }}" {% endif %}data-today-training="{{ t.source }}"{% if t.closed %} data-closed{% endif %}>
+      <a class="flex min-h-16 items-center gap-3 px-4 py-3{{ ' hover:bg-tint/55' if opens }}" {% if opens %}href="{{ href(t.source, t.time) }}" {% endif %}data-today-training="{{ t.source }}"{% if t.closed %} data-closed{% endif %}>
         <span class="w-12 shrink-0 tabular-nums{{ ' line-through' if t.closed }}"><span class="block font-semibold">{{ t.time }}</span>{% if t.end %}<span class="block text-xs text-muted">{{ t.end }}</span>{% endif %}</span>
         <div class="min-w-0 flex-1">
           <span class="block font-medium [overflow-wrap:anywhere]{{ ' line-through' if t.closed }}">{{ t.label }}</span>
@@ -36,7 +37,7 @@
         {% if t.closed %}
         {% elif t.present is not none %}<span class="badge badge-success shrink-0 tabular-nums"><span class="sr-only">{{ _("today.present") }}: </span>{{ icon("check", "size-3.5") }}{{ t.present }} / {{ t.total }}</span>
         {% else %}<span class="badge badge-muted shrink-0 tabular-nums"><span class="sr-only">{{ _("today.on_list") }}: </span>{{ icon("users", "size-3.5") }}{{ t.total }}</span>{% endif %}
-        {{ icon("chevron-right", "size-4") }}
+        {% if opens %}{{ icon("chevron-right", "size-4") }}{% endif %}
       </a>
     </li>
     {% endif %}
