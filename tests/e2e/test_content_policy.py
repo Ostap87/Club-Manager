@@ -66,6 +66,9 @@ def test_the_cabinet_and_the_scanner_are_refused_nothing(
 
     page.add_init_script(LISTEN)
     page.add_init_script(CAMERA)
+    csrf = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    place = {"name": "Політичний", "color": "blue", "sort_order": "8", "csrf_token": csrf}
+    page.request.post("/admin/member-clubs", form=place, max_redirects=0)
     for address in ("/me", "/coaches", "/admin/coaches"):
         page.goto(address)
     answer = page.goto("/attendance/scan")

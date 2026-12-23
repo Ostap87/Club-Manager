@@ -67,7 +67,7 @@ def test_a_backup_and_a_list_to_take_away(page: Page, e2e_data: Path) -> None:
     login(page)
     create_athlete(page, "Вивантаження", "Олег", "1995-05-05")
     page.goto("/admin/backups")
-    page.locator("[data-backup-create] button").click()
+    page.locator("[data-backup-create] button").first.click()
     for address, link in (
         ("/admin/backups", "a[href$='/download']"),
         ("/athletes", "#export-link"),
