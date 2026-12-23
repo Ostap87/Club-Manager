@@ -156,7 +156,9 @@ token and the preview; `POST /api/v1/exchange/import/commit` with
 `{"token", "actions": {"<source id>": "create|update|skip"}, "columns", "target_member_club_id"}`
 answers with the counts of the package. A row of the preview may carry `duplicates` and
 `hidden_match` (a match the viewer may not see, without any data), `same_rows` (earlier rows of the
-package that look the same) and `confirm_token`. A chosen row that looks like somebody
+package that look the same) and `confirm_token`. A row that matches an athlete also says whom else
+it looks like when it is created all the same (`create_duplicates`, `create_hidden_match`,
+`create_same_rows`). A chosen row that looks like somebody
 else needs its token in `confirm_duplicates` (or `"confirm_duplicate": true` for all):
 otherwise the answer is 409 and nothing is imported.
 

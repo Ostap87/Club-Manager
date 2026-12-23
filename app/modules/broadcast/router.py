@@ -15,6 +15,7 @@ from app.core.clock import club_timezone
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.basket import chosen_ids
 from app.modules.broadcast import engine, sources, texts
 from app.modules.broadcast.message_types import TEXT
 from app.modules.broadcast.models import Broadcast, BroadcastStatus, RecipientStatus
@@ -181,13 +182,48 @@ async def start(request: Request, db: DbSession, ctx: ClubCtx, perms: Perms) -> 
     ``groups``, ``tournaments`` and ``segments`` (each may repeat), and optionally
     ``title`` and ``text``."""
     form = await request.form()
-    b = BroadcastService(db, ctx, perms).new_draft(
+    return _opened(
+        db,
+        BroadcastService(db, ctx, perms),
         {k: [str(v) for v in form.getlist(k)] for k in sources.KINDS},
+        back=BASE,
         title=str(form.get("title") or ""),
         text=str(form.get("text") or ""),
     )
+
+
+@web.post(f"{BASE}/selected")
+def start_selected(db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    """The window for the athletes chosen in the list (``athlete.selection_link``). The
+    choice stays: the person may go on with another action."""
+    perms.require(CREATE)
+    ids = chosen_ids(db, ctx, perms)
+    if not ids:
+        return redirect("/athletes", flash=("error", "athletes.bulk.empty"))
+    svc = BroadcastService(db, ctx, perms)
+    return _opened(db, svc, {sources.ATHLETES: ids}, back="/athletes")
+
+
+def _opened(
+    db: DbSession,
+    svc: BroadcastService,
+    selection: dict[str, list[str]],
+    *,
+    back: str,
+    title: str = "",
+    text: str = "",
+) -> Response:
+    """The window of a new draft. Whoever left the club is not in it: said now, not lost on
+    the way; with nobody else chosen there is no draft."""
+    asked = sources.clean(selection)[sources.ATHLETES]
+    b = svc.new_draft(selection, title=title, text=text)
+    if asked and sources.empty(b.selection):
+        db.rollback()
+        return redirect(back, flash=("error", "broadcast.selected.none"))
     db.commit()
-    return redirect(f"{BASE}/{b.id}/edit")
+    left = len(b.selection[sources.ATHLETES]) < len(asked)
+    flash = ("warning", "broadcast.selected.left") if left else None
+    return redirect(f"{BASE}/{b.id}/edit", flash=flash)
 
 
 async def _save(

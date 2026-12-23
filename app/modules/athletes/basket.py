@@ -33,7 +33,7 @@ from app.core.reports import (
 )
 from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
-from app.modules.athletes.bulk import bulk_actions
+from app.modules.athletes.bulk import bulk_actions, selection_links
 from app.modules.athletes.models import Athlete, AthleteBasketItem
 from app.modules.athletes.reports import EXPORT_COLUMNS
 from app.modules.athletes.service import CORE, AthleteRepository
@@ -50,7 +50,11 @@ def may_select(session: Session, ctx: ClubContext, perms: PermissionService) -> 
     """Whether a selection is of any use to the actor."""
     if not ctx.actor.user_id:
         return False
-    return perms.can(EXPORT) or bool(bulk_actions(session, ctx, perms))
+    return (
+        perms.can(EXPORT)
+        or bool(bulk_actions(session, ctx, perms))
+        or bool(selection_links(session, ctx, perms))
+    )
 
 
 class Basket:
@@ -128,6 +132,11 @@ class Basket:
 
     def clear(self) -> None:
         self.session.execute(delete(AthleteBasketItem).where(self._mine()))
+
+
+def chosen_ids(session: Session, ctx: ClubContext, perms: PermissionService) -> list[str]:
+    """For the page behind a ``SelectionLink``: the chosen athletes the actor still sees."""
+    return Basket(session, ctx, perms).ids()
 
 
 def basket_state(
@@ -300,6 +309,7 @@ def selection_context(
     return {
         "basket_count": count,
         "bulk_actions": bulk_actions(db, ctx, perms),
+        "selection_links": selection_links(db, ctx, perms),
         "can_export": perms.can(EXPORT) and bool(ctx.actor.user_id),
     }
 

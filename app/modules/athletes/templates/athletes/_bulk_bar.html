@@ -1,6 +1,6 @@
 {# What can be done with the chosen athletes: at the bottom of the list, above the phone's
    bottom bar. From 1024 px the actions stand in a row, under it in the menu «Дії». Nobody is
-   chosen: no bar. ``bulk_actions``, ``basket_count``, ``can_export``. #}
+   chosen: no bar. ``bulk_actions``, ``selection_links``, ``basket_count``, ``can_export``. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 <div id="bulk-bar" data-basket-count="{{ basket_count }}"{% if not basket_count %} hidden{% endif %}>
@@ -11,6 +11,9 @@
     {% for a in bulk_actions %}
     <a class="btn btn-secondary btn-sm" href="/athletes/bulk/{{ a.key }}" data-bulk-action="{{ a.key }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</a>
     {% endfor %}
+    {% for a in selection_links %}
+    <form method="post" action="{{ a.action }}">{{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit" data-bulk-action="{{ a.key }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</button></form>
+    {% endfor %}
     {% if can_export %}<a class="btn btn-secondary btn-sm" href="/athletes/csv" data-bulk-action="export">{{ icon("download", "size-4") }}{{ _("athletes.bulk.export") }}</a>{% endif %}
   </div>
   <details class="bulk-menu" data-bulk-menu>
@@ -18,6 +21,9 @@
     <ul class="bulk-menu-list">
       {% for a in bulk_actions %}
       <li><a class="bulk-menu-item" href="/athletes/bulk/{{ a.key }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</a></li>
+      {% endfor %}
+      {% for a in selection_links %}
+      <li><form method="post" action="{{ a.action }}">{{ csrf() }}<button class="bulk-menu-item w-full text-left" type="submit" data-bulk-menu-action="{{ a.key }}">{{ icon(a.icon, "size-4") }}{{ _(a.label_key) }}</button></form></li>
       {% endfor %}
       {% if can_export %}<li><a class="bulk-menu-item" href="/athletes/csv">{{ icon("download", "size-4") }}{{ _("athletes.bulk.export") }}</a></li>{% endif %}
     </ul>

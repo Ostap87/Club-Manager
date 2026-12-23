@@ -5,7 +5,7 @@
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "athletes/_status.html" import status_badge %}
 {% set t = r.trial %}
-{% set similar_id = (t.request_data or {}).get("similar_athlete_id") %}
+{% set similar_id = r.similar_id %}
 <li class="flex flex-wrap items-start gap-x-4 gap-y-2 py-3" data-trial-row="{{ t.id }}" data-trial-status="{{ t.status }}">
   <div class="min-w-0 flex-1 basis-60">
     <p class="flex flex-wrap items-center gap-2 font-medium">
@@ -24,7 +24,8 @@
     {% if t.note %}<p class="mt-1 text-sm whitespace-pre-line">{{ t.note }}</p>{% endif %}
     {% if t.possible_duplicate and similar_id and can_contacts %}
     <p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-trial-similar>{{ _("trials.duplicate_new_hint") }}
-      <a class="text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ similar_id }}">{{ _("trials.similar_athlete") }}</a>
+      {% if r.similar_visible %}<a class="text-accent-700 hover:underline dark:text-accent-400" href="/athletes/{{ similar_id }}">{{ _("trials.similar_athlete") }}</a>
+      {% else %}{{ _("athletes.duplicate.hidden") }}{% endif %}
     </p>
     {% elif t.possible_duplicate and t.request_data and can_contacts %}
     <p class="mt-1 text-xs text-ink-500 dark:text-ink-400" data-trial-request-data>{{ _("trials.request_data") }}

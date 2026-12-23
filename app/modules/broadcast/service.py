@@ -42,7 +42,7 @@ from app.modules.broadcast.models import (
     RecipientStatus,
 )
 from app.modules.broadcast.people import CHANNELS, Person, people_of
-from app.modules.broadcast.sources import DEBTORS, SENSITIVE, Selection, Sources
+from app.modules.broadcast.sources import ATHLETES, DEBTORS, SENSITIVE, Selection, Sources
 from app.modules.notifications.cabinet import quiet_until
 from app.modules.notifications.messages import Rendered
 from app.modules.notifications.models import Channel, Delivery
@@ -257,13 +257,15 @@ class BroadcastService:
         payload: Mapping[str, Any] | None = None,
     ) -> Broadcast:
         """A draft with what is known already; it may be incomplete. The sender finishes
-        it in the window. Does not commit."""
+        it in the window. Athletes who left the club are not taken: a broadcast never
+        reaches them. Does not commit."""
         self.perms.require(CREATE)
         kind = self.types().get(message_type)
         if kind is None:
             raise ValidationFailed({"message_type": "broadcast.error.type"})
         chosen = sources.clean(selection or {})
         self._check_selection(chosen, required=False)
+        chosen[ATHLETES] = self.sources.athlete_ids({ATHLETES: chosen[ATHLETES]})
         b = Broadcast(
             title=title.strip()[:TITLE_MAX],
             text=text.strip()[:TEXT_MAX],

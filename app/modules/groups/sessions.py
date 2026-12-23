@@ -182,6 +182,19 @@ def slots_of(session: Session, club_id: str, group_ids: Sequence[str]) -> list[T
     )
 
 
+def live_changes_of(
+    session: Session, club_id: str, group_id: str, first: date, last: date | None
+) -> list[TrainingSessionChange]:
+    """The changes of a group without those of a slot taken off the schedule: it has no
+    trainings after its last day."""
+    ended = {s.id: s.ended_on for s in slots_of(session, club_id, [group_id])}
+    return [
+        c
+        for c in changes_of(session, club_id, [group_id], first, last)
+        if (end := ended.get(c.slot_id)) is None or c.held_on <= end
+    ]
+
+
 def trainings_between(
     session: Session, club_id: str, group_ids: Sequence[str], first: date, last: date
 ) -> list[Occurrence]:

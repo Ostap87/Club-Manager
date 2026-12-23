@@ -61,7 +61,7 @@
       {% for a in athletes %}
       <label class="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-tint/75">
         <input type="checkbox" class="checkbox" name="athletes" value="{{ a.id }}" data-athlete{% if a.id in v.athletes %} checked{% endif %}>
-        <span class="truncate">{{ a.full_name }}</span>
+        <span class="min-w-0 break-words sm:truncate">{{ a.full_name }}</span>
         <span class="ml-auto text-xs tabular-nums text-muted">{{ a.birth_date.strftime("%d.%m.%Y") }}</span>
       </label>
       {% endfor %}

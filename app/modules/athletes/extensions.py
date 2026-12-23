@@ -79,6 +79,7 @@ TRAINING_VISITS = "athlete.training_visits"
 PORTAL_CARD = "athlete.portal_card"
 ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
+SELECTION_LINKS = "athlete.selection_link"
 FAMILY_LINKS = "athlete.family_links"
 
 
@@ -383,6 +384,21 @@ class BulkSkip:
 class BulkPlan:
     changes: list[BulkChange] = field(default_factory=list)
     skips: list[BulkSkip] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SelectionLink:
+    """An entry of «Дії» that takes the chosen athletes to a page of another module and
+    changes nothing about them: a message to them. The button posts to ``action`` without
+    the athletes; the module reads them itself (``basket.chosen_ids``), so nobody's id is
+    in an address."""
+
+    key: str
+    label_key: str
+    action: str  # the address of a POST route of the module
+    permission: str
+    icon: str = "arrow-right"
+    order: int = 100
 
 
 class BulkAction(ABC):

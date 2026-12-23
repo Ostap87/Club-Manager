@@ -32,8 +32,9 @@
     <thead><tr>
       <th scope="col">{{ _(v.row_head_key) }}</th>
       {% if v.cr.action == "update" %}
+      {# A decided request has nothing "now" to compare with: one column of what was. #}
       <th scope="col">{{ _("changes.col.before") }}</th>
-      <th scope="col">{{ _("changes.col.current") if v.cr.status == "pending" else _("changes.col.before") }}</th>
+      {% if v.cr.status == "pending" %}<th scope="col">{{ _("changes.col.current") }}</th>{% endif %}
       {% endif %}
       <th scope="col">{{ _("changes.col.proposed") }}</th>
     </tr></thead>
@@ -42,7 +43,7 @@
       <tr class="{% if r.conflict and v.cr.status == 'pending' %}bg-amber-50/60 dark:bg-amber-950/20{% endif %}">
         <th scope="row" class="!normal-case !tracking-normal text-sm font-medium !text-ink-900 dark:!text-ink-100">{{ r.label }}{% if r.problem %}<span class="mt-0.5 flex items-center gap-1 text-xs font-normal text-warning-fg" data-change-problem>{{ icon("alert", "size-3.5") }}{{ r.problem }}</span>{% endif %}</th>
         {% if v.cr.action == "update" %}
-        <td class="text-muted">{{ r.before }}</td>
+        {% if v.cr.status == "pending" %}<td class="text-muted">{{ r.before }}</td>{% endif %}
         <td class="{% if r.changed %}diff-old{% endif %}">{{ r.current }}</td>
         {% endif %}
         <td class="{% if r.changed or v.cr.action == 'create' %}diff-new font-medium{% endif %}">{{ r.proposed }}</td>

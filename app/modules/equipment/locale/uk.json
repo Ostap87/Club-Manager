@@ -130,6 +130,11 @@
 
   "equipment.files.issues": "видачі спорядження: {count}",
 
+  "equipment.athlete_deleted": "(видалено)",
+  "equipment.attention.title": "Спорядження",
+  "equipment.attention.overdue": "Спорядження не повернено вчасно",
+  "equipment.attention.return": "Записати повернення",
+
   "equipment.section": "Видане спорядження",
   "equipment.profile.none": "Виданих речей немає",
   "equipment.profile.no_items_right": "Щоб бачити видані речі, потрібне право «Спорядження: речі».",

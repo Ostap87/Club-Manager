@@ -21,7 +21,7 @@
       <div class="card-header"><h2 id="found-h" class="card-title">{{ icon("search", "size-5") }}{{ _("messages.found") }}</h2></div>
       {% if found %}
       <ul class="divide-y divide-tint">
-        {% for a in found %}<li><a class="flex items-center gap-3 px-5 py-2.5 text-sm hover:bg-tint/55" href="/messages/{{ a.id }}">{{ icon("message", "size-4") }}<span class="min-w-0 flex-1 truncate">{{ a.full_name }}</span></a></li>{% endfor %}
+        {% for a in found %}<li><a class="flex items-center gap-3 px-5 py-2.5 text-sm hover:bg-tint/55" href="/messages/{{ a.id }}">{{ icon("message", "size-4") }}<span class="min-w-0 flex-1 break-words sm:truncate">{{ a.full_name }}</span></a></li>{% endfor %}
       </ul>
       {% else %}
       <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("search") }}<p>{{ _("messages.found_none") }}</p></div>
@@ -37,7 +37,7 @@
           <a class="flex items-start gap-3 px-5 py-3 hover:bg-tint/55{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
             <span class="avatar">{{ r.athlete.initials }}</span>
             <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-2"><span class="min-w-0 flex-1 truncate text-sm font-medium">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread><span aria-hidden="true">{{ r.unread }}</span><span class="sr-only">{{ ngettext("messages.unread_sr", r.unread) }}</span></span>{% endif %}</span>
+              <span class="flex items-center gap-2"><span class="min-w-0 flex-1 break-words text-sm font-medium sm:truncate">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread><span aria-hidden="true">{{ r.unread }}</span><span class="sr-only">{{ ngettext("messages.unread_sr", r.unread) }}</span></span>{% endif %}</span>
               <span class="block truncate text-xs text-muted">{% if r.last.from_staff %}{{ _("messages.you") }}: {% endif %}{{ r.last.body }}</span>
               <span class="block text-xs tabular-nums text-muted">{{ fmt_dt(r.last.created_at) }}</span>
             </span>
@@ -54,7 +54,7 @@
   <section class="card p-5" aria-labelledby="thread-h" data-message-thread>
     {% if current %}
     <div class="mb-4 flex flex-wrap items-center gap-3">
-      <h2 id="thread-h" class="card-title min-w-0 flex-1"><span class="truncate">{{ current.full_name }}</span></h2>
+      <h2 id="thread-h" class="card-title min-w-0 flex-1"><span class="min-w-0 break-words sm:truncate">{{ current.full_name }}</span></h2>
       {% if perms.can("athlete.core.read") %}<a class="btn btn-ghost btn-sm" href="/athletes/{{ current.id }}">{{ icon("user", "size-4") }}{{ _("messages.open_profile") }}</a>{% endif %}
     </div>
     {% if holders %}

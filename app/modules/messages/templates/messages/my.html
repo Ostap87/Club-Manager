@@ -15,7 +15,7 @@
 {% endif %}
 <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
   <section class="card p-5" aria-labelledby="my-thread-h" data-message-thread>
-    <h2 id="my-thread-h" class="card-title mb-4">{{ icon("message", "size-5") }}{{ _("messages.my.thread", name=athlete.short_name) }}</h2>
+    <h2 id="my-thread-h" class="card-title mb-4">{{ icon("message", "size-5") }}<span class="min-w-0 break-words">{{ _("messages.my.thread", name=athlete.short_name) }}</span></h2>
     {% if thread %}
     <ul class="mb-5 grid gap-2">
       {% for m in thread %}{{ bubble(m, not m.from_staff) }}{% endfor %}

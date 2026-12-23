@@ -829,3 +829,69 @@ def test_the_cabinet_settings_are_saved_with_a_staff_kind_in_the_row(
     assert parent.post(url, data=data, follow_redirects=False).status_code == 303
     db.expire_all()
     assert db.scalars(select(NotificationPref)).one().kinds == ["custom"]
+
+
+# ---- «Потребує уваги» ----------------------------------------------------------------------
+
+
+def _waiting(client: TestClient) -> list[dict[str, Any]]:
+    r = client.get("/api/v1/attention")
+    assert r.status_code == 200, r.text
+    assert r.json()["failed"] == []
+    return [i for i in r.json()["items"] if i["source"] == "equipment.return"]
+
+
+def test_an_overdue_return_needs_attention_until_it_is_back(admin_client: TestClient) -> None:
+    """A condition gives an item, a removed condition takes it away."""
+    who = athlete(admin_client, "Ковальчук", None)
+    item = _thing(admin_client, "Кімоно", size="A2")
+    issue = _give(admin_client, item, who, issued_on=_day(-9), due_on=_day(0))
+    assert _waiting(admin_client) == []  # today is still in time
+    r = admin_client.patch(f"{ISSUES}/{issue}", json={"due_on": _day(-1)})
+    assert r.status_code == 200, r.text
+    [waiting] = _waiting(admin_client)
+    assert waiting["subject"] == "Ковальчук Тест" and "Кімоно" in waiting["detail"]
+    assert (waiting["tone"], waiting["due"]) == ("danger", _day(-1))
+    assert waiting["href"] == f"/equipment/issues/{issue}/return"
+    assert "Ковальчук" in admin_client.get("/attention").text
+    # Put off: in time again. Missed again and brought back: gone for good.
+    admin_client.patch(f"{ISSUES}/{issue}", json={"due_on": _day(3)})
+    assert _waiting(admin_client) == []
+    admin_client.patch(f"{ISSUES}/{issue}", json={"due_on": _day(-2)})
+    [waiting] = _waiting(admin_client)
+    assert waiting["action"] == "Записати повернення"
+    # Solved is about this date only: another missed one is a new matter.
+    body = {"source": waiting["source"], "key": waiting["key"]}
+    assert admin_client.post("/api/v1/attention/resolve", json=body).status_code < 300
+    assert _waiting(admin_client) == []
+    admin_client.patch(f"{ISSUES}/{issue}", json={"due_on": _day(-1)})
+    assert len(_waiting(admin_client)) == 1
+    # The club still wants the thing back from a deleted athlete, and every page says so.
+    assert admin_client.delete(f"/api/v1/athletes/{who}").status_code == 204
+    assert _waiting(admin_client)[0]["subject"] == "Ковальчук Тест (видалено)"
+    for page in ("/equipment/issues", f"/equipment/items/{item}", waiting["href"]):
+        assert "(видалено)" in admin_client.get(page).text, page
+    _return(admin_client, issue)
+    assert _waiting(admin_client) == []
+
+
+def test_who_sees_the_overdue_return_that_needs_attention(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    south, north = club(admin_client, "Південь", [seed.coach.id]), club(admin_client, "Північ")
+    mine, foreign = athlete(admin_client, "Свій", south), athlete(admin_client, "Чужий", north)
+    issue = _overdue(admin_client, _thing(admin_client), mine)
+    _overdue(admin_client, _thing(admin_client, "Шолом"), foreign)
+    set_level(admin_client, seed, "athlete.core", "read")
+    for item, issues in (("none", "read"), ("read", "none")):
+        set_level(admin_client, seed, "equipment.item", item)
+        set_level(admin_client, seed, "equipment.issue", issues)
+        assert _waiting(coach_client) == []
+    set_level(admin_client, seed, "equipment.issue", "read")
+    [waiting] = _waiting(coach_client)
+    assert waiting["subject"] == "Свій Тест"
+    assert coach_client.get(waiting["href"]).status_code == 200  # no return form without the right
+    set_level(admin_client, seed, "equipment.issue", "write")
+    assert _waiting(coach_client)[0]["href"] == f"/equipment/issues/{issue}/return"
+    disable_module(admin_client, "equipment")
+    assert _waiting(admin_client) == _waiting(coach_client) == []

@@ -1022,8 +1022,8 @@ class GroupService:
                 and c.new_date >= started_on
                 and c.new_date.isoweekday() == weekday
                 and c.new_starts_at == start
-                for c in sessions.changes_of(
-                    self.session, self.ctx.club_id, [group.id], started_on, None
+                for c in sessions.live_changes_of(
+                    self.session, self.ctx.club_id, group.id, started_on, None
                 )
             )
         ):

@@ -226,6 +226,9 @@
     --band-image: none;
     --band-opacity: 0;
   }
+  /* A heading may be a name: a word wider than the screen breaks instead of making the
+     page scroll sideways. */
+  h1, h2, h3 { overflow-wrap: break-word; }
   /* Classic dark: every colour token again, and the non-colour tokens that differ. */
   .dark {
     --color-page: #0c0c12;
@@ -822,9 +825,15 @@
   .subtab svg { @apply size-4; }
   .subtab-active { @apply border-accent text-fg; }
   .subtab-active svg { @apply text-link; }
-  .breadcrumb { @apply mb-1 flex items-center gap-1 text-sm text-fg-muted; }
+  /* The head of a page is never wider than the screen, however long the name in it. */
+  .page-head-text { @apply max-w-full min-w-0; }
+  .breadcrumb { @apply mb-1 flex items-center gap-1 text-sm text-fg-muted; overflow-wrap: anywhere; }
+  /* A path flows as text: a long name breaks and its arrow stays after the last word. */
+  nav.breadcrumb { @apply block; }
+  nav.breadcrumb svg { @apply mx-0.5 inline-block align-[-0.2em]; }
+  .breadcrumb > * { @apply max-w-full min-w-0; }
   .breadcrumb a { @apply hover:text-fg; }
-  .breadcrumb svg { @apply size-4; }
+  .breadcrumb svg { @apply size-4 shrink-0; }
   .skip-link {
     @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-accent
       focus:px-4 focus:py-2 focus:text-on-accent;
@@ -846,13 +855,22 @@
     padding-right: env(safe-area-inset-right);
   }
   .bottom-nav-item {
-    @apply flex h-[3.75rem] min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[0.625rem] leading-[1.15] font-medium
+    @apply flex h-[3.75rem] min-w-0 flex-col items-center justify-center gap-0.5 text-[0.625rem] leading-[1.15] font-medium
       text-fg-muted transition-colors active:bg-tint;
     letter-spacing: -0.01em;
   }
   .bottom-nav-item svg { @apply size-5; }
-  /* Two words go on two lines; one long word breaks rather than runs under its neighbour. */
+  /* Two words go on two lines. A place is 72px wide on a 360px phone, and the longest words of
+     the menu («Відвідуваність») would take all of it: so no padding at the sides, and smaller
+     letters on narrow screens, with some room left, since systems round widths differently. With larger letters set in the browser a long word breaks
+     rather than runs under its neighbour. */
   .bottom-nav-label { @apply line-clamp-2 max-w-full text-center; overflow-wrap: anywhere; }
+  @media (max-width: 399px) {
+    .bottom-nav-item { @apply text-[0.59375rem]; letter-spacing: -0.02em; }
+  }
+  @media (max-width: 359px) {
+    .bottom-nav-item { @apply text-[0.53125rem]; }
+  }
   .bottom-nav-active { @apply text-link; }
   .bottom-nav-count {
     @apply absolute -top-1 -right-2.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-semibold
@@ -871,9 +889,10 @@
     backdrop-filter: var(--backdrop-card);
     bottom: calc(0.75rem + var(--bottom-bar, 0px) + var(--save-bar, 0px));
   }
-  /* Toasts: at the bottom of a wide screen. On a phone the bottom belongs to the bar and
+  /* Toasts: at the bottom of a wide screen, above the actions on the chosen athletes when
+     they are there (--toast-lift, static/js/app.js). On a phone the bottom belongs to the bar and
      to the save button, so they come down from under the top bar. */
-  .toasts { bottom: 1rem; }
+  .toasts { bottom: calc(1rem + var(--toast-lift, 0px)); }
   @media (max-width: 767px) {
     .toasts { top: calc(4.75rem + env(safe-area-inset-top)); bottom: auto; }
   }

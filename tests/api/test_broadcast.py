@@ -3,6 +3,7 @@ and the ways other modules open the window."""
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Iterator, Mapping
 from datetime import date, timedelta
@@ -11,6 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor
@@ -524,6 +526,23 @@ def test_chosen_athletes_come_without_ids_in_the_address(
     # Not finished yet: the check says what is missing.
     review = r.headers["location"].replace("/edit", "/review")
     assert "Вкажіть тему" in admin_client.get(review).text
+
+
+def test_who_left_the_club_is_not_taken_into_a_new_draft(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    here, left = (person(db, seed, n, email=f"{n}@example.com") for n in ("Наявна", "Вибула"))
+    gone = admin_client.patch(f"/api/v1/athletes/{left}", json={"status": "left"})
+    assert gone.status_code == 200, gone.text
+    token = {"csrf_token": admin_client.headers["X-CSRF-Token"]}
+    r = admin_client.post("/broadcasts/start", data={**token, "athletes": [here, left]})
+    assert r.url.path.endswith("/edit") and "до одержувачів не додано" in html.unescape(r.text)
+    drafts = db.scalars(select(Broadcast)).all()
+    assert [b.selection["athletes"] for b in drafts] == [[here]]
+    r = admin_client.post("/broadcasts/start", data={**token, "athletes": [left]})
+    assert r.url.path == "/broadcasts" and "вибули з клубу" in html.unescape(r.text)
+    db.expire_all()
+    assert len(db.scalars(select(Broadcast)).all()) == 1
 
 
 def test_start_draft_from_code(admin_client: TestClient, db: Session, seed: Seed) -> None:

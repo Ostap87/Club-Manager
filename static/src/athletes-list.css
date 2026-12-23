@@ -102,7 +102,7 @@
 
   /* ---- Chips of the active filters (the first thing of the results) ---- */
   .filter-chips-row { @apply mb-3 flex flex-wrap items-center gap-2; }
-  .filter-chips { @apply flex flex-wrap items-center gap-2; }
+  .filter-chips { @apply flex max-w-full min-w-0 flex-wrap items-center gap-2; }
   .filter-chip {
     @apply inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-accent-50 pr-1 pl-3 text-xs font-medium
       text-accent-800 ring-1 ring-accent-600/20 dark:bg-accent-500/15 dark:text-accent-200;
@@ -188,7 +188,7 @@
     -webkit-backdrop-filter: var(--backdrop-bar);
     backdrop-filter: var(--backdrop-bar);
   }
-  .bulk-bar-count { @apply min-w-0 flex-1 text-sm font-semibold tabular-nums; }
+  .bulk-bar-count { @apply flex-1 whitespace-nowrap text-sm font-semibold tabular-nums; }
   .bulk-bar-row { @apply hidden flex-wrap justify-end gap-2; }
   .bulk-menu { @apply relative shrink-0; }
   .bulk-menu > summary { @apply list-none; }

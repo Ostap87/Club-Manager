@@ -162,8 +162,14 @@ def test_a_rejected_package_changes_nobody(
     ids = _team(admin_client, home, 3)
     set_level(admin_client, seed, "athlete.core", "propose")
     sent = _do(coach_client, "status", ids, 202, status="left")
+    address = f"/changes/{sent['change_id']}"
+    assert html.unescape(admin_client.get(address).text).count('<th scope="col">') == 4
     r = admin_client.post(f"/api/v1/changes/{sent['change_id']}/reject", json={"note": "Ні"})
     assert r.status_code == 200, r.text
+    # Decided: nothing "now" to compare with, so one column of what was, not two.
+    page = html.unescape(admin_client.get(address).text)
+    assert page.count('<th scope="col">Було</th>') == 1
+    assert page.count('<th scope="col">') == 3
     assert _statuses(db, ids) == {"active"}
 
 
@@ -231,6 +237,66 @@ def test_a_package_with_a_deleted_athlete_is_refused_whole_and_waits(
     assert "Когось зі спортсменів видалено" in html.unescape(r.text)
     assert _statuses(db, ids) == {"active"}
     assert admin_client.get(f"/api/v1/changes/{sent['change_id']}").json()["status"] == "pending"
+
+
+def test_a_message_to_the_chosen(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """«Написати» opens a new broadcast with the chosen athletes, only those in reach."""
+    home, other = club(admin_client, "Листи", [seed.coach.id]), club(admin_client, "Чужі листи")
+    ids = _team(admin_client, home, 3)
+    set_level(admin_client, seed, "athlete.core", "read")
+    set_level(admin_client, seed, "broadcast", "read")
+    assert "/broadcasts/selected" not in coach_client.get("/athletes").text
+    token = {"csrf_token": page_csrf(coach_client, "/athletes")}
+    assert coach_client.post("/broadcasts/selected", data=token).status_code == 403
+
+    set_level(admin_client, seed, "broadcast", "write")
+    r = coach_client.post("/broadcasts/selected", data=token)  # nobody is chosen
+    assert r.url.path == "/athletes" and "Спортсменів не вибрано" in html.unescape(r.text)
+    _pick(coach_client, ids[:2])
+    assert 'action="/broadcasts/selected"' in coach_client.get("/athletes").text
+    # Out of reach since: not in the message.
+    moved = admin_client.patch(f"/api/v1/athletes/{ids[1]}", json={"member_club": other})
+    assert moved.status_code == 200, moved.text
+    r = coach_client.post("/broadcasts/selected", data=token, follow_redirects=False)
+    assert r.status_code == 303 and not any(i in r.headers["location"] for i in ids)
+    page = coach_client.get(r.headers["location"]).text
+    assert [f'value="{i}" checked' in page for i in ids] == [True, False, False]
+    # The choice stays for the next action.
+    assert coach_client.get("/api/v1/athletes/selection").json()["count"] == 1
+
+    disable_module(admin_client, "broadcast")
+    assert "/broadcasts/selected" not in admin_client.get("/athletes").text
+    assert coach_client.post("/broadcasts/selected", data=token).status_code == 404
+
+
+def test_a_message_leaves_out_whoever_left_and_says_so(
+    admin_client: TestClient, db: Session
+) -> None:
+    ids = _team(admin_client, club(admin_client, "Вибулі"), 2)
+    token = {"csrf_token": _pick(admin_client, ids)}
+    admin_client.patch(f"/api/v1/athletes/{ids[0]}", json={"status": "left"})
+    assert _statuses(db, [ids[0]]) == {"left"}
+    r = admin_client.post("/broadcasts/selected", data=token)
+    assert r.url.path.endswith("/edit") and "до одержувачів не додано" in html.unescape(r.text)
+    assert [f'value="{i}" checked' in r.text for i in ids] == [False, True]
+    drafts = admin_client.get("/api/v1/broadcasts").json()["total"]
+    admin_client.patch(f"/api/v1/athletes/{ids[1]}", json={"status": "left"})
+    r = admin_client.post("/broadcasts/selected", data=token)
+    assert r.url.path == "/athletes" and "вибули з клубу" in html.unescape(r.text)
+    assert admin_client.get("/api/v1/broadcasts").json()["total"] == drafts
+
+
+def test_the_help_has_no_dead_links_when_functions_are_off(admin_client: TestClient) -> None:
+    for module in ("broadcast", "tags"):
+        disable_module(admin_client, module)
+    page = admin_client.get("/help/athletes-bulk").text
+    article = page[page.index("<article") : page.index("</article>")]
+    links = set(re.findall(r'href="(/help/[\w-]+)', article))
+    assert links  # the walk sees the links of the text
+    for link in links:
+        assert admin_client.get(link).status_code == 200, link
 
 
 def test_the_help_about_bulk_actions_opens_the_list(admin_client: TestClient) -> None:
