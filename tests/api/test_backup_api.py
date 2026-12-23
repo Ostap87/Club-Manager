@@ -83,9 +83,12 @@ def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
 
 
 def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: TestClient) -> None:
-    assert 'href="/admin/backups"' not in admin_client.get("/").text  # off by default
+    # The block itself: "no backup yet" on «Потребує уваги» leads to the same page.
+    block = 'aria-labelledby="w-last_backup"'
+    assert block not in admin_client.get("/").text  # off by default
     enable_widgets(admin_client, "last_backup")
-    assert 'href="/admin/backups"' in admin_client.get("/").text
+    html = admin_client.get("/").text
+    assert 'href="/admin/backups"' in html[html.index(block) :]
     assert 'href="/admin/backups"' not in coach_client.get("/").text
 
 

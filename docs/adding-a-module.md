@@ -669,10 +669,18 @@ add `attention` to `depends_on`: the contract is in core.
   `items`, as on your own pages.
 * `occurrence` decides when a postponed or solved item is shown again: put in the state,
   the date, the amount; leave out what changes by itself every day.
+* An item that stands for several events (three failed notices, a conversation) has a
+  constant `occurrence` and a `moment`, the time of the newest event: a decision holds
+  until something newer happens, not until the group merely changes.
+* Leave out trouble that passes by itself (one failed connection): an item that comes and
+  goes several times a day teaches people to ignore the page.
 * `href` leads to where the person acts. Check the right the target needs and choose
   another page when the viewer lacks it.
 * Two sources over the same records share them:
   `q.once("loans.rows", lambda: service.rows(q.today))`.
+* A request nobody answered is an item when it is older than `q.unanswered_before` (the
+  club sets the hours); `q.day(moment)` turns a stored moment into the club's date for
+  `since`; something that failed for good is shown for `FAILURES_SHOWN`.
 * No raw server error in `title` or `detail`: say in words what to do.
 * Test the source both ways: the condition gives an item, the removed condition takes it
   away; and that a coach without the right does not see it (`tests/api/test_attention.py`).

@@ -11,7 +11,7 @@
   <li class="flex items-start gap-3 py-2.5">
     <span class="dot {{ 'dot-red' if i.tone == 'danger' else 'dot-amber' }} mt-1.5" aria-hidden="true"></span>
     <div class="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-3">
-      <span class="min-w-0 break-words">{% if e.href %}<a class="font-medium text-link hover:underline" href="{{ e.href }}">{{ i.subject or i.title }}</a>{% else %}<span class="font-medium">{{ i.subject or i.title }}</span>{% endif %}{% if i.subject %}<span class="text-fg-muted"> · {{ i.title }}</span>{% endif %}</span>
+      <span class="max-w-full min-w-0 [overflow-wrap:anywhere]">{% if e.href %}<a class="font-medium text-link hover:underline" href="{{ e.href }}">{{ i.subject or i.title }}</a>{% else %}<span class="font-medium">{{ i.subject or i.title }}</span>{% endif %}{% if i.subject %}<span class="text-fg-muted"> · {{ i.title }}</span>{% endif %}</span>
       {{ term(i, ctx.today) }}
     </div>
   </li>
