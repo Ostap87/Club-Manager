@@ -503,7 +503,7 @@ def results_page(
         stmt = stmt.where(Result.place.in_((1, 2, 3)))
     elif place in PLACES:
         stmt = stmt.where(Result.place == int(place))
-    results = list(db.scalars(stmt.order_by(Result.event_date.desc(), Result.place)))
+    results = list(db.scalars(stmt.order_by(Result.event_date.desc(), Result.place, Result.id)))
     chosen = {"year": year, "discipline": discipline, "place": place}
     pager = paginate(results, number, "/results", chosen)
     common = _form_common(db, ctx)

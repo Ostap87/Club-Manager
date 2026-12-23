@@ -83,7 +83,7 @@ def _overview(session: Session, ctx: ClubContext, today: date) -> list[dict[str,
         svc.athletes.list(
             svc.athletes.query()
             .where(Athlete.status == AthleteStatus.ACTIVE.value)
-            .order_by(Athlete.sort_name)
+            .order_by(Athlete.sort_name, Athlete.id)
         )
     )
     by_athlete = policies_by_athlete(session, ctx, [a.id for a in athletes])
