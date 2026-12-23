@@ -10,6 +10,7 @@ from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.modules.athletes.extensions import SELECTION_LINKS, SelectionLink
 from app.modules.broadcast import engine
 from app.modules.broadcast.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.broadcast.jobs import JOBS
@@ -44,6 +45,16 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
+        SELECTION_LINKS: [
+            SelectionLink(
+                "message",
+                "broadcast.selected",
+                "/broadcasts/selected",
+                engine.CREATE,
+                icon="megaphone",
+                order=80,
+            )
+        ],
         DELIVERY_GUARD: [DeliveryGuard(engine.KINDS, engine.check)],
     },
     audiences=("coach",),

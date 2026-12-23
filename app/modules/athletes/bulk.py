@@ -43,10 +43,12 @@ from app.core.tenancy import NotFound
 from app.core.ui import module_hidden
 from app.modules.athletes.extensions import (
     BULK_ACTIONS,
+    SELECTION_LINKS,
     BulkAction,
     BulkChange,
     BulkPlan,
     BulkSkip,
+    SelectionLink,
 )
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import CORE, AthleteRepository
@@ -111,16 +113,16 @@ class _Loaded:
     missing: list[str] = field(default_factory=list)
 
 
-def _all_actions(
-    session: Session, ctx: ClubContext, *, everybody: bool = False
-) -> list[BulkAction]:
-    """The actions of the modules that are on; without ``everybody`` also on for the
-    actor and not hidden from them."""
+def _contributed[T](
+    session: Session, ctx: ClubContext, point: str, kind: type[T], *, everybody: bool = False
+) -> list[T]:
+    """The contributions of the modules that are on; without ``everybody`` also on for
+    the actor and not hidden from them."""
     access = ModuleAccess(session, ctx.club_id)
-    found: list[BulkAction] = []
-    for module, action in registry.extensions(BULK_ACTIONS):
-        if not isinstance(action, BulkAction):
-            raise TypeError(f"{module}: {BULK_ACTIONS} items must be BulkAction")
+    found: list[T] = []
+    for module, action in registry.extensions(point):
+        if not isinstance(action, kind):
+            raise TypeError(f"{module}: {point} items must be {kind.__name__}")
         if everybody:
             on = access.is_enabled(module)
         else:
@@ -129,7 +131,27 @@ def _all_actions(
             )
         if on:
             found.append(action)
+    return found
+
+
+def _all_actions(
+    session: Session, ctx: ClubContext, *, everybody: bool = False
+) -> list[BulkAction]:
+    # An abstract class: mypy wants a concrete one where a ``type[T]`` is expected.
+    found = _contributed(session, ctx, BULK_ACTIONS, BulkAction, everybody=everybody)  # type: ignore[type-abstract]
     return sorted(found, key=lambda a: (a.order, a.key))
+
+
+def selection_links(
+    session: Session, ctx: ClubContext, perms: PermissionService
+) -> list[SelectionLink]:
+    """Where the actor may go with the chosen athletes."""
+    if not ctx.actor.user_id or not perms.can_read(CORE):
+        return []
+    found = _contributed(session, ctx, SELECTION_LINKS, SelectionLink)
+    return sorted(
+        (link for link in found if perms.can(link.permission)), key=lambda a: (a.order, a.key)
+    )
 
 
 def bulk_actions(session: Session, ctx: ClubContext, perms: PermissionService) -> list[BulkAction]:

@@ -12,6 +12,7 @@
   "audit.action.broadcast_cancelled": "Розсилку скасовано",
   "notifications.kind.my.broadcast": "Розсилка",
   "notifications.kind.broadcast": "Розсилка",
+  "broadcast.selected": "Написати",
   "broadcast.lead": "Повідомлення групам, вибраним спортсменам і батькам: що надіслано, кому й чи дійшло.",
   "broadcast.new": "Нова розсилка",
   "broadcast.edit": "Чернетка розсилки",

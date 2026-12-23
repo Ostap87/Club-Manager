@@ -305,7 +305,8 @@ module = ModuleSpec(
   card in the personal cabinet of the athlete, see below), `athlete.files` (the documents
   your module keeps for an athlete, with the keys of their files: named in the warning of a
   deletion for good and removed with it), `athlete.bulk_action` (an action over the
-  athletes chosen in the list, see `BulkAction`), `attendance.roster_source` (the
+  athletes chosen in the list, see `BulkAction`), `athlete.selection_link` (a button that
+  takes the chosen athletes to a page of yours, see `SelectionLink`), `attendance.roster_source` (the
   marking sheet for a list of athletes of your own, as groups do), `report.dataset` /
   `report.extension`
   (report builder columns and filters; also makes fields shareable between clubs),

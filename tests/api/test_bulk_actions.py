@@ -239,6 +239,37 @@ def test_a_package_with_a_deleted_athlete_is_refused_whole_and_waits(
     assert admin_client.get(f"/api/v1/changes/{sent['change_id']}").json()["status"] == "pending"
 
 
+def test_a_message_to_the_chosen(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """«Написати» opens a new broadcast with the chosen athletes, only those in reach."""
+    home, other = club(admin_client, "Листи", [seed.coach.id]), club(admin_client, "Чужі листи")
+    ids = _team(admin_client, home, 3)
+    set_level(admin_client, seed, "athlete.core", "read")
+    set_level(admin_client, seed, "broadcast", "read")
+    assert "/broadcasts/selected" not in coach_client.get("/athletes").text
+    token = {"csrf_token": page_csrf(coach_client, "/athletes")}
+    assert coach_client.post("/broadcasts/selected", data=token).status_code == 403
+
+    set_level(admin_client, seed, "broadcast", "write")
+    r = coach_client.post("/broadcasts/selected", data=token)  # nobody is chosen
+    assert r.url.path == "/athletes" and "Спортсменів не вибрано" in html.unescape(r.text)
+    _pick(coach_client, ids[:2])
+    assert 'action="/broadcasts/selected"' in coach_client.get("/athletes").text
+    # Out of reach since: not in the message.
+    moved = admin_client.patch(f"/api/v1/athletes/{ids[1]}", json={"member_club": other})
+    assert moved.status_code == 200, moved.text
+    r = coach_client.post("/broadcasts/selected", data=token, follow_redirects=False)
+    assert r.status_code == 303 and not any(i in r.headers["location"] for i in ids)
+    page = coach_client.get(r.headers["location"]).text
+    assert [f'value="{i}" checked' in page for i in ids] == [True, False, False]
+    # The choice stays for the next action.
+    assert coach_client.get("/api/v1/athletes/selection").json()["count"] == 1
+
+    disable_module(admin_client, "broadcast")
+    assert "/broadcasts/selected" not in admin_client.get("/athletes").text
+
+
 def test_the_help_about_bulk_actions_opens_the_list(admin_client: TestClient) -> None:
     assert 'href="/athletes/bulk"' in admin_client.get("/help/athletes-bulk").text
     r = admin_client.get("/athletes/bulk")

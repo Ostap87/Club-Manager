@@ -15,6 +15,7 @@ from app.core.clock import club_timezone
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.basket import chosen_ids
 from app.modules.broadcast import engine, sources, texts
 from app.modules.broadcast.message_types import TEXT
 from app.modules.broadcast.models import Broadcast, BroadcastStatus, RecipientStatus
@@ -186,6 +187,19 @@ async def start(request: Request, db: DbSession, ctx: ClubCtx, perms: Perms) -> 
         title=str(form.get("title") or ""),
         text=str(form.get("text") or ""),
     )
+    db.commit()
+    return redirect(f"{BASE}/{b.id}/edit")
+
+
+@web.post(f"{BASE}/selected")
+def start_selected(db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    """The window for the athletes chosen in the list (``athlete.selection_link``). The
+    choice stays: the person may go on with another action."""
+    perms.require(CREATE)
+    ids = chosen_ids(db, ctx, perms)
+    if not ids:
+        return redirect("/athletes", flash=("error", "athletes.bulk.empty"))
+    b = BroadcastService(db, ctx, perms).new_draft({sources.ATHLETES: ids})
     db.commit()
     return redirect(f"{BASE}/{b.id}/edit")
 
