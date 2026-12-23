@@ -177,7 +177,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
 | `home.page` | core registry | `HomePage` (roles, href, optional `when(session, ctx)`) | the personal cabinet is the home page of an athlete's account; «Сьогодні» is the start page of a coach while the setting says so. The dashboard stays at `/?home=1` for the staff (`app/core/start_page.py`) |
-| `topbar.panel` | core web | `TopbarPanel` (template + `context(session, ctx)`, which only reads) | the portal's button with the QR code for the entrance, beside the club's mark on every page of the cabinet |
+| `topbar.panel` | core web | `TopbarPanel` (template + `context(session, ctx)`, which only reads) | the portal's button with the QR code for the entrance, beside the club's mark on every page of the cabinet; attendance: the button of the scanner, for whoever may scan |
 | `athlete.entry_code` | athletes | `EntryCode` (`code` by club and athlete, `scans` by club and athletes; no viewer) | attendance gives the portal the codes and what their last scan came to; the portal says whose cabinet it is |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | athletes, clubs, groups, coaches and tournaments in the search of the top bar (core adds users and the manual) |
@@ -607,6 +607,21 @@ access rules.
   save of the same mark at the same moment is rolled back and leaves an audit row
   `conflict` without an event. A scan over the rate limit is answered before anything is
   looked up and leaves nothing, so a flood cannot fill the audit log.
+* **The scanner of a signed-in person** (`scan_routes.py`: the page `/attendance/scan`,
+  `GET /api/v1/attendance/scan/clubs`, `POST /api/v1/attendance/scan`) makes the same
+  decision (`qr._decide`) for the person at the reception, a coach or an administrator.
+  It needs the right `attendance.scan` and nothing else, and works at the member clubs
+  the person is assigned to (an administrator: at all). The person need not be able to
+  read athletes, groups or attendance, so the decision reads as an administrator would,
+  inside `qr.scan_by_person` only; what comes out is `ScanOutcome`. The mark, the audit
+  row (`scan` on `attendance_code`) and the event (`actor_id`, no `device_id`) name the
+  person, who is not taken for the coach of the session. The rate limit is per person.
+  Hiding "Attendance" (`nav:/attendance`) leaves the scanner in place (`NavItem.allow`).
+* **Reading the code** is one script for the three pages (the device, «Сьогодні», the
+  scanner), `static/js/attendance-scan.js`, with the shared blocks in
+  `attendance/_scanner.html`. The camera picture is read by the browser's
+  `BarcodeDetector` where it knows QR codes, else by our own `static/js/qr-read.js`
+  (Safari, Firefox, Chrome on Windows). The picture never leaves the phone.
 * **The coach's word wins.** When a scan has counted the athlete for a training and a
   person has changed or removed that mark since, a new scan writes nothing and answers
   `by_coach`: a card at the door does not undo a coach's correction, nor use up a training
@@ -800,14 +815,18 @@ flowchart TD
   modules.
 * **Roles** (owner's decision Q2, design in `docs/development/design/roles.md`):
   `user_club.club_role` is the role people see — `admin`, `head_coach`, `coach`,
-  `assistant`, `parent`, `athlete` — and `user_club.role` stays its access tier
-  (`admin`; `coach` for head coach, coach and assistant; `athlete` for parent and
+  `assistant`, `reception`, `parent`, `athlete` — and `user_club.role` stays its access tier
+  (`admin`; `coach` for head coach, coach, assistant and reception; `athlete` for parent and
   athlete). `decide` and every existing check work on the tier; a check constraint keeps
   the two consistent. The super-administrator is a hidden flag on the user, never a role
   and never shown; there is exactly one, the owner (partial unique index
   `uq_user_single_superadmin`, core_0015), and a coach gets only an ordinary
   administrator's powers (`user_club.admin_rights`), given and taken back by the owner.
-* **Levels** (none / read / propose / write) per resource. A coach-tier person's level is
+* **Reception** (`reception`, core_0016) scans the visitors and sees the schedule. It is
+  no coach: pickers and counts of coaches take `LEADING_CLUB_ROLES`, not
+  `STAFF_CLUB_ROLES`. Only an administrator appoints it.
+* **Levels** (none / read / propose / write) per resource; `Resource.on_off` leaves only
+  none and write, for a right that is a yes or a no. A coach-tier person's level is
   their own level (`permission_grant`), else the club's level for their role
   (`role_grant`), else the role's built-in default (`app/core/rbac/defaults.py`, taken
   from the former presets head / coach / assistant). People from before the roles whose
