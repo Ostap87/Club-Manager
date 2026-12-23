@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.backup.service import BACKUP_CREATED_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
@@ -16,6 +17,7 @@ from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.storage import STORAGE_LISTENER_EXTENSION_POINT
 from app.core.storage.space import QUOTA_EXTENSION_POINT
+from app.modules.cloud.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.cloud.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.cloud.jobs import JOBS
 from app.modules.cloud.router import api, install_template_globals, web, widget_context
@@ -66,6 +68,7 @@ module = ModuleSpec(
     models="app.modules.cloud.models",
     on_startup=install_template_globals,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
         STORAGE_LISTENER_EXTENSION_POINT: [on_storage_event],

@@ -24,9 +24,12 @@ rendered. Printed pages have no icons.
 - Viber documents links by number (`viber.me`) for registered business accounts only. The
   `viber://chat` scheme is what the applications answer to in practice; it needs Viber
   installed on the device and may change without notice.
-- The number is made international first (`app/core/phones.py`); a number that is not valid
-  (a digit missing or too many) and a landline get no icons. Whether the person uses the messenger
-  cannot be known from the number: the messenger says so itself.
+- The call, the copy button and the messengers take one number: international and without the
+  trunk zero of `+380 (0) 67…` (`app/core/phones.py`); text that is not a valid number is
+  dialled and copied as written. A number that is not valid
+  (a digit missing or too many) and one that is not mobile (a landline, a toll-free line)
+  get no icons. Whether the person uses the messenger cannot be known from the number: the
+  messenger says so itself.
 - The links carry `rel="noopener noreferrer"`, and every page answers with
   `Referrer-Policy: same-origin`: the messenger's site does not learn which page, and so
   whose record, the click came from. It does learn the number: that is the link.

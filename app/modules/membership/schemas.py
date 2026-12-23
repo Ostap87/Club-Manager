@@ -13,7 +13,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.membership.domain import Status
-from app.modules.membership.models import PaymentMethod
+from app.modules.membership.models import DiscountBasis, DiscountKind, PaymentMethod
 
 
 class PlanIn(BaseModel):
@@ -50,7 +50,17 @@ class MembershipIn(BaseModel):
     plan_id: str | None = Field(default=None, max_length=26)
     start_date: date | None = None
     end_date: date | None = None
+    # ``price`` is the price of a membership without a discount. With a discount
+    # (``discount_rule_id`` on creation, or a membership that has one) send
+    # ``base_price``, the price before it; the total is computed.
     price: Decimal | None = None
+    base_price: Decimal | None = None
+    # Creation: the ``rule_id`` of ``GET /membership/discounts/offer`` to accept the
+    # offer; left out or null: no discount. ``discount_amount`` (optional) is the sum
+    # that was shown: 422 when the offer is another one by now. Update: null takes the
+    # stored discount away, any other value is refused.
+    discount_rule_id: str | None = Field(default=None, max_length=26)
+    discount_amount: Decimal | None = None
     # The number of trainings (null: the plan's number) and the trainings used before
     # the count started. Ranges are checked by the service, as for the money fields.
     sessions_total: int | None = None
@@ -108,7 +118,14 @@ class MembershipOut(BaseModel):
     plan_name: str
     start_date: date
     end_date: date
+    # The total to pay: ``base_price`` minus ``discount_amount``, as they were when the
+    # membership was issued. ``discount_percent`` is null for a fixed sum.
     price: Decimal
+    base_price: Decimal
+    discount_amount: Decimal
+    discount_name: str | None = None
+    discount_percent: Decimal | None = None
+    discount_people: int | None = None
     currency: str
     # ``end_date`` is the date that was entered. The membership is valid through
     # ``effective_end_date``: ``end_date`` plus ``frozen_days`` (the days of its freeze
@@ -176,3 +193,74 @@ class SummaryOut(BaseModel):
     by_plan: list[SummaryPart]
     debt: Decimal
     debtors: list[SummaryDebtor]
+
+
+class DiscountRuleIn(BaseModel):
+    """``value``: percent (up to 100) or a sum, by ``kind``. ``plan_ids`` empty: every
+    plan. ``starts_on`` / ``ends_on``: the days a membership may start on. ``currency``
+    of a sum: the club's when left out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=120)
+    basis: DiscountBasis = DiscountBasis.FAMILY
+    min_people: int = 2
+    kind: DiscountKind = DiscountKind.PERCENT
+    value: Decimal
+    currency: str | None = Field(default=None, max_length=3)
+    plan_ids: list[str] = Field(default_factory=list, max_length=200)
+    starts_on: date | None = None
+    ends_on: date | None = None
+    is_active: bool = True
+
+
+class DiscountRuleOut(BaseModel):
+    id: str
+    name: str
+    basis: DiscountBasis
+    min_people: int
+    kind: DiscountKind
+    value: Decimal
+    currency: str
+    plan_ids: list[str]
+    starts_on: date | None
+    ends_on: date | None
+    is_active: bool
+
+
+class DiscountGroupIn(BaseModel):
+    """People joined by hand. The list replaces the members the group has."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=120)
+    basis: DiscountBasis = DiscountBasis.FAMILY
+    athlete_ids: list[str] = Field(max_length=200)
+
+
+class DiscountPerson(BaseModel):
+    athlete_id: str
+    athlete_name: str
+
+
+class DiscountGroupOut(BaseModel):
+    id: str
+    name: str
+    basis: DiscountBasis
+    members: list[DiscountPerson]
+
+
+class DiscountOfferOut(BaseModel):
+    """The largest discount that applies. ``people`` is how many were counted, the
+    athlete included; ``others`` names those of them the caller may see."""
+
+    rule_id: str
+    name: str
+    basis: DiscountBasis
+    percent: Decimal | None
+    people: int
+    others: list[DiscountPerson]
+    base_price: Decimal
+    discount_amount: Decimal
+    price: Decimal
+    currency: str

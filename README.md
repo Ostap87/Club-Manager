@@ -1217,6 +1217,16 @@ that coach: the pages, the block on the athlete's profile and the notices. The
 `/api/v1/messages/announcements`, `/api/v1/messages/audiences`,
 `/api/v1/my/athletes/{id}/messages`, `/api/v1/my/athletes/{id}/announcements`.
 
+**Broadcasts** ("Зв'язок" → "Розсилки", `/broadcasts`, module `broadcast`) are one window to
+write to groups, chosen athletes, the entrants of a tournament, debtors, those whose
+certificate expires, or everybody: the text with placeholders, the people, the channels in
+the order of preference (Telegram, e-mail, the cabinet), now or on a schedule by the club's
+clock, then a check (how many people, who has no channel, an example) and the confirmation.
+The history shows the state of each recipient and repeats what was not delivered. The right
+`broadcast` is separate from the messages; debtors and certificates also need the rights to
+payments and to certificates. API: `/api/v1/broadcasts`. How the sending works:
+[docs/notifications.md](docs/notifications.md#broadcasts).
+
 ## Video lessons
 
 "Відеоуроки" is a library of links to training videos, so an athlete can open what the
