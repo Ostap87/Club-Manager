@@ -36,7 +36,7 @@ def test_mail_widget_waiting_and_private_status(
     assert gettext("mail_error.hint.auth") in widget
     assert gettext("mail.status.queued_count", n=2) in widget
     assert "2025" in widget and "never-in-dashboard" not in page
-    assert "Widget mailbox" not in coach_client.get("/").text
+    assert "Widget mailbox" not in coach_client.get("/?home=1").text
     box.status = "ok"
     box.test_status = "error"
     box.test_result = "imap=ok smtp=timeout"

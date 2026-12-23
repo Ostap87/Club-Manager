@@ -290,7 +290,7 @@ def test_coach_levels_and_scope(
     guest = _order(admin_client, item["id"], customer="Гість", size="L")
 
     # No access by default.
-    assert 'href="/shop"' not in coach_client.get("/").text
+    assert 'href="/shop"' not in coach_client.get("/?home=1").text
     assert coach_client.get("/shop").status_code == 403
     assert coach_client.get("/api/v1/shop/items").status_code == 403
 
@@ -413,10 +413,10 @@ def test_orders_need_the_catalogue(
     token = page_csrf(coach_client, "/")
     r = coach_client.post(f"/shop/items/{item['id']}/order", data={"csrf_token": token})
     assert r.status_code == 403 and "Рашгард" not in r.text
-    assert 'data-home-fact="shop_new_orders"' not in coach_client.get("/").text
+    assert 'data-home-fact="shop_new_orders"' not in coach_client.get("/?home=1").text
     set_level(admin_client, seed, "shop.item", "read")
     assert coach_client.get("/shop/orders").status_code == 200
-    assert 'data-home-fact="shop_new_orders"' in coach_client.get("/").text
+    assert 'data-home-fact="shop_new_orders"' in coach_client.get("/?home=1").text
 
 
 def test_order_rows_follow_what_the_viewer_may_open(

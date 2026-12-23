@@ -1,0 +1,2 @@
+{# How many came. static/js/today.js counts the rows again after every mark. #}
+<p class="text-sm text-muted tabular-nums" aria-live="polite" data-today-count><strong class="text-lg text-fg"><span data-today-present>{{ sheet.present }}</span> / {{ sheet.rows|length }}</strong> {{ _("today.came") }}<span data-today-left{% if not sheet.unmarked %} hidden{% endif %}> · {{ _("today.left") }} <span data-today-unmarked>{{ sheet.unmarked }}</span></span></p>

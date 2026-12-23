@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlencode
 
 from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.orm import Session
@@ -34,7 +35,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import current_storage
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.domain import normalize_email, normalize_phone
-from app.modules.athletes.extensions import AthleteFlag, HeaderBadge
+from app.modules.athletes.extensions import AthleteFlag, HeaderBadge, TrainingRef
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.athletes.queries import coach_scope
 from app.modules.athletes.service import AthleteService, MemberClubService
@@ -816,6 +817,15 @@ def list_flags(
     return {a: [flag] for a in newcomers(session, ctx.club_id, athlete_ids, day)}
 
 
+def training_href(training: TrainingRef) -> str | None:
+    """``training.action``: a new trial at this training of a group."""
+    key, _, group_id = training.source.partition(":")
+    if key != "group" or not group_id or training.off:
+        return None
+    query = {"group": group_id, "day": training.day.isoformat(), "time": training.time}
+    return f"/trials/new?{urlencode(query)}"
+
+
 def nav_count(session: Session, ctx: ClubContext) -> int:
     return TrialService(session, ctx).requested_count()
 
@@ -839,4 +849,5 @@ __all__ = [
     "nav_count",
     "newcomers",
     "sync_conversions",
+    "training_href",
 ]

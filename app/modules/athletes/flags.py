@@ -26,18 +26,21 @@ def athlete_flags(
     day: date | None = None,
     *,
     training: bool = False,
+    today: bool = False,
 ) -> dict[str, list[AthleteFlag]]:
     """Flags per athlete id, only for athletes the viewer may see and only from modules
     that are on for the viewer and whose resource the viewer may read. ``day`` is the
     day the list is about (an attendance sheet of last week); default: today.
     ``training``: the list is the sheet of one training, so the flags that make sense
-    only there (``FlagProvider.training_only``) are added."""
+    only there (``FlagProvider.training_only``) are added. ``today``: the list is the
+    coach's page "Today", which adds the flags made for it (``today_only``)."""
     access = ModuleAccess(session, ctx.club_id)
     providers = [
         item
         for module, item in registry.extensions(FLAGS)
         if isinstance(item, FlagProvider)
         and (training or not item.training_only)
+        and (today or not item.today_only)
         and access.is_enabled(module, ctx.actor.role)
         and not module_hidden(session, ctx.actor, module)
         and perms.can_read(item.resource)

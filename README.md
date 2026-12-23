@@ -351,6 +351,28 @@ removed a scan's mark, the same card no longer changes it. Every scan is in the 
 except scans over the rate limit. API: `/api/v1/attendance/codes/<athlete>` (+ `/renew`),
 `/api/v1/attendance/devices`. Details: [docs/architecture.md](docs/architecture.md).
 
+## Today: the coach's page on a phone
+
+`/today` ("Сьогодні") is where a coach starts (`/` leads there): the trainings of the day by
+the schedule, the coach's own first. A tap opens a training, a tap on an athlete marks
+"present", the next one "absent"; the button at the right is «Поважна причина». Every tap is
+saved at once. «Решта присутні» / «Решта відсутні» mark those who have no mark yet.
+
+- **Badges** next to an athlete come through `athlete.flags`, each with its own right: no
+  valid certificate (`medical`), a debt (`membership.payment`, and the tab «Боржники» not
+  hidden), a used-up membership (`membership`), a restriction (`athlete.restriction`), a
+  newcomer (`trial`), a birthday. A badge the user may not see is neither in the page nor in
+  the API.
+- **Quick actions:** «Сканувати QR» (the coach's phone reads the athletes' QR cards for this
+  training; it needs HTTPS and a browser with `BarcodeDetector`), and the actions other
+  modules offer through `training.action`: «Додати пробного».
+- **Rights:** the levels of `attendance` and the coach's member clubs, as on `/attendance`.
+  Hiding "Відвідуваність" from a coach does not switch off "Сьогодні"; its own switch does.
+- **Start page:** Settings → Система → Що бачать тренери, «"Сьогодні" відкривається
+  першою», for all the coaches or for one. The home page stays at `/?home=1`.
+- **API:** `GET /api/v1/today`, `GET /api/v1/today/training?source=&time=`,
+  `POST /api/v1/today/marks`, `/rest`, `/scan`. Module `today`; it has no tables.
+
 ## User manual
 
 "Довідка" (`/help`, at the bottom of the menu for every role) is the manual for the people

@@ -286,7 +286,7 @@ def test_coach_access_and_scope(
     assert coach_client.get(api_url).status_code == 403
     assert coach_client.post(page_url + "/weigh", data=weigh).status_code == 403
     assert "data-overweight" not in coach_client.get(f"/athletes/{w['over']}").text
-    assert "data-weight-widget" not in coach_client.get("/").text
+    assert "data-weight-widget" not in coach_client.get("/?home=1").text
 
     # Read: the card without the weigh-in column, only the coach's own athletes.
     assert set_level(admin_client, seed, "athlete.weight", "read") == 204
@@ -295,7 +295,7 @@ def test_coach_access_and_scope(
     assert other not in {r["athlete_id"] for r in _control(coach_client, w["t"])}
     assert len(_control(admin_client, w["t"])) == 8
     assert coach_client.post(page_url + "/weigh", data=weigh).status_code == 403
-    assert "data-weight-widget" in coach_client.get("/").text
+    assert "data-weight-widget" in coach_client.get("/?home=1").text
     stranger = {"athlete_id": other, "weight_kg": "76"}
 
     # Propose: the weigh-in waits for the administrator.
@@ -323,7 +323,7 @@ def test_coach_access_and_scope(
 
     # Without access to tournaments the widget stays, but does not link to their pages.
     assert set_level(admin_client, seed, "tournament", "none") == 204
-    home = coach_client.get("/").text
+    home = coach_client.get("/?home=1").text
     assert "data-weight-widget" in home and f"/tournaments/{w['t']}" not in home
 
 

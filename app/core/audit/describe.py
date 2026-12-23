@@ -29,6 +29,7 @@ from app.core.audit.labels import (
     entities,
     exists,
     field_key,
+    keyed_record,
     mapper_of,
     module_of,
     ref_table,
@@ -220,6 +221,9 @@ class AuditDescriber:
         return self._gettext(f"audit.action.{action}", action)
 
     def field_label(self, entity_type: str | None, column: str) -> str:
+        keyed = keyed_record(entity_type, column)
+        if keyed is not None:
+            return self.title(keyed[1], keyed[2]) or self.t.gettext("admin.audit.record_gone")
         key = field_key(entity_type, column, self.t.has)
         if key is None and entity_type == "audit_log":
             key = f"audit.private.field.{column}"
@@ -282,7 +286,8 @@ class AuditDescriber:
         if masked:
             return Value(str(raw))
         found = self.entity(entity_type or "")
-        fmt = found.values.get(column) if found else None
+        keyed = keyed_record(entity_type, column)
+        fmt = found.values.get(keyed[0] if keyed else column) if found else None
         if fmt is not None:
             text = fmt(self.t, raw)
             if text is not None:
