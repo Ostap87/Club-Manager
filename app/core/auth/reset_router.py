@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.auth.account_lock import hold_own_account, let_go
+from app.core.auth.account_lock import let_go
 from app.core.auth.deps import (
     ActorDep,
     Auth,
@@ -21,7 +21,6 @@ from app.core.auth.deps import (
     client_ip,
 )
 from app.core.auth.email import InvalidEmail, normalize_email
-from app.core.auth.passwords import verify_password
 from app.core.auth.reset import (
     OutgoingMail,
     PasswordResetService,
@@ -131,13 +130,8 @@ def change_email(
     """Set the account's address after checking the current password. Returns field
     errors and, when mail is set up, a letter to the old address."""
     service = AuthService(db, settings)
-    if service.too_many_tries(user, ip, session):
-        return {"current_password": "auth.login.locked"}, None
-    hold_own_account(db, user)
-    if not verify_password(user.password_hash, current):
-        let_go(db)
-        service.record_failure(user, ip, "confirm_failed", session)
-        return {"current_password": "auth.password.current_wrong"}, None
+    if problem := service.ask_password(user, current, ip, session):
+        return {"current_password": problem}, None
     try:
         email = normalize_email(raw)
     except InvalidEmail:

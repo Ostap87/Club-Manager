@@ -901,12 +901,48 @@ def test_wrong_tries_are_limited_like_the_sign_in(
 def test_wrong_passwords_from_elsewhere_do_not_keep_the_owner_from_confirming(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, settings: Settings
 ) -> None:
+    """Also from the address of the owner: behind a proxy everybody may have one."""
     _stale(db, seed.admin)
-    for _ in range(settings.login_max_attempts + 1):
-        db.add(LoginAttempt(username="admin", ip="198.51.100.7", success=False))
-    db.commit()
+    with TestClient(app) as stranger:
+        body = {"username": "admin", "password": "Wrong-Horse-77"}
+        for _ in range(settings.login_max_attempts + 1):
+            assert stranger.post("/api/v1/auth/login", json=body).status_code == 400
+        # The sign-in form stays closed, for the right password too.
+        body["password"] = ADMIN_PASSWORD
+        r = stranger.post("/api/v1/auth/login", json=body)
+        assert r.status_code == 400 and "Забагато" in r.text
     r = admin_client.post("/api/v1/auth/confirm", json={"secret": ADMIN_PASSWORD})
     assert r.status_code == 200, r.text
+    new = {"current_password": ADMIN_PASSWORD, "new_password": "Sunflower-Kettle-58"}
+    assert admin_client.post("/api/v1/auth/password", json=new).status_code in (200, 204)
+
+
+@pytest.mark.parametrize("web", [False, True])
+def test_wrong_passwords_for_a_telegram_link_are_limited(
+    coach_client: TestClient,
+    db: Session,
+    settings: Settings,
+    web: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SCM_NOTIFY_TELEGRAM_BOT_TOKEN", "1:x")  # the page has the form
+    get_notify_settings.cache_clear()
+    url = "/me/notifications/telegram" if web else "/api/v1/notifications/telegram/link"
+
+    def link(password: str) -> Any:
+        body = {"current_password": password}
+        return coach_client.post(url, **{"data" if web else "json": body}, follow_redirects=False)
+
+    for _ in range(settings.login_max_attempts):
+        assert link("Wrong-Horse-77").status_code in (400, 422)
+    r = link(COACH_PASSWORD)
+    assert r.status_code in (400, 422), r.text
+    assert ("Забагато" if web else "auth.login.locked") in r.text
+    assert _actions(db, "confirm_failed") == settings.login_max_attempts
+    assert not db.scalar(select(func.count()).where(NotificationPref.link_code.is_not(None)))
+    # One limit for everything the session is asked.
+    r = coach_client.post("/api/v1/auth/confirm", json={"secret": COACH_PASSWORD})
+    assert r.json()["code"] == "auth.login.locked"
 
 
 def test_the_tries_of_a_session_count_wherever_it_goes(

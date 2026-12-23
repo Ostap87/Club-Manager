@@ -19,8 +19,8 @@ It passes for ``CONFIRM_MINUTES`` minutes after the person signed in or confirme
   stays. Without scripts the refused form comes back inside a page that asks for the
   password and sends the same fields again (``CONFIRM_FIELD``).
 
-Wrong tries are counted with the wrong passwords of the sign-in, by the same limits, but
-for this address and this session: wrong passwords from elsewhere are not in the way.
+Wrong tries count towards the limit of the sign-in too, but an open session is stopped only
+by its own: wrong passwords somebody else types are not in the way.
 """
 
 from __future__ import annotations

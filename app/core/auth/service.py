@@ -266,14 +266,15 @@ class AuthService:
         self.db.commit()
 
     def too_many_tries(self, user: User, ip: str, session: UserSession | None = None) -> bool:
-        """The limit of the sign-in for a password asked inside a session: the wrong ones
-        of this login from this address, and those of the session itself wherever it goes.
-        Wrong passwords somebody types elsewhere do not keep the person from confirming."""
+        """The limit for a password or a code asked outside the sign-in form. An open
+        session is judged by its own wrong tries, wherever it goes: whoever tries
+        passwords from the same address (behind a proxy everybody may have one) does not
+        keep the owner from confirming. It gives nobody more tries, as a new session
+        needs the whole sign-in with its own limits. Without a session: the wrong ones of
+        this login from this address."""
         limit = self.settings.login_max_attempts
-        if ip and self._recent_failures(username=user.username, ip=ip) >= limit:
-            return True
         if session is None:
-            return False
+            return bool(ip) and self._recent_failures(username=user.username, ip=ip) >= limit
         since = utcnow() - timedelta(minutes=self.settings.login_lockout_minutes)
         row = self.db.execute(
             select(UserSession.failed_confirms, UserSession.failed_confirm_at).where(
@@ -283,6 +284,23 @@ class AuthService:
         return (
             row is not None and row[0] >= limit and row[1] is not None and _aware(row[1]) >= since
         )
+
+    def ask_password(
+        self, user: User, password: str, ip: str, session: UserSession | None
+    ) -> str | None:
+        """The current password before a change of the account's own sign-in data. Returns
+        the i18n key of the refusal, which is counted, and lets the account go; None: it is
+        right, and the account stays held until the commit."""
+        hold_own_account(self.db, user)
+        if self.too_many_tries(user, ip, session):
+            let_go(self.db)
+            return "auth.login.locked"
+        if verify_password(user.password_hash, password):
+            return None
+        let_go(self.db)
+        if ip or session is not None:
+            self.record_failure(user, ip, "confirm_failed", session)
+        return "auth.password.current_wrong"
 
     def drop_session(self, session_id: str) -> None:
         self.db.execute(delete(UserSession).where(UserSession.id == session_id))
@@ -395,14 +413,8 @@ class AuthService:
     ) -> list[str]:
         """``ip``: a wrong current password counts as a failed sign-in from there."""
         session = self.db.get(UserSession, keep_session) if keep_session else None
-        if self.too_many_tries(user, ip, session):
-            return ["auth.login.locked"]
-        hold_own_account(self.db, user)
-        if not verify_password(user.password_hash, current):
-            let_go(self.db)
-            if ip:
-                self.record_failure(user, ip, "confirm_failed", session)
-            return ["auth.password.current_wrong"]
+        if problem := self.ask_password(user, current, ip, session):
+            return [problem]
         errors = self.check_policy(new, user)
         if errors:
             let_go(self.db)

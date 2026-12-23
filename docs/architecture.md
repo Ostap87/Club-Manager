@@ -93,8 +93,8 @@ All in `app/core/auth/`; the tables come with `core_0019`.
   scripts the refused form comes back inside a page that asks and sends it again, so a
   form that carries files needs the mark (its page asks to choose the file again); fields
   with passwords are asked again, never written into the page. Setting two-step sign-in up
-  in an open session is confirmed too. Wrong answers are limited per session and for the
-  login from one address. In a test sign in first, or set `confirmed_at`.
+  in an open session is confirmed too. Wrong answers are limited per
+  session; `AuthService.ask_password` is the check with that limit for any other route. In a test sign in first, or set `confirmed_at`.
 - `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
   remembers the browser by a hash of a random cookie and tells the person about a new
   one. The link «Це не я» acts by POST only, once, and never shows the link for the new

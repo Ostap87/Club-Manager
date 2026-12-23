@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
-from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep
+from app.core.auth.deps import AdminActor, Auth, ClubCtx, DbSession, Perms, SettingsDep, client_ip
 from app.core.context import Actor, ClubContext
 from app.core.errors import ValidationFailed
 from app.core.modules.registry import ModuleAccess, registry
@@ -373,13 +373,18 @@ async def prefs_save(request: Request, page: PageDep, db: DbSession, ctx: ClubCt
 @web.post("/me/notifications/telegram")
 def prefs_link(
     page: PageDep,
+    request: Request,
+    settings: SettingsDep,
+    auth: Auth,
     db: DbSession,
     ctx: ClubCtx,
     current_password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     svc = PrefService(db, ctx)
     try:
-        svc.start_link(current_password)
+        svc.start_link(
+            current_password, settings=settings, ip=client_ip(request), session=auth.session
+        )
     except ValidationFailed as exc:
         db.rollback()
         return _prefs_page(page, db, ctx, svc.get(), errors=exc.errors, status=422)
@@ -633,9 +638,18 @@ def link_refused(exc: ValidationFailed) -> JSONResponse:
 
 
 @api.post("/telegram/link", response_model=LinkOut, responses={400: {}})
-def api_link(body: LinkIn, db: DbSession, ctx: ClubCtx) -> LinkOut | JSONResponse:
+def api_link(
+    body: LinkIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    request: Request,
+    settings: SettingsDep,
+    auth: Auth,
+) -> LinkOut | JSONResponse:
     try:
-        p = PrefService(db, ctx).start_link(body.current_password)
+        p = PrefService(db, ctx).start_link(
+            body.current_password, settings=settings, ip=client_ip(request), session=auth.session
+        )
     except ValidationFailed as exc:
         db.rollback()
         return link_refused(exc)
