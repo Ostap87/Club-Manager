@@ -1,5 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 
 {% block title %}{{ _("insurance.page.title") }}{% endblock %}
 {% block heading %}{{ _("insurance.page.title") }}{% endblock %}
@@ -9,7 +11,7 @@
 <nav class="tabs mb-6" aria-label="{{ _('insurance.page.title') }}">
   {% for f in filters %}
   <a href="/insurance{% if f != 'all' %}?status={{ f }}{% endif %}" class="tab{% if current == f %} tab-active{% endif %}"{% if current == f %} aria-current="page"{% endif %}>
-    {{ _("insurance.filter." ~ f) }}<span class="pill tabular-nums">{{ counts.get(f, 0) }}</span>
+    {{ _("insurance.filter." ~ f) }} <span class="tabular-nums opacity-70">{{ counts.get(f, 0) }}</span>
   </a>
   {% endfor %}
 </nav>
@@ -17,44 +19,48 @@
 {% if rows %}
 <section class="card p-0">
   <div class="table-scroll" tabindex="0" role="region" aria-label="{{ _('insurance.page.title') }}">
-    <table class="table">
+    <table class="table row-list" data-insurance-list>
       <thead>
         <tr>
           <th scope="col">{{ _("insurance.page.athlete") }}</th>
           <th scope="col" class="hidden sm:table-cell">{{ _("insurance.page.policy") }}</th>
           <th scope="col" class="hidden sm:table-cell">{{ _("insurance.page.valid") }}</th>
           <th scope="col">{{ _("insurance.report.status") }}</th>
+          <th scope="col"><span class="sr-only">{{ _("common.actions") }}</span></th>
         </tr>
       </thead>
       <tbody>
         {% for r in rows %}
+        {% if r.policy %}{% set d = (r.policy.valid_until - today).days %}{% set left %}{% if d >= 0 %}{{ ngettext("insurance.days_left", d) }}{% else %}{{ ngettext("insurance.days_ago", -d) }}{% endif %}{% endset %}{% endif %}
         <tr>
-          <td>
+          <td class="row-head">
             <a href="/athletes/{{ r.a.id }}#insurance" class="flex items-center gap-3 font-medium hover:text-accent-700 dark:hover:text-accent-300">
-              {% if r.a.photo_key %}<img src="/athletes/{{ r.a.id }}/photo?size=thumb" alt="" loading="lazy" class="size-9 shrink-0 rounded-full object-cover">{% else %}<span class="avatar" aria-hidden="true">{{ r.a.initials }}</span>{% endif %}
+              {% if r.a.photo_key %}<img src="/athletes/{{ r.a.id }}/photo?size=thumb" alt="" loading="lazy" class="size-9 shrink-0 rounded-full object-cover max-sm:hidden">{% else %}<span class="avatar max-sm:hidden" aria-hidden="true">{{ r.a.initials }}</span>{% endif %}
               <span class="min-w-0 break-words">{{ r.a.full_name }}</span>
             </a>
-            {% if r.policy %}<span class="mt-0.5 block pl-12 text-xs text-muted sm:hidden">{{ r.policy.provider }}</span>{% endif %}
+            {# On a phone a row is the name, the state and the date; the policy opens by a tap. #}
+            <span class="flex flex-wrap items-center gap-x-2 text-xs text-muted sm:hidden">
+              <span class="badge {{ badges.get(r.status, 'badge-muted') }}">{{ _("insurance.status." ~ r.status) }}</span>
+              {% if r.policy %}<span class="tabular-nums" data-valid-phone>{{ fmt_date(r.policy.valid_until) }}</span>{% endif %}
+            </span>
+            {{ row_toggle(r.a.full_name) }}
           </td>
-          <td class="hidden text-sm sm:table-cell">{% if r.policy %}{{ r.policy.provider }}{% if r.policy.policy_number %} <span class="text-muted">№ {{ r.policy.policy_number }}</span>{% endif %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-          {% if r.policy %}{% set d = (r.policy.valid_until - today).days %}{% set left %}{% if d >= 0 %}{{ ngettext("insurance.days_left", d) }}{% else %}{{ ngettext("insurance.days_ago", -d) }}{% endif %}{% endset %}{% endif %}
-          <td class="hidden text-sm tabular-nums sm:table-cell">
+          <td class="text-sm" data-label="{{ _('insurance.page.policy') }}">{% if r.policy %}{{ r.policy.provider }}{% if r.policy.policy_number %} <span class="text-muted">№ {{ r.policy.policy_number }}</span>{% endif %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td class="text-sm tabular-nums{% if not r.policy %} cell-empty{% endif %}" data-label="{{ _('insurance.page.valid') }}">
             {% if r.policy %}
             {{ fmt_date(r.policy.valid_until) }}
             <span class="block text-xs text-muted">{{ left }}</span>
             {% else %}<span class="text-muted">—</span>{% endif %}
           </td>
-          <td>
-            <span class="badge {{ badges.get(r.status, 'badge-muted') }}">{{ _("insurance.status." ~ r.status) }}</span>
-            {# On a phone the date column is hidden: the date sits under the badge instead. #}
-            {% if r.policy %}<span class="mt-1 block text-xs tabular-nums text-muted sm:hidden" data-valid-phone>{{ fmt_date(r.policy.valid_until) }} · {{ left }}</span>{% endif %}
-          </td>
+          <td class="max-sm:hidden"><span class="badge {{ badges.get(r.status, 'badge-muted') }}">{{ _("insurance.status." ~ r.status) }}</span></td>
+          <td class="row-wide sm:w-0 sm:text-right"><a class="btn btn-ghost btn-sm" href="/athletes/{{ r.a.id }}#insurance" aria-label="{{ _('insurance.page.open_for', name=r.a.full_name) }}" data-open-row><span class="sm:hidden">{{ _("insurance.page.open") }}</span>{{ icon("chevron-right", "size-4") }}</a></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </section>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state">
   {{ icon("shield") }}

@@ -83,5 +83,7 @@
   "insurance.page.show_all": "Показати всіх ({count})",
   "insurance.report.kind.insurance": "Страховки",
   "insurance.report.kind.insurance.about": "Хто застрахований, до якого дня, а хто ні.",
-  "insurance.page.add_athlete": "Додати спортсмена"
+  "insurance.page.add_athlete": "Додати спортсмена",
+  "insurance.page.open": "Поліси в картці спортсмена",
+  "insurance.page.open_for": "Поліси в картці спортсмена: {name}"
 }
