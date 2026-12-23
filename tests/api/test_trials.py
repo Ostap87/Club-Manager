@@ -258,6 +258,42 @@ def test_the_same_phone_does_not_make_a_second_athlete(
     assert "Можливий дублікат" in admin_client.get("/trials").text
 
 
+@pytest.mark.parametrize("case", ["deleted", "same name"])
+def test_the_staff_see_that_a_request_resembles_an_athlete(
+    app: FastAPI,
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    db: Session,
+    case: str,
+) -> None:
+    """Neither is certainly the same person: an athlete of their own, marked for the
+    staff, and the same answer for the person. A coach gets no way to a deleted athlete."""
+    east = club(admin_client, "Клуб Схід", [seed.coach.id])
+    token = _link(admin_client, east)
+    set_level(admin_client, seed, "trial", "read")
+    set_level(admin_client, seed, "athlete.contacts", "read")
+    with _anon(app) as c:
+        first = _send(c, token, _person())
+        old = db.scalars(select(Trial)).one().athlete_id
+        if case == "deleted":
+            assert admin_client.delete(f"/api/v1/athletes/{old}").status_code == 204
+            second = _send(c, token, _person(last_name="Інший"))
+        else:
+            other = {"phone": "+380671234567", "email": "other@example.com"}
+            second = _send(c, token, _person(**other))
+        assert c.get(first.headers["location"]).text == c.get(second.headers["location"]).text
+    db.expire_all()
+    trial = db.scalars(select(Trial).where(Trial.athlete_id != old)).one()
+    assert trial.possible_duplicate is True
+    assert trial.request_data == {"similar_athlete_id": old}
+    link = f'href="/athletes/{old}">Схожий'
+    assert link in admin_client.get("/trials").text
+    seen = coach_client.get("/trials").text
+    assert "data-trial-similar" in seen
+    assert (link in seen) is (case == "same name")
+
+
 def test_what_the_form_typed_is_not_in_the_audit_log(
     app: FastAPI, admin_client: TestClient, db: Session
 ) -> None:

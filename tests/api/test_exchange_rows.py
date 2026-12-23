@@ -1087,6 +1087,51 @@ def test_the_same_import_running_elsewhere_is_no_new_duplicate(
         assert len(session.scalars(select(Athlete.id)).all()) == 4
 
 
+def test_an_updated_athlete_is_no_new_duplicate_of_the_rows_after_it(
+    admin_client: TestClient, tmp_path: Path, template_db: Path, trouble: Trouble
+) -> None:
+    """The first row gives an athlete who is there the phone of the next rows; the import
+    stops after it and goes on with the same request."""
+    data = _siblings(admin_client)
+    with other_installation(tmp_path, template_db) as (b, _session, _club_id):
+        target = _club(b, "Філія")
+        # The rows of a package go by the name.
+        there = {**ADULT, "last_name": min(LASTS), "phone": "+380509998877"}
+        assert b.post("/api/v1/athletes", json=there).status_code == 201
+        prev = _preview(b, data)
+        assert [r["status"] for r in prev["rows"]] == ["duplicate", "new", "new"]
+        body = _body(prev, target)
+        body["actions"][prev["rows"][0]["source_id"]] = "update"
+        trouble.at[2] = _locked()
+        r = b.post(COMMIT, json=body)
+        assert r.status_code == 503 and r.json()["counts"]["updated"] == 1
+        r = b.post(COMMIT, json=body)
+        assert r.status_code == 200, r.text
+        assert (r.json()["updated"], r.json()["created"]) == (1, 2)
+
+
+def test_creating_a_matched_row_names_the_others_it_looks_like(
+    admin_client: TestClient, tmp_path: Path, template_db: Path
+) -> None:
+    data = _siblings(admin_client)
+    with other_installation(tmp_path, template_db) as (b, _session, _club_id):
+        target = _club(b, "Філія")
+        there = {**ADULT, "last_name": min(LASTS), "phone": "+380501112233"}
+        assert b.post("/api/v1/athletes", json=there).status_code == 201
+        relative = {**ADULT, "last_name": "Родич", "phone": "+380501112233"}
+        r = b.post("/api/v1/athletes", json=relative, params={"confirm_duplicate": "true"})
+        prev = _preview(b, data)
+        first = prev["rows"][0]
+        # An update changes nothing the two share; a new athlete would share the phone.
+        assert first["duplicates"] == [] and first["default_action"] == "update"
+        assert [d["id"] for d in first["create_duplicates"]] == [r.json()["id"]]
+        body = {**_body(prev, target), "confirm_duplicates": []}
+        body["actions"] = {first["source_id"]: "create"}
+        assert b.post(COMMIT, json=body).status_code == 409
+        body["confirm_duplicates"] = [first["confirm_token"]]
+        assert b.post(COMMIT, json=body).json()["created"] == 1
+
+
 def test_a_row_without_a_name_does_not_hold_up_another(admin_client: TestClient) -> None:
     phone = {"athletes.contacts": {"phone": "+380501112233"}}
     named = {"last_name": "Коваль", "first_name": "Іван", "birth_date": "1990-01-01"}

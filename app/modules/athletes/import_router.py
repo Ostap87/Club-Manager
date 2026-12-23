@@ -129,8 +129,9 @@ async def import_preview(
     form = await request.form()
     default_club = str(form.get("default_club") or "")
     commit = form.get("commit") == "1"
-    # The rows ticked as «Це інша людина» in the preview of the same file.
-    ticked = (v for v in form.getlist("confirm_line") if isinstance(v, str))
+    # The rows ticked as «Це інша людина» in the preview of the same file; the page sends
+    # them in one field, because a form may have a thousand fields at most.
+    ticked = (n for v in form.getlist("confirm_line") if isinstance(v, str) for n in v.split())
     lines = {int(v) for v in ticked if v.isdecimal() and len(v) < 10}
     upload = form.get("file")
     if hasattr(upload, "read") and not commit:

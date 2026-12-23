@@ -122,7 +122,8 @@
   </table>
 </div>
 
-<form method="post" action="/athletes/import" id="import-commit-form" class="flex flex-wrap items-center gap-3">
+<form method="post" action="/athletes/import" id="import-commit-form" class="flex flex-wrap items-center gap-3"
+      @formdata="const lines = $event.formData.getAll('confirm_line'); $event.formData.delete('confirm_line'); if (lines.length) $event.formData.set('confirm_line', lines.join(' '))">
   {{ csrf() }}
   <input type="hidden" name="commit" value="1">
   <input type="hidden" name="payload" value="{{ payload }}">

@@ -382,7 +382,9 @@ def test_import_page_confirms_rows(admin_client: TestClient, db: Session) -> Non
     # Nothing ticked: nothing to import, and the file is still there to tick a row.
     r = admin_client.post("/athletes/import", data=form)
     assert payload.group(1) in r.text and _count(db) == 1
-    r = admin_client.post("/athletes/import", data={**form, "confirm_line": line.group(1)})
+    # The page sends every ticked row in one field: a form may have a thousand at most.
+    many = " ".join([*(str(n) for n in range(5000, 7000)), line.group(1)])
+    r = admin_client.post("/athletes/import", data={**form, "confirm_line": many})
     assert 'id="import-done"' in r.text and _count(db) == 2
 
 
@@ -481,13 +483,26 @@ def test_exchange_preview_of_a_coach_does_not_name_a_hidden_match(
     hidden = _made(admin_client, {**OTHER, "phone": PHONE, "member_club": other})
     for resource in ("athlete.core", "athlete.contacts", "exchange"):
         set_level(admin_client, seed, resource, "write")
-    r = coach_client.post(
-        "/api/v1/exchange/import/preview",
-        files={"file": ("p.gce", package, "application/octet-stream")},
-        data={"passphrase": PASS},
-    )
+
+    def preview() -> Any:
+        return coach_client.post(
+            "/api/v1/exchange/import/preview",
+            files={"file": ("p.gce", package, "application/octet-stream")},
+            data={"passphrase": PASS},
+        )
+
+    r = preview()
     [row] = r.json()["rows"]
     assert row["hidden_match"] is True and row["duplicates"] == [] and row["confirm_token"]
+    assert hidden not in r.text and "Мельник" not in r.text
+    # The row matches the coach's own athlete: the same for creating another one from it.
+    back = {"phone": PHONE, "last_name": ADULT["last_name"]}
+    r = admin_client.patch(f"{API}/{aid}", json=back, params={"confirm_duplicate": "true"})
+    assert r.status_code == 200, r.text
+    r = preview()
+    [row] = r.json()["rows"]
+    assert row["match_id"] == aid and row["hidden_match"] is False
+    assert row["create_hidden_match"] is True and row["create_duplicates"] == []
     assert hidden not in r.text and "Мельник" not in r.text
 
 

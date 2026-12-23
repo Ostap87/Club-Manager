@@ -29,6 +29,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel
 
+# ``request_data`` of a trial whose new athlete resembles another athlete.
+SIMILAR_KEY = "similar_athlete_id"
+
 
 class TrialStatus(StrEnum):
     REQUESTED = "requested"  # a request: asked for, nobody has called yet

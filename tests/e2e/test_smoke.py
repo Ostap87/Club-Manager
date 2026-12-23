@@ -206,6 +206,29 @@ def test_import_csv(page: Page, tmp_path: Path) -> None:
     expect(page.locator("#results [data-athlete-card]", has_text="Імпортенко")).to_be_visible()
 
 
+def test_import_csv_sends_every_ticked_row(page: Page, tmp_path: Path) -> None:
+    login(page)
+    csv = tmp_path / "relatives.csv"
+    rows = "".join(
+        f"Родиненко;{first};0{day}.03.2001;0671119988\n"
+        for day, first in enumerate(("Ліна", "Ніна", "Інна"), start=1)
+    )
+    csv.write_text("Прізвище;Ім'я;Дата народження;Телефон\n" + rows, encoding="utf-8-sig")
+    page.goto("/athletes/import")
+    page.set_input_files("#import-file", str(csv))
+    page.click("#import-preview")
+    ticks = page.locator("input[name=confirm_line]")
+    expect(ticks).to_have_count(2)
+    ticks.nth(0).check()
+    ticks.nth(1).check()
+    with page.expect_request(lambda r: r.method == "POST") as sent:
+        page.click("#import-commit")
+    assert (sent.value.post_data or "").count("confirm_line=") == 1
+    expect(page.locator("#import-done")).to_be_visible()
+    page.goto("/athletes?q=Родиненко")
+    expect(page.locator("#results [data-athlete-card]")).to_have_count(3)
+
+
 def test_users_fit_a_phone_screen(page: Page) -> None:
     login(page)
     page.set_viewport_size({"width": 390, "height": 844})

@@ -468,6 +468,11 @@ class RowOut(BaseModel):
     duplicates: list[DuplicateOut]
     hidden_match: bool
     same_rows: list[str]  # names of earlier rows of the package that look the same
+    # The same for the action "create" on a row that matches an athlete: whom else it looks
+    # like besides the match and those above.
+    create_duplicates: list[DuplicateOut]
+    create_hidden_match: bool
+    create_same_rows: list[str]
     # To send in "confirm_duplicates" with another action than "skip"; "": nothing to confirm.
     confirm_token: str
     error: str | None
@@ -669,6 +674,12 @@ def _preview_out(svc: ExchangeService, p: Preview) -> PreviewOut:
                 ],
                 hidden_match=r.duplicates is not None and r.duplicates.hidden,
                 same_rows=r.same_rows,
+                create_duplicates=[
+                    DuplicateOut.model_validate(m.payload())
+                    for m in (r.create_duplicates.matches if r.create_duplicates else ())
+                ],
+                create_hidden_match=r.create_duplicates is not None and r.create_duplicates.hidden,
+                create_same_rows=r.create_same_rows,
                 confirm_token=r.confirm_token,
                 error=r.error,
                 handlers=[
