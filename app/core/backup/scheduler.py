@@ -28,8 +28,10 @@ MIN_INTERVAL = timedelta(hours=12)
 
 
 def run_scheduled_backup(settings: Settings) -> None:
-    latest = next(iter(list_backups(settings)), None)
-    if latest is not None and utcnow() - latest.created_at < MIN_INTERVAL:
+    now = utcnow()
+    # A copy dated later than now was made while the clock was ahead: it says nothing.
+    latest = next((b for b in list_backups(settings) if b.created_at <= now), None)
+    if latest is not None and now - latest.created_at < MIN_INTERVAL:
         log.info("Scheduled backup skipped: a recent backup already exists")
         return
     try:

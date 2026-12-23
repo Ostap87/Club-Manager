@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.tenancy import NotFound, TenantRepository
@@ -130,7 +130,7 @@ class CabinetShop:
         stmt = select(func.count(ShopOrder.id)).where(
             ShopOrder.club_id == self.ctx.club_id,
             ShopOrder.created_by == self.ctx.actor.user_id,
-            ShopOrder.created_at >= utcnow() - timedelta(days=1),
+            lately(ShopOrder.created_at, timedelta(days=1), utcnow()),
         )
         return int(self.session.scalar(stmt) or 0)
 

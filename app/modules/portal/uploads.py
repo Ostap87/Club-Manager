@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 
 from app.core.context import ClubContext
-from app.core.db import BusinessModel, begin_write, savepoint, utcnow
+from app.core.db import BusinessModel, begin_write, lately, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.rbac.permissions import Decision
@@ -130,7 +130,7 @@ class CabinetUploads[U: DocumentUpload]:
             select(func.count(model.id)).where(
                 model.club_id == self.ctx.club_id,
                 model.created_by == self.ctx.actor.user_id,
-                model.created_at >= utcnow() - timedelta(days=1),
+                lately(model.created_at, timedelta(days=1), utcnow()),
             )
         )
         if int(sent or 0) >= DAILY_LIMIT:

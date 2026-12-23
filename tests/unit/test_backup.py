@@ -16,11 +16,12 @@ from alembic import command
 
 from app import cli
 from app.core import backup, migrate
+from app.core.backup import scheduler
 from app.core.backup.scheduler import run_scheduled_backup, start_backup_scheduler
 from app.core.backup.service import LOCK_NAME, LOCK_STALE_SECONDS, backup_lock, get_health
 from app.core.config import Settings
 from app.core.db import utcnow
-from tests.conftest import make_settings
+from tests.conftest import clock_was_ahead, make_settings
 
 
 @pytest.fixture
@@ -244,10 +245,18 @@ def test_scheduler_not_started_in_tests_or_when_disabled(data: Settings) -> None
     assert start_backup_scheduler(data) is None
 
 
-def test_scheduled_run_skips_when_recent_backup_exists(data: Settings) -> None:
+def test_scheduled_run_skips_when_recent_backup_exists(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
     backup.create_backup(data)
     run_scheduled_backup(data)
     assert len(backup.list_backups(data)) == 1
+    # The copy is dated in the future, the clock was ahead: it is no reason to skip.
+    clock_was_ahead(monkeypatch, scheduler)
+    made: list[Settings] = []
+    monkeypatch.setattr(scheduler, "create_backup", made.append)
+    run_scheduled_backup(data)
+    assert made == [data]
 
 
 def test_cli_restore_requires_yes(data: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

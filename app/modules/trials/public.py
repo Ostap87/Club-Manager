@@ -35,7 +35,7 @@ from app.core.audit.service import bind_actor
 from app.core.clock import club_context
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import Club
@@ -270,19 +270,17 @@ class PublicForm:
     # ---- checks -------------------------------------------------------------------------
 
     def check_rate(self) -> None:
-        since = utcnow() - timedelta(hours=1)
+        sent_lately = lately(Trial.created_at, timedelta(hours=1), utcnow())
         if self.ip:
             sent = self.session.scalar(
                 select(func.count(Trial.id)).where(
-                    Trial.ip_hash == hash_ip(self.settings, self.ip), Trial.created_at >= since
+                    Trial.ip_hash == hash_ip(self.settings, self.ip), sent_lately
                 )
             )
             if int(sent or 0) >= PER_IP_HOUR:
                 raise RateLimited()
         through = self.session.scalar(
-            select(func.count(Trial.id)).where(
-                Trial.link_id == self.link.id, Trial.created_at >= since
-            )
+            select(func.count(Trial.id)).where(Trial.link_id == self.link.id, sent_lately)
         )
         if int(through or 0) >= PER_LINK_HOUR:
             raise RateLimited()

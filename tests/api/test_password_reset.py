@@ -22,6 +22,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app import cli
+from app.core.auth import reset
 from app.core.config import Settings
 from app.core.db import utcnow
 from app.core.invitations.links import MaskInviteToken
@@ -36,6 +37,7 @@ from tests.conftest import (
     COACH_PASSWORD,
     Seed,
     add_user,
+    clock_was_ahead,
     make_settings,
     page_csrf,
     web_login,
@@ -227,7 +229,7 @@ def test_rows_say_thirty_minutes(
 
 
 def test_limits_per_account_and_per_address(
-    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mail_on(admin_client)
     _set_email(db, seed.coach, "coach@example.com")
@@ -244,6 +246,10 @@ def test_limits_per_account_and_per_address(
         api = guest.post("/api/v1/auth/password/forgot", json={"identifier": "admin"})
         assert api.status_code == 202
     assert len(TEST_OUTBOX) == 3
+    svc = reset.PasswordResetService(db, app.state.settings)
+    assert svc._count(user_id=seed.coach.id) == 3
+    clock_was_ahead(monkeypatch, reset)
+    assert svc._count(user_id=seed.coach.id) == 0
 
 
 # ---- R6: after a reset -----------------------------------------------

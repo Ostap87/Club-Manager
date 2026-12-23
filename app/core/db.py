@@ -7,10 +7,19 @@ import logging
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import DateTime, Engine, ForeignKey, MetaData, String, create_engine, event
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Engine,
+    ForeignKey,
+    MetaData,
+    String,
+    create_engine,
+    event,
+)
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -35,6 +44,14 @@ NAMING_CONVENTION = {
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def lately(column: Any, window: timedelta, now: datetime) -> ColumnElement[bool]:
+    """Rows of the last ``window``, for a limit ("not more than N in an hour"). Not those of
+    a clock that was far ahead: they would keep the limit reached until their day comes. A
+    clock put back by less than ``window`` still counts what was done before it."""
+    found: ColumnElement[bool] = column.between(now - window, now + window)
+    return found
 
 
 class Base(DeclarativeBase):

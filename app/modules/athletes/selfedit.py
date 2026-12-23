@@ -22,7 +22,7 @@ from app.core.changes.service import ChangeRequestService
 from app.core.contact_ways import FIELD as WAYS_FIELD
 from app.core.contact_ways import WAYS_ERROR, clean_ways
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import ChangeRequest, ChangeStatus
 from app.modules.athletes.domain import normalize_email, normalize_phone
@@ -151,14 +151,13 @@ def _group(cr: ChangeRequest) -> str:
 
 
 def _filed_today(session: Session, ctx: ClubContext) -> int:
-    since = utcnow() - timedelta(days=1)
     return int(
         session.scalar(
             select(func.count(ChangeRequest.id)).where(
                 ChangeRequest.club_id == ctx.club_id,
                 ChangeRequest.entity_type == ENTITY,
                 ChangeRequest.requested_by == ctx.actor.user_id,
-                ChangeRequest.requested_at >= since,
+                lately(ChangeRequest.requested_at, timedelta(days=1), utcnow()),
             )
         )
         or 0

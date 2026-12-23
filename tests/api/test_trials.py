@@ -43,6 +43,7 @@ from tests.conftest import (
     TEST_MODULES,
     Seed,
     add_user,
+    clock_was_ahead,
     club_day,
     make_settings,
     web_login,
@@ -375,7 +376,7 @@ def test_an_e_mail_of_an_athlete_of_the_club_attaches_the_request(
 
 
 def test_the_honeypot_and_the_rate_limit_refuse(
-    app: FastAPI, admin_client: TestClient, db: Session
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token = _link(admin_client)
     with _anon(app) as c:
@@ -389,6 +390,12 @@ def test_the_honeypot_and_the_rate_limit_refuse(
         assert r.status_code == 429
         assert "Забагато заявок" in r.text
     assert _count(db, Trial) == PER_IP_HOUR
+    from app.modules.trials import public
+
+    clock_was_ahead(monkeypatch, public)
+    with _anon(app) as c:
+        r = _send(c, token, _person(phone="+380509999999", email="late@example.com"))
+        assert r.status_code == 303
 
 
 def test_csrf_size_and_files_are_refused(
@@ -1022,7 +1029,7 @@ def test_the_cabinet_does_not_see_trials(app: FastAPI, admin_client: TestClient)
 
 
 def test_the_link_limit_refuses_requests_from_other_addresses(
-    app: FastAPI, admin_client: TestClient, db: Session
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.modules.trials.public import PER_LINK_HOUR
 
@@ -1048,6 +1055,12 @@ def test_the_link_limit_refuses_requests_from_other_addresses(
         r = _send(c, token, _person(phone="+380504440000", email="late@example.com"))
         assert r.status_code == 429
     assert _count(db, Trial) == PER_LINK_HOUR
+    from app.modules.trials import public
+
+    clock_was_ahead(monkeypatch, public)
+    with _anon(app) as c:
+        r = _send(c, token, _person(phone="+380504440000", email="late@example.com"))
+        assert r.status_code == 303
 
 
 def test_another_club_cannot_switch_off_or_read_a_link(

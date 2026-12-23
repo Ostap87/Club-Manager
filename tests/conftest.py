@@ -8,7 +8,7 @@ import re
 import shutil
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,7 @@ from app.core.audit.service import bind_actor
 from app.core.auth.passwords import hash_password
 from app.core.config import DEFAULT_MODULES, Settings
 from app.core.context import Actor
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
 from app.core.models import Club, Role, User, UserClub
 from tests.support import shard
 
@@ -266,3 +266,9 @@ def coach_client(app: FastAPI, seed: Seed) -> Iterator[TestClient]:
     with TestClient(app) as c:
         web_login(c, "coach", COACH_PASSWORD)
         yield c
+
+
+def clock_was_ahead(monkeypatch: pytest.MonkeyPatch, module: Any, days: int = 30) -> None:
+    """The server's clock is put right after it was ``days`` days ahead: for ``module``
+    everything stored so far is dated in the future."""
+    monkeypatch.setattr(module, "utcnow", lambda: utcnow() - timedelta(days=days))

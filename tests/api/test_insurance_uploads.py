@@ -27,12 +27,13 @@ from app.modules.cloud.areas import BY_KEY
 from app.modules.insurance.models import InsurancePolicy, PolicyUpload
 from app.modules.insurance.uploads import CabinetUploads, StaffUploads
 from app.modules.notifications.models import Delivery
+from app.modules.portal import uploads
 from app.modules.portal.uploads import DAILY_LIMIT
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_medical import PDF, _png
 from tests.api.test_portal import _athlete, _born, _invite, _join
-from tests.conftest import Seed, club_day
+from tests.conftest import Seed, clock_was_ahead, club_day
 
 TODAY = club_day()
 DATES = {
@@ -185,10 +186,12 @@ def test_what_is_no_document_is_refused(family: Family, app: FastAPI, db: Sessio
     assert db.scalar(select(PolicyUpload.id)) is None
 
 
-def test_a_day_has_a_limit(family: Family) -> None:
+def test_a_day_has_a_limit(family: Family, monkeypatch: pytest.MonkeyPatch) -> None:
     for _ in range(DAILY_LIMIT):
         family.send()
     assert "limit" in str(family.send(expect=422))
+    clock_was_ahead(monkeypatch, uploads)
+    family.send()
 
 
 def test_another_family_is_refused(app: FastAPI, family: Family, admin_client: TestClient) -> None:

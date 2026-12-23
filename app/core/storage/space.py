@@ -108,7 +108,7 @@ def space_status(settings: Settings, *, fresh: bool = False) -> SpaceStatus:
     cache_key = str(settings.data_dir)
     with _cache_lock:
         cached = _cache.get(cache_key)
-        if not fresh and cached and time.time() - cached.checked_at < STATUS_TTL_SECONDS:
+        if not fresh and cached and 0 <= time.time() - cached.checked_at < STATUS_TTL_SECONDS:
             return cached
     status = evaluate(settings, disk_usage(settings))
     with _cache_lock:

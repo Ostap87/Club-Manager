@@ -6,6 +6,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -13,15 +14,18 @@ from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
 from app.core.models import AuditLog
+from app.core.prefs import set_pref
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember
+from app.modules.messages import service as message_service
 from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
+from app.modules.messages.service import SEEN_PREF
 from app.modules.notifications.delivery import MESSAGE_WINDOW_MINUTES, on_cabinet_message
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join
 from tests.api.test_ui_config import ui_set
-from tests.conftest import Seed
+from tests.conftest import Seed, clock_was_ahead
 
 
 def _say(c: TestClient, athlete_id: str, text: str, expect: int = 201) -> Any:
@@ -336,7 +340,7 @@ def test_announcements_reach_those_they_are_for(
 
 
 def test_a_cabinet_cannot_flood_and_the_module_can_be_off(
-    app: FastAPI, admin_client: TestClient, db: Session
+    app: FastAPI, admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     aid = _athlete(admin_client, "Балакучий", _born(20))
     c = _join(app, _invite(admin_client, aid, "self")["url"], "talker")
@@ -345,6 +349,9 @@ def test_a_cabinet_cannot_flood_and_the_module_can_be_off(
     _say(c, aid, "Ще одне", expect=422)
     assert admin_client.get("/api/v1/messages/threads").json()[0]["unread"] == 30
     _answer(admin_client, aid, "Досить")  # the staff is not limited
+    with monkeypatch.context() as m:
+        clock_was_ahead(m, message_service)
+        _say(c, aid, "Годинник виправлено")
 
     disable_module(admin_client, "messages", "athlete")
     assert c.get("/my/messages").status_code == 404
@@ -457,7 +464,7 @@ def test_no_messages_from_closed_cabinets(app: FastAPI, admin_client: TestClient
 
 
 def test_unread_counts_follow_what_each_person_opened(
-    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
 ) -> None:
     south = club(admin_client, "Південь", [seed.coach.id])
     one = _athlete(admin_client, "Перший", _born(20), south)
@@ -487,3 +494,9 @@ def test_unread_counts_follow_what_each_person_opened(
     first = admin_client.get(f"/api/v1/messages/threads/{one}").json()[0]
     r = admin_client.post(f"/messages/{two}/{first['id']}/delete")
     assert r.status_code == 404
+    # The thread was opened while the clock was ahead: what comes later is not "seen".
+    prefs = dict.fromkeys((f"t:{one}", f"n:{one}"), (utcnow() + timedelta(days=30)).isoformat())
+    set_pref(db, seed.coach.id, seed.club.id, SEEN_PREF, prefs, mark=True)
+    db.commit()
+    _say(a, one, "п'ять")
+    assert unread(coach_client)[one] >= 1
