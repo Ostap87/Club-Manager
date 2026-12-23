@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import field_label with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 {% block title %}{{ _("nav.attendance") }} · {{ _("attendance.sessions.title") }}{% endblock %}
 {% block heading %}{{ _("nav.attendance") }}{% endblock %}
 {% block content %}
@@ -71,6 +72,7 @@
     </tbody>
   </table>
 </div>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state">
   {{ icon("calendar") }}<p>{{ _("attendance.sessions.empty") }}</p>
