@@ -543,6 +543,7 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
     keys = re.findall(r'data-portal-card="(\w+)"', page)
     assert keys == [
         "restrictions",
+        "absence",
         "groups",
         "attendance_code",
         "attendance",
