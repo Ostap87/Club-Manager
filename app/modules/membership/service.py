@@ -164,7 +164,10 @@ class PlanService:
         currency = str(raw.get("currency") or default_currency).upper()[:3]
         if errors:
             raise ValidationFailed(errors)
+        # Not sent: a client that does not know the field must not switch it off.
+        sent = raw.get("counts_private") is not None
         return {
+            **({"counts_private": _bool(raw["counts_private"], False)} if sent else {}),
             "name": name,
             "price": price,
             "currency": currency,
