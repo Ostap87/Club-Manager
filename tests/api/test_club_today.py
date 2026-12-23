@@ -822,6 +822,7 @@ def test_two_clubs_have_their_own_day_at_the_same_moment(
         for name, member in (("kyiv", admin_client), ("new-york", ny_client)):
             born = _born(member, "Ювіляр", date(2007, 7, 1))
             got = member.get(f"/api/v1/athletes/{born}").json()
+            club(member, "Північ")
             html = member.get("/attendance/day?date=2999-01-01").text
             day = html.split('name="date" value="', 1)[1][:10]
             home = member.get("/").text.split('<time datetime="', 1)[1][:10]
@@ -867,6 +868,7 @@ def test_no_day_is_skipped_or_repeated_when_the_clocks_change(
     assert sorted(set(seen)) == [night - timedelta(days=1), night, night + timedelta(days=1)]
     length = midnights[night + timedelta(days=1)] - midnights[night]
     assert length == timedelta(hours=hours)
+    club(admin_client, "Північ")
     # 00:00-04:00 on the club's clock that night, the hour that is skipped or comes
     # twice included: the pages show the same day.
     for minutes in range(0, 5 * 60, 30):

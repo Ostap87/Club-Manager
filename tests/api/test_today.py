@@ -760,5 +760,6 @@ def test_an_hour_taken_over_from_a_cancelled_training_can_be_marked(
         ("18:00", True, None),
     ]
     page = coach_client.get("/today").text
-    assert page.count(f'data-training="{gym.source}"') == 2
+    assert page.count(f'data-training="{gym.source}"') == 1
+    assert page.count("data-training-closed=") == 2
     assert page.count('href="/today/training?') == 2  # the cancelled one has no page left
