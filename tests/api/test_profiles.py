@@ -61,7 +61,7 @@ def test_me_page_saves_profile_and_audits(admin_client: TestClient, db: Session)
     assert me["birth_date"] == "1990-02-28"
     audit = db.scalars(select(AuditLog).where(AuditLog.entity_type == "user_profile")).all()
     assert [a.action for a in audit] == ["create"]
-    assert audit[0].changes["bio"] == [None, "Тренер з 2010 року"]
+    assert "bio" in audit[0].changes["_private"] and "2010" not in str(audit[0].changes)
 
     r = admin_client.patch("/api/v1/profiles/me", json={"hobbies": "Біг"})
     assert r.status_code == 200
@@ -70,7 +70,7 @@ def test_me_page_saves_profile_and_audits(admin_client: TestClient, db: Session)
     upd = db.scalars(
         select(AuditLog).where(AuditLog.entity_type == "user_profile", AuditLog.action == "update")
     ).one()
-    assert upd.changes == {"hobbies": ["Шахи", "Біг"]}
+    assert upd.changes == {"_private": ["hobbies"]}
 
 
 def test_me_validation(admin_client: TestClient) -> None:

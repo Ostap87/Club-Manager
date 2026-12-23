@@ -20,6 +20,11 @@ class UserProfile(BusinessModel, Base):
 
     __tablename__ = "user_profile"
     __audit_exclude__ = frozenset({"photo_thumb_key"})
+    # The log says that these changed, never their values. ``contact_ways`` holds kinds of
+    # contact only ("viber"), no number or address.
+    __audit_private__ = frozenset(
+        {"phone", "public_email", "birth_date", "telegram_username", "bio", "hobbies"}
+    )
 
     user_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("user.id", ondelete="CASCADE"), unique=True
