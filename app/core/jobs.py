@@ -89,8 +89,10 @@ class JobLocked(Exception):
 def core_jobs() -> list[ScheduledJob]:
     """Jobs of core itself, which is not a module and has no extension point to fill:
     the removal for good of old deleted records (``app.core.trash``) and of the files
-    forms kept while they were shown again with errors (``app.core.storage.held``)."""
+    forms kept while they were shown again with errors (``app.core.storage.held``), and
+    the notes of old changes of the sign-in data (``app.core.auth.sign_in_changes``)."""
     # Imported here: ``app.core.trash`` imports this module for ``ScheduledJob``.
+    from app.core.auth.sign_in_changes import KEEP_DAYS, drop_old
     from app.core.storage.held import cleanup_job
     from app.core.trash import JOBS as TRASH_JOBS
 
@@ -100,7 +102,13 @@ def core_jobs() -> list[ScheduledJob]:
         {"minute": 25},
         description="Remove files kept for forms shown again with errors after two hours",
     )
-    return [*TRASH_JOBS, held]
+    changes = ScheduledJob(
+        "core.sign_in_changes",
+        session_job(drop_old),
+        {"hour": 4, "minute": 20},
+        description=f"Forget changes of the sign-in data after {KEEP_DAYS} days",
+    )
+    return [*TRASH_JOBS, held, changes]
 
 
 def collect_jobs(registry: ModuleRegistry) -> list[ScheduledJob]:

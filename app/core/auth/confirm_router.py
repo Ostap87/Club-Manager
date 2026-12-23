@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
@@ -37,6 +37,8 @@ from app.core.auth.deps import (
     client_ip,
     safe_next,
 )
+from app.core.auth.reset import send_letters
+from app.core.auth.service import ResolvedSession
 from app.core.config import Settings
 from app.core.db import get_db
 from app.core.i18n import get_translator
@@ -171,12 +173,15 @@ def device_mine(
     return redirect(_back(page.request), flash=("success", "auth.device.mine_done"))
 
 
-def _not_mine_page(page: Page, device: KnownDevice, errors: list[str]) -> Response:
+def _not_mine_page(
+    page: Page, auth: ResolvedSession, device: KnownDevice, errors: list[str]
+) -> Response:
     return page.render(
         "core/sign_in_not_mine.html",
         status_code=400 if errors else 200,
         device=device,
         errors=errors,
+        keeps_second_step=auth.session.device_id is None,
     )
 
 
@@ -189,7 +194,7 @@ def device_not_mine_page(
         row = devices.asked(db, auth, device_id)
     except LookupError:
         return redirect("/account/password", flash=("info", "auth.device.gone"))
-    return _not_mine_page(page, row, [])
+    return _not_mine_page(page, auth, row, [])
 
 
 @web.post("/account/devices/{device_id}/not-mine")
@@ -201,6 +206,7 @@ def device_not_mine(
     settings: SettingsDep,
     auth: Auth,
     actor: ActorDep,
+    tasks: BackgroundTasks,
     current_password: Annotated[str, Form(max_length=1024)] = "",
     new_password: Annotated[str, Form(max_length=1024)] = "",
     confirm_password: Annotated[str, Form(max_length=1024)] = "",
@@ -217,7 +223,9 @@ def device_not_mine(
     except LookupError:
         return redirect("/account/password", flash=("info", "auth.device.gone"))
     if answer.errors:
-        return _not_mine_page(page, row, list(answer.errors))
+        return _not_mine_page(page, auth, row, list(answer.errors))
+    if answer.letters:
+        tasks.add_task(send_letters, answer.letters, settings)
     if answer.lost:
         return redirect("/", flash=("warning", "auth.device.not_mine_done_chat_lost"))
     return redirect("/", flash=("success", "auth.device.not_mine_done"))
@@ -253,6 +261,7 @@ def alarm_submit(
     db: DbSession,
     settings: SettingsDep,
     auth: OptionalAuth,
+    tasks: BackgroundTasks,
 ) -> Response:
     found = devices.find_alarm(db, token)
     if found is None:
@@ -262,6 +271,8 @@ def alarm_submit(
     answer = devices.raise_alarm(db, settings, token, client_ip(request))
     if answer is None:
         return _alarm_page(page, "gone", 404)
+    if answer.letters:
+        tasks.add_task(send_letters, answer.letters, settings)
     return _alarm_page(page, "sent" if answer.sent else "change", 200, lost=bool(answer.lost))
 
 
@@ -337,6 +348,9 @@ class NotMineOut(BaseModel):
     channels_lost: list[str] = Field(
         description="Channels linked before («telegram») that could not be linked again"
     )
+    second_step_kept: bool = Field(
+        description="Two-step sign-in or the recovery codes were changed from the device and stay"
+    )
 
 
 @api.post("/devices/{device_id}/not-mine", response_model=NotMineOut, responses={400: {}, 404: {}})
@@ -348,6 +362,7 @@ def api_device_not_mine(
     settings: SettingsDep,
     auth: Auth,
     actor: ActorDep,
+    tasks: BackgroundTasks,
 ) -> Response | NotMineOut:
     """Ends every other session, puts back what was changed from the device and sets the
     new password, all at once."""
@@ -366,4 +381,6 @@ def api_device_not_mine(
     if answer.errors:
         body_out = {"detail": "invalid", "errors": list(answer.errors)}
         return JSONResponse(body_out, status_code=400)
-    return NotMineOut(channels_lost=list(answer.lost))
+    if answer.letters:
+        tasks.add_task(send_letters, answer.letters, settings)
+    return NotMineOut(channels_lost=list(answer.lost), second_step_kept=answer.second_step_kept)

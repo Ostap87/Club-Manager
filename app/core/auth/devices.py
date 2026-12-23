@@ -13,11 +13,13 @@ sessions shows ("Chrome, Windows").
   the first one after the upgrade): the browser is remembered in silence.
 
 The message has a link «Це не я». Opening it only shows a page; its button (POST, with
-the CSRF token) ends every session, forgets the device, puts back what was changed from it
-(:mod:`app.core.auth.sign_in_changes`) and sends a link for a new password by the
-account's own ways. The link works once, for ``ALARM_DAYS`` days, and
-gives nothing to a stranger who gets hold of it: the page never shows the link for the new
-password, and a browser where somebody else is signed in is refused.
+the CSRF token) ends every session, forgets the device, puts back the address and the
+channels changed from it (:mod:`app.core.auth.sign_in_changes`) and sends a link for a new
+password by the account's own ways. Two-step sign-in and the recovery codes it never touches:
+whoever still reads a former mailbox must not take the protection away. They go back by the
+answer inside the program, given from a session on a known device. The link works once, for
+``ALARM_DAYS`` days, and gives nothing to a stranger who gets hold of it: the page never
+shows the link for the new password, and a browser where somebody else is signed in is refused.
 """
 
 from __future__ import annotations
@@ -39,7 +41,13 @@ from app.core.audit.service import record
 from app.core.auth import sign_in_changes
 from app.core.auth.account_lock import hold_account, let_go
 from app.core.auth.passwords import hash_password, verify_password
-from app.core.auth.reset import OutgoingMail, OutgoingNotice, PasswordResetService, send_letters
+from app.core.auth.reset import (
+    OutgoingMail,
+    OutgoingNotice,
+    PasswordResetService,
+    email_letters,
+    send_letters,
+)
 from app.core.auth.service import AuthService, ResolvedSession, describe_user_agent, hash_token
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
@@ -161,14 +169,6 @@ def _actor(auth: ResolvedSession) -> Actor:
     return Actor(user.id, user.display_name, auth.session.club_id, auth.role, ip=auth.session.ip)
 
 
-def _link_works(row: KnownDevice) -> bool:
-    return (
-        row.alarm_hash is not None
-        and row.alarm_expires_at is not None
-        and _aware(row.alarm_expires_at) > utcnow()
-    )
-
-
 def _forget_surplus(db: Session, user_id: str, *, keep: str) -> None:
     """A program that signs in without keeping its cookies makes a device each time: the
     oldest nobody answered about go first, the browsers people really use last. A device
@@ -177,7 +177,7 @@ def _forget_surplus(db: Session, user_id: str, *, keep: str) -> None:
     rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == user_id)).all()
     surplus = len(rows) - MAX_DEVICES
     if surplus > 0:
-        others = [r for r in rows if r.id != keep and not _link_works(r)]
+        others = [r for r in rows if r.id != keep and not sign_in_changes.link_works(r)]
         others.sort(
             key=lambda r: (
                 not (_fresh(r) and r.sign_ins == 1),
@@ -237,8 +237,8 @@ def _fresh(row: KnownDevice) -> bool:
 def notices(db: Session, user_id: str, session: UserSession) -> list[KnownDevice]:
     """New devices this session may answer about, the newest first. Not the new device
     itself, nor another one nobody has vouched for: whoever signed in with a stolen
-    password must not be able to say «Це я». The session's own browser came earlier and is
-    not in question itself."""
+    password must not be able to say «Це я», however long nobody answered about it. The
+    session's own browser came earlier and is not in question itself."""
     rows = db.scalars(
         select(KnownDevice)
         .where(
@@ -252,7 +252,9 @@ def notices(db: Session, user_id: str, session: UserSession) -> list[KnownDevice
     if not rows:
         return []
     own = db.get(KnownDevice, session.device_id) if session.device_id else None
-    if own is not None and _fresh(own):
+    if own is None and session.device_id:
+        return []  # forgotten as one too many (``_forget_surplus``): nothing says whose it is
+    if own is not None and own.noticed_at is not None and own.answered_at is None:
         return []
     since = own.created_at if own is not None else session.created_at
     return [r for r in rows if _aware(r.created_at) > _aware(since)]
@@ -275,6 +277,10 @@ class Answer:
     sent: bool = False
     # Keys of the channels (Telegram) that could not be linked again as before.
     lost: tuple[str, ...] = ()
+    # Two-step sign-in or the recovery codes were changed from the device and stay so.
+    second_step_kept: bool = False
+    # To send after answering: the address went back, told to both addresses.
+    letters: tuple[OutgoingMail, ...] = ()
 
 
 def mine(db: Session, auth: ResolvedSession, device_id: str) -> None:
@@ -296,40 +302,64 @@ def not_mine(
 ) -> Answer:
     """«Це не я» of a signed-in person, in one step: the other sessions end, what was
     changed from the device goes back, and the new password is set, so the old one does
-    not work for a moment longer. LookupError: not this session's to answer."""
+    not work for a moment longer. A session from before the devices were remembered does
+    not touch two-step sign-in: nothing says whose it is. LookupError: not this session's
+    to answer."""
     user = auth.user
     service = AuthService(db, settings)
     asked(db, auth, device_id)
-    if problem := service.ask_password(user, current, ip, auth.session):
+    errors: list[str] = []
+    hashed = ""
+
+    def prepare() -> None:
+        nonlocal errors, hashed
+        errors = service.check_policy(new, user)
+        if not errors and verify_password(user.password_hash, new):
+            errors = ["auth.password.same"]
+        hashed = "" if errors else hash_password(new)
+
+    if problem := service.ask_password(user, current, ip, auth.session, prepare):
         return Answer((problem,))
     try:
         row = asked(db, auth, device_id)  # once more, now that the account is held
     except LookupError:
         let_go(db)
         raise
-    errors = service.check_policy(new, user)
-    if not errors and verify_password(user.password_hash, new):
-        errors = ["auth.password.same"]
     if errors:
         let_go(db)
         return Answer(tuple(errors))
     service.revoke_all(user.id, except_session=auth.session.id)
     service.cancel_resets(user.id)
-    undone = sign_in_changes.undo(db, user, row)
-    _settle(db, row)
-    user.password_hash = hash_password(new)
+    address = user.email
+    undone = sign_in_changes.undo(db, user, row, second_step=auth.session.device_id is not None)
+    _settle(db, row, undone.kept)
+    user.password_hash = hashed
     user.must_change_password = False
     auth.session.confirmed_at = utcnow()
     record(db, "login_not_mine", "user", user.id)
     record(db, "password_change", "user", user.id)
     db.commit()
-    return Answer(lost=undone.lost)
+    return Answer(
+        lost=undone.lost,
+        second_step_kept=bool(undone.kept),
+        letters=_moved(db, settings, user, address, auth.session.club_id),
+    )
 
 
-def _settle(db: Session, row: KnownDevice) -> None:
+def _moved(
+    db: Session, settings: Settings, user: User, address: str | None, club_id: str
+) -> tuple[OutgoingMail, ...]:
+    if user.email == address:
+        return ()
+    return tuple(email_letters(db, settings, user, address, club_id, returned=True))
+
+
+def _settle(db: Session, row: KnownDevice, kept: frozenset[str]) -> None:
     """The device is forgotten, and so is every later one nobody has vouched for: whoever
     comes back is new again. The row of a later one stays while its own link works, since
-    what was changed from there goes back by that link; its cookie is worth nothing."""
+    what was changed from there goes back by that link; its cookie is worth nothing. So does
+    the row of a device whose change of the second step stays (``kept``), with its notice:
+    a session on a known device can still answer about it."""
     later = db.scalars(
         select(KnownDevice).where(
             KnownDevice.user_id == row.user_id,
@@ -339,10 +369,14 @@ def _settle(db: Session, row: KnownDevice) -> None:
         )
     ).all()
     for other in later:
-        if _link_works(other):
+        if sign_in_changes.link_works(other) or other.id in kept:
             other.token_hash = hash_token(secrets.token_urlsafe(32))
         else:
             db.delete(other)
+    if row.id in kept:
+        row.token_hash = hash_token(secrets.token_urlsafe(32))
+        row.alarm_hash = row.alarm_expires_at = None
+        return
     db.execute(
         delete(KnownDevice)
         .where(KnownDevice.id == row.id)
@@ -389,12 +423,18 @@ def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> Answer 
     service.cancel_resets(user.id)
     club_id = user.memberships[0].club_id
     with acting_as(Actor(None, None, club_id, None, ip=ip)):
-        undone = sign_in_changes.undo(db, user, row)
-        _settle(db, row)
+        address = user.email
+        undone = sign_in_changes.undo(db, user, row, second_step=False)
+        _settle(db, row, undone.kept)
         record(db, "login_not_mine", "user", user.id, club_id=club_id)
         db.commit()
         sent = PasswordResetService(db, settings).send_after_alarm(user, ip)
-        return Answer(sent=sent, lost=undone.lost)
+        return Answer(
+            sent=sent,
+            lost=undone.lost,
+            second_step_kept=bool(undone.kept),
+            letters=_moved(db, settings, user, address, club_id),
+        )
 
 
 __all__ = [
