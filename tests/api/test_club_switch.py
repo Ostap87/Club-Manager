@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 from app.core.auth import club_switch
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from tests.api.conftest_b import athlete
-from tests.api.test_admin_rights import PASSWORD, RIGHTS, _signed_in, _staff
-from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, web_login
+from tests.api.test_admin_rights import PASSWORD, _signed_in, _staff
+from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, grant_powers, web_login
 
 MENU = 'id="club-menu"'
 
@@ -136,7 +136,7 @@ def test_everybody_else_is_refused(
     _staff(admin_client, db, "deputy", "admin")
     helper = db.get(User, _staff(admin_client, db, "helper", "coach"))
     assert helper is not None
-    r = admin_client.put(f"{RIGHTS}/people/{helper.id}", json={"enabled": True})
+    r = grant_powers(admin_client, db, helper.id)
     assert r.status_code == 204, r.text
     # A plain administrator in his own club and a coach who is a member of club B too
     # get nothing either.

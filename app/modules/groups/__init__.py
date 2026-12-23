@@ -98,7 +98,11 @@ module = ModuleSpec(
         PORTAL_CARD: [PORTAL],
         ROSTER_SOURCE: [
             RosterSource(
-                SOURCE_KEY, resolve_roster, trainings=day_trainings, closed=training_closed
+                SOURCE_KEY,
+                resolve_roster,
+                trainings=day_trainings,
+                resource=GROUP,
+                closed=training_closed,
             )
         ],
         SEARCH_EXTENSION_POINT: SEARCH,

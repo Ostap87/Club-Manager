@@ -1,7 +1,7 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
-{% from "core/partials/_form.html" import csrf, input with context %}
+{% from "core/partials/_form.html" import csrf, field_error, input with context %}
 {% set u = row.user %}
 {% block title %}{{ u.display_name }}{% endblock %}
 {% set settings_subpage = true %}
@@ -40,15 +40,15 @@
     </dl>
   </section>
   {% else %}
-  <form method="post" action="/admin/users/{{ u.id }}" class="card space-y-4 p-6">
+  <form method="post" action="/admin/users/{{ u.id }}" class="group/profile card space-y-4 p-6">
     {{ csrf() }}
     <h2 class="card-title">{{ _("admin.users.profile") }}</h2>
     <div>
       <p class="label">{{ _("admin.users.username") }}</p>
       <p class="font-mono text-sm"><span class="copy-value break-all">{{ u.username }}</span>{{ copy_btn(u.username, _("admin.users.username")) }}</p>
     </div>
-    {{ input("display_name", _("admin.users.name"), u.display_name, errors=errors, required=True, maxlength=200) }}
-    {{ input("email", _("auth.email.address"), u.email or "", type="email", errors=errors, autocomplete="off", hint=none if account_locked else _("admin.users.email_hint"), maxlength=254, attrs="readonly" if account_locked else "", classes="bg-tint/55" if account_locked else "") }}
+    {{ input("display_name", _("admin.users.name"), typed.get("display_name", u.display_name), errors=errors, required=True, maxlength=200) }}
+    {{ input("email", _("auth.email.address"), typed.get("email", u.email or ""), type="email", errors=errors, autocomplete="off", hint=none if account_locked else _("admin.users.email_hint"), maxlength=254, attrs="readonly" if account_locked else "", classes="bg-tint/55" if account_locked else "") }}
     <input type="hidden" name="email_field" value="1">
     {# The super-administrator's role is never shown. #}
     {% if u.is_superadmin %}
@@ -61,11 +61,22 @@
       <input type="hidden" name="role" value="{{ row.club_role.value }}">
       {% else %}
       <select class="input" id="f-role" name="role"{% if protected or is_self or role_locked %} disabled{% endif %}>
-        {% for r in roles %}<option value="{{ r }}"{% if row.club_role.value == r %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
+        {% for r in roles %}<option value="{{ r }}"{% if chosen_role == r %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
       </select>
       {% if protected or is_self or role_locked %}<input type="hidden" name="role" value="{{ row.club_role.value }}">{% endif %}
       {% endif %}
     </div>
+    {% if asks_address %}
+    {# Shown while "administrator" is chosen; the server asks for it in any case. #}
+    <div class="hidden space-y-3 rounded-xl bg-tint/55 p-4 group-has-[option[value=admin]:checked]/profile:block" data-new-admin>
+      <p class="text-sm text-muted">{{ _("admin.users.new_admin.hint") }}</p>
+      <label class="flex items-start gap-3">
+        <input type="checkbox" class="checkbox mt-0.5" name="email_confirmed" value="true"{% if errors.get("confirmed_email") %} aria-invalid="true" aria-describedby="confirmed_email-error"{% endif %}>
+        <span class="text-sm">{{ _("admin.users.new_admin.confirm_above") }}</span>
+      </label>
+      {{ field_error(errors, "confirmed_email") }}
+    </div>
+    {% endif %}
     {% endif %}
     <label class="flex items-center gap-3">
       <input type="checkbox" class="checkbox" name="is_active" value="true"{% if u.is_active %} checked{% endif %}{% if protected or is_self or account_locked %} disabled{% endif %}>
@@ -88,6 +99,15 @@
         <input type="checkbox" class="checkbox" name="enabled" value="true"{% if row.admin_powers %} checked{% endif %}>
         <span class="text-sm">{{ _("admin.rights.powers.label") }}</span>
       </label>
+      {% if asks_address %}
+      <p class="text-sm text-muted">{{ _("admin.users.new_admin.hint" if u.email else "admin.users.new_admin.hint_no_address") }}</p>
+      {% if u.email %}
+      <label class="flex items-start gap-3">
+        <input type="checkbox" class="checkbox mt-0.5" name="confirmed_email" value="{{ u.email }}">
+        <span class="min-w-0 text-sm break-words">{{ _("admin.users.new_admin.confirm", email=u.email) }}</span>
+      </label>
+      {% endif %}
+      {% endif %}
       <div class="flex justify-end">
         <button type="submit" class="btn btn-secondary">{{ _("common.save") }}</button>
       </div>
@@ -99,7 +119,7 @@
       {% if reset_route.problem %}
       <div class="alert alert-warning" data-reset-link-problem>{{ _(reset_route.problem) }}</div>
       {% set mail_page = settings_href("club_mail") %}
-      {% if reset_route.problem.endswith(".no_mail") and not mail_page %}
+      {% if reset_route.problem.endswith(".no_mail") and not (mail_page and actor.is_superadmin) %}
       <p class="text-sm text-muted">{{ _("admin.users.reset_link.ask_mail") }}</p>
       {% elif reset_route.problem.endswith(".no_mail") %}
       <a href="{{ mail_page }}" class="btn btn-secondary">{{ _("admin.users.reset_link.open_mail") }}</a>

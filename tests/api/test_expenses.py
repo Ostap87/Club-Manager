@@ -573,7 +573,7 @@ def test_receipt_in_the_cloud_follows_the_right(
 
 
 def _income(admin: TestClient, amount: str, on: str) -> None:
-    person = athlete(admin, f"Платник{on[-2:]}", club(admin, f"Зал {on}"))
+    person = athlete(admin, f"Платник{on.replace('-', '')}", club(admin, f"Зал {on}"))
     m = _membership(admin, person, _plan(admin, name=f"План {on}"), start_date=on)
     url = f"/api/v1/membership/{m['id']}/payments"
     r = admin.post(url, json={"amount": amount, "paid_on": on, "method": "cash"})

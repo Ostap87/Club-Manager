@@ -406,9 +406,23 @@ class AttendanceService:
                     return roster
         return None
 
-    def trainings(self, day: date) -> list[Training]:
+    def has_schedule(self) -> bool:
+        """May the viewer read any schedule of trainings (a module that names them is on,
+        not hidden, and its right is given)? Without one ``trainings`` is always empty."""
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        return any(
+            isinstance(item, RosterSource)
+            and item.trainings is not None
+            and access.is_enabled(module, self.ctx.actor.role)
+            and not module_hidden(self.session, self.ctx.actor, module)
+            and (not item.resource or self.perms.can_read(item.resource))
+            for module, item in registry.extensions(ROSTER_SOURCE)
+        )
+
+    def trainings(self, day: date, *, every: bool = False) -> list[Training]:
         """The trainings of ``day`` the roster sources know of (the schedule of the
-        training groups), for the viewer: shortcuts into the marking sheet."""
+        training groups), for the viewer: shortcuts into the marking sheet. ``every``:
+        also those that have no sheet to open yet (a reader's unmarked training)."""
         actor = self.ctx.actor
         access = ModuleAccess(self.session, self.ctx.club_id)
         found: list[Training] = []
@@ -420,6 +434,8 @@ class AttendanceService:
                 and not module_hidden(self.session, actor, module)
             ):
                 found += item.trainings(self.session, self.ctx, day)
+        if not every:
+            found = [t for t in found if t.href]
         return sorted(found, key=lambda t: (not t.own, t.time, t.label))
 
     @staticmethod
@@ -550,7 +566,12 @@ class AttendanceService:
         return self.perms.decision(f"{ATTENDANCE}.{'update' if existing else 'create'}")
 
     def save(
-        self, raw: Mapping[str, Any], existing: AttendanceSession | None = None, *, today: date
+        self,
+        raw: Mapping[str, Any],
+        existing: AttendanceSession | None = None,
+        *,
+        today: date,
+        mark_source: str | None = None,
     ) -> SaveResult:
         """Write level: applied directly. Propose level: today's session is applied
         directly (routine marking); anything dated in the past becomes a change request
@@ -587,7 +608,8 @@ class AttendanceService:
             )
             return SaveResult(session=existing, change=cr)
         created = existing is None
-        return SaveResult(session=self.apply(data, existing), created=created)
+        saved = self.apply(data, existing, mark_source=mark_source)
+        return SaveResult(session=saved, created=created)
 
     def apply(
         self,

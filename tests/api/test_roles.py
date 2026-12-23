@@ -421,7 +421,8 @@ def test_only_the_superadministrator_makes_and_unmakes_administrators(
     assert 'name="is_active" value="true" checked disabled' in edit
 
     # The super-administrator does all of it.
-    with_email = promote | {"email": "plain@example.com"}
+    address = "plain@example.com"
+    with_email = promote | {"email": address, "confirmed_email": address}
     r = admin_client.patch(f"/api/v1/admin/users/{coach['id']}", json=with_email)
     assert r.status_code == 200 and r.json()["role"] == "admin"
     assert admin_client.delete(f"/api/v1/admin/users/{other_id}").status_code == 204

@@ -157,7 +157,9 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
-| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only |
+| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only; `today_only`: on the coach's page «Сьогодні» only) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only; "Немає дійсної довідки", "Борг" and "День народження" on «Сьогодні» only |
+| `training.day` | athletes | `DayTrainings` (`allowed(session, ctx)`, `find(session, ctx, day) -> list[DayTraining]`) | the viewer's own trainings outside the groups on «Сьогодні» (the private ones) |
+| `training.action` | athletes | `TrainingAction` (icon, label, permission, `href(TrainingRef) -> str \| None`) | a quick action on a training of the page «Сьогодні»: trials offer «Додати пробного» with the group, day and hour filled in. The page shows it while the module is on for the viewer, not hidden from them, and the permission is given |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
@@ -173,7 +175,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
-| `home.page` | core registry | `HomePage` (roles, href) | the personal cabinet is the home page of an athlete's account |
+| `home.page` | core registry | `HomePage` (roles, href, optional `when(session, ctx)`) | the personal cabinet is the home page of an athlete's account; «Сьогодні» is the start page of a coach while the setting says so. The dashboard stays at `/?home=1` for the staff (`app/core/start_page.py`) |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | athletes, clubs, groups, coaches and tournaments in the search of the top bar (core adds users and the manual) |
 | `user.avatar` | core user menu | `UserAvatar` (`url(db, ctx)`; `app/core/usermenu.py`) | the profiles module gives the photo for the avatar of the user menu |
@@ -993,7 +995,8 @@ the full log is rendered only when `page.can_open_audit()`.
 type: the label key, field labels (else `<module>.field.<col>`, else
 `field.common.<col>`), value formatters (`choice`, `money`, `number`, `joined`),
 `title(session, id)`, which still names a removed record from its last entries
-(`named`, `owned`), `url(id)` and `medical`. `app/core/audit/describe.py` turns an entry
+(`named`, `owned`), `url(id)`, `keyed` (an entry with one change per record, `marks.<id>`:
+labelled with that record's title) and `medical`. `app/core/audit/describe.py` turns an entry
 into the row (badges, summary line, Було/Стало, the private-fields line) by W-21 of the
 settings specification: dates and times in the club's format, decimal commas, enums as
 words, linked records by their names, `*_key` files as a status, never a raw id.

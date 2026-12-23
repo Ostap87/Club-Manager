@@ -17,12 +17,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
-from app.core.auth.reset import PasswordResetService
+import app.core.admin.service as admin_service
 from app.core.auth.service import hash_token
 from app.core.config import Settings
 from app.core.db import utcnow
 from app.core.models import AuditLog, Club, PasswordReset, PermissionGrant, Role, User, UserClub
-from app.modules.notifications.models import NotificationPref
+from app.modules.notifications.models import ClubMail, NotificationPref
 from app.modules.notifications.outgoing import TEST_OUTBOX, ClubMailer
 from app.modules.notifications.reset_channel import TEST_TELEGRAM_OUTBOX, TelegramResetChannel
 from app.modules.notifications.settings import get_notify_settings
@@ -41,6 +41,7 @@ from tests.conftest import (
     COACH_PASSWORD,
     Seed,
     add_user,
+    grant_powers,
     make_settings,
     web_login,
 )
@@ -202,8 +203,7 @@ def test_another_administrator_and_a_coach_with_the_powers_are_refused(
 ) -> None:
     other = add_user(db, seed.club, "other", ADMIN_PASSWORD, Role.ADMIN)
     _set_email(db, other, "other@example.com")
-    r = ready.put(f"/api/v1/admin/admin-rights/people/{seed.coach.id}", json={"enabled": True})
-    assert r.status_code == 204
+    assert grant_powers(ready, db, seed.coach.id).status_code == 204
     for user in (other, seed.coach):
         assert _send(deputy, user.id).status_code == 403
         assert _send_web(deputy, user.id).status_code == 403
@@ -352,14 +352,14 @@ def test_link_goes_to_an_address_changed_at_the_last_moment(
 ) -> None:
     """The address changes after the request read the account and before it makes the
     link: the new link must not go to the old address."""
-    lock = PasswordResetService._lock
+    hold = admin_service.hold_account
 
-    def changed_meanwhile(self: PasswordResetService, user: User) -> None:
+    def changed_meanwhile(session: Session, user: User) -> None:
         assert user.email == ADDRESS
         _set_email(db, seed.coach, "new@example.com")
-        lock(self, user)
+        hold(session, user)
 
-    monkeypatch.setattr(PasswordResetService, "_lock", changed_meanwhile)
+    monkeypatch.setattr(admin_service, "hold_account", changed_meanwhile)
     assert _send(ready, seed.coach.id).status_code == 200
     assert [m[0] for m in TEST_OUTBOX] == ["new@example.com"]
 
@@ -432,17 +432,17 @@ def test_letter_goes_from_the_administrators_club(
         assert seed.club.name in subject and "«Club B»" in body
         entry = db.scalar(select(AuditLog).where(AuditLog.action == "password_reset_link"))
         assert entry is not None and entry.club_id == club_b.id
-        _set_email(db, _user(db, "boss-b"), "boss@example.com")
+        mail = db.scalar(select(ClubMail))  # the second club gets its own, saved the same way
+        assert mail is not None
+        same = ("preset", "host", "port", "security", "password_sealed", "password_length")
         db.add(
-            PermissionGrant(
+            ClubMail(
                 club_id=club_b.id,
-                user_id=_user(db, "boss-b").id,
-                resource="admin.options",
-                level="write",
+                address="b@example.com",
+                **{name: getattr(mail, name) for name in same},
             )
         )
         db.commit()
-        _mail_on(boss, address="b@example.com")
         assert _send(boss, seed.coach.id).status_code == 200
         assert "Club B" in TEST_OUTBOX[-1][1]
 
@@ -516,23 +516,3 @@ def test_an_administrators_link_goes_by_the_mail_of_a_club_they_administer(
     db.commit()
     assert _send(ready, person.id).status_code == 200
     assert len(TEST_OUTBOX) == 1
-
-
-@pytest.mark.parametrize("gain", ["role", "powers"])
-def test_new_powers_begin_with_a_new_sign_in(
-    app: FastAPI, ready: TestClient, db: Session, seed: Seed, gain: str
-) -> None:
-    coach = seed.coach.id
-    with TestClient(app) as phone:
-        web_login(phone, seed.coach.username, COACH_PASSWORD)
-        assert phone.get("/api/v1/auth/me").status_code == 200
-        assert _send(ready, coach).status_code == 200
-        [token] = _links(TEST_OUTBOX[-1][2])
-        if gain == "role":
-            body = {"display_name": "Coach", "role": "admin", "is_active": True}
-            r = ready.patch(f"/api/v1/admin/users/{coach}", json=body)
-        else:
-            r = ready.put(f"/api/v1/admin/admin-rights/people/{coach}", json={"enabled": True})
-        assert r.status_code in (200, 204), r.text
-        assert phone.get("/api/v1/auth/me").status_code == 401
-        assert "data-reset-invalid" in phone.get(f"/password/reset/{token}").text

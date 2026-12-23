@@ -34,6 +34,7 @@ from tests.conftest import (
     COACH_PASSWORD,
     Seed,
     add_user,
+    grant_powers,
     make_settings,
     page_csrf,
     web_login,
@@ -240,7 +241,10 @@ def test_a_coachs_admin_powers_are_given_and_taken_back_at_once(
     coach_id = seed.coach.id
 
     def powers(enabled: bool) -> None:
-        r = admin_client.put(f"{RIGHTS}/people/{coach_id}", json={"enabled": enabled})
+        if enabled:
+            r = grant_powers(admin_client, db, coach_id)
+        else:
+            r = admin_client.put(f"{RIGHTS}/people/{coach_id}", json={"enabled": False})
         assert r.status_code == 204, r.text
 
     for _round in range(2):  # given, taken, given again, taken again

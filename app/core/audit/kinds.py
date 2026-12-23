@@ -69,6 +69,7 @@ GROUPS: tuple[ActionGroup, ...] = (
             "password_reset_by_link",
             "password_reset_by_email",
             "session_revoked",
+            "sign_in_renewed",
             "invitation_accepted",
             "club_switch",
         ),
