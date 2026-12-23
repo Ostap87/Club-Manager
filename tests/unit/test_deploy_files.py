@@ -51,10 +51,20 @@ def test_who_may_name_the_address_of_a_visitor() -> None:
     trusted = _TrustedHosts(",".join(["127.0.0.1", "::1", *_proxies().networks(COMPOSE)]))
     assert "172.18.0.3" in trusted  # Caddy
     assert "172.18.0.1" in trusted  # the host: Tailscale, the proxy of a NAS
-    assert "192.168.1.50" not in trusted  # a computer of the local network
+    assert "192.168.1.50" not in trusted  # a computer that Docker passes on as it is
     # A visitor who sends a header of their own through a proxy that adds to it.
     client, _port = trusted.get_trusted_client_address("10.0.0.1, 203.0.113.7")
     assert client == "203.0.113.7"
+
+
+def test_an_open_port_without_a_proxy_is_told_to_believe_nobody() -> None:
+    open_port, nobody = "APP_PORT=0.0.0.0:8000", "FORWARDED_ALLOW_IPS=127.0.0.1"
+    for name in (".env.example", "docs/deployment.md", "docs/synology.md"):
+        text = _read(name)
+        assert open_port in text and nobody in text, name
+        assert not re.search(r"APP_PORT=8000", text), name
+    trusted = _TrustedHosts("127.0.0.1")
+    assert "172.18.0.1" not in trusted  # the gateway
 
 
 def test_the_entrypoint_never_trusts_everybody() -> None:
@@ -86,11 +96,12 @@ def test_the_port_is_open_to_this_computer_only() -> None:
 
 
 def test_images_and_actions_are_pinned() -> None:
-    images = re.findall(r"^ARG \w+_IMAGE=(\S+)", _read("Dockerfile"), re.M)
-    assert len(images) == 3
-    assert all(re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", image) for image in images)
-    stages = re.findall(r"^FROM (?:--platform=\S+ )?(\S+)", _read("Dockerfile"), re.M)
-    assert all(re.fullmatch(r"\$\{\w+_IMAGE\}", stage) for stage in stages)
+    # Written out in every stage: Dependabot does not follow an ARG.
+    images = re.findall(r"^FROM (?:--platform=\S+ )?(\S+)", _read("Dockerfile"), re.M)
+    assert len(images) == 4
+    assert all(re.fullmatch(r"[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}", i) for i in images)
+    # The packages are installed with the very Python that runs them.
+    assert len({i for i in images if i.startswith("python:")}) == 1
     assert len(WORKFLOWS) >= 3
     for path in WORKFLOWS:
         for line in re.findall(r"uses: (.+)", path.read_text(encoding="utf-8")):
@@ -107,6 +118,26 @@ def test_workflows_give_strangers_nothing() -> None:
         if "pull_request" in text:
             assert "secrets." not in text and "packages: write" not in text, path.name
         assert text.count("actions/checkout@") == text.count("persist-credentials: false")
+
+
+def test_a_release_is_published_only_after_its_tests() -> None:
+    text = _read(".github/workflows/docker.yml")
+    tested, image = text.partition("\n  tested:\n")[2].split("\n  image:\n")
+    assert "if: ${{ startsWith(github.ref, 'refs/tags/') }}\n" in tested
+    assert "python3 scripts/ci_plan.py --wait-for-full" in tested and "write" not in tested
+    assert "    needs: tested\n" in image and "push: true" in image
+    condition = re.search(r"    if: >-\n((?:      .+\n)+)", image)
+    assert condition is not None
+    assert " ".join(condition.group(1).split()) == (
+        "${{ !cancelled() && (needs.tested.result == 'success' ||"
+        " (needs.tested.result == 'skipped' && !startsWith(github.ref, 'refs/tags/'))) }}"
+    )
+
+
+def test_every_file_of_the_image_is_scanned_when_it_changes() -> None:
+    paths = _read(".github/workflows/security.yml").partition("    paths:\n")[2]
+    for name in ("uv.lock", "Dockerfile", ".dockerignore", "deploy/**"):
+        assert f"      - {name}\n" in paths.partition("  workflow_dispatch")[0], name
 
 
 def test_the_proxy_keeps_the_headers_of_the_app() -> None:

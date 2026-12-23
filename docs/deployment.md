@@ -197,8 +197,18 @@ Open http://localhost:8000. What happens on start:
   in `.env` to your own IDs (`id -u`, `id -g`);
 - `docker compose ps` shows `healthy` once `GET /healthz` answers;
 - the port answers only on this computer. To open the app to the local network over plain
-  HTTP, on purpose, put `APP_PORT=8000` and `SCM_COOKIE_SECURE=false` into `.env` and run
-  `docker compose up -d`;
+  HTTP, on purpose and without a proxy, put these lines into `.env` and run
+  `docker compose up -d`:
+
+  ```
+  APP_PORT=0.0.0.0:8000
+  FORWARDED_ALLOW_IPS=127.0.0.1
+  SCM_COOKIE_SECURE=false
+  ```
+
+  The second line tells the app that there is no proxy to take the visitor's address from.
+  Docker may then show several visitors under one address, its own gateway: the limits of
+  sign-in are shared by them and the change log shows that address;
 - the container is locked down: read-only except `/data` and `/tmp` (in memory, 512 MB,
   `TMP_SIZE` changes it), no privileges of the system, none to be gained.
 
@@ -236,18 +246,22 @@ docker compose up -d         # migrations run automatically
 docker image prune -f
 ```
 
-**A newer `docker-compose.yml`.** The image and the compose file are updated separately:
-`docker compose pull` alone changes nothing in the way the container runs. When you take
-the compose file of a version after 1.3.0, look at `.env` first:
+**Before you update from 1.3.0 or older.** The image and the files next to it are updated
+separately: `docker compose pull` brings a new image and leaves `docker-compose.yml` and
+`deploy/Caddyfile` as they are. The second column says which of them makes the row matter:
+"image" already with `pull` alone, "compose" when you take the new `docker-compose.yml`.
 
-| Your installation | What to do |
-|-------------------|------------|
-| other computers open `http://<address>:8000` and `.env` has no `APP_PORT` | add `APP_PORT=8000`, otherwise only this computer reaches the app |
-| behind Caddy, a proxy on this computer, or Tailscale | nothing; `APP_PORT=127.0.0.1:8000` may stay or go |
-| the proxy runs on another computer | `FORWARDED_ALLOW_IPS=<its address>` (this one concerns the new image too) |
-| `FORWARDED_ALLOW_IPS=*` in `.env` | remove the line |
-| `SCM_API_DOCS_ENABLED=true` in `.env` (it came from the old example) | remove the line if you do not use `/api/docs` |
-| `PUID=0` | set the owner of `./data` instead: root in the container may no longer write files of others |
+| Your installation | Concerns | What to do |
+|-------------------|----------|------------|
+| other devices open `http://<address>:8000` and `.env` has no `APP_PORT` | compose | add `APP_PORT=0.0.0.0:8000`, otherwise only this computer reaches the app |
+| other devices open the port directly, without a proxy | image | add `FORWARDED_ALLOW_IPS=127.0.0.1` |
+| the proxy runs on another computer | both | image: `FORWARDED_ALLOW_IPS=<its address>`, otherwise the app sees the proxy instead of the visitor, and HTTP instead of HTTPS; compose: also `APP_PORT=0.0.0.0:8000` if it is not set, with a firewall that lets only the proxy in |
+| `FORWARDED_ALLOW_IPS=*` in `.env` | both | remove the line, or use one of the values above |
+| you use `/api/docs` or `/api/v1/openapi.json` | image | they are off in production now; to keep them, `SCM_API_DOCS_ENABLED=true` |
+| `SCM_API_DOCS_ENABLED=true` in `.env` (it came from the old example) | image | remove the line if you do not use them |
+| `PUID=0` | compose | root in the container may no longer write files of others: set `PUID`/`PGID` to an ordinary user and give that user `./data` (`sudo chown -R 1000:1000 data`) |
+| Caddy of the `https` profile | neither: `deploy/Caddyfile` | the port needs nothing (`APP_PORT=127.0.0.1:8000` may stay or go), but with the old file the camera of the scanners stays off: take the new `deploy/Caddyfile`, then `docker compose --profile https up -d --force-recreate caddy` |
+| a proxy on this computer, or Tailscale | none | nothing, unless the proxy sets a `Permissions-Policy` of its own (see [the Caddy file](#cloud-vps-with-caddy-https)) |
 
 Pin a version in production with `SCM_IMAGE=ghcr.io/ostap87/club-manager:1.2.3`
 instead of `latest`. `latest` is the newest release (published together with a version
@@ -317,8 +331,9 @@ Also set in `.env`:
 ```
 SCM_ENV=prod
 SCM_TIMEZONE=Europe/Kyiv
-# Open the port to the local network; leave unset when using the DSM reverse proxy:
-APP_PORT=8000
+# Open the port to the local network; leave both unset when using the DSM reverse proxy:
+APP_PORT=0.0.0.0:8000
+FORWARDED_ALLOW_IPS=127.0.0.1
 # Plain HTTP inside the LAN only; leave unset when using the DSM reverse proxy with HTTPS:
 SCM_COOKIE_SECURE=false
 ```
@@ -342,8 +357,8 @@ SCM_COOKIE_SECURE=false
 **HTTPS on the LAN (optional):** **Control Panel -> Login Portal -> Advanced -> Reverse
 Proxy -> Create**: source `HTTPS`, host `scm.<your-domain>`, port 443; destination
 `HTTP`, `localhost`, port 8000. Add a certificate under **Control Panel -> Security ->
-Certificate**. Then remove `SCM_COOKIE_SECURE=false` and `APP_PORT=8000`,
-so the app is only reachable through the proxy.
+Certificate**. Then remove `SCM_COOKIE_SECURE=false`, `APP_PORT` and
+`FORWARDED_ALLOW_IPS`, so the app is only reachable through the proxy.
 
 ### 4. Updating the image
 
@@ -468,10 +483,12 @@ Hardening checklist:
   bound to `127.0.0.1` unless `APP_PORT` says otherwise.
 - SSH with keys only; automatic security updates for the OS.
 - The visitor's address (limits of sign-in and of password reset requests, the change log)
-  comes from `X-Forwarded-For`, which the app believes only from the container's own Docker
-  network: Caddy, or a proxy on the same computer. For a proxy on another computer set
-  `FORWARDED_ALLOW_IPS` to its address. Do not set it to `*`: then every visitor chooses
-  the address the app sees.
+  comes from `X-Forwarded-For`. By default the app believes it from the container's own
+  Docker network, which is right for Caddy or a proxy on the same computer, with the port
+  bound to `127.0.0.1`. For a proxy on another computer set `FORWARDED_ALLOW_IPS` to its
+  address; for a port open to the network without a proxy, to `127.0.0.1`: Docker may pass
+  visitors on under the address of its gateway, which belongs to that network. Never set
+  `*`.
 - Copy backups off the VPS (e.g. a nightly `rsync`/`restic` of `data/backups/` to
   another location).
 

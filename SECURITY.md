@@ -7,11 +7,14 @@ problem is still there in it (the version is at the bottom of the signed-in side
 
 ## Reporting a vulnerability
 
-Please report privately, not in an issue, a pull request or a discussion:
+Please keep the details out of issues, pull requests and discussions:
 
 1. Open the [Security tab](https://github.com/Ostap87/Club-Manager/security) of this
    repository.
-2. Choose **Report a vulnerability** and fill in the form. Only the maintainer sees it.
+2. If it offers **Report a vulnerability**, fill in the form. Only the maintainer sees it.
+3. If there is no such button, open an issue that says only that you would like to report
+   a security problem privately: no details, not even which part it concerns. The
+   maintainer answers there with a private way to send them.
 
 What helps: the version, how the application is run (Docker, Windows, NAS, behind which
 proxy), the steps to repeat the problem, and what somebody could do with it. Use made-up

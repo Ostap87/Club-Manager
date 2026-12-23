@@ -2,9 +2,11 @@
 ``--forwarded-allow-ips``: the loopback and the Docker networks the container is on.
 
 In a Docker network the direct peers are the other containers of the project (Caddy) and
-the gateway, which is the host (a proxy of a NAS, Tailscale). A computer of the local
-network that opens a published port keeps its own address and is not in the list, so it
-cannot name another one. Standard library only; never fails: at worst the loopback.
+the gateway, which is the host (a proxy of a NAS, Tailscale). This default is meant for an
+app behind such a proxy, with the port bound to 127.0.0.1. Docker may also pass on visitors
+of a port that is open to the network as the gateway (Docker Desktop, IPv6, the userland
+proxy), so an app that is open without a proxy needs ``FORWARDED_ALLOW_IPS=127.0.0.1``
+(docs/deployment.md). Standard library only; never fails: at worst the loopback.
 """
 
 from __future__ import annotations

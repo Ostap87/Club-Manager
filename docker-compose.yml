@@ -22,7 +22,7 @@ services:
       - ./data:/data
     ports:
       # Only this computer (and a proxy on it) reaches the port. To open it to the local
-      # network on purpose set APP_PORT=8000 (or 0.0.0.0:8000) in .env.
+      # network on purpose set APP_PORT=0.0.0.0:8000 in .env (.env.example says what else).
       - "${APP_PORT:-127.0.0.1:8000}:8000"
     # The app writes to /data and to temporary files, nowhere else, and needs no
     # privileges of the system.
