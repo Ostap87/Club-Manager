@@ -3,7 +3,10 @@ what it refused, on every page of the menu, the settings and the sheets for prin
 
 from __future__ import annotations
 
+import io
+
 import pytest
+from PIL import Image
 from playwright.sync_api import Page
 
 from tests.e2e.test_smoke import create_athlete, login
@@ -50,3 +53,25 @@ def test_the_styles_that_left_the_pages_still_work(page: Page) -> None:
         " 100 * e.getBoundingClientRect().width / e.parentElement.getBoundingClientRect().width]"
     )
     assert share[0] > 0 and abs(share[0] - share[1]) < 1
+
+
+def test_a_picture_opened_by_itself_is_in_the_middle(page: Page) -> None:
+    login(page)
+    profile = create_athlete(page, "Світлина", "Ніна", "1995-05-05")
+    picture = io.BytesIO()
+    Image.new("RGB", (300, 200), "red").save(picture, "PNG")
+    page.goto(f"{profile}/edit")
+    page.set_input_files(
+        "input[type=file][name=photo]",
+        {"name": "a.png", "mimeType": "image/png", "buffer": picture.getvalue()},
+    )
+    page.locator("form button[type=submit]").last.click()
+    page.wait_for_load_state("networkidle")
+    answer = page.goto(f"{profile}/photo")
+    assert answer is not None and answer.headers["content-type"].startswith("image/")
+    box = page.locator("img").bounding_box()
+    size = page.viewport_size
+    assert box is not None and size is not None
+    assert box["width"] > 0
+    assert abs(box["x"] * 2 + box["width"] - size["width"]) <= 2
+    assert abs(box["y"] * 2 + box["height"] - size["height"]) <= 2

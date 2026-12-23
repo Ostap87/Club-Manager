@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import re
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.core.db import get_db
+from app.core.storage import LocalStorage, file_response
+from app.core.storage.images import PICTURE_POLICY
 from app.main import create_app
 from tests.conftest import make_settings
 
@@ -56,3 +60,44 @@ def test_a_file_where_a_text_belongs_is_a_mistake_not_a_failure(admin_client: Te
         "/api/v1/medical/certificates", files={"athlete_id": ("a.txt", b"x", "text/plain")}
     )
     assert r.status_code == 422 and r.json()["detail"] == "validation_error"
+
+
+def _picture(kind: str) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (300, 200), "red").save(out, kind)
+    return out.getvalue()
+
+
+HTML = b"<!doctype html><script>alert(1)</script>"
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+
+
+def test_only_a_real_picture_has_the_policy_of_pictures(tmp_path: Path) -> None:
+    storage = LocalStorage(tmp_path)
+
+    def policy(ext: str, data: bytes) -> str | None:
+        storage.put(f"c/a/x.{ext}", data)
+        r = file_response(storage, f"c/a/x.{ext}")
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert not re.search("html|svg|xml", r.headers["content-type"])
+        return r.headers.get("content-security-policy")
+
+    for ext, kind in (("jpg", "JPEG"), ("png", "PNG"), ("webp", "WEBP")):
+        assert policy(ext, _picture(kind)) == PICTURE_POLICY
+        # Something else under the name of a picture, and another kind of picture.
+        for other in (HTML, SVG, b"", _picture("GIF")):
+            assert policy(ext, other) is None
+    for ext in ("svg", "html", "htm", "xml", "pdf"):
+        for data in (HTML, SVG, _picture("PNG")):
+            assert policy(ext, data) is None
+    # Without scripts, and nobody shows it in a frame.
+    assert "script" not in PICTURE_POLICY and "default-src 'none'" in PICTURE_POLICY
+    assert PICTURE_POLICY.endswith("; sandbox") and "frame-ancestors 'none'" in PICTURE_POLICY
+
+
+def test_the_policy_of_a_picture_reaches_the_browser(admin_client: TestClient) -> None:
+    files = {"file": ("a.png", _picture("PNG"), "image/png")}
+    assert admin_client.post("/admin/branding/logo", files=files).status_code == 200
+    r = admin_client.get("/branding/logo")
+    assert r.headers["content-type"] == "image/png"
+    assert r.headers["content-security-policy"] == PICTURE_POLICY

@@ -27,6 +27,14 @@ from app.core.errors import ValidationFailed
 IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 DOCUMENT_TYPES = IMAGE_TYPES | {"application/pdf"}
 MAX_PIXELS = 40_000_000
+
+# A picture opened by itself is shown on a page the browser makes, with styles inside it.
+# Nothing else is allowed there, and only a real picture gets this policy.
+PICTURE_POLICY = (
+    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'; sandbox"
+)
+
 # A JPEG is not decoded smaller than this on its short side.
 DRAFT_SIDE = 2400
 
@@ -57,6 +65,14 @@ class ProcessedImage:
 def sniff(data: bytes) -> str | None:
     kind = filetype.guess(data[:4096])
     return str(kind.mime) if kind else None
+
+
+def picture_headers(data: bytes, media_type: str) -> dict[str, str]:
+    """The headers for showing a stored picture. Whatever is not one of ``IMAGE_TYPES`` by
+    its name and by its content (SVG, HTML) keeps the policy of the pages."""
+    if media_type in IMAGE_TYPES and sniff(data) == media_type:
+        return {"Content-Security-Policy": PICTURE_POLICY}
+    return {}
 
 
 def check_size(data: bytes, max_mb: int, field: str = "file") -> None:
