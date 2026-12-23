@@ -132,16 +132,16 @@
   }
 
   /* ---- Cards: a photo card from 640 px, a row card under it ---- */
-  .athlete-grid { @apply flex flex-col gap-2; }
-  .athlete-card { @apply flex items-start gap-3 overflow-hidden p-3; }
+  .athlete-grid { @apply flex flex-col gap-1.5; }
+  .athlete-card { @apply flex items-center gap-3 overflow-hidden px-3 py-2; }
   .athlete-card-photo {
-    @apply relative size-14 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-indigo-400 via-violet-500
+    @apply relative size-10 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-indigo-400 via-violet-500
       to-fuchsia-500;
   }
-  .athlete-card-initials { @apply grid size-full place-items-center text-lg font-semibold tracking-tight text-white/90; }
+  .athlete-card-initials { @apply grid size-full place-items-center text-sm font-semibold tracking-tight text-white/90; }
   .athlete-card-overlay, .athlete-card-badges, .athlete-card-figures { @apply hidden; }
-  .athlete-card-body { @apply flex min-w-0 flex-1 flex-col gap-1.5; }
-  .athlete-card-chips { @apply flex flex-wrap gap-1; max-height: 3.25rem; overflow: hidden; }
+  .athlete-card-body { @apply flex min-w-0 flex-1 flex-col gap-1; }
+  .athlete-card-chips { @apply hidden; }
   .athlete-card-flags { @apply flex flex-wrap gap-1; }
   /* A long flag wraps instead of being cut off at the card edge. */
   .athlete-card-flags .badge { @apply max-w-full whitespace-normal; }
@@ -156,7 +156,7 @@
     .athlete-card-badges .badge { @apply bg-white/90 shadow-sm dark:bg-ink-900/90; }
     .athlete-card-figures { @apply absolute inset-x-3 bottom-2.5 flex items-end justify-between gap-2 text-white; }
     .athlete-card-body { @apply gap-2 p-3.5; }
-    .athlete-card-chips { @apply min-h-5; max-height: none; }
+    .athlete-card-chips { @apply flex min-h-5 flex-wrap gap-1; }
   }
   @media (min-width: 1024px) {
     .athlete-grid { @apply grid-cols-4; }

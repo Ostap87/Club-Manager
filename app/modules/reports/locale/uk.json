@@ -47,5 +47,7 @@
   "reports.error.name_required": "Вкажіть назву шаблону",
   "reports.error.name_too_long": "Назва задовга (максимум 120 символів)",
   "entity.report_template": "Шаблон звіту",
-  "reports.reset_filters": "Скинути фільтри"
+  "reports.reset_filters": "Скинути фільтри",
+  "reports.sort": "Сортування",
+  "reports.row": "рядок звіту"
 }

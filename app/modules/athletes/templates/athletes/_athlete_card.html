@@ -1,5 +1,5 @@
 {# One athlete of the list as a card, and the pieces the table shares with it. From 640 px a
-   photo card; under 640 px a row card (photo 56 px, name, nickname and age, chips, flags).
+   photo card; under 640 px a compact row (photo 40 px, name, one line about him, flags).
    The whole card is one link. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "athletes/_status.html" import status_badge with context %}
@@ -35,20 +35,20 @@
     </div>
   </div>
   <div class="athlete-card-body">
-    <div class="flex items-start justify-between gap-2">
-      <div class="min-w-0">
+    <div class="flex items-start justify-between gap-x-2 gap-y-1 max-sm:flex-wrap">
+      <div class="min-w-0 max-sm:grow max-sm:basis-26">
         <p class="break-words font-semibold leading-tight sm:truncate" title="{{ v.a.full_name }}">{{ v.a.last_name }}<span class="sm:hidden"> {{ v.a.first_name }}</span></p>
         <p class="truncate text-sm text-ink-500 max-sm:hidden dark:text-ink-400">{{ v.a.first_name }}{% if v.a.nickname %} · «{{ v.a.nickname }}»{% endif %}</p>
-        <p class="truncate text-sm text-ink-500 sm:hidden dark:text-ink-400">{% if v.a.nickname %}«{{ v.a.nickname }}» · {% endif %}{{ ngettext("athletes.years", v.age) }}</p>
+        <p class="line-clamp-1 text-xs text-ink-500 sm:hidden dark:text-ink-400" data-card-line>{{ ngettext("athletes.years", v.age) }}{% if v.club and show_club %} · {{ v.club.label }}{% endif %}{% if v.chips %} · {{ v.chips|map(attribute="label")|join(", ") }}{% endif %}{% if v.a.nickname %} · «{{ v.a.nickname }}»{% endif %}</p>
         {% if v.club and show_club %}<p class="mt-1 flex items-center gap-1.5 truncate text-xs text-ink-500 max-sm:hidden dark:text-ink-400"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</p>{% endif %}
       </div>
       <div class="flex shrink-0 gap-1 sm:hidden">
+        {{ minor_badge(v) }}
         {% if v.a.status != "active" %}{{ athlete_status(v) }}{% endif %}
         {% if v.a.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}
       </div>
     </div>
     <div class="athlete-card-chips">
-      {% if v.club and show_club %}<span class="chip chip-{{ v.club.color }} sm:hidden">{{ v.club.label }}</span>{% endif %}
       {{ minor_badge(v) }}
       {{ discipline_chips(v, limit_chips) }}
     </div>
