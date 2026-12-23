@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.mailer import BROKEN_MAILBOXES_EXTENSION_POINT
@@ -17,6 +18,7 @@ from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.mail.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.mail.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.mail.fake import install_demo_if_enabled
 from app.modules.mail.jobs import JOBS
@@ -76,6 +78,7 @@ module = ModuleSpec(
     seed=seed,
     on_startup=_startup,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         JOB_EXTENSION_POINT: JOBS,
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,

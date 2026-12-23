@@ -33,10 +33,16 @@
     {{ field_error(errors, "end_date") }}
   </div>
   <div>
-    <label class="label" for="ms-price">{{ _("membership.field.price") }}</label>
-    <input class="input tabular-nums{% if errors.get('price') %} input-invalid{% endif %}" id="ms-price" name="price" inputmode="decimal" value="{{ v.get('price') or (m.price if m else '') }}"{{ invalid_attrs(errors, "price", "ms-price-hint") }}>
-    <p class="field-hint" id="ms-price-hint">{{ _("membership.form.price_hint") }}</p>
-    {{ field_error(errors, "price") }}
+    {# With a discount the price before it is edited; the total follows. #}
+    {% set given = m is not none and m.discount_amount > 0 %}
+    {% set price = "base_price" if given else "price" %}
+    <label class="label" for="ms-price">{{ _("membership.field." ~ price) }}</label>
+    <input class="input tabular-nums{% if errors.get(price) %} input-invalid{% endif %}" id="ms-price" name="{{ price }}" inputmode="decimal" value="{{ v.get(price) or (m[price] if m else '') }}"{{ invalid_attrs(errors, price, "ms-price-hint") }}>
+    <p class="field-hint" id="ms-price-hint">{{ _("membership.form.base_hint_sum" if m.discount_percent is none else "membership.form.base_hint") if given else _("membership.form.price_hint") }}</p>
+    {{ field_error(errors, price) }}
+    {% if given %}
+    <label class="mt-2 flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="discount_remove" value="true"{% if v and v.get("discount_rule_id") == "" %} checked{% endif %}>{{ _("membership.discount.remove") }}</label>
+    {% endif %}
   </div>
   <div x-show="counted">
     <label class="label" for="ms-sessions">{{ _("membership.field.sessions_total") }}</label>

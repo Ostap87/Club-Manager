@@ -55,6 +55,7 @@ def _put(client: TestClient, key: str, value: Any, expect: int = 200) -> Any:
 # Retention of the deleted records (core) and of the mail: the last on the page.
 RETENTION = ["core.trash_purge", "core.trash_days", "mail.retention", "mail.retention_days"]
 TRIALS = ["trials.price", "trials.newcomer_days", "trials.privacy_url"]
+ATTENTION = ["attention.request_hours"]
 SUMMARY = ["summary.send", "summary.recipients"]
 
 
@@ -197,6 +198,7 @@ def test_defaults_then_a_value_of_every_kind(
         "trials.privacy_url",
         "sample.note",
         "membership.freeze",  # a real module's option: freezing memberships
+        *ATTENTION,
         *SUMMARY,
         *RETENTION,
     ]
@@ -232,6 +234,7 @@ def test_defaults_then_a_value_of_every_kind(
     kept = {"core.trash_purge": True, "core.trash_days": 90}
     kept |= {"mail.retention": True, "mail.retention_days": 90}
     kept |= {"trials.price": 0, "trials.newcomer_days": 30, "trials.privacy_url": ""}
+    kept["attention.request_hours"] = 72
     kept |= {"summary.send": False, "summary.recipients": "admins"}
     assert listed == {**expected, "core.ui_style": "classic", "membership.freeze": True, **kept}
 
@@ -424,7 +427,7 @@ def test_options_of_a_switched_off_module(
     _put(admin_client, "sample.limit", 7)
     disable_module(admin_client, "sample")
     # Not listed, not on the page, not settable, not resettable.
-    rest = [*TRIALS, "membership.freeze", *SUMMARY, *RETENTION]
+    rest = [*TRIALS, "membership.freeze", *ATTENTION, *SUMMARY, *RETENTION]
     assert list(_listed(admin_client)) == ["core.ui_style", ZONE, *rest]
     page = admin_client.get(PAGE).text
     assert f'data-option="{ZONE}"' in page and 'data-option="sample.limit"' not in page
@@ -433,6 +436,7 @@ def test_options_of_a_switched_off_module(
         "Загальні",
         "Пробні заняття",
         "Абонементи",
+        "Потребує уваги",
         "Підсумок місяця",
         "Видалені записи",
         "Електронна пошта",
@@ -642,6 +646,7 @@ def test_the_page_lists_and_saves_through_the_form(
         "Тестовий модуль",
         "Пробні заняття",
         "Абонементи",
+        "Потребує уваги",
         "Підсумок місяця",
         "Видалені записи",
         "Електронна пошта",

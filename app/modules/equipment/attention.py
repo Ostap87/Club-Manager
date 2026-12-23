@@ -34,7 +34,7 @@ SOURCES = [
         "equipment.attention.title",
         overdue,
         icon="archive",
-        order=50,
+        order=45,
         permissions=(ITEM, ISSUE),
     )
 ]

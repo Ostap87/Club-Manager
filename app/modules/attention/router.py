@@ -171,7 +171,7 @@ def _out(e: Entry, t: Translator) -> AttentionOut:
         source=e.source.key,
         source_label=t.gettext(e.source.label_key),
         key=i.key,
-        occurrence=e.occurrence,
+        occurrence=e.version,
         state=e.state,
         until=e.until,
         title=i.title,

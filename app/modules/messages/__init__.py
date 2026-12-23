@@ -4,6 +4,7 @@ is written here is read in the application."""
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.models import STAFF_ROLES
 from app.core.modules.registry import HomeAction, ModuleSpec, NavItem
@@ -14,6 +15,7 @@ from app.modules.athletes.extensions import (
     PortalCard,
     ProfileSection,
 )
+from app.modules.messages.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.messages.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.messages.router import (
     api,
@@ -71,6 +73,7 @@ module = ModuleSpec(
     depends_on=["athletes", "portal"],
     seed=seed,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         PORTAL_CARD: [
             PortalCard(

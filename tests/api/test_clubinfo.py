@@ -85,6 +85,14 @@ def test_admin_saves_and_everyone_reads(
     assert [a.action for a in page_rows] == ["create"]
 
 
+def test_the_club_numbers_are_dialled_in_the_international_form(admin_client: TestClient) -> None:
+    body = {**FULL, "phone": "+380 (0) 67 123 45 67", "viber": "067 123 45 67"}
+    assert admin_client.put("/api/v1/club", json=body).status_code == 200
+    html = admin_client.get("/club").text
+    assert 'href="tel:+380671234567"' in html and "+3800" not in html
+    assert 'href="viber://chat?number=%2B380671234567"' in html
+
+
 def test_only_admins_edit(coach_client: TestClient) -> None:
     assert coach_client.put("/api/v1/club", json=FULL).status_code == 403
     assert coach_client.get("/club/edit").status_code == 403
