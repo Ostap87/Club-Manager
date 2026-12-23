@@ -383,6 +383,14 @@ class RegistrationService(RecordService[Registration]):
         )
         self.answer_request(obj)
 
+    def apply_update(
+        self, obj: Registration, athlete: Athlete, values: Mapping[str, Any]
+    ) -> Registration:
+        # The request first, then the entry: the order in which an approval holds them, so
+        # that the two never wait for each other.
+        self._held_request(obj.athlete_id, values.get("tournament_id") or obj.tournament_id)
+        return super().apply_update(obj, athlete, values)
+
     def after_update(self, obj: Registration, athlete: Athlete) -> None:
         self.answer_request(obj)
 

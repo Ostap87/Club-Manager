@@ -25,7 +25,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_request
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.competitions.cabinet import entering_closed, followed_clubs, shown_to
 from app.modules.competitions.models import (
@@ -75,6 +75,8 @@ def problem(t: Tournament, athlete: Athlete, today: date) -> str | None:
         return "competitions.request.error.cancelled"
     if t.starts_on <= today:
         return "competitions.request.error.started"
+    if athlete.status == AthleteStatus.LEFT.value:
+        return "competitions.request.error.left"
     if not shown_to(t, athlete):
         return "competitions.request.error.hidden"
     return None
@@ -111,6 +113,8 @@ class CabinetRequests:
         # What the cabinet does not show does not exist for it.
         if t is None or not shown_to(t, athlete, followed_clubs(self.session, self.ctx)):
             raise NotFound(f"Tournament {tournament_id}")
+        if athlete.status == AthleteStatus.LEFT.value:
+            raise ValidationFailed({"_": "competitions.request.error.left"})
         today = self.ctx.today()
         if t.starts_on <= today:
             raise ValidationFailed({"_": "competitions.request.error.started"})

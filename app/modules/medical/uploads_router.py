@@ -105,8 +105,12 @@ def my_medical_withdraw(db: DbSession, ctx: ClubCtx, storage: StorageDep, a: str
     athlete = PortalService(db, ctx).my_athlete(a, ctx.today()).athlete
     athlete_id = athlete.id
     db.rollback()
-    CabinetUploads(db, ctx, storage).withdraw(athlete)
+    done = CabinetUploads(db, ctx, storage).withdraw(athlete)
     db.commit()
+    if not done:
+        return redirect(
+            f"/my/medical?a={athlete_id}", flash=("info", "medical.upload.flash.checked")
+        )
     return redirect(
         f"/my/medical?a={athlete_id}", flash=("success", "medical.upload.flash.withdrawn")
     )

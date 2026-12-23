@@ -192,7 +192,9 @@ class TournamentRequestOut(BaseModel):
     author_name: str
     note: str | None
     created_at: datetime
-    can_approve: bool = Field(description="False: hidden from the cabinets meanwhile")
+    can_approve: bool = Field(
+        description="False: the tournament is hidden from the family or the athlete left"
+    )
 
 
 class RequestApproveIn(BaseModel):

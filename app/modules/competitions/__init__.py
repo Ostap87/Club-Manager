@@ -81,6 +81,7 @@ module = ModuleSpec(
             f"{TOURNAMENT}.read",
             order=40,
             group="competitions",
+            paths=("/api/v1/tournament-requests",),
         ),
         NavItem(
             "nav.results", "/results", "trophy", f"{RESULTS}.read", order=45, group="competitions"

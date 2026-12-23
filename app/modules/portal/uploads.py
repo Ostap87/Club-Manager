@@ -148,12 +148,14 @@ class CabinetUploads[U: DocumentUpload]:
             raise ValidationFailed({"file": f"{self.kind.texts}.error.again"}) from exc
         return row
 
-    def withdraw(self, athlete: Athlete) -> None:
-        """Take the waiting photo back; nothing to do when it was decided already."""
+    def withdraw(self, athlete: Athlete) -> bool:
+        """Take the waiting photo back; False when none waits (it was decided already)."""
         begin_write(self.session)
         row = self._pending(athlete.id)
-        if row is not None:
-            self._drop(row)
+        if row is None:
+            return False
+        self._drop(row)
+        return True
 
 
 @dataclass(frozen=True)
