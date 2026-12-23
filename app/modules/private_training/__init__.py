@@ -29,9 +29,9 @@ from app.modules.private_training.service import (
     PATH,
     PRIVATE,
     day_trainings,
+    gives_private,
     held_visits,
     home_today,
-    reads_private,
 )
 from app.modules.private_training.summary import summary
 from app.modules.private_training.trash import KINDS as TRASH_KINDS
@@ -75,7 +75,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         TRAINING_VISITS: [VisitSource(PRIVATE, held_visits, private=True)],
-        DAY_TRAINING: [DayTrainings(reads_private, day_trainings)],
+        DAY_TRAINING: [DayTrainings(gives_private, day_trainings)],
         PORTAL_CARD: [CARD],
         PROFILE_SECTION: [
             ProfileSection(

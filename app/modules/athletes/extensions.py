@@ -237,7 +237,7 @@ class DayTrainings:
     """``training.day``: the viewer's own trainings of a day. The provider applies the
     viewer's rights and returns nothing to those who may not see them."""
 
-    # Could the viewer have any at all, whatever the day?
+    # Does the viewer have such trainings at all, whatever the day?
     allowed: Callable[[Session, ClubContext], bool]
     find: Callable[[Session, ClubContext, date], list[DayTraining]]
 

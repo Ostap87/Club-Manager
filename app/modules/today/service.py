@@ -148,7 +148,10 @@ class TodayService:
                 )
             )
         }
-        return [self._counted(t, day) if (t.source, t.time) in marked else t for t in found]
+        return [
+            self._counted(t, day) if t.closed is None and (t.source, t.time) in marked else t
+            for t in found
+        ]
 
     def _day_sources(self) -> list[DayTrainings]:
         access = ModuleAccess(self.session, self.ctx.club_id)
@@ -159,8 +162,8 @@ class TodayService:
         ]
 
     def has_trainings(self) -> bool:
-        """Could the viewer have a training on this page, whatever the day: the schedule of
-        the groups or the viewer's private trainings."""
+        """Could the viewer have a training on this page, whatever the day: may read the
+        schedule of the groups, or gives private trainings."""
         return self.attendance.has_schedule() or any(
             s.allowed(self.session, self.ctx) for s in self._day_sources()
         )
@@ -171,12 +174,13 @@ class TodayService:
         self.perms.require(f"{ATTENDANCE}.read")
         day = self.ctx.today()
         found = [d for s in self._day_sources() for d in s.find(self.session, self.ctx, day)]
-        ids = list(dict.fromkeys(a.id for d in found for a in d.athletes))
+        ids = list(dict.fromkeys(a.id for d in found if not d.off for a in d.athletes))
         flags = athlete_flags(
             self.session, self.ctx, self.perms, ids, t, day, training=True, today=True
         )
         return [
-            Extra(d, [Row(a, None, flags=flags.get(a.id, [])) for a in d.athletes]) for d in found
+            Extra(d, [Row(a, None, flags=[] if d.off else flags.get(a.id, [])) for a in d.athletes])
+            for d in found
         ]
 
     def _counted(self, t: Training, day: date) -> Training:
@@ -197,11 +201,17 @@ class TodayService:
         schedule of the viewer is not found, whatever the request says."""
         self.perms.require(f"{ATTENDANCE}.read")
         day = self.ctx.today()
-        for t in self.attendance.trainings(day, every=True):
-            if t.source and t.source == source and t.time == time:
-                roster = self.attendance.source_roster(source, day)
-                if roster is not None:
-                    return t, roster
+        found = [
+            t
+            for t in self.attendance.trainings(day, every=True)
+            if t.source and t.source == source and t.time == time
+        ]
+        # A cancelled training may leave its hour to another one of the group moved there:
+        # the hour then means the one that takes place.
+        found.sort(key=lambda t: t.closed is not None)
+        roster = self.attendance.source_roster(source, day) if found else None
+        if roster is not None:
+            return found[0], roster
         raise NotFound(f"Training {source} {time}")
 
     def sheet(self, source: str, time: str, t: Any) -> Sheet:

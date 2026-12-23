@@ -665,6 +665,21 @@ def reads_private(session: Session, ctx: ClubContext) -> bool:
     )
 
 
+def gives_private(session: Session, ctx: ClubContext) -> bool:
+    """The person reads private trainings and has ever had one of their own. The right
+    alone says little: every coach has it from the start."""
+    if not reads_private(session, ctx) or not ctx.actor.user_id:
+        return False
+    own = (
+        PrivateTrainingRepository(session, ctx)
+        .query(include_deleted=False)
+        .where(PrivateTraining.coach_user_id == ctx.actor.user_id)
+        .with_only_columns(PrivateTraining.id)
+        .limit(1)
+    )
+    return session.scalar(own) is not None
+
+
 def day_trainings(session: Session, ctx: ClubContext, day: date) -> list[DayTraining]:
     """``training.day``: the signed-in person's own private trainings."""
     return [

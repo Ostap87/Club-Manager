@@ -80,6 +80,7 @@ def today_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resp
         mine=[(t, x) for _time, t, x in sorted(mine, key=lambda m: m[0])],
         others=[(t, None) for t in trainings if not t.own],
         href=training_href,
+        live={(t.source, t.time) for t in trainings if t.closed is None},
         has_trainings=svc.has_trainings(),
         today=ctx.today(),
     )

@@ -638,6 +638,9 @@ def test_a_coach_of_private_trainings_only_starts_on_today(
     set_level(admin_client, seed, "training.group", "none")
     assert coach_client.get("/", follow_redirects=False).status_code == 200
     set_level(admin_client, seed, "private_training", "read")
+    # Every coach has this right; the page is for the one who gives such trainings.
+    assert coach_client.get("/", follow_redirects=False).status_code == 200
+    _private(admin_client, seed, gym.a, held_on=(TODAY + timedelta(days=1)).isoformat())
     assert coach_client.get("/", follow_redirects=False).headers["location"] == "/today"
     page = coach_client.get("/today").text
     assert "Розклад груп вам недоступний" not in page and "data-today-empty" in page
@@ -664,8 +667,9 @@ def test_write_to_the_group_opens_the_window_with_the_group(
 # ---- trainings changed for one date ----------------------------------------------------------
 
 
-def _change(admin: TestClient, gym: Gym, **body: Any) -> None:
-    slot = admin.get(f"/api/v1/groups/{gym.group['id']}").json()["slots"][0]["id"]
+def _change(admin: TestClient, gym: Gym, start: str = "18:00", **body: Any) -> None:
+    slots = admin.get(f"/api/v1/groups/{gym.group['id']}").json()["slots"]
+    slot = next(s["id"] for s in slots if s["starts_at"] == start)
     url = f"/api/v1/groups/{gym.group['id']}/trainings/{slot}/{TODAY.isoformat()}/change"
     r = admin.put(url, json=body)
     assert r.status_code == 200, r.text
@@ -732,3 +736,26 @@ def test_a_substitute_has_the_training_among_the_own(
     _change(admin_client, gym, kind="substitute", substitute_user_id=seed.admin.id)
     assert [t["own"] for t in coach_client.get(API).json()["trainings"]] == [False]
     assert [t["own"] for t in admin_client.get(API).json()["trainings"]] == [True]
+
+
+def test_an_hour_taken_over_from_a_cancelled_training_can_be_marked(
+    admin_client: TestClient, coach_client: TestClient, gym: Gym, db: Session
+) -> None:
+    """18:00 is cancelled and the training of 20:00 comes at 18:00 instead: the two share
+    the group and the hour, and the hour means the one that takes place."""
+    _slot(admin_client, gym.group["id"], starts_at="20:00", ends_at="21:00")
+    _change(admin_client, gym, kind="cancelled", reason="Зал зачинено")
+    _change(admin_client, gym, "20:00", kind="moved", new_starts_at="18:00", new_ends_at="20:00")
+    assert _sheet(coach_client, gym)["can_mark"]
+    assert _mark(coach_client, gym, gym.a, "present").status_code == 200
+    assert _statuses(db) == {gym.a: "present"}
+    found = coach_client.get(API).json()["trainings"]
+    assert sorted(
+        (t["time"], bool(t["closed"]), t["present"]) for t in found if t["time"] == "18:00"
+    ) == [
+        ("18:00", False, 1),
+        ("18:00", True, None),
+    ]
+    page = coach_client.get("/today").text
+    assert page.count(f'data-today-training="{gym.source}"') == 3
+    assert page.count('href="/today/training?') == 2  # the cancelled one has no page left
