@@ -12,7 +12,7 @@
 Nothing is removed here. The downgrade puts the old guard back and forgets the classes.
 
 Revision ID: core_0018
-Revises: core_0015
+Revises: core_0017
 Create Date: 2026-12-23 12:00:00
 """
 
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "core_0018"
-down_revision: str | Sequence[str] | None = "core_0015"
+down_revision: str | Sequence[str] | None = "core_0017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

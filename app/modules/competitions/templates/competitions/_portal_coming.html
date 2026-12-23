@@ -1,3 +1,4 @@
-{% from "competitions/_coming.html" import coming_list with context %}
-{% if card.rows %}{{ coming_list(card.rows, card.today, "data-portal-entries") }}{% else %}<p class="text-sm text-muted">{{ _("competitions.cabinet.empty_own") }}</p>{% endif %}
+{% from "competitions/_coming.html" import coming_list, elsewhere_list with context %}
+{% if card.rows %}{{ coming_list(card.rows, card.today, card.athlete.id, card.note_max, "data-portal-entries") }}{% else %}<p class="text-sm text-muted">{{ _("competitions.cabinet.empty_own") }}</p>{% endif %}
+{% if card.elsewhere %}{{ elsewhere_list(card.elsewhere, card.athlete.id) }}{% endif %}
 <a class="btn btn-ghost mt-3 min-h-11 whitespace-normal" href="/my/tournaments?a={{ card.athlete.id }}">{{ _("competitions.cabinet.all_and_clubs" if card.others else "competitions.cabinet.all") }}</a>

@@ -1,4 +1,5 @@
-"""Attendance web pages (fast marking, history, session detail) and JSON API."""
+"""Attendance: the journal, the page of a recorded training and the JSON API. The marking
+pages are in ``sheet_routes``."""
 
 from __future__ import annotations
 
@@ -10,17 +11,15 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
-from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.i18n import get_translator
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
-from app.modules.athletes.flags import athlete_flags
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
+from app.modules.attendance.marking import DAY, tabs
 from app.modules.attendance.models import MARK_SOURCE_QR, AttendanceSession, MarkStatus
 from app.modules.attendance.schemas import (
     AthleteAttendanceOut,
@@ -34,15 +33,16 @@ from app.modules.attendance.schemas import (
 )
 from app.modules.attendance.service import (
     ATTENDANCE,
-    STATUSES,
     AttendanceService,
     SaveResult,
     SessionFilter,
     counts_by_session,
     parse_date,
-    parse_time,
     training_closed,
 )
+from app.modules.attendance.sheet_routes import api as sheet_api
+from app.modules.attendance.sheet_routes import refused
+from app.modules.attendance.sheet_routes import web as sheet_web
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/attendance", tags=["attendance"])
@@ -54,125 +54,14 @@ def _svc(db: Any, ctx: ClubContext, perms: PermissionService) -> AttendanceServi
     return AttendanceService(db, ctx, perms)
 
 
-def _t() -> Any:
-    return get_translator(get_settings().default_locale)
-
-
-# ---- web: fast marking ----------------------------------------------------------------
-
-
-# Apostrophes people type instead of the plain one: right single quote, modifier letter
-# apostrophe, backtick.
-_APOSTROPHES = {0x2019: "'", 0x02BC: "'", 0x60: "'"}
-
-
-def name_key(name: str) -> str:
-    """A name as the search box of the sheet compares it (the box folds what is typed
-    the same way)."""
-    return " ".join(name.casefold().translate(_APOSTROPHES).split())
-
-
-def _sheet_context(
-    svc: AttendanceService, request: Request, *, session_id: str | None = None
-) -> dict[str, Any]:
-    """Selection (club, date, discipline; or a roster source such as a training group
-    with its start time) + roster with current marks."""
-    q = request.query_params
-    today = svc.ctx.today()
-    clubs = list(svc.clubs())
-    disciplines = list(svc.disciplines())
-    existing: AttendanceSession | None = None
-    sid = session_id or q.get("session")
-    if sid:
-        existing = svc.get(sid)
-        club_id, day, discipline_id = (
-            existing.member_club_id,
-            existing.held_on,
-            existing.discipline_id or "",
-        )
-        source, start = existing.source, existing.start_time
-        listed = svc.source_roster(source, day)
-        only = svc.only_of(source, listed)
-        if listed is None:  # the group's list is not available: nothing to say about it
-            source = None
-    else:
-        club_id = q.get("club") or (clubs[0].id if len(clubs) == 1 else "")
-        day = parse_date(q.get("date")) or today
-        discipline_id = q.get("discipline") or ""
-        source = q.get("source") or None
-        listed = svc.source_roster(source, day)
-        start = parse_time(q.get("time")) if listed is not None else None
-        if listed is not None:
-            club_id, discipline_id = listed.member_club_id, listed.discipline_id or ""
-        else:
-            source = None
-        if club_id and club_id not in {c.id for c in clubs}:
-            club_id = ""
-        if club_id:
-            existing = svc.find(club_id, day, discipline_id or None, start, source)
-            if existing is not None:  # recorded with the discipline the group had then
-                discipline_id = existing.discipline_id or ""
-        only = svc.only_of(source, listed)
-    athletes = svc.roster(club_id, discipline_id or None, existing, only) if club_id else []
-    marks = {m.athlete_id: m.status for m in existing.marks} if existing else {}
-    decision = svc.decision(existing)
-    past = day < today
-    # Cancelled or moved: the sheet says so instead of the list (the marks that are
-    # there already stay readable).
-    closed = training_closed(svc.session, svc.ctx, source, day, start) if source else None
-    if closed is not None and existing is None:
-        athletes = []  # nobody was there: a list of "present" would mislead
-    return {
-        "clubs": clubs,
-        "disciplines": disciplines,
-        "club_id": club_id,
-        "day": day,
-        "today": today,
-        "discipline_id": discipline_id,
-        "source": source or "",
-        "source_label": listed.label if listed is not None else "",
-        "source_color": listed.color if listed is not None else "slate",
-        "source_back": listed.back_href if listed is not None else None,
-        "start_time": start.strftime("%H:%M") if start else "",
-        "existing": existing,
-        "athletes": athletes,
-        "flags": athlete_flags(
-            svc.session, svc.ctx, svc.perms, [a.id for a in athletes], _t(), day, training=True
-        ),
-        "marks": {a.id: marks.get(a.id, "absent" if existing else "present") for a in athletes},
-        # Whom the entrance device marked: a small "QR" next to the name.
-        "scanned": {m.athlete_id for m in existing.marks if m.source == MARK_SOURCE_QR}
-        if existing
-        else set(),
-        # Shortcuts into the sheet, while no training is chosen: the phone's way in.
-        # Not above a training's own sheet or a session opened by its id.
-        "trainings": [] if (source or sid) else svc.trainings(day),
-        "club_asked": bool(q.get("club")),
-        "names": {a.id: name_key(a.full_name) for a in athletes},
-        "club_label": next((c.label for c in clubs if c.id == club_id), ""),
-        "closed": closed,
-        "can_save": decision != Decision.DENY and day <= today and closed is None,
-        # Attendance at "read": the marks as text, no form at all (owner's decision Q8-8).
-        "read_only": decision == Decision.DENY,
-        "will_propose": decision == Decision.PROPOSE and past,
-        "statuses": STATUSES,
-    }
-
-
-@web.get("/attendance")
-def mark_page(
-    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
-) -> Response:
-    perms.require(f"{ATTENDANCE}.read")
-    svc = _svc(db, ctx, perms)
-    return page.render("attendance/mark.html", **_sheet_context(svc, request))
+# ---- web: several marks at once ---------------------------------------------------------
 
 
 def _form_payload(form: Any) -> dict[str, Any]:
     marks = {
         k.removeprefix("mark."): str(v)
         for k, v in form.multi_items()
-        if k.startswith("mark.") and isinstance(v, str)
+        if k.startswith("mark.") and isinstance(v, str) and v
     }
     return {
         "member_club_id": str(form.get("member_club_id") or ""),
@@ -180,8 +69,8 @@ def _form_payload(form: Any) -> dict[str, Any]:
         "discipline_id": str(form.get("discipline_id") or "") or None,
         "start_time": str(form.get("start_time") or "") or None,
         "source": str(form.get("source") or "") or None,
-        "note": str(form.get("note") or ""),
         "marks": marks,
+        **({"note": str(form["note"])} if "note" in form else {}),
     }
 
 
@@ -189,30 +78,24 @@ def _form_payload(form: Any) -> dict[str, Any]:
 async def mark_save(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
+    """The marks chosen on the page and sent together: a past day of a coach whose changes
+    go for approval. Whoever has no mark is not in the form and gets none."""
     svc = _svc(db, ctx, perms)
     form = await request.form()
     existing = svc.get(str(form["session_id"])) if form.get("session_id") else None
+    day = parse_date(form.get("held_on"))
+    back = f"{DAY}?date={day.isoformat()}" if day else DAY
     try:
         result = svc.save(_form_payload(form), existing, today=ctx.today())
     except ValidationFailed as exc:
-        db.rollback()
-        key = next(iter(exc.errors.values()))
-        if page.is_htmx:
-            return page.toast(Response(status_code=204), key, "error")
-        return redirect("/attendance", flash=("error", key))
+        return refused(page, db, exc, back)
     db.commit()
-    key = "attendance.flash.proposed" if result.change else "attendance.flash.saved"
-    level = "info" if result.change else "success"
-    target = result.session.id if result.session else None
-    if not page.is_htmx:
-        url = f"/attendance?session={target}" if target else "/attendance"
-        return redirect(url, flash=(level, key))
-    response = (
-        page.render("attendance/_sheet.html", **_sheet_context(svc, request, session_id=target))
-        if target
-        else Response(status_code=204)
+    if result.change is not None:
+        return redirect(back, flash=("info", "attendance.flash.proposed"))
+    assert result.session is not None
+    return redirect(
+        f"/attendance?session={result.session.id}", flash=("success", "attendance.flash.saved")
     )
-    return page.toast(response, key, level)
 
 
 # ---- web: history ---------------------------------------------------------------------
@@ -230,6 +113,8 @@ def sessions_page(
     items = list(svc.sessions(f))
     return page.render(
         "attendance/sessions.html",
+        tabs=tabs(db, ctx),
+        tab="journal",
         f=f,
         items=items,
         counts=counts_by_session(db, [s.id for s in items]),
@@ -488,3 +373,7 @@ def api_athlete(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> A
         pct=st.pct,
         last_visit=st.last_visit,
     )
+
+
+web.include_router(sheet_web)
+api.include_router(sheet_api)

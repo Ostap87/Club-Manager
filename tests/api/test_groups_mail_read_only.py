@@ -95,6 +95,10 @@ def test_groups_at_read_show_no_forms_and_refuse_every_write(
         assert r.status_code == 200, path
         assert _post_targets(r.text) <= _LAYOUT_POSTS, (path, _post_targets(r.text))
         assert ("data-read-only" in r.text) is notice, path
+    # The schedule alone shows the training, not the people; the athletes' right adds them.
+    group = coach_client.get(f"/schedule/groups/{g}").text
+    assert "18:00" in group and "Учень" not in group
+    assert set_level(admin_client, seed, "athlete.core", "read") == 204
     group = coach_client.get(f"/schedule/groups/{g}").text
     assert "Учень" in group and "18:00" in group  # the values, as text
     assert "data-add-members" not in group and "data-slot-form" not in group

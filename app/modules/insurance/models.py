@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import Date, ForeignKey, String, Text
+from sqlalchemy import Date, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
+from app.modules.portal.models import PENDING_SQL, DocumentUpload
 
 
 class InsurancePolicy(BusinessModel, Base):
@@ -40,3 +41,27 @@ class InsurancePolicy(BusinessModel, Base):
         """True when the policy is valid for every day from ``start`` to ``end``."""
         end = end or start
         return (self.valid_from is None or self.valid_from <= start) and self.valid_until >= end
+
+
+class PolicyUpload(DocumentUpload, Base):
+    """A photo or a PDF of a new policy sent from the personal cabinet. It is no policy
+    until somebody of the staff has looked at it and entered what it says: then the file
+    becomes the scan of the policy."""
+
+    __tablename__ = "insurance_policy_upload"
+    __table_args__ = (
+        # One waiting photo per athlete: a new one takes the place of the old one.
+        Index(
+            "ux_insurance_policy_upload_pending",
+            "athlete_id",
+            unique=True,
+            sqlite_where=text(PENDING_SQL),
+            postgresql_where=text(PENDING_SQL),
+        ),
+    )
+
+    # What the family says the policy ends on; the staff confirms or corrects it.
+    valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    policy_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("insurance_policy.id", ondelete="SET NULL"), nullable=True
+    )

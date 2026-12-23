@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import Actor
 from app.core.models import Role
+from app.core.rbac.admin_rights import has_admin_right
 from app.core.rbac.permissions import (
     Action,
     Decision,
@@ -39,6 +40,7 @@ class PermissionService:
         self.session = session
         self.actor = actor
         self._levels: dict[str, Level] | None = None
+        self._admin_rights: dict[str, bool] = {}
 
     def _load(self) -> dict[str, Level]:
         if self._levels is None:
@@ -51,13 +53,27 @@ class PermissionService:
                     self._levels = {r.key: rights.level(r.key) for r in resources.all()}
         return self._levels
 
+    def _admin_may(self, resource: str) -> bool:
+        """An administrator may do everything but what needs a right of their own
+        (``Resource.admin_right``)."""
+        res = resources.get(resource)
+        if res is None or not res.admin_right:
+            return True
+        if res.admin_right not in self._admin_rights:
+            self._admin_rights[res.admin_right] = has_admin_right(
+                self.session, self.actor, res.admin_right, Level.WRITE
+            )
+        return self._admin_rights[res.admin_right]
+
     def level(self, resource: str) -> Level:
         if self.actor.role == Role.ADMIN:
-            return Level.WRITE
+            return Level.WRITE if self._admin_may(resource) else Level.NONE
         return self._load().get(resource, Level.NONE)
 
     def decision(self, permission: str) -> Decision:
         resource_key, action = parse_permission(permission)
+        if self.actor.role == Role.ADMIN and not self._admin_may(resource_key):
+            return Decision.DENY
         res = resources.get(resource_key)
         admin_only = res.admin_only if res else True  # unknown resources: admin only
         return decide(

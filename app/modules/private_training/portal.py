@@ -4,14 +4,15 @@ their own card)."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.i18n import Translator
 from app.core.models import User
-from app.modules.athletes.extensions import PortalCard
+from app.modules.athletes.extensions import PORTAL_TRAINING, PortalCard, PortalTraining
 from app.modules.athletes.models import Athlete, Discipline
 from app.modules.private_training.models import (
     PrivateTraining,
@@ -23,10 +24,10 @@ from app.modules.private_training.service import STATUS_TONE
 AHEAD, PAST = 10, 5
 
 
-def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
-    """What is ahead from today on (a cancelled training too: people must see that it is
-    off) and the last held ones."""
-    base = (
+def _own(club_id: str, athlete: Athlete) -> Any:
+    """The athlete's own private trainings with the coach's name and the discipline (a
+    select)."""
+    return (
         select(PrivateTraining, User.display_name, Discipline.name)
         .join(PrivateTrainingAthlete, PrivateTrainingAthlete.training_id == PrivateTraining.id)
         .outerjoin(User, (User.id == PrivateTraining.coach_user_id) & User.deleted_at.is_(None))
@@ -39,6 +40,12 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
             PrivateTrainingAthlete.takes_part.is_(True),
         )
     )
+
+
+def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+    """What is ahead from today on (a cancelled training too: people must see that it is
+    off) and the last held ones."""
+    base = _own(club_id, athlete)
     day, hour = PrivateTraining.held_on, PrivateTraining.starts_at
     held = PrivateTraining.status == TrainingStatus.HELD.value
     ahead = session.execute(
@@ -66,6 +73,58 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     }
 
 
+def coming(
+    session: Session, club_id: str, athlete: Athlete, now: datetime, t: Translator
+) -> list[PortalTraining]:
+    """``athlete.portal_training``: the private trainings that are not over yet."""
+    today, clock = now.date(), f"{now:%H:%M}"
+    day, hour = PrivateTraining.held_on, PrivateTraining.starts_at
+    rows = session.execute(
+        _own(club_id, athlete)
+        .where(day >= today, PrivateTraining.status != TrainingStatus.HELD.value)
+        .order_by(day, hour, PrivateTraining.id)
+        .limit(AHEAD)
+    )
+    found = []
+    for training, coach, _discipline in rows:
+        # A training past midnight ends before it starts by the clock: not over yet.
+        if training.held_on == today and training.starts_at < training.ends_at <= clock:
+            continue
+        off = training.status == TrainingStatus.CANCELLED.value
+        found.append(
+            PortalTraining(
+                training.held_on,
+                training.starts_at,
+                training.ends_at,
+                t.gettext("private_training.portal.one"),
+                place=training.place or "",
+                coach=coach or "",
+                off=off,
+                state=t.gettext("private_training.status.cancelled") if off else "",
+                tone="danger" if off else "muted",
+            )
+        )
+    return found
+
+
+def out(card: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: [
+            {
+                "date": row["t"].held_on.isoformat(),
+                "starts_at": row["t"].starts_at,
+                "duration_min": row["t"].duration_min,
+                "status": row["t"].status,
+                "coach": row["coach"],
+                "discipline": row["discipline"],
+                "place": row["t"].place,
+            }
+            for row in rows
+        ]
+        for key, rows in card["blocks"]
+    }
+
+
 CARD = PortalCard(
     key="private_training",
     label_key="module.private_training",
@@ -73,4 +132,6 @@ CARD = PortalCard(
     context=card,
     icon="user",
     order=12,
+    section=PORTAL_TRAINING,
+    out=out,
 )

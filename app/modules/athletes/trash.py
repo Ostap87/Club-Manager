@@ -9,13 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.events.bus import bus
-from app.core.purge import purge_kind
+from app.core.modules.registry import registry
+from app.core.purge import purge_checked
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage
 from app.core.trash import TrashKind, day, join, restore_row
-from app.modules.athletes.extensions import AthleteDocuments
+from app.modules.athletes.extensions import MEMBER_CLUB_DATA, AthleteDocuments
 from app.modules.athletes.models import Athlete, MemberClub
-from app.modules.athletes.service import AthleteRestored, AthleteService
+from app.modules.athletes.service import AthleteRestored, AthleteService, club_switched
 
 
 def athlete_name(session: Session, athlete_id: str | None) -> str:
@@ -75,6 +76,23 @@ def _club(session: Session, c: MemberClub) -> str:
     return join(c.name, c.city)
 
 
+def _restore_club(session: Session, ctx: ClubContext, c: MemberClub) -> None:
+    restore_row(session, ctx, c)
+    club_switched(session, ctx, c, live=True)
+
+
+def _purge_club(session: Session, ctx: ClubContext, c: MemberClub) -> None:
+    """With what the modules keep about the club itself (``athletes.member_club``)."""
+    kept = [d for _module, d in registry.extensions(MEMBER_CLUB_DATA)]
+    purge_checked(
+        session,
+        ctx,
+        c,
+        goes_with=[d.table for d in kept],
+        children=[row for d in kept for row in d.rows(session, c)],
+    )
+
+
 KINDS = [
     TrashKind(
         "athlete",
@@ -89,6 +107,12 @@ KINDS = [
     ),
     # Refused while anything of the club is still in use (its trainings, coaches, shares).
     TrashKind(
-        "member_club", MemberClub, "athletes.trash.member_club", _club, purge=purge_kind(), order=15
+        "member_club",
+        MemberClub,
+        "athletes.trash.member_club",
+        _club,
+        restore=_restore_club,
+        purge=_purge_club,
+        order=15,
     ),
 ]

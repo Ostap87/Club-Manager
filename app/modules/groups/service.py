@@ -23,7 +23,7 @@ from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
-from app.core.models import ClubRole, User, UserClub
+from app.core.models import LEADING_CLUB_ROLES, ClubRole, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.permissions import Decision, Role
@@ -41,7 +41,7 @@ from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
 from app.modules.attendance.extensions import Closed, Roster, Training
 from app.modules.attendance.models import AttendanceSession
-from app.modules.attendance.service import ATTENDANCE, counts_by_session
+from app.modules.attendance.service import ATTENDANCE, counts_by_session, took_place
 from app.modules.groups import sessions, waitlist
 from app.modules.groups.models import (
     TrainingGroup,
@@ -262,7 +262,10 @@ class GroupService:
     def coaches(self) -> list[User]:
         """Whom the viewer may pick as the coach of a group: the super-administrator is
         nobody else's to pick (``visible_users``); he picks everyone, himself included."""
-        return list(self.session.scalars(self._staff().where(visible_users(self.ctx.actor))))
+        stmt = self._staff().where(
+            visible_users(self.ctx.actor), UserClub.club_role.in_(LEADING_CLUB_ROLES)
+        )
+        return list(self.session.scalars(stmt))
 
     def responsibles(self) -> list[User]:
         """Whom the viewer may name as the responsible person of a group without a coach:
@@ -327,8 +330,20 @@ class GroupService:
 
     def sees_contacts(self) -> bool:
         """The responsible person's contacts are for the club's staff (administrators and
-        coaches), never for a personal cabinet (owner's decision of 19.12.2026)."""
-        return self.ctx.actor.role in (Role.ADMIN, Role.COACH)
+        coaches), never for a personal cabinet (owner's decision of 19.12.2026); and only
+        for whoever may read contacts: the person at the reception may not."""
+        return self.ctx.actor.role in (Role.ADMIN, Role.COACH) and self.perms.can(
+            "athlete.contacts.read"
+        )
+
+    def sees_people(self) -> bool:
+        """Who is in a group and who waits for a place: for whoever may read the athletes
+        or the attendance, or changes the groups. The schedule alone (the person at the
+        reception) shows the trainings, not the people."""
+        return any(
+            self.perms.can(right)
+            for right in ("athlete.core.read", f"{ATTENDANCE}.read", f"{GROUP}.update")
+        )
 
     def contacts(self, user: User) -> Contacts:
         """How to reach this account, from the same sources as ``reachable``: the e-mail on
@@ -431,6 +446,7 @@ class GroupService:
         )
         stmt = self._staff().where(
             visible_users(self.ctx.actor),
+            UserClub.club_role.in_(LEADING_CLUB_ROLES),
             or_(UserClub.role == Role.ADMIN.value, User.id.in_(assigned)),
         )
         return [u for u in self.session.scalars(stmt) if u.id != group.coach_user_id]
@@ -1089,6 +1105,7 @@ class GroupService:
                         AttendanceSession.deleted_at.is_(None),
                         AttendanceSession.held_on >= monday,
                         AttendanceSession.held_on <= days[-1].day,
+                        took_place(),
                         AttendanceSession.source.in_([source_of(g) for g in groups]),
                     )
                 )

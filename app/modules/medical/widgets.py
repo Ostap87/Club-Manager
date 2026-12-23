@@ -13,6 +13,7 @@ from app.modules.athletes.models import Athlete
 from app.modules.medical import domain
 from app.modules.medical.domain import Status
 from app.modules.medical.service import MEDICAL, MedicalService
+from app.modules.portal.uploads import is_image
 
 
 def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
@@ -35,6 +36,6 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
         "status": st,
         "badge": domain.STATUS_BADGE[st],
         "history": [c for c in history if c is not current][:5],
-        "is_image": domain.is_image(current.file_key) if current else False,
+        "is_image": is_image(current.file_key) if current else False,
         "can_create": perms.decision(f"{MEDICAL}.create") != Decision.DENY,
     }

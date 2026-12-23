@@ -27,6 +27,7 @@ from app.modules.medical.models import MedicalCertificate
 from app.modules.medical.schemas import AthleteMedicalOut, CertificateOut, ProposalOut
 from app.modules.medical.service import ENTITY, FIELDS, MEDICAL, TABS, MedicalService, SaveResult
 from app.modules.medical.uploads import StaffUploads
+from app.modules.portal.uploads import is_image
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/medical", tags=["medical"])
@@ -182,7 +183,7 @@ def _detail(
         athlete=svc.athlete(c.athlete_id),
         st=st,
         badge=domain.STATUS_BADGE,
-        is_image=domain.is_image(c.file_key),
+        is_image=is_image(c.file_key),
         history=[h for h in history if h.id != c.id],
         errors=errors or {},
         today=today,
@@ -235,7 +236,7 @@ def cert_file(
     perms.require(f"{MEDICAL}.read")
     c = _svc(db, ctx, perms, storage).get(cert_id, include_deleted=ctx.actor.is_admin)
     download = None
-    if not domain.is_image(c.file_key) and c.file_key:
+    if not is_image(c.file_key) and c.file_key:
         download = f"medical-{c.id}.{c.file_key.rsplit('.', 1)[-1]}"
     response = file_response(storage, c.file_key, download_name=download)
     return record_download(db, request, response, "medical_certificate", c.id)

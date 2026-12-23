@@ -1,109 +1,63 @@
+{# The first page of the cabinet: the next training, what needs the person now, and the way
+   to the rest. Everything else is on the pages it leads to (portal/pages.py). #}
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_copy.html" import copy_btn, copy_value with context %}
-{% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("nav.portal") }}{% endblock %}
-{% block heading %}{{ athlete.full_name }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("portal.lead.parent") if current.link.relation == "parent" else _("portal.lead.self") }}</p>{% endblock %}
-{% block actions %}<a class="btn btn-secondary" href="/my/edit?a={{ athlete.id }}" data-portal-edit>{{ icon("pencil", "size-4") }}{{ _("portal.edit") }}</a>{% endblock %}
+{% block heading %}{{ athlete.short_name }}{% endblock %}
 {% block content %}
-{% if mine|length > 1 %}
-<nav class="tabs mb-4" aria-label="{{ _('portal.switch') }}" data-portal-switch>
-  {% for m in mine %}
-  <a class="tab{% if m.athlete.id == athlete.id %} tab-active{% endif %}" href="/my?a={{ m.athlete.id }}"{% if m.athlete.id == athlete.id %} aria-current="page"{% endif %}>{{ m.athlete.short_name }}</a>
-  {% endfor %}
-</nav>
-{% endif %}
-
-{# Under 1024 px the photo is a 96 px tile beside the chips, so the data starts on the first
-   screen of a phone (audit M-8); from 1024 px it is a square column of its own. #}
-<section class="mb-6 grid gap-6 lg:grid-cols-3" aria-label="{{ _('portal.about') }}" data-portal-header>
-  <div class="card grid aspect-square w-full place-items-center overflow-hidden p-0 text-ink-300 max-lg:hidden dark:text-ink-600" data-portal-photo>
-    {% if photo %}<img class="size-full object-cover" src="{{ photo }}" alt="{{ athlete.full_name }}">{% else %}<span class="text-7xl font-semibold" aria-hidden="true">{{ athlete.initials }}</span>{% endif %}
-  </div>
-  <div class="card p-5 sm:p-6 lg:col-span-2">
-    <div class="flex items-center gap-4">
-      <div class="grid size-24 shrink-0 place-items-center overflow-hidden rounded-2xl bg-tint text-fg-on-tint lg:hidden" data-portal-photo-small>
-        {% if photo %}<img class="size-full object-cover" src="{{ photo }}" alt="{{ athlete.full_name }}">{% else %}<span class="text-3xl font-semibold" aria-hidden="true">{{ athlete.initials }}</span>{% endif %}
-      </div>
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
-        {% if athlete.live_club %}<span class="chip chip-{{ athlete.live_club.color }} whitespace-normal [overflow-wrap:anywhere]">{{ athlete.live_club.label }}</span>{% endif %}
-        {% for d in athlete.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}
-      </div>
-    </div>
-    <dl class="mt-5 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
-      <div><dt class="stat-label">{{ _("portal.field.birth_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.birth_date) }} · {{ ngettext("portal.age", age) }}</dd></div>
-      {% if athlete.joined_date %}<div><dt class="stat-label">{{ _("portal.field.joined_date") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(athlete.joined_date) }}</dd></div>{% endif %}
-      <div><dt class="stat-label">{{ _("portal.field.phone") }}</dt><dd class="mt-1 flex items-center tabular-nums">{% if phone %}<span class="copy-value">{{ phone }}</span>{{ copy_btn((athlete.phone or phone)|clipboard_phone, _("portal.field.phone")) }}{% else %}—{% endif %}</dd></div>
-      <div><dt class="stat-label">{{ _("portal.field.email") }}</dt><dd class="mt-1 flex min-w-0 items-center">{% if athlete.email %}<span class="copy-value break-all">{{ athlete.email }}</span>{{ copy_btn(athlete.email, _("portal.field.email")) }}{% else %}—{% endif %}</dd></div>
-      {% if athlete.address %}<div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.address") }}</dt><dd class="mt-1 flex min-w-0 items-center"><span class="copy-value min-w-0 break-words">{{ athlete.address }}</span>{{ copy_btn(athlete.address, _("portal.field.address")) }}</dd></div>{% endif %}
-      {% if athlete.emergency_name or emergency_phone %}
-      <div class="sm:col-span-2"><dt class="stat-label">{{ _("portal.field.emergency") }}</dt>
-        <dd class="mt-1 [overflow-wrap:anywhere]">
-          {{ copy_value(athlete.emergency_name, _("athletes.field.emergency_name")) }}
-          {% if athlete.emergency_relationship %}{% if athlete.emergency_name %} · {% endif %}{{ athlete.emergency_relationship }}{% endif %}
-          {% if emergency_phone %}{% if athlete.emergency_name or athlete.emergency_relationship %} · {% endif %}{{ copy_value(emergency_phone|clipboard_phone, _("athletes.field.emergency_phone"), text=emergency_phone) }}{% endif %}
-        </dd>
-      </div>
+{% set here = "/my" %}{% include "portal/_switch.html" %}
+{% set tone_cls = {"danger": "text-danger-fg", "warning": "text-warning-fg", "accent": "text-link", "muted": "text-icon"} %}
+{% macro day_name(d) %}{% if d == today %}{{ _("portal.today") }}{% elif d == tomorrow %}{{ _("portal.tomorrow") }}{% else %}{{ _("portal.weekday." ~ d.isoweekday()) }}, {{ d.strftime("%d.%m") }}{% endif %}{% endmacro %}
+<div class="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
+  <div class="grid gap-4">
+    {% if first.trainings %}
+    <section class="card p-4 sm:p-5" aria-labelledby="next-h" data-portal-next>
+      <h2 id="next-h" class="card-title mb-2">{{ icon("clock", "size-5") }}{{ _("portal.next.title" if first.trainings|rejectattr("off")|list|length < 2 else "portal.next.title_many") }}</h2>
+      <ul class="grid gap-3">
+        {% for x in first.trainings %}
+        <li data-portal-training="{{ 'off' if x.off else 'on' }}">
+          <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="{% if x.off %}text-muted line-through{% else %}text-lg font-semibold{% endif %} tabular-nums">{{ day_name(x.day) }}, {{ x.starts_at }}–{{ x.ends_at }}</span>
+            {% if x.state %}<span class="badge badge-{{ x.tone }}">{{ x.state }}</span>{% endif %}
+          </p>
+          <p class="mt-0.5 text-sm break-words">{{ [x.title, x.place, x.coach]|select|join(" · ") }}</p>
+          {% if x.note %}<p class="mt-0.5 text-sm text-muted break-words">{{ x.note }}</p>{% endif %}
+          {% if x.action and x.action.done %}
+          <p class="mt-2 flex flex-wrap items-center gap-x-3 text-sm" data-portal-action="done"><span class="badge badge-warning">{{ x.action.label }}</span><a class="link inline-flex min-h-11 items-center" href="{{ x.action.href }}">{{ x.action.hint }}</a></p>
+          {% elif x.action %}
+          <a class="btn btn-secondary mt-3 min-h-11" href="{{ x.action.href }}" aria-label="{{ x.action.hint }}" data-portal-action="open">{{ x.action.label }}</a>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    <section class="card p-4 sm:p-5" aria-labelledby="now-h" data-portal-now>
+      <h2 id="now-h" class="card-title mb-1">{{ icon("bell", "size-5") }}{{ _("portal.now.title") }}</h2>
+      {% if first.briefs %}
+      <ul class="divide-y divide-line">
+        {% for b in first.briefs %}
+        <li><a class="flex min-h-11 items-center gap-3 py-2 text-sm font-medium hover:underline" href="{{ b.href }}" data-portal-brief="{{ b.tone }}">
+          <span class="{{ tone_cls[b.tone] }} shrink-0">{{ icon("alert" if b.tone in ("danger", "warning") else "info", "size-5") }}</span>
+          <span class="min-w-0 flex-1 break-words">{{ b.text }}</span>
+          <span class="shrink-0 text-icon">{{ icon("chevron-right", "size-4") }}</span></a></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="flex min-h-11 items-center gap-3 text-sm" data-portal-calm><span class="shrink-0 text-success-fg">{{ icon("check", "size-5") }}</span>{{ _("portal.now.calm_for", name=athlete.short_name) if mine|length > 1 else _("portal.now.calm") }}</p>
       {% endif %}
-      {% for p, shown in parents %}
-      <div class="sm:col-span-2" data-cabinet-parent><dt class="stat-label">{{ _("athletes.parents.entry", n=loop.index) }}</dt>
-        <dd class="mt-1 [overflow-wrap:anywhere]">
-          {% set sep = joiner(" · ") %}
-          {% if p.name %}{{ sep() }}{{ copy_value(p.name, _("athletes.parents.name")) }}{% endif %}
-          {% if p.relation %}{{ sep() }}{{ _("athletes.parents.relation." ~ p.relation) }}{% endif %}
-          {% if shown %}{{ sep() }}{{ copy_value(shown|clipboard_phone, _("athletes.parents.phone"), text=shown) }}{% endif %}
-          {% if p.email %}{{ sep() }}{{ copy_value(p.email, _("athletes.parents.email")) }}{% endif %}
-          {% if p.telegram %}{{ sep() }}{{ copy_value("@" ~ p.telegram, _("athletes.parents.telegram")) }}{% endif %}
-          {% if p.verified_at %} <span class="badge badge-success">{{ _("athletes.parents.verified") }}</span>{% endif %}
-        </dd>
-      </div>
-      {% endfor %}
-      {% if athlete.current_weight_kg %}<div><dt class="stat-label">{{ _("portal.field.weight") }}</dt><dd class="mt-1 tabular-nums">{{ athlete.current_weight_kg|num }} {{ _("portal.kg") }}</dd></div>{% endif %}
-    </dl>
-    <p class="mt-5 text-xs text-muted">{{ _("portal.wrong_data") }}</p>
+    </section>
   </div>
-</section>
-
-{% set waiting, decided = requests %}
-{% if waiting or decided %}
-<section class="card mb-6 p-5" aria-labelledby="req-h" data-portal-requests>
-  <h2 id="req-h" class="card-title mb-3">{{ icon("inbox", "size-5") }}{{ _("portal.requests.title") }}</h2>
-  <ul class="grid gap-3 text-sm">
-    {% for r in waiting %}
-    <li class="flex flex-wrap items-start gap-3" data-portal-request="pending">
-      <span class="badge change-pending">{{ _("portal.requests.pending") }}</span>
-      <span class="min-w-0 flex-1">
-        {% for label, value in r.rows %}<span class="block"><span class="text-muted">{{ label }}:</span> {{ value }}</span>{% endfor %}
-        <span class="block text-xs text-muted">{{ _("portal.requests.sent", when=fmt_dt(r.cr.requested_at)) }}</span>
-      </span>
-      <form method="post" action="/my/changes/{{ r.cr.id }}/withdraw" data-confirm="{{ _('changes.withdraw_confirm') }}">
-        {{ csrf() }}
-        <button class="btn btn-ghost btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("changes.withdraw") }}</button>
-      </form>
-    </li>
-    {% endfor %}
-    {% for r in decided %}
-    <li class="flex flex-wrap items-start gap-3" data-portal-request="{{ r.cr.status }}">
-      <span class="badge change-{{ r.cr.status }}">{{ _("portal.requests." ~ r.cr.status) }}</span>
-      <span class="min-w-0 flex-1">
-        {% for label, value in r.rows %}<span class="block"><span class="text-muted">{{ label }}:</span> {{ value }}</span>{% endfor %}
-        <span class="block text-xs text-muted">{{ fmt_dt(r.cr.decided_at) }}{% if r.cr.decision_note %} · {{ r.cr.decision_note }}{% endif %}</span>
-      </span>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{% if cards %}
-<div class="grid items-start gap-6 lg:grid-cols-2" data-portal-cards>
-  {% for c in cards %}
-  <section class="card p-5" aria-labelledby="pc-{{ c.card.key }}" data-portal-card="{{ c.card.key }}">
-    <h2 id="pc-{{ c.card.key }}" class="card-title mb-3">{{ icon(c.card.icon, "size-5") }}{{ _(c.card.label_key) }}</h2>
-    {% with card = c.data %}{% include c.card.template %}{% endwith %}
-  </section>
-  {% endfor %}
+  <nav class="card p-2 sm:p-3" aria-label="{{ _('portal.more') }}" data-portal-pages>
+    <ul class="divide-y divide-line">
+      {% for s in first.sections + ["profile"] %}
+      <li><a class="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 hover:bg-tint" href="/my/{{ s }}?a={{ athlete.id }}" data-portal-page="{{ s }}">
+        <span class="shrink-0 text-icon">{{ icon(icons.get(s, "id-badge"), "size-5") }}</span>
+        <span class="min-w-0 flex-1"><span class="block font-medium">{{ _("nav.my." ~ s) }}</span><span class="block text-xs text-muted break-words">{{ _("portal.page." ~ s) }}</span></span>
+        <span class="shrink-0 text-icon">{{ icon("chevron-right", "size-4") }}</span></a></li>
+      {% endfor %}
+    </ul>
+  </nav>
 </div>
-{% endif %}
+<script src="{{ static('js/cabinet.js') }}" defer></script>
 {% endblock %}

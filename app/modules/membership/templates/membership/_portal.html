@@ -1,6 +1,7 @@
 {# The personal cabinet: the membership that counts now. No links, no actions: a freeze
    is shown (since the club made it), never made here. #}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_value with context %}
 <div class="flex flex-wrap items-center gap-2" data-portal-membership>
   <span class="font-medium">{{ card.m.plan.name }}</span>
   <span class="badge {{ card.badge }}">{{ _("membership.status." ~ card.status) }}</span>
@@ -17,5 +18,5 @@
     {% else %}{{ ngettext("membership.sessions.total", card.usage.total) }}{% endif %}
   </dd></div>
   {% endif %}
-  <div><dt class="stat-label">{{ _("membership.portal.debt") }}</dt><dd class="mt-1 tabular-nums">{% if card.debt %}<span class="font-semibold text-rose-600 dark:text-rose-300">{{ card.debt }}</span>{% else %}{{ _("membership.portal.paid") }}{% endif %}</dd></div>
+  <div><dt class="stat-label">{{ _("membership.portal.debt") }}</dt><dd class="mt-1 tabular-nums">{% if card.debt %}{{ copy_value(card.debt_plain, _("membership.portal.debt"), text=card.debt, cls="font-semibold text-rose-600 dark:text-rose-300") }}{% else %}{{ _("membership.portal.paid") }}{% endif %}</dd></div>
 </dl>

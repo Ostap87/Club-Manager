@@ -1225,7 +1225,7 @@ def test_a_forgotten_freeze_on_the_old_membership_does_not_take_over(
         _at(monkeypatch, day)
         assert current() == (new, "active"), day
         assert "21.03.2026 – 20.04.2026" in _text(admin_client.get(f"/athletes/{who}").text)
-        card = _text(cabinet.get("/my").text)
+        card = _text(cabinet.get("/my/payment").text)
         assert "21.03.2026 – 20.04.2026" in card and "Заморожено" not in card, day
         (row,) = admin_client.post("/api/v1/reports/run", json=report).json()["rows"]
         assert row["cells"][1] == "Активний" and "20.04.2026" in row["cells"][2], day
@@ -1685,7 +1685,7 @@ def test_the_cabinet_sees_the_freeze_and_cannot_make_one(
     _freeze(admin_client, theirs, d(9))
     cabinet = _join(app, _invite(admin_client, own, "self")["url"], "frozen")
 
-    page = cabinet.get("/my").text
+    page = cabinet.get("/my/payment").text
     text = _text(page)
     assert "Заморожений" in text
     assert "Заморожено до 18.03.2026 включно · з 05.03.2026" in text
@@ -1709,13 +1709,13 @@ def test_the_cabinet_sees_the_freeze_and_cannot_make_one(
 
     # After the freeze: the longer term stays, the line about the freeze goes.
     _at(monkeypatch, d(19))
-    text = _text(cabinet.get("/my").text)
+    text = _text(cabinet.get("/my/payment").text)
     assert "Заморожено" not in text and "Активний" in text
     assert "01.03.2026 – 03.04.2026 з урахуванням заморожування" in text
     # An open freeze says that its end is not known.
     _freeze(admin_client, m, d(19))
     assert "Заморожено, дата завершення не визначена · з 19.03.2026" in _text(
-        cabinet.get("/my").text
+        cabinet.get("/my/payment").text
     )
 
 

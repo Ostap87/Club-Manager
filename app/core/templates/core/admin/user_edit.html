@@ -2,6 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_error, input with context %}
+{% from "core/admin/_role_hints.html" import role_hints with context %}
 {% set u = row.user %}
 {% block title %}{{ u.display_name }}{% endblock %}
 {% set settings_subpage = true %}
@@ -54,15 +55,16 @@
     {% if u.is_superadmin %}
     <input type="hidden" name="role" value="{{ row.club_role.value }}">
     {% else %}
-    <div>
+    <div x-data="{ role: '{{ chosen_role }}' }">
       <label class="label" for="f-role">{{ _("admin.users.role") }}</label>
       {% if row.club_role.value not in roles %}
       <p class="input bg-tint/55" id="f-role" data-fixed-role>{{ _("role." ~ row.club_role.value) }}</p>
       <input type="hidden" name="role" value="{{ row.club_role.value }}">
       {% else %}
-      <select class="input" id="f-role" name="role"{% if protected or is_self or role_locked %} disabled{% endif %}>
+      <select class="input" id="f-role" name="role" x-model="role"{% if protected or is_self or role_locked %} disabled{% endif %}>
         {% for r in roles %}<option value="{{ r }}"{% if chosen_role == r %} selected{% endif %}>{{ _("role." ~ r) }}</option>{% endfor %}
       </select>
+      {{ role_hints(roles) }}
       {% if protected or is_self or role_locked %}<input type="hidden" name="role" value="{{ row.club_role.value }}">{% endif %}
       {% endif %}
     </div>

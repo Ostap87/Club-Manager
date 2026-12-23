@@ -52,6 +52,7 @@ module = ModuleSpec(
             "/my/shop",
             "package",
             order=7,
+            group="club",
             hideable=False,
             section=False,
             roles=("athlete",),

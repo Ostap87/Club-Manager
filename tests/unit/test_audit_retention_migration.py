@@ -53,7 +53,7 @@ def test_an_existing_log_gets_its_classes_and_keeps_its_guards(tmp_path: Path) -
     cfg = migrate.alembic_config(settings)
     cfg.attributes["no_logging"] = True
     db = tmp_path / "scm.db"
-    command.upgrade(cfg, "core_0015")
+    command.upgrade(cfg, "core_0017")
     _seed(db)
 
     command.upgrade(cfg, "core_0018")
@@ -66,7 +66,7 @@ def test_an_existing_log_gets_its_classes_and_keeps_its_guards(tmp_path: Path) -
         c.execute("DELETE FROM audit_log WHERE id = 'A1'")
         _refused(c, "DELETE FROM audit_log WHERE id = 'A2'")
 
-    command.downgrade(cfg, "core_0015")
+    command.downgrade(cfg, "core_0017")
     with sqlite3.connect(db) as c:
         assert c.execute("SELECT count(*) FROM audit_log").fetchone()[0] == len(ROWS) - 1
         assert "important" not in {r[1] for r in c.execute("PRAGMA table_info(audit_log)")}

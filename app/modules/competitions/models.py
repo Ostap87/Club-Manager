@@ -8,25 +8,29 @@ event name, date and location.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
     Date,
+    DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     event,
     false,
     select,
+    text,
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
 from app.modules.athletes.models import MemberClub
+from app.modules.portal.models import PENDING, PENDING_SQL
 
 
 class TournamentLevel(StrEnum):
@@ -95,6 +99,41 @@ class Registration(BusinessModel, Base):
     tournament = relationship("Tournament", lazy="joined")
     discipline = relationship("Discipline", lazy="joined")
     athlete = relationship("Athlete", lazy="select")
+
+
+class TournamentRequest(BusinessModel, Base):
+    """ "I want to take part" from the personal cabinet. It enters nobody: whoever may
+    change tournaments adds the athlete to the club's list (``registration_id``) or
+    declines with a reason. Entering the athlete in any other way answers it too."""
+
+    __tablename__ = "tournament_request"
+    __audit_private__ = frozenset({"note", "decision_note"})
+    __table_args__ = (
+        Index(
+            "ux_tournament_request_pending",
+            "athlete_id",
+            "tournament_id",
+            unique=True,
+            sqlite_where=text(PENDING_SQL),
+            postgresql_where=text(PENDING_SQL),
+        ),
+    )
+
+    athlete_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
+    )
+    tournament_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("tournament.id", ondelete="CASCADE"), index=True
+    )
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default=PENDING)
+    # Kept as written: the account may be renamed or removed later.
+    author_name: Mapped[str] = mapped_column(String(200), default="")
+    registration_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("tournament_registration.id", ondelete="SET NULL"), nullable=True
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 
 class Result(BusinessModel, Base):

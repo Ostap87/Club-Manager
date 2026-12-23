@@ -72,6 +72,10 @@ ADMIN_RIGHTS: tuple[AdminRight, ...] = (
     AdminRight("admin.trash", Level.WRITE),
     # Delete records for good, one by one or all at once.
     AdminRight("admin.purge", Level.NONE, (Level.NONE, Level.WRITE)),
+    # Where the parents send the money: whoever was given the power (the owner,
+    # 23.12.2026). A coach has it by the resource "membership.details" instead, which an
+    # administrator without this right cannot give (``Resource.admin_right``).
+    AdminRight("admin.payment_details", Level.NONE, (Level.NONE, Level.WRITE)),
     # The change log is not a right: only the super-administrator opens it (settings
     # specification 4.5); its short histories are every administrator's.
 )
@@ -189,8 +193,8 @@ def may_open(levels: dict[str, Level], href: str, superadmin: bool = False) -> b
 
 # Settings pages of modules that reach outside the club's own data: the club's cloud
 # storage, Telegram bot, club mail, where notifications are delivered, the attendance
-# scanners, the data exchange page. They need ``admin.options`` on top of the module's
-# own "administrator" check
+# scanners, the data exchange page. They need ``admin.options`` (the payment details a
+# right of their own) on top of the module's own "administrator" check
 # (applied from the core where the module routers are mounted: ``require_module_area``).
 # (prefix, right, only the methods that write). Reference data (disciplines, ranks,
 # federations, membership plans, coaches...) stays the club's business data.
@@ -217,6 +221,9 @@ MODULE_AREAS: tuple[tuple[str, str, bool], ...] = (
     # The data exchange page: the installation's id and the club's import history.
     ("/admin/exchange", "admin.options", False),
     ("/api/v1/exchange/imports", "admin.options", False),
+    ("/admin/payment-details", "admin.payment_details", False),
+    ("/membership/payment-details", "admin.payment_details", False),
+    ("/api/v1/membership/payment-details", "admin.payment_details", False),
 )
 
 # Module pages about the whole installation (the disk, the sizes of the backups): the

@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.db import Base
 from app.core.i18n import get_translator
-from app.core.models import AuditLog, Club, Role, User, UserClub
+from app.core.models import AuditLog, Club, ClubRole, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.admin_rights import visible_users
 from app.core.storage.space import format_size
@@ -62,6 +62,7 @@ def team(db: Session, ctx: ClubContext) -> dict[str, Any]:
                 UserClub.club_id == ctx.club_id,
                 User.deleted_at.is_(None),
                 visible_users(ctx.actor),
+                UserClub.club_role != ClubRole.RECEPTION.value,
             )
             .group_by(UserClub.role)
         ).all()

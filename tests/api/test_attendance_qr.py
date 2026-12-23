@@ -690,7 +690,7 @@ def test_cabinet_shows_own_code_only(app: FastAPI, admin_client: TestClient, db:
     page = cabinet.get("/my").text
     shown = re.findall(r'data-attendance-code="(\d+)"', page)
     assert shown == [_code(admin_client, mine)]
-    assert 'data-portal-card="attendance_code"' in page and "QR-код для входу" in page
+    assert "QR-код для входу" in page
     assert _code(admin_client, other) not in page
 
     # The cabinet's account reaches nobody's code through the staff routes, its own
@@ -724,15 +724,12 @@ def test_cabinet_code_is_folded_into_a_button(app: FastAPI, admin_client: TestCl
     aid = portal_athlete(admin_client, "Власний", _born(20), south)
     cabinet = _join(app, _invite(admin_client, aid, "self")["url"], "zghornutyi_qr")
     page = cabinet.get("/my").text
-    block = _between(page, 'data-portal-card="attendance_code"', "</section>")
 
-    # The card is a real button that opens the dialog of the top bar at this athlete.
-    toggle = re.search(r"<button[^>]*data-entry-code-open[^>]*>", block)
-    assert toggle is not None
-    tag = toggle.group(0)
+    # One button, in the top bar: no card of the cabinet repeats it.
+    [tag] = re.findall(r"<button[^>]*data-entry-code-open[^>]*>", page)
     assert 'type="button"' in tag and 'aria-haspopup="dialog"' in tag
-    assert f'data-entry-code-open="{aid}"' in tag and 'aria-controls="entry-code"' in tag
-    assert "Показати QR-код" in block
+    assert 'aria-controls="entry-code"' in tag
+    assert "attendance_code" not in page + cabinet.get("/my/training").text
 
     # The large code is in a dialog that starts closed; a tap on the code or "Close" folds it.
     dialog = _between(page, '<dialog id="entry-code"', "</dialog>")
@@ -750,7 +747,7 @@ def test_cabinet_code_is_gone_for_one_who_left_and_stays_on_a_pause(
     south = club(admin_client, "Оболонь")
     aid = portal_athlete(admin_client, "Власний", _born(20), south)
     cabinet = _join(app, _invite(admin_client, aid, "self")["url"], "vybuv_qr")
-    card = 'data-portal-card="attendance_code"'
+    button = "data-entry-code-open"
 
     def status(value: str) -> None:
         r = admin_client.patch(f"/api/v1/athletes/{aid}", json={"status": value})
@@ -759,16 +756,16 @@ def test_cabinet_code_is_gone_for_one_who_left_and_stays_on_a_pause(
     status("paused")  # a pause: the code as before
     page = cabinet.get("/my")
     assert page.status_code == 200
-    assert card in page.text and re.findall(r'data-attendance-code="(\d+)"', page.text)
+    assert button in page.text and re.findall(r'data-attendance-code="(\d+)"', page.text)
 
-    status("left")  # «Вибув»: no card at all
+    status("left")  # «Вибув»: no code at all
     page = cabinet.get("/my")
     assert page.status_code == 200
-    assert card not in page.text and "data-attendance-code" not in page.text
+    assert button not in page.text and "data-attendance-code" not in page.text
     assert "data-entry-code" not in page.text
 
     status("active")  # back: the same code again
-    assert card in cabinet.get("/my").text
+    assert button in cabinet.get("/my").text
 
 
 def test_one_who_left_gets_no_code_made_by_the_cabinet(
@@ -1152,14 +1149,14 @@ def test_unknown_links_and_scans_over_the_limit_do_not_wait_for_the_scan_lock(
             for path in ("/attendance/device/made-up/scan", _path(hall.device) + "/scan"):
                 answers.append(kiosk.post(path, json={"code": hall.code}).status_code)
 
-    assert qr_routes._SCAN_LOCK.acquire(timeout=5)
+    assert qr_routes.SCAN_LOCK.acquire(timeout=5)
     try:
         worker = threading.Thread(target=flood)
         worker.start()
         worker.join(30)
         assert not worker.is_alive()
     finally:
-        qr_routes._SCAN_LOCK.release()
+        qr_routes.SCAN_LOCK.release()
     worker.join(10)
     assert answers == [404, 429]
     assert len(_scans(db)) == 1

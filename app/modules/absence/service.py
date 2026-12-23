@@ -60,7 +60,7 @@ class Coming:
 
     @property
     def key(self) -> str:
-        return f"{self.training.slot.id}:{self.training.day.isoformat()}"
+        return self.training.key
 
 
 @dataclass(frozen=True)

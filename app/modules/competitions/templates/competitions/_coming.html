@@ -1,13 +1,65 @@
-{# Coming tournaments in the cabinet: only what everybody may know. #}
-{% macro coming_list(rows, today, tag="") -%}
+{# Coming tournaments in the cabinet: only what everybody may know, and the athlete's own
+   request to take part. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+
+{# What became of the request; the waiting one can be taken back. #}
+{% macro request_state(q, tournament_id, athlete_id, begun=False) -%}
+{% if q.status == "pending" and begun %}
+<p class="mt-2 text-muted" data-asked="begun">{{ _("competitions.request.begun") }}</p>
+{% elif q.status == "pending" %}
+<div class="mt-2 rounded-xl border border-tint p-3" data-asked="pending">
+  <p class="flex items-center gap-2 font-medium">{{ icon("clock", "size-5") }}{{ _("competitions.request.waiting") }}</p>
+  {% if q.note %}<p class="mt-1 text-muted">{{ q.note }}</p>{% endif %}
+  <form class="mt-1" method="post" action="/my/tournaments/{{ tournament_id }}/request/withdraw?a={{ athlete_id }}">{{ csrf() }}
+    <button class="btn btn-ghost min-h-11" type="submit">{{ _("competitions.request.withdraw") }}</button>
+  </form>
+</div>
+{% elif q.status == "declined" %}
+<div class="alert alert-warning mt-2 text-sm" data-asked="declined">{{ icon("alert") }}<div class="min-w-0"><p class="font-medium">{{ _("competitions.request.declined") }}</p><p>{{ q.decision_note }}</p></div></div>
+{% endif %}
+{%- endmacro %}
+
+{% macro coming_list(rows, today, athlete_id, note_max, tag="") -%}
 <ul class="divide-y divide-tint text-sm"{% if tag %} {{ tag }}{% endif %}>
   {% for r in rows %}
   {% set t = r.tournament %}
   <li class="py-3 first:pt-0 last:pb-0 [overflow-wrap:anywhere]" data-coming="{{ t.id }}">
     <p class="flex flex-wrap items-center gap-x-2 gap-y-1"><span class="font-medium">{{ t.name }}</span>{% for e in r.entries %}<span class="badge badge-success">{{ _("competitions.status." ~ e.status) }}{% if e.weight_class %} · {{ e.weight_class }}{% endif %}</span>{% endfor %}</p>
     <p class="text-muted"><span class="tabular-nums">{{ fmt_date(t.starts_on) }}{% if t.ends_on and t.ends_on != t.starts_on %} – {{ fmt_date(t.ends_on) }}{% endif %}</span>{% if t.location %} · {{ t.location }}{% endif %}{% if r.club %} · {{ r.club.label }}{% endif %}</p>
+    {% if r.only_listed %}<p class="mt-1" data-asked="accepted">{{ _("competitions.request.accepted") }}</p>{% endif %}
     {% if t.registration_deadline and not r.entered %}<p class="text-muted">{% if t.registration_deadline >= today %}{{ _("competitions.cabinet.deadline", date=fmt_date(t.registration_deadline)) }}{% else %}{{ _("competitions.cabinet.closed") }}{% endif %}</p>{% endif %}
+    {% if r.asked %}{{ request_state(r.request, t.id, athlete_id, t.starts_on <= today) }}{% endif %}
+    {% if r.may_ask %}
+    <details class="mt-2" data-ask>
+      <summary class="btn btn-secondary min-h-11 cursor-pointer list-none whitespace-normal">{{ _("competitions.request.ask") }}<span class="sr-only">: {{ t.name }}</span></summary>
+      <form class="mt-3 grid gap-3" method="post" action="/my/tournaments/{{ t.id }}/request?a={{ athlete_id }}">
+        {{ csrf() }}
+        <div>
+          <label class="label" for="ask-{{ t.id }}">{{ _("competitions.request.note") }}</label>
+          <textarea class="input" id="ask-{{ t.id }}" name="note" rows="2" maxlength="{{ note_max }}" aria-describedby="ask-hint-{{ t.id }}"></textarea>
+          <p class="field-hint" id="ask-hint-{{ t.id }}">{{ _("competitions.request.note_hint") }}</p>
+        </div>
+        <div><button class="btn btn-primary min-h-11" type="submit">{{ _("competitions.request.send") }}</button></div>
+      </form>
+    </details>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>
+{%- endmacro %}
+
+{# Requests about tournaments the list does not show any more: the name and the answer. #}
+{% macro elsewhere_list(items, athlete_id) -%}
+<div class="mt-4 border-t border-tint pt-3 text-sm" data-asked-elsewhere>
+  <p class="font-medium">{{ _("competitions.request.elsewhere") }}</p>
+  <ul class="divide-y divide-tint">
+    {% for e in items %}
+    <li class="py-3 [overflow-wrap:anywhere]"><p class="font-medium">{{ e.tournament.name }}</p>
+      {% if e.cancelled and e.request.status == "pending" %}<p class="text-muted">{{ _("competitions.request.cancelled") }}</p>
+      {% else %}{{ request_state(e.request, e.tournament.id, athlete_id) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
 {%- endmacro %}

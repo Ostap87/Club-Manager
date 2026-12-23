@@ -12,7 +12,7 @@ from app.modules.notifications.telegram import TELEGRAM_UPDATE_HANDLER
 from app.modules.polls.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.polls.jobs import JOBS
 from app.modules.polls.message import MESSAGE_TYPES
-from app.modules.polls.router import api, cabinet_count, portal_card, web
+from app.modules.polls.router import api, cabinet_count, portal_brief, web
 from app.modules.polls.seed import seed
 from app.modules.polls.telegram import HANDLER
 
@@ -47,10 +47,9 @@ module = ModuleSpec(
             PortalCard(
                 key="polls",
                 label_key="polls.portal.title",
-                template="polls/_portal.html",
-                context=portal_card,
                 icon="clipboard",
                 order=0,
+                brief=portal_brief,
             )
         ],
     },

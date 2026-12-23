@@ -24,13 +24,20 @@
 
   function pick(id) {
     var panes = all("data-entry-code-pane");
-    if (!panes.some(function (p) { return p.dataset.entryCodePane === id; })) return;
+    if (!panes.some(function (p) { return p.dataset.entryCodePane === id; })) return false;
     panes.forEach(function (p) { p.hidden = p.dataset.entryCodePane !== id; });
     all("data-entry-code-tab").forEach(function (t) {
       var on = t.dataset.entryCodeTab === id;
       t.classList.toggle("tab-active", on);
       t.setAttribute("aria-pressed", String(on));
     });
+    return true;
+  }
+
+  // The child chosen on the pages of the cabinet (app/modules/portal/pages.py).
+  function lastChild() {
+    var m = document.cookie.match(/(?:^|; )scm_child=([^;]*)/);
+    return m ? decodeURIComponent(m[1]) : "";
   }
 
   function clear() {
@@ -52,7 +59,7 @@
     if (dialog.open) return;
     round += 1;
     clear();
-    pick(id || new URLSearchParams(location.search).get("a"));
+    [id, new URLSearchParams(location.search).get("a"), lastChild()].some(pick);
     dialog.showModal();
     dialog.scrollTop = 0; // the focus on "Close" must not scroll the code away
     since = openedAt = Date.now();

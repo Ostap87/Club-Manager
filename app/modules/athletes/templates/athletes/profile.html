@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
-{% from "core/partials/_phone.html" import phone_value, save_contact with context %}
+{% from "core/partials/_phone.html" import call_button, phone_value, save_contact with context %}
 {% from "athletes/_belt.html" import belt %}
 {% from "athletes/_block.html" import block with context %}
 {% from "athletes/_minor_badge.html" import minor_badge with context %}
@@ -110,7 +110,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         <a class="btn btn-primary" href="/athletes/{{ a.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>
         {% endif %}
         {% if v.can_contacts and a.phone %}
-        <a class="btn btn-secondary lg:hidden" href="tel:{{ a.phone }}">{{ icon("phone", "size-4") }}{{ _("athletes.call") }}</a>
+        {{ call_button(a.phone, _("athletes.call"), cls="btn btn-secondary lg:hidden") }}
         {% endif %}
         <details class="fold">
           <summary class="fold-summary">{{ _("athletes.profile.more_actions") }}</summary>

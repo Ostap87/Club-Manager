@@ -157,18 +157,21 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
-| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only; `today_only`: on the coach's page «Сьогодні» only) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only; "Немає дійсної довідки", "Борг" and "День народження" on «Сьогодні» only |
+| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only; `today_only`: on the coach's page «Сьогодні» only; `holds`: who may not train at all, «Решта присутні» leaves them alone, see `athletes/flags.py: held`) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only; "Немає дійсної довідки", "Борг" and "День народження" on «Сьогодні» only |
 | `training.day` | athletes | `DayTrainings` (`allowed(session, ctx)`, `find(session, ctx, day) -> list[DayTraining]`) | the viewer's own trainings outside the groups on «Сьогодні» (the private ones) |
 | `training.action` | athletes | `TrainingAction` (icon, label, permission, `href(TrainingRef) -> str \| None`) | a quick action on a training of the page «Сьогодні»: trials offer «Додати пробного» with the group, day and hour filled in. The page shows it while the module is on for the viewer, not hidden from them, and the permission is given |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
-| `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
+| `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
+| `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
-| `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address |
+| `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`) |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings` and `closed`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
 | `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
+| `attendance.absence_notice` | attendance | `AbsenceNotice` (`reasons(session, club id, source, day, time, athlete ids)`) | who said beforehand that they will not come to this training: «Повідомив(ла): хвороба» by the name on the marking sheet, and «Решта присутні» leaves them alone. Nobody is marked by it |
+| `attendance.tab` | attendance | `AttendanceTab` (key, label, href, order, `when`, `sheet`) | «Сьогодні» of the module today is the first tab of «Відвідуваність». `sheet(session, ctx, source, day, time)` names the tab's own address of a training, so one training has one marking page. Its menu entry says `NavItem(tab_of="/attendance")` and is shown only to whoever has «Відвідуваність» hidden |
 | `attendance.scan_notice` | attendance | `ScanNotice` (`check(session, club id, athlete id, day) -> bool`; no viewer), or that function alone from a module that does not import attendance | declared, not filled yet: a module says that an athlete who scans a QR code at the entrance should see the coach (the device then adds the neutral "Зверніться до тренера"; the mark is written all the same) |
 | `report.dataset` | core reports | `Dataset` | a new table in the report builder |
 | `report.kind` | core reports | `ReportKind` | a ready report on the start page of the reports: a question, its columns and filters; offered to who may read what it `needs` |
@@ -178,7 +181,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
 | `home.page` | core registry | `HomePage` (roles, href, optional `when(session, ctx)`) | the personal cabinet is the home page of an athlete's account; «Сьогодні» is the start page of a coach while the setting says so. The dashboard stays at `/?home=1` for the staff (`app/core/start_page.py`) |
-| `topbar.panel` | core web | `TopbarPanel` (template + `context(session, ctx)`, which only reads) | the portal's button with the QR code for the entrance, beside the club's mark on every page of the cabinet |
+| `topbar.panel` | core web | `TopbarPanel` (template + `context(session, ctx)`, which only reads) | the portal's button with the QR code for the entrance, beside the club's mark on every page of the cabinet; attendance: the button of the scanner, for whoever may scan |
 | `athlete.entry_code` | athletes | `EntryCode` (`code` by club and athlete, `scans` by club and athletes; no viewer) | attendance gives the portal the codes and what their last scan came to; the portal says whose cabinet it is |
 | `topbar.item` | core web | `TopbarItem` (icon, link, optional counter) | the notifications bell with the unread count |
 | `search.entity` | core search | `SearchEntity` (key, label, `search(db, ctx, perms, query, limit)`, permission, section; `app/core/search.py`) | athletes, clubs, groups, coaches and tournaments in the search of the top bar (core adds users and the manual) |
@@ -558,6 +561,29 @@ to `MessageSent`, `AnnouncementPublished` and `ChangeDecided` to tell the person
 cabinets (below). Events carry ids only; a subscriber reads the rows itself, with its own
 access rules.
 
+### Marks of a training
+
+`app/modules/attendance/marking.py` is the one place that draws and writes a marking sheet;
+«Сьогодні» (`app/modules/today`) and any other day use the same service, template
+(`attendance/sheet.html`) and script (`static/js/attendance-marks.js`).
+
+* A tap writes one mark at once; the first one creates the record of the training. The same
+  button again removes the mark (`AttendanceService.unmark`).
+* An athlete nobody has marked has **no** row in `attendance_mark`. Statistics, memberships
+  and reports count rows only, so "not marked" is neither present nor absent.
+* «Решта присутні» skips whoever may not train at all or gave a notice of absence and says
+  who; a partial restriction is marked like the others. «Решта відсутні» gives "excused" to
+  those who may not train and skips those with a notice. The reason is shown only with the
+  right to it; the name is listed anyway.
+* A tap tells the mark it was made on (`was`): when somebody has changed it since, nothing
+  is written and the fresh row comes back.
+* A record whose marks were all taken back stays (a scan of the entrance is remembered by
+  its id) but counts nowhere: every count of trainings asks `took_place()`.
+* A past day of a person with the level "propose" is sent as one change request: the page
+  collects the marks and sends them together, a single mark is refused (422).
+* Tabs: `marking.tabs`. `/attendance` alone leads to the first of them; with `source`,
+  `club` or `session` it is the sheet. A list that belongs to no group is named by `club`.
+
 ### QR attendance and the entrance device
 
 `app/modules/attendance/qr.py` (the rules) and `qr_routes.py` (the pages and the API).
@@ -608,6 +634,21 @@ access rules.
   save of the same mark at the same moment is rolled back and leaves an audit row
   `conflict` without an event. A scan over the rate limit is answered before anything is
   looked up and leaves nothing, so a flood cannot fill the audit log.
+* **The scanner of a signed-in person** (`scan_routes.py`: the page `/attendance/scan`,
+  `GET /api/v1/attendance/scan/clubs`, `POST /api/v1/attendance/scan`) makes the same
+  decision (`qr._decide`) for the person at the reception, a coach or an administrator.
+  It needs the right `attendance.scan` and nothing else, and works at the member clubs
+  the person is assigned to (an administrator: at all). The person need not be able to
+  read athletes, groups or attendance, so the decision reads as an administrator would,
+  inside `qr.scan_by_person` only; what comes out is `ScanOutcome`. The mark, the audit
+  row (`scan` on `attendance_code`) and the event (`actor_id`, no `device_id`) name the
+  person, who is not taken for the coach of the session. The rate limit is per person.
+  Hiding "Attendance" (`nav:/attendance`) leaves the scanner in place (`NavItem.allow`).
+* **Reading the code** is one script for the three pages (the device, «Сьогодні», the
+  scanner), `static/js/attendance-scan.js`, with the shared blocks in
+  `attendance/_scanner.html`. The camera picture is read by the browser's
+  `BarcodeDetector` where it knows QR codes, else by our own `static/js/qr-read.js`
+  (Safari, Firefox, Chrome on Windows). The picture never leaves the phone.
 * **The coach's word wins.** When a scan has counted the athlete for a training and a
   person has changed or removed that mark since, a new scan writes nothing and answers
   `by_coach`: a card at the door does not undo a coach's correction, nor use up a training
@@ -801,14 +842,20 @@ flowchart TD
   modules.
 * **Roles** (owner's decision Q2, design in `docs/development/design/roles.md`):
   `user_club.club_role` is the role people see — `admin`, `head_coach`, `coach`,
-  `assistant`, `parent`, `athlete` — and `user_club.role` stays its access tier
-  (`admin`; `coach` for head coach, coach and assistant; `athlete` for parent and
+  `assistant`, `reception`, `parent`, `athlete` — and `user_club.role` stays its access tier
+  (`admin`; `coach` for head coach, coach, assistant and reception; `athlete` for parent and
   athlete). `decide` and every existing check work on the tier; a check constraint keeps
   the two consistent. The super-administrator is a hidden flag on the user, never a role
   and never shown; there is exactly one, the owner (partial unique index
   `uq_user_single_superadmin`, core_0015), and a coach gets only an ordinary
   administrator's powers (`user_club.admin_rights`), given and taken back by the owner.
-* **Levels** (none / read / propose / write) per resource. A coach-tier person's level is
+* **Reception** (`reception`, core_0016) scans the visitors and sees the schedule. It is
+  no coach: pickers and counts of coaches take `LEADING_CLUB_ROLES`, not
+  `STAFF_CLUB_ROLES`. Only an administrator appoints it. Reading the schedule does not
+  show who is in a group or waits for a place (`GroupService.sees_people`): that needs the
+  athletes, the attendance or the right to change groups.
+* **Levels** (none / read / propose / write) per resource; `Resource.on_off` leaves only
+  none and write, for a right that is a yes or a no. A coach-tier person's level is
   their own level (`permission_grant`), else the club's level for their role
   (`role_grant`), else the role's built-in default (`app/core/rbac/defaults.py`, taken
   from the former presets head / coach / assistant). People from before the roles whose
@@ -827,7 +874,8 @@ flowchart TD
   paths, backups, the administrators' rights and making administrators are his alone.
   Module routers are mounted with `require_module_area` too: a module's settings page
   that reaches outside the club (cloud, Telegram bot, club mail, notification
-  destinations, attendance scanners) needs `admin.options`.
+  destinations, attendance scanners) needs `admin.options`, the payment details
+  `admin.payment_details`.
   `user_club.admin_rights` gives a coach-tier person the `admin` tier in that club only
   (`UserClub.tier`).
 * **Propose** stores a change request with a before/after diff. An admin approves or
@@ -859,6 +907,41 @@ rather than route by route:
   stops counting on the athlete's 18th birthday (computed, nothing is rewritten). Cards
   of other modules (`athlete.portal_card`) get the club and the athlete, never the
   viewer, and query their own tables by those two ids.
+
+**The pages** (`app/modules/portal/pages.py`). `/my` is short on purpose: the next training,
+the lines of `PortalCard.brief` (`danger`, `warning`, `accent`, `muted`, in this order) and
+the links to the other pages. The cards are on `/my/training`, `/my/payment`,
+`/my/documents` and `/my/results` by `PortalCard.section`; `/my/profile` has the personal
+data and the requests to change them. A page without a card for any athlete of the account
+is not in the menu (`NavItem.shown`); it still answers, with a sentence and the way back.
+Whose cabinet is shown: `?a=<athlete id>`, else the cookie `scm_child` with the last choice,
+else the first (`pages.choose`, also used by messages, polls, lessons and the shop; the
+dialog with the entry code reads the cookie). An id that is not the account's own is
+ignored. Notices sent before the pages existed lead to `/my?a=…#change-…`;
+`static/js/cabinet.js` forwards them. The API: `GET /api/v1/my/athletes/{id}/summary` and
+`GET /api/v1/my/athletes/{id}/cards/{section}`.
+
+### Payment details
+
+`membership_payment_details` keeps where people pay the club: a set for the club and, where
+needed, a set for a member club, which replaces the club's as a whole
+(`membership/payment_details.py`; two partial unique indexes allow one live row each). An
+IBAN is checked by its form and mod 97, a card number by Luhn, a payment link must be
+`https` without a user name, each part of its host in one alphabet. The purpose is a
+template with `{name}` and `{month}`, typed in the words of the locale. The settings are open by a right nobody but the
+super-administrator has until it is given: `admin.payment_details` for an administrator, the
+resource `membership.details` (on or off) for the others. `Resource.admin_right` ties the two:
+an administrator without the first neither opens the pages nor gives the second.
+`/admin/payment-details` is among the settings,
+`/membership/payment-details` for the others, `GET`/`PUT /api/v1/membership/payment-details`.
+Who is not an administrator changes only the sets of the member clubs they work in, and the
+common one only while there are no member clubs. The change log has the values before and
+after; `PaymentDetailsChanged` tells every administrator but the author in the application
+(`notifications/payment_details_notice.py`) who changed them and for which club, without the
+values. The set of a deleted member club stays while the club is in the trash and goes with it
+for good (`athletes.member_club`); deleting or restoring such a club is told as well. The
+cabinet shows the set through a card, so only an account linked to an athlete sees it. The
+application takes no payments.
 
 Invitations to the cabinet reuse the core invitation service. A module vouches for the
 caller with `authorized=True` after its own check (`athlete.account` and the coach's
@@ -910,9 +993,9 @@ who may decide (`app.core.changes.service.deciders`); `ChangeDecided` makes it t
 author of a request filed from a cabinet, with the decision note. The author may withdraw
 a pending request; a new edit from the cabinet withdraws the earlier ones first.
 
-### Absence notices, certificate photos and tournaments in the cabinets
+### Absence notices, photos of documents and tournaments in the cabinets
 
-Three things a cabinet may do besides asking for a change; each belongs to its module and
+Four things a cabinet may do besides asking for a change; each belongs to its module and
 goes through `PortalService.my_athlete` (404 for anybody else's athlete).
 
 - **Absence notices** (module `absence`, table `absence_notice`): "will not come", for one
@@ -927,6 +1010,10 @@ goes through `PortalService.my_athlete` (404 for anybody else's athlete).
   the notifications module tell one person per training (the substitute, the group's
   coach or the responsible person) once; `AbsenceWithdrawn` tells those the first notice
   has reached that the athlete comes after all.
+- **Photos of documents.** What is the same for every document lives once in
+  `app/modules/portal/uploads.py` (send, replace, take back, find, decline, keep the file)
+  with the abstract model `DocumentUpload` and the macros of `portal/_upload.html`; a
+  module adds its table, its `UploadKind` and what confirming means.
 - **Certificate photos** (module `medical`, table `medical_certificate_upload`): one waiting
   photo or PDF per athlete, stored as the scans are (type checked by content, metadata of
   pictures removed). Whoever holds `medical.create` confirms it with the dates, which
@@ -935,12 +1022,23 @@ goes through `PortalService.my_athlete` (404 for anybody else's athlete).
   change. A photo waits in an upload area of its own (`medical_uploads`), which the cloud
   copies leave alone, and moves to `medical` when it is confirmed. The waiting ones
   are an `attention.source`.
+- **Policy photos** (module `insurance`, table `insurance_policy_upload`): the same, with
+  `athlete.insurance.create` and an end date the family may add as a hint. The staff enters
+  the policy; `PolicyUploadDecided` tells the sender.
 - **Coming tournaments** (module `competitions`, `cabinet.py`): those the athlete is entered
   for, those of the own member club and for everybody (`tournament.member_club_id` empty),
   and those of the clubs the account follows (preference `competitions.followed_clubs`).
   `tournament.hidden` keeps a tournament out of the cabinets except for the entered.
   Never the participants. When a member club is removed for good, its tournaments are
   hidden first: without a club they would be for everybody.
+- **Requests to take part** (`requests.py`, table `tournament_request`): one waiting request
+  per athlete and tournament, kept by a partial unique index. It enters nobody. Whoever
+  holds `tournament.update` and sees the athlete declines it with a note, or, with the
+  right to enter athletes, approves it: the entry goes through `RegistrationService`, whose
+  `answer_request` closes the waiting request however the athlete was entered. Visibility
+  and the start day are checked when it is sent and again at the approval.
+  `TournamentRequested` tells the staff who may answer, `TournamentRequestDecided` the
+  family. Both notes are private data and stay out of the change log.
 
 ### Reminders for the cabinets
 
@@ -957,6 +1055,7 @@ choice of kinds and channels. Three sources feed it:
 | `MessageSent` with `from_staff`, `AnnouncementPublished` (module `messages`) | the club answered in the thread; a new announcement, for the audience the cabinet itself would show it to |
 | `SessionNoticeSent` (module `groups`) | a cancelled or moved training or a substitute, in the words the sender confirmed; never without that confirmation |
 | `CertificateUploadDecided` (module `medical`) | the photo of a certificate the account sent was confirmed or declined |
+| `PolicyUploadDecided` (module `insurance`), `TournamentRequestDecided` (module `competitions`) | the photo of a policy was confirmed or declined; the athlete was put on the club's list or the request declined |
 | `ChangeDecided` (core) | the decision on a request the account filed from the cabinet |
 
 Notifications does not depend on `messages`: it subscribes to its events only when the

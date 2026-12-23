@@ -20,7 +20,7 @@ from app.modules.messages.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.messages.router import (
     api,
     cabinet_count,
-    portal_card,
+    portal_brief,
     profile_context,
     staff_unread,
     web,
@@ -49,7 +49,7 @@ module = ModuleSpec(
             "nav.my_messages",
             "/my/messages",
             "message",
-            order=5,
+            order=3,
             hideable=False,
             # The staff's entry is the module's section: hiding it from a coach hides
             # the messages from that coach, and leaves the cabinets alone.
@@ -79,10 +79,9 @@ module = ModuleSpec(
             PortalCard(
                 key="messages",
                 label_key="messages.portal.title",
-                template="messages/_portal.html",
-                context=portal_card,
                 icon="megaphone",
                 order=1,
+                brief=portal_brief,
             )
         ],
         PROFILE_SECTION: [

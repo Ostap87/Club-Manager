@@ -5,6 +5,7 @@ the stored values and which record an entry is about."""
 from sqlalchemy.orm import Session
 
 from app.core.audit.labels import AuditEntity, choice, money, named, number, owned, path
+from app.modules.membership.payment_details import grouped, shown_purpose
 
 _joined_person = owned("membership_discount_member", "athlete_id", "athlete")
 _joined_to = owned("membership_discount_member", "group_id", "membership_discount_group")
@@ -61,6 +62,30 @@ ENTITIES: list[AuditEntity] = [
         },
         values={"price": money()},
         title=named("membership_plan", "name"),
+    ),
+    AuditEntity(
+        "membership_payment_details",
+        "entity.membership_payment_details",
+        fields={
+            f: f"membership.pay.field.{f}"
+            for f in (
+                "recipient",
+                "iban",
+                "tax_code",
+                "bank",
+                "purpose",
+                "card_number",
+                "pay_url",
+                "note",
+            )
+        },
+        values={
+            "iban": lambda _t, v: grouped(v) or None,
+            "card_number": lambda _t, v: grouped(v) or None,
+            "purpose": lambda t, v: shown_purpose(v, t) or None,
+        },
+        title=owned("membership_payment_details", "member_club_id", "member_club"),
+        url=path("/admin/payment-details?id={id}"),
     ),
     AuditEntity(
         "membership_discount_rule",
