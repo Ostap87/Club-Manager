@@ -172,4 +172,6 @@
     if (box && box.value) filter();
     recount();
   });
+  // A row that only goes (who left the group) settles nothing, so there is no such event.
+  new MutationObserver(recount).observe(rows, { childList: true });
 })();

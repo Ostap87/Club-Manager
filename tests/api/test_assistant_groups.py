@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core import migrate
 from app.core.models import RoleGrant
-from tests.api.conftest_b import club
+from tests.api.conftest_b import athlete, club
 from tests.api.test_admin_rights import _signed_in, _staff
 from tests.api.test_groups import _group, _slot
 from tests.api.test_roles import _insert
@@ -46,6 +46,28 @@ def test_a_new_assistant_finds_todays_trainings(
     # To see is not to change.
     r = helper.patch(f"/api/v1/groups/{group['id']}", json={"name": "Інша"})
     assert r.status_code == 403
+
+
+def test_the_right_opens_the_groups_of_ones_own_clubs_to_read_only(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    """The people of a group follow the right to the athletes, which an assistant has; the
+    groups of another club, the changes and the queue's order stay closed."""
+    helper_id = _staff(admin_client, db, "helper", "assistant")
+    home, away = club(admin_client, "Північ", [helper_id]), club(admin_client, "Південь")
+    own, foreign = (_group(admin_client, c, n)["id"] for c, n in ((home, "Діти"), (away, "Чужа")))
+    kid = athlete(admin_client, "Умовний", home)
+    helper = _signed_in(app, "helper")
+    assert [g["id"] for g in helper.get("/api/v1/groups").json()] == [own]
+    assert helper.get(f"/api/v1/groups/{own}/members").status_code == 200
+    for path in ("", "/members", "/waitlist"):
+        assert helper.get(f"/api/v1/groups/{foreign}{path}").status_code == 404, path
+    assert helper.get(f"/schedule/groups/{foreign}").status_code == 404
+    assert "data-read-only" in helper.get(f"/schedule/groups/{own}").text
+    body = {"athlete_ids": [kid]}
+    assert helper.post(f"/api/v1/groups/{own}/members", json=body).status_code == 403
+    slot = {"weekday": 1, "starts_at": "10:00", "ends_at": "11:00"}
+    assert helper.post(f"/api/v1/groups/{own}/slots", json=slot).status_code == 403
 
 
 def test_an_old_assistant_keeps_the_rights_and_the_administrator_is_asked(

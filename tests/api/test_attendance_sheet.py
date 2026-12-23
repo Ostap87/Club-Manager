@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor, ClubContext
@@ -471,9 +471,7 @@ def test_a_training_with_every_mark_taken_back_is_not_marked(
     # The record stays (a scan is remembered by it), but no figure counts it.
     assert len(db.scalars(select(AttendanceSession)).all()) == 1
     assert sessions_today(db, ctx) == 0
-    assert (
-        db.scalar(select(func.count()).select_from(_sessions(db, ctx, TODAY.replace(day=1)))) == 0
-    )
+    assert db.scalars(_sessions(db, ctx, TODAY.replace(day=1))).all() == []
     # A note alone does say that it took place.
     note = {**key, "date": TODAY.isoformat(), "note": "Зал був холодний"}
     del note["day"]
