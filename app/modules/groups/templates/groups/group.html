@@ -46,6 +46,7 @@
 </section>
 {% endif %}
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  {% if sees_people %}
   <section class="card p-0" id="members" aria-labelledby="members-h">
     <h2 id="members-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("groups.members") }} <span class="tabular-nums text-ink-400">{% if places.capacity is not none %}{{ places.taken }} / {{ places.capacity }}{% else %}{{ members|length }}{% endif %}</span></h2>
     {% if members %}
@@ -154,6 +155,7 @@
     </details>
     {% endif %}
   </section>
+  {% endif %}
 
   <section class="card content-start p-5" id="slots" aria-labelledby="slots-h">
     <h2 id="slots-h" class="card-title mb-3">{{ icon("clock", "size-5") }}{{ _("groups.slots") }}</h2>

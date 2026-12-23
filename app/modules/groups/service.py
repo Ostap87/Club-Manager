@@ -330,8 +330,20 @@ class GroupService:
 
     def sees_contacts(self) -> bool:
         """The responsible person's contacts are for the club's staff (administrators and
-        coaches), never for a personal cabinet (owner's decision of 19.12.2026)."""
-        return self.ctx.actor.role in (Role.ADMIN, Role.COACH)
+        coaches), never for a personal cabinet (owner's decision of 19.12.2026); and only
+        for whoever may read contacts: the person at the reception may not."""
+        return self.ctx.actor.role in (Role.ADMIN, Role.COACH) and self.perms.can(
+            "athlete.contacts.read"
+        )
+
+    def sees_people(self) -> bool:
+        """Who is in a group and who waits for a place: for whoever may read the athletes
+        or the attendance, or changes the groups. The schedule alone (the person at the
+        reception) shows the trainings, not the people."""
+        return any(
+            self.perms.can(right)
+            for right in ("athlete.core.read", f"{ATTENDANCE}.read", f"{GROUP}.update")
+        )
 
     def contacts(self, user: User) -> Contacts:
         """How to reach this account, from the same sources as ``reachable``: the e-mail on

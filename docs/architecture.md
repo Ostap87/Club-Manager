@@ -824,7 +824,9 @@ flowchart TD
   administrator's powers (`user_club.admin_rights`), given and taken back by the owner.
 * **Reception** (`reception`, core_0016) scans the visitors and sees the schedule. It is
   no coach: pickers and counts of coaches take `LEADING_CLUB_ROLES`, not
-  `STAFF_CLUB_ROLES`. Only an administrator appoints it.
+  `STAFF_CLUB_ROLES`. Only an administrator appoints it. Reading the schedule does not
+  show who is in a group or waits for a place (`GroupService.sees_people`): that needs the
+  athletes, the attendance or the right to change groups.
 * **Levels** (none / read / propose / write) per resource; `Resource.on_off` leaves only
   none and write, for a right that is a yes or a no. A coach-tier person's level is
   their own level (`permission_grant`), else the club's level for their role
