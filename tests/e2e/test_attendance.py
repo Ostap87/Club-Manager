@@ -68,6 +68,7 @@ def test_a_tap_stores_the_mark_and_another_takes_it_back(page: Page) -> None:
     page.locator(f"#m-absent-{away}").click()
     expect(page.locator(f"#a-{away}")).to_have_attribute("data-status", "")
     expect(page.locator("[data-count-unmarked]")).to_have_text("1")
+    page.reload()
     # The rest: whoever has a restriction is left, and named.
     expect(page.locator("[data-rest=present]")).to_have_count(0)
     expect(page.locator(f"[data-left='{away}']")).to_contain_text("Відвідувач")
