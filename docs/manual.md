@@ -39,7 +39,7 @@ paths: /attendance
 
 ## Як відмітити тренування
 
-1. Відкрийте **«Спортсмени» → «Відвідуваність»**.
+1. Відкрийте **«Тренування» → «Відвідуваність»**.
 2. ...
 ```
 
@@ -74,7 +74,7 @@ The reader is a coach, a club manager or a parent, not a computer person.
 - **Name things exactly as the screen does**, in bold with guillemets:
   **«Новий спортсмен»**. The words come from `locale/uk.json` of core and of the module:
   check there, do not translate from memory. A path through the menu is written
-  **«Спортсмени» → «Відвідуваність»**.
+  **«Тренування» → «Відвідуваність»**.
 - **Give an example** where a rule is not obvious (`> [!EXAMPLE]`), with made-up people:
   never a real name, phone number or address.
 - **Say who can do it** when it depends on the role or on rights ("Потрібне право

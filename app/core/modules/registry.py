@@ -73,6 +73,11 @@ class NavItem:
     # False: a top-level entry that takes no place in the phone's bottom bar (its four
     # places are for daily work); the menu shows it all the same.
     bar: bool = True
+    # Asked for the entry on every page, so it must be cheap: False leaves out an entry
+    # that would open an empty page for this person whatever they do (a page that collects
+    # what other sections hold, for a person with none of them). It is no access rule: the
+    # address still answers.
+    useful: Callable[[Session, Actor], bool] | None = None
 
     @property
     def ui_key(self) -> str:
@@ -355,7 +360,7 @@ class ModuleSpec:
     # Functions that must be on for this one to work (not ``depends_on``, which is an
     # installation dependency).
     requires: tuple[str, ...] = ()
-    # Group on that page: athletes, competitions, comms, data, club, service. Empty: the
+    # Group on that page: athletes, training, competitions, comms, data, club, service. Empty: the
     # group of the first menu entry, else "service" (``function_area``).
     area: str = ""
     # One sentence about what the function is for. Empty: ``module.<name>.about``.

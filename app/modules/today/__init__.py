@@ -30,7 +30,7 @@ module = ModuleSpec(
             "check",
             permission=f"{ATTENDANCE}.read",
             order=29,
-            group="athletes",
+            group="training",
             roles=STAFF_ROLES,
             role_order=(("coach", 1),),
         )

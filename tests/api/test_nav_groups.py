@@ -37,10 +37,23 @@ def test_groups_follow_the_role(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     _preset(admin_client, seed, "head")
-    assert _groups(admin_client) == ["athletes", "competitions", "data", "comms", "club"]
-    assert _groups(coach_client) == ["athletes", "competitions", "comms", "data", "club"]
-    # Inside "athletes" a coach gets attendance first, an administrator the list and
-    # the memberships.
+    assert _groups(admin_client) == [
+        "athletes",
+        "training",
+        "competitions",
+        "data",
+        "comms",
+        "club",
+    ]
+    assert _groups(coach_client) == [
+        "training",
+        "athletes",
+        "competitions",
+        "comms",
+        "data",
+        "club",
+    ]
+    # A coach gets the trainings first, an administrator the people and the memberships.
     coach, admin = _nav(coach_client), _nav(admin_client)
     assert coach.index('href="/attendance"') < coach.index('href="/athletes"')
     assert admin.index('href="/athletes"') < admin.index('href="/membership"')
@@ -60,7 +73,7 @@ def test_single_entry_is_shown_without_its_group(
     assert set_level(admin_client, seed, "attendance", "read") == 204
     ui_set(admin_client, "nav:/today", False)  # attendance opens two entries: keep one
     nav = _nav(coach_client)
-    assert "athletes" not in _groups(coach_client)
+    assert "training" not in _groups(coach_client)
     assert 'href="/attendance" class="nav-link"' in nav
     assert "data-nav-pin" not in nav.split('href="/attendance"')[1].split("</a>")[0]
 
