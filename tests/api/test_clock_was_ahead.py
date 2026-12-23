@@ -22,8 +22,9 @@ from app.modules.athletes import selfedit
 from app.modules.cloud import sync
 from app.modules.cloud.models import CloudAccount
 from app.modules.notifications import cabinet
-from app.modules.notifications.delivery import Recipient, told_since
+from app.modules.notifications.delivery import Recipient, dispatch, told_since
 from app.modules.notifications.models import Delivery
+from app.modules.notifications.settings import NotifySettings
 from app.modules.telegram_hub import updates, worker
 from app.modules.telegram_hub.models import TgChat, TgRequest
 from tests.api.test_cloud import FakeGoogle, _connect, fake  # noqa: F401
@@ -82,6 +83,21 @@ def test_notices(db: Session, seed: Seed) -> None:
     assert (told(), capped()) == (False, False)
     _delivery(db, seed, "now", utcnow())
     assert (told(), capped()) == (True, True)
+
+
+def test_the_next_attempt_of_a_notice(app: Any, db: Session, seed: Seed) -> None:
+    moment = utcnow()
+    # The night's wait and the longest pause between attempts are kept; no wait is longer.
+    for key, wait in (("night", timedelta(hours=12)), ("ahead", AHEAD)):
+        _delivery(db, seed, key, moment)
+        row = db.scalars(select(Delivery).where(Delivery.dedup_key == key)).one()
+        row.channel, row.recipient, row.athlete_id = "in_app", seed.coach.id, None
+        row.next_attempt_at = moment + wait
+        db.commit()
+    dispatch(db, NotifySettings(dry_run=True), "test", now=moment)
+    db.expire_all()
+    waiting = db.scalars(select(Delivery).where(Delivery.next_attempt_at.is_not(None))).all()
+    assert [d.dedup_key for d in waiting] == ["night"]
 
 
 def test_questions_of_a_group(

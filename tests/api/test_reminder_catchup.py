@@ -169,6 +169,19 @@ def test_a_short_outage_over_midnight_still_sends_the_day_before(
     assert _scan(db, 16, 22, 45) == 0  # once
 
 
+def test_a_day_done_by_a_clock_that_was_ahead_does_not_stop_the_catch_up(
+    admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    rule = _setup(admin_client, db, seed, send_time="23:00")
+    assert delivery.daily_scan(db, now=_utc(2027, 1, 20, 21, 0)) == 0
+    assert rule.scanned_on == date(2027, 1, 20)
+    # The clock is right again; the server is down 22:00-00:30, over the send time.
+    assert _scan(db, 15, 21, 0) == 1
+    assert _scan(db, 16, 19, 45) == 0
+    assert _scan(db, 16, 22, 30) == 1
+    assert _told(db) == ["Пʼятнадцятий", "Шістнадцятий"]
+
+
 def test_a_scan_keeps_the_rules_last_change_and_skips_a_fresh_mark(
     admin_client: TestClient, seed: Seed, db: Session
 ) -> None:

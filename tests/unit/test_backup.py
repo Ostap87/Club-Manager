@@ -152,6 +152,9 @@ def test_health_levels(data: Settings) -> None:
     assert get_health(data).level == "ok"
     later = utcnow() + timedelta(hours=49)
     assert get_health(data, now=later).level == "warn"
+    # Put back a little, the clock says nothing new; far ahead, the moment is no proof.
+    assert get_health(data, now=utcnow() - timedelta(minutes=5)).level == "ok"
+    assert get_health(data, now=utcnow() - timedelta(days=30)).level == "warn"
 
 
 # ---- lock -------------------------------------------------------------------------------

@@ -285,7 +285,8 @@ def _parse_dt(value: Any) -> datetime | None:
 
 
 def get_health(settings: Settings, now: datetime | None = None) -> BackupHealth:
-    """green ``ok``, amber ``warn`` (last success older than 48 h), red ``error``/``never``."""
+    """green ``ok``, amber ``warn`` (last success older than 48 h, or dated as far ahead by
+    a clock that was wrong: it proves nothing), red ``error``/``never``."""
     status = read_status(settings)
     if status is None:
         return BackupHealth("never", None, None)
@@ -297,7 +298,7 @@ def get_health(settings: Settings, now: datetime | None = None) -> BackupHealth:
         return BackupHealth("error", status, last_success, attempt)
     if last_success is None:
         return BackupHealth("never", status, None, attempt)
-    if (now or _utcnow()) - last_success > STALE_AFTER:
+    if abs((now or _utcnow()) - last_success) > STALE_AFTER:
         return BackupHealth("warn", status, last_success, attempt)
     return BackupHealth("ok", status, last_success, attempt)
 
