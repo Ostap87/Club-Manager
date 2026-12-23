@@ -5,8 +5,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Date,
     DateTime,
@@ -97,7 +99,7 @@ class AttendanceCode(BusinessModel, Base):
     written to the audit log."""
 
     __tablename__ = "attendance_code"
-    __audit_exclude__ = frozenset({"token"})
+    __audit_exclude__ = frozenset({"token", "last_scan_at", "last_scan"})
     __table_args__ = (UniqueConstraint("athlete_id"), UniqueConstraint("token"))
 
     athlete_id: Mapped[str] = mapped_column(
@@ -105,6 +107,10 @@ class AttendanceCode(BusinessModel, Base):
     )
     token: Mapped[str] = mapped_column(String(64))
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # When the code was last read and what came of it (``entry_code.remember``): the phone
+    # that shows the code asks, says so and folds it. The audit log has the scan itself.
+    last_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_scan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class AttendanceDevice(BusinessModel, Base):

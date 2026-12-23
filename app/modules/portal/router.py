@@ -25,6 +25,7 @@ from app.modules.athletes.domain import age_on, format_phone
 from app.modules.athletes.models import MAX_PARENTS, Athlete
 from app.modules.athletes.selfedit import SELF_FIELDS
 from app.modules.athletes.service import RELATIONS, form_parents, parents_from_form
+from app.modules.portal import entry_code
 from app.modules.portal.schemas import (
     AccountOut,
     CandidateOut,
@@ -82,6 +83,7 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
     if current is None:
         return page.render("portal/empty.html")
     athlete = current.athlete
+    entry_code.make(db, ctx, today)
     return page.render(
         "portal/cabinet.html",
         mine=mine,
@@ -96,6 +98,15 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
         requests=svc.requests(athlete, page.t),
         today=today,
     )
+
+
+@web.get("/my/entry-code/scans")
+def entry_code_scans(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+    """What the open code asks: has it been read? (static/js/entry-code.js)"""
+    if not _is_athlete(ctx):
+        raise NotFound("entry code")
+    scans = entry_code.scans(db, ctx, page.t)
+    return JSONResponse({"scans": scans}, headers={"Cache-Control": "no-store"})
 
 
 @web.get("/my/edit")

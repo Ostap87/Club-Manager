@@ -86,5 +86,9 @@
   "portal.error.athlete": "Спортсмена не знайдено.",
   "portal.error.relation.self": "Власний обліковий запис спортсмен може мати з 15 років. До цього віку запросіть батьків.",
   "portal.error.relation.parent": "Спортсмен повнолітній: кабінет може мати лише він сам.",
-  "portal.error.relation": "Оберіть, кого запросити."
+  "portal.error.relation": "Оберіть, кого запросити.",
+  "portal.entry.open": "Відкрити QR-код для входу",
+  "portal.entry.title": "QR-код для входу",
+  "portal.entry.fold": "Згорнути QR-код",
+  "portal.entry.hint": "Піднесіть екран до сканера на вході. Після сканування код закриється сам."
 }

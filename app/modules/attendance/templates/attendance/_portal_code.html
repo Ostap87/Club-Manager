@@ -1,32 +1,11 @@
 {% from "core/partials/_icons.html" import icon %}
-{# The personal cabinet: the athlete's own QR code, shown to the entrance device from the
-   phone. Folded into a small button the rest of the time; a tap opens it large over the
-   page (full screen on a phone), and a tap on the code, "Close" or Escape folds it again.
-   White under the code in both themes: a scanner needs the contrast. The overlay is moved
-   to <body>: the card's blur would otherwise keep a fixed box inside the card. #}
-{% set qr_id = "attendance-qr-" ~ athlete.id %}
-<div x-data="{ open: false, show() { this.open = true; this.$nextTick(() => this.$refs.close.focus()) }, hide() { if (!this.open) return; this.open = false; this.$nextTick(() => this.$refs.toggle.focus()) } }" data-attendance-qr-compact>
-  <button type="button" class="btn btn-secondary w-full justify-start gap-3 text-left" x-ref="toggle"
-          aria-haspopup="dialog" aria-controls="{{ qr_id }}" aria-expanded="false" :aria-expanded="open.toString()"
-          @click="show()" data-attendance-qr-toggle>
-    <span class="block size-10 shrink-0 rounded-md bg-white p-0.5 [&>svg]:block [&>svg]:size-full" aria-hidden="true">{{ card.svg }}</span>
-    <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
-      <span class="block font-medium">{{ _("attendance.code.portal.show") }}</span>
-      <span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("attendance.code.portal.hint") }}</span>
-    </span>
-  </button>
-  <template x-teleport="body">
-    <div x-show="open" x-cloak class="fixed inset-0 z-50 grid place-items-center bg-overlay sm:p-4"
-         @keydown.escape.window="hide()" @click.self="hide()">
-      <div id="{{ qr_id }}" class="flex size-full flex-col items-center justify-center gap-4 bg-raised p-6 sm:h-auto sm:max-w-md sm:rounded-2xl"
-           role="dialog" aria-modal="true" aria-labelledby="{{ qr_id }}-h" data-attendance-qr-dialog>
-        <h2 id="{{ qr_id }}-h" class="card-title">{{ icon("id-badge", "size-5") }}{{ _("attendance.code.portal.title") }}</h2>
-        <button type="button" class="block w-full max-w-[min(85vw,24rem)] cursor-zoom-out rounded-xl bg-white p-3 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
-                aria-label="{{ _('attendance.code.portal.hide') }}" @click="hide()"
-                data-attendance-code="{{ card.code }}">{{ card.svg }}</button>
-        <p class="text-center text-sm text-ink-500 dark:text-ink-400">{{ _("attendance.code.portal.scan_hint") }}</p>
-        <button type="button" class="btn btn-secondary" x-ref="close" @click="hide()" data-attendance-qr-close>{{ icon("x", "size-4") }}{{ _("common.close") }}</button>
-      </div>
-    </div>
-  </template>
-</div>
+{# The personal cabinet: the card that opens the athlete's QR code. The code itself is in
+   the dialog of the top bar (portal/_entry_code.html), one for every page. #}
+<button type="button" class="btn btn-secondary w-full justify-start gap-3 text-left" aria-haspopup="dialog" aria-controls="entry-code"
+        data-entry-code-open="{{ athlete.id }}">
+  {{ icon("qr", "size-6") }}
+  <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+    <span class="block font-medium">{{ _("attendance.code.portal.show") }}</span>
+    <span class="block text-xs font-normal text-ink-500 dark:text-ink-400">{{ _("attendance.code.portal.hint") }}</span>
+  </span>
+</button>

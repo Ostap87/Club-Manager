@@ -45,6 +45,8 @@
       <a href="/" class="topbar-brand lg:hidden" data-home-link title="{{ club_name }}">
         {{ club_mark("sm") }}<span class="topbar-name">{{ club_name }}</span>
       </a>
+      {# What a module keeps at hand beside the mark (``topbar.panel``). #}
+      {% for p in topbar_panels %}{% with panel = p.panel %}{% include p.template %}{% endwith %}{% endfor %}
       {# The super-administrator's club menu (core/partials/_club_menu.html); nothing for
          anybody else and for an installation with one club. #}
       {% if not (user and user.must_change_password) %}{{ club_menu() }}{% endif %}
