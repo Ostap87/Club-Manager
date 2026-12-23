@@ -190,6 +190,7 @@ def test_the_rest_present_leaves_the_restricted_to_the_coach(
     # Without the right to restrictions: the name, never the reason.
     page = unescape(coach_client.get("/attendance", params=_web(hall)).text)
     block = page[page.index("data-marks-left") :]
+    assert "data-left-excused>" in block  # what «Решта відсутні» does with them
     assert "Вигаданий" in block and "Не тренується" not in page and "Приклад" not in block
     r = coach_client.post(f"{API}/rest", json={**_key(hall), "status": "present"})
     assert r.status_code == 200, r.text
@@ -199,13 +200,58 @@ def test_the_rest_present_leaves_the_restricted_to_the_coach(
     set_level(admin_client, seed, "athlete.restriction", "read")
     page = unescape(coach_client.get("/attendance", params=_web(hall)).text)
     assert "Не тренується" in page[page.index("data-marks-left") :]
-    assert 'data-rest="present"' not in page  # nobody left for it
+    assert 'data-rest="present" hidden' in page  # nobody left for it
     r = coach_client.post("/attendance/rest", data={**_web(hall), "status": "present"})
     assert r.status_code == 200 and hall.a not in _marks(db)
-    # The coach decides: absent is for everybody left, one's own tap for one.
-    r = coach_client.post(f"{API}/rest", json={**_key(hall), "status": "absent"})
-    assert r.json()["skipped"] == [] and _marks(db)[hall.a] == "absent"
+    # The coach decides: one's own tap wins.
     assert _tap(coach_client, hall, hall.a, "present").status_code == 200
+
+
+def test_the_rest_absent_gives_a_valid_reason_to_who_may_not_train(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, hall: Hall, db: Session
+) -> None:
+    _restrict(admin_client, hall.a)
+    _restrict(admin_client, hall.b, "limited")
+    # Without the right to restrictions the reason stays unsaid here too.
+    r = coach_client.post(f"{API}/rest", json={**_key(hall), "status": "absent"})
+    assert r.status_code == 200, r.text
+    assert r.json()["skipped"] == [] and r.json()["unmarked"] == 0
+    assert [(s["id"], s["reason"]) for s in r.json()["excused"]] == [(hall.a, "")]
+    assert _marks(db) == {hall.a: "excused", hall.b: "absent", hall.c: "absent"}
+    # On the page the summary line says it.
+    for who in (hall.a, hall.b, hall.c):
+        assert _tap(coach_client, hall, who, None).status_code == 200
+    r = coach_client.post("/attendance/rest", data={**_web(hall), "status": "absent"})
+    assert "Поважна причина»." in unescape(r.text) and _marks(db)[hall.a] == "excused"
+
+
+def test_who_trains_with_limits_is_present_like_the_others(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, hall: Hall, db: Session
+) -> None:
+    set_level(admin_client, seed, "athlete.restriction", "read")
+    _restrict(admin_client, hall.a, "limited")
+    page = unescape(coach_client.get("/attendance", params=_web(hall)).text)
+    assert "data-marks-left" not in page and "Тренується з обмеженнями" in page
+    r = coach_client.post(f"{API}/rest", json={**_key(hall), "status": "present"})
+    assert r.json()["skipped"] == [] and set(_marks(db).values()) == {"present"}
+    assert len(_marks(db)) == 3
+    # The chip stays after the mark.
+    page = unescape(coach_client.get("/attendance", params=_web(hall)).text)
+    assert "Тренується з обмеженнями" in page
+
+
+def test_a_notice_goes_before_a_restriction(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    hall: Hall,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _restrict(admin_client, hall.a)
+    _tell(monkeypatch, {hall.a: "хвороба"})
+    r = coach_client.post(f"{API}/rest", json={**_key(hall), "status": "absent"})
+    assert [s["id"] for s in r.json()["skipped"]] == [hall.a] and r.json()["excused"] == []
+    assert hall.a not in _marks(db)
 
 
 def test_who_said_they_will_not_come(

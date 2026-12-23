@@ -123,6 +123,19 @@ class SheetKey:
         return f"{ROOT}?{urlencode(self.fields())}"
 
 
+HELD_NOTICE = "notice"
+HELD_TRAINING = "training"
+
+
+@dataclass
+class Rest:
+    """What a mark for everybody left did not give to everybody: (athlete id, why)."""
+
+    left: list[tuple[str, str]] = field(default_factory=list)  # no mark, the coach decides
+    # May not train: a valid reason instead of "absent".
+    excused: list[tuple[str, str]] = field(default_factory=list)
+
+
 @dataclass
 class Row:
     athlete: Athlete
@@ -131,9 +144,10 @@ class Row:
     flags: list[AthleteFlag] = field(default_factory=list)
     # What the athlete (or a parent) said beforehand: the reason in words.
     notice: str = ""
-    # «The rest are present» does not decide for this one; ``why`` may be empty when the
-    # viewer has no right to the reason.
-    held: bool = False
+    # Whom «the rest are present» does not decide about: ``HELD_NOTICE`` (nor does «the
+    # rest are absent») or ``HELD_TRAINING`` (that one gives a valid reason). ``why`` may
+    # be empty when the viewer has no right to the reason.
+    held: str = ""
     why: str = ""
 
     @property
@@ -167,7 +181,12 @@ class Sheet:
     @property
     def left(self) -> list[Row]:
         """Whom «the rest are present» leaves alone."""
-        return [r for r in self.rows if r.status is None and r.held]
+        return [r for r in self.held if r.status is None]
+
+    @property
+    def held(self) -> list[Row]:
+        """The same, whether marked by now or not: a mark can be taken back."""
+        return [r for r in self.rows if r.held]
 
     @property
     def rest(self) -> int:
@@ -306,7 +325,9 @@ class MarkingService:
                     mark is not None and mark.source == MARK_SOURCE_QR,
                     flags.get(a.id, []),
                     notice=notice,
-                    held=a.id in stay or a.id in notices,
+                    held=(
+                        HELD_NOTICE if a.id in notices else HELD_TRAINING if a.id in stay else ""
+                    ),
                     why=(
                         t.gettext("attendance.notice.told", reason=notice)
                         if a.id in notices
@@ -344,30 +365,36 @@ class MarkingService:
 
         self.write(key, clear, **how)
 
-    def mark_rest(self, key: SheetKey, status: str, t: Any, **how: Any) -> list[tuple[str, str]]:
-        """Everybody who has no mark yet gets this one, except those the coach decides
-        about: whoever said they will not come and, for "present", whoever may not be
-        training now. Returns them: (athlete id, why)."""
+    def mark_rest(self, key: SheetKey, status: str, t: Any, **how: Any) -> Rest:
+        """Everybody who has no mark yet gets this one. Whoever said they will not come is
+        left for the coach. Whoever may not train now is left too when the mark is
+        "present", and gets "excused" when it is "absent"."""
         if status not in STATUSES:
             raise ValidationFailed({"marks": "attendance.error.status"})
-        left: list[tuple[str, str]] = []
+        done = Rest()
 
         def rest(existing: AttendanceSession | None, ids: list[str]) -> dict[str, str]:
             target = self._target(key)
             marked = {m.athlete_id for m in existing.marks} if existing is not None else set()
             ids = [i for i in ids if i not in marked]
-            why = {
-                i: t.gettext("attendance.notice.told", reason=reason)
-                for i, reason in self._notices(target, ids).items()
-            }
-            if status == MarkStatus.PRESENT.value:
-                found = held(self.session, self.ctx, self.perms, ids, t, target.day)
-                why = {**found, **why}
-            left.extend((i, why[i]) for i in ids if i in why)
-            return {i: status for i in ids if i not in why}
+            told = self._notices(target, ids)
+            stay = held(self.session, self.ctx, self.perms, ids, t, target.day)
+            marks: dict[str, str] = {}
+            for i in ids:
+                if i in told:
+                    why = t.gettext("attendance.notice.told", reason=told[i])
+                    done.left.append((i, why))
+                elif i in stay and status == MarkStatus.PRESENT.value:
+                    done.left.append((i, stay[i]))
+                elif i in stay and status == MarkStatus.ABSENT.value:
+                    done.excused.append((i, stay[i]))
+                    marks[i] = MarkStatus.EXCUSED.value
+                else:
+                    marks[i] = status
+            return marks
 
         self.write(key, rest, **how)
-        return left
+        return done
 
     def write_note(self, key: SheetKey, note: str, **how: Any) -> None:
         """The note of a training that has marks already."""

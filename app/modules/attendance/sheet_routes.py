@@ -20,6 +20,7 @@ from app.modules.attendance.marking import (
     ROOT,
     UNMARK,
     MarkingService,
+    Rest,
     Sheet,
     SheetKey,
     own_address,
@@ -162,10 +163,9 @@ def refused(page: Page, db: DbSession, exc: ValidationFailed, back: str) -> Resp
     return redirect(back, flash=("error", key))
 
 
-def rest_flash(left: list[tuple[str, str]]) -> tuple[str, str]:
-    if left:
-        return ("warning", "attendance.flash.rest_left")
-    return ("success", "attendance.flash.rest")
+def rest_flash(rest: Rest) -> tuple[str, str]:
+    key = "attendance.flash.rest" + ("_excused" if rest.excused else "")
+    return ("warning", f"{key}_left") if rest.left else ("success", key)
 
 
 @web.post(f"{ROOT}/mark")
@@ -203,11 +203,11 @@ async def mark_rest(
     key = SheetKey(ctx.today())
     try:
         key = await _key(request, ctx)
-        left = MarkingService(db, ctx, perms).mark_rest(key, status, page.t)
+        rest = MarkingService(db, ctx, perms).mark_rest(key, status, page.t)
     except ValidationFailed as exc:
         return refused(page, db, exc, key.href() if key.chosen else DAY)
     db.commit()
-    return redirect(key.href() + ("#marks-left" if left else ""), flash=rest_flash(left))
+    return redirect(key.href() + ("#marks-left" if rest.left else ""), flash=rest_flash(rest))
 
 
 @web.post(f"{ROOT}/note")
@@ -269,8 +269,15 @@ def sheet_values(sheet: Sheet) -> dict[str, Any]:
     }
 
 
-def skipped_out(sheet: Sheet, left: list[tuple[str, str]]) -> list[SkippedOut]:
-    return [SkippedOut(id=i, name=sheet.row(i).athlete.full_name, reason=why) for i, why in left]
+def rest_values(sheet: Sheet, rest: Rest) -> dict[str, list[SkippedOut]]:
+    """The fields ``RestOut`` adds to a sheet."""
+
+    def named(found: list[tuple[str, str]]) -> list[SkippedOut]:
+        return [
+            SkippedOut(id=i, name=sheet.row(i).athlete.full_name, reason=why) for i, why in found
+        ]
+
+    return {"skipped": named(rest.left), "excused": named(rest.excused)}
 
 
 def _t(settings: SettingsDep) -> Translator:
@@ -315,9 +322,10 @@ def api_rest(
     body: SheetRestIn, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
 ) -> RestOut:
     """Give everybody who has no mark yet the same one. ``skipped``: those left without a
-    mark for the coach to decide (a restriction, a notice of absence)."""
+    mark for the coach to decide (a notice of absence; for `present` also whoever may not
+    train now). ``excused``: those who may not train and got `excused`, not `absent`."""
     svc, key, t = MarkingService(db, ctx, perms), _day_of(body), _t(settings)
-    left = svc.mark_rest(key, body.status.value, t)
+    rest = svc.mark_rest(key, body.status.value, t)
     db.commit()
     sheet = svc.sheet(key, t)
-    return RestOut(**sheet_values(sheet), skipped=skipped_out(sheet, left))
+    return RestOut(**sheet_values(sheet), **rest_values(sheet, rest))

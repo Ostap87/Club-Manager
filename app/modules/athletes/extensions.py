@@ -175,21 +175,25 @@ class AthleteFlag:
     icon: str = "alert"
 
 
+# (session, ctx, ids of athletes the viewer may see, translator, the day the list is about)
+# -> {athlete id: flags}
+Flags = Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
+
+
 @dataclass(frozen=True)
 class FlagProvider:
     resource: str  # read permission needed to see the flags
-    # (session, ctx, ids of athletes the viewer may see, translator, the day the list is
-    # about) -> {athlete id: flags}
-    flags: Callable[[Session, ClubContext, list[str], Any, date], dict[str, list[AthleteFlag]]]
+    flags: Flags
     # Only on the list of one training (the attendance sheet), not in other lists: a
     # warning about the trainings left on a membership means nothing in a team picker.
     training_only: bool = False
     # Only on the coach's page "Today" (/today), which is about what the coach should know
     # before the training: no certificate, a debt, a birthday.
     today_only: bool = False
-    # Whoever has a flag of this provider may not be training: the marking sheet's «the
-    # rest are present» leaves them for the coach to decide (``flags.held``).
-    holds: bool = False
+    # Whom of them the provider keeps from training altogether, in the same form as
+    # ``flags``: the marking sheet's «the rest are present» leaves them for the coach to
+    # decide, «the rest are absent» gives them a valid reason (``flags.held``).
+    holds: Flags | None = None
 
 
 @dataclass(frozen=True)

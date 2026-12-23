@@ -157,7 +157,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
-| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only; `today_only`: on the coach's page «Сьогодні» only; `holds`: a restriction, «Решта присутні» does not mark such an athlete, see `athletes/flags.py: held`) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only; "Немає дійсної довідки", "Борг" and "День народження" on «Сьогодні» only |
+| `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only; `today_only`: on the coach's page «Сьогодні» only; `holds`: who may not train at all, «Решта присутні» leaves them alone, see `athletes/flags.py: held`) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only; "Немає дійсної довідки", "Борг" and "День народження" on «Сьогодні» only |
 | `training.day` | athletes | `DayTrainings` (`allowed(session, ctx)`, `find(session, ctx, day) -> list[DayTraining]`) | the viewer's own trainings outside the groups on «Сьогодні» (the private ones) |
 | `training.action` | athletes | `TrainingAction` (icon, label, permission, `href(TrainingRef) -> str \| None`) | a quick action on a training of the page «Сьогодні»: trials offer «Додати пробного» with the group, day and hour filled in. The page shows it while the module is on for the viewer, not hidden from them, and the permission is given |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
@@ -569,8 +569,9 @@ access rules.
   button again removes the mark (`AttendanceService.unmark`).
 * An athlete nobody has marked has **no** row in `attendance_mark`. Statistics, memberships
   and reports count rows only, so "not marked" is neither present nor absent.
-* «Решта присутні» skips whoever has a restriction or a notice of absence and says who. The
-  reason is shown only with the right to it; the name is listed anyway.
+* «Решта присутні» skips whoever may not train at all or gave a notice of absence and says
+  who; a partial restriction is marked like the others. «Решта відсутні» gives "excused" to
+  those who may not train and skips those with a notice. The reason is shown only with the right to it; the name is listed anyway.
 * A past day of a person with the level "propose" is sent as one change request: the page
   collects the marks and sends them together, a single mark is refused (422).
 * Tabs: `marking.tabs`. `/attendance` alone leads to the first of them; with `source`,

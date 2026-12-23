@@ -31,7 +31,7 @@ from app.modules.athletes.flags import athlete_flags
 from app.modules.athletes.models import Athlete
 from app.modules.attendance import qr
 from app.modules.attendance.extensions import Roster, Training
-from app.modules.attendance.marking import MarkingService, Row, Sheet, SheetKey
+from app.modules.attendance.marking import MarkingService, Rest, Row, Sheet, SheetKey
 from app.modules.attendance.models import (
     MARK_SOURCE_QR,
     AttendanceMark,
@@ -253,9 +253,7 @@ class TodayService:
             check=self._check(source, time, day),
         )
 
-    def mark_rest(
-        self, source: str, time: str, status: str, day: date | None, t: Any
-    ) -> list[tuple[str, str]]:
+    def mark_rest(self, source: str, time: str, status: str, day: date | None, t: Any) -> Rest:
         """Everybody who has no mark yet gets this one; see ``MarkingService.mark_rest``."""
         return self.marking.mark_rest(
             sheet_key(self.ctx, source, time), status, t, check=self._check(source, time, day)

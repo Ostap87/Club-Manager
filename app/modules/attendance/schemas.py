@@ -162,5 +162,9 @@ class SkippedOut(BaseModel):
 class RestOut(SheetOut):
     skipped: list[SkippedOut] = Field(
         default_factory=list,
-        description="Left without a mark: a restriction or a notice of absence",
+        description="Left without a mark: may not train now, or a notice of absence",
+    )
+    excused: list[SkippedOut] = Field(
+        default_factory=list,
+        description="Marked `excused` instead of `absent`: may not train now",
     )

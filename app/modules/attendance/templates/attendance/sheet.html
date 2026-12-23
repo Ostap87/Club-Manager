@@ -57,23 +57,27 @@
     <ul id="att-rows" data-mark-url="{{ post_base }}/mark" data-failed="{{ _('attendance.error.not_written') }}" class="divide-y divide-tint" role="list">
       {% for row in sheet.rows %}{% include "attendance/_row.html" %}{% endfor %}
     </ul>
-    {% if sheet.can_mark and sheet.unmarked %}
-    {# Everybody without a mark at once, while there is somebody left. #}
-    {% if batch %}<div class="space-y-3 border-t border-tint p-4" data-sheet-rest>
-    {% else %}<form method="post" action="{{ post_base }}/rest" class="space-y-3 border-t border-tint p-4" data-sheet-rest>
+    {% if sheet.can_mark and sheet.rows %}
+    {# Everybody without a mark at once, while there is somebody left. The script shows it
+       again when a mark is taken back, so it is on the page of a full sheet too. #}
+    {% set full = not sheet.unmarked %}
+    {% if batch %}<div class="space-y-3 border-t border-tint p-4" data-sheet-rest{% if full %} hidden{% endif %}>
+    {% else %}<form method="post" action="{{ post_base }}/rest" class="space-y-3 border-t border-tint p-4" data-sheet-rest{% if full %} hidden{% endif %}>
       {{ csrf() }}
       {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
       {% endif %}
       <div class="flex flex-wrap gap-2" data-guide="attendance-rest">
-        {% if sheet.rest %}<button type="{{ 'button' if batch else 'submit' }}" class="btn btn-secondary flex-1" name="status" value="present" data-rest="present">{{ _("attendance.rest.present") }}</button>{% endif %}
+        <button type="{{ 'button' if batch else 'submit' }}" class="btn btn-secondary flex-1" name="status" value="present" data-rest="present"{% if not sheet.rest %} hidden{% endif %}>{{ _("attendance.rest.present") }}</button>
         <button type="{{ 'button' if batch else 'submit' }}" class="btn btn-secondary flex-1" name="status" value="absent" data-rest="absent">{{ _("attendance.rest.absent") }}</button>
       </div>
-      {% if sheet.left %}
-      <div class="text-sm" id="marks-left" data-marks-left>
-        <p class="font-medium">{{ _("attendance.rest.left") if sheet.rest else _("attendance.rest.only_left") }}</p>
+      {% if sheet.held %}
+      <div class="text-sm" id="marks-left" data-marks-left{% if not sheet.left %} hidden{% endif %}>
+        <p class="font-medium" data-left-some{% if not sheet.rest %} hidden{% endif %}>{{ _("attendance.rest.left") }}</p>
+        <p class="font-medium" data-left-only{% if sheet.rest %} hidden{% endif %}>{{ _("attendance.rest.only_left") }}</p>
         <ul class="mt-1 space-y-0.5" role="list">
-          {% for r in sheet.left %}<li data-left="{{ r.athlete.id }}">{{ r.athlete.full_name }}: <span class="text-muted">{{ r.why or _("attendance.rest.no_reason") }}</span></li>{% endfor %}
+          {% for r in sheet.held %}<li data-left="{{ r.athlete.id }}"{% if r.held == "training" %} data-left-training{% endif %}{% if r.status %} hidden{% endif %}>{{ r.athlete.full_name }}: <span class="text-muted">{{ r.why or _("attendance.rest.no_reason") }}</span></li>{% endfor %}
         </ul>
+        <p class="mt-1 text-xs text-muted" data-left-excused{% if not sheet.left|selectattr("held", "equalto", "training")|list %} hidden{% endif %}>{{ _("attendance.rest.excused") }}</p>
       </div>
       {% endif %}
     {% if batch %}</div>{% else %}</form>{% endif %}

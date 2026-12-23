@@ -15,16 +15,16 @@ from app.core.i18n import Translator, get_translator
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied
 from app.core.web.templating import PageDep, redirect
-from app.modules.attendance.marking import UNMARK, Sheet, tabs
+from app.modules.attendance.marking import UNMARK, Rest, Sheet, tabs
 from app.modules.attendance.service import ATTENDANCE, parse_date
 from app.modules.attendance.sheet_routes import (
     flags_out,
     refused,
     rest_flash,
+    rest_values,
     row_page,
     sheet_page,
     sheet_values,
-    skipped_out,
 )
 from app.modules.today.schemas import (
     ActionOut,
@@ -74,7 +74,7 @@ def today_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resp
     svc = TodayService(db, ctx, perms)
     trainings = svc.trainings()
     # The coach's own ones in the order of the day, the private among those of the groups.
-    mine = [(t.time, t, None) for t in trainings if t.own]
+    mine: list[tuple[str, Any, Any]] = [(t.time, t, None) for t in trainings if t.own]
     mine += [(x.training.time, x.training, x) for x in svc.extras(page.t)]
     empty = not mine and not trainings
     return page.render(
@@ -165,12 +165,12 @@ def mark_rest(
     day: Day = "",
 ) -> Response:
     try:
-        left = TodayService(db, ctx, perms).mark_rest(source, time, status, _day(day), page.t)
+        rest = TodayService(db, ctx, perms).mark_rest(source, time, status, _day(day), page.t)
     except ValidationFailed as exc:
         return refused(page, db, exc, PATH)
     db.commit()
     return redirect(
-        training_href(source, time) + ("#marks-left" if left else ""), flash=rest_flash(left)
+        training_href(source, time) + ("#marks-left" if rest.left else ""), flash=rest_flash(rest)
     )
 
 
@@ -217,7 +217,7 @@ def scan_page(
 
 
 def _sheet_out(
-    svc: TodayService, sheet: Sheet, t: Translator, left: list[tuple[str, str]] | None = None
+    svc: TodayService, sheet: Sheet, t: Translator, rest: Rest | None = None
 ) -> SheetOut:
     return SheetOut(
         **sheet_values(sheet),
@@ -225,7 +225,7 @@ def _sheet_out(
             ActionOut(key=a.key, label=t.gettext(a.label_key), href=a.href)
             for a in svc.actions(sheet)
         ],
-        skipped=skipped_out(sheet, left or []),
+        **rest_values(sheet, rest or Rest()),
     )
 
 
@@ -297,12 +297,13 @@ def api_rest(
     body: RestIn, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
 ) -> SheetOut:
     """Give everybody who has no mark yet the same one. ``skipped``: those left without a
-    mark for the coach to decide (a restriction, a notice of absence)."""
+    mark for the coach to decide (a notice of absence; for `present` also whoever may not
+    train now). ``excused``: those who may not train and got `excused`, not `absent`."""
     t = get_translator(settings.default_locale)
     svc = TodayService(db, ctx, perms)
-    left = svc.mark_rest(body.source, body.time, body.status.value, body.day, t)
+    rest = svc.mark_rest(body.source, body.time, body.status.value, body.day, t)
     db.commit()
-    return _sheet_out(svc, svc.sheet(body.source, body.time, t), t, left)
+    return _sheet_out(svc, svc.sheet(body.source, body.time, t), t, rest)
 
 
 @api.post("/scan", response_model=ScanOut)

@@ -25,16 +25,24 @@
     sheet.querySelector("[data-count-left]").hidden = unmarked === 0;
     if (restBox) {
       restBox.hidden = unmarked === 0;
-      // The names left for the coach go one by one as they are marked.
+      // Nobody left whom "the rest present" would mark: only those it does not decide about.
+      var rest = rows.querySelectorAll('[data-row][data-status=""]:not([data-held])').length;
+      restBox.querySelector('[data-rest="present"]').hidden = rest === 0;
+      // The names left for the coach go one by one as they are marked, and come back.
       var left = restBox.querySelector("[data-marks-left]");
       if (left) {
         var some = false;
+        var resting = false;
         Array.prototype.forEach.call(left.querySelectorAll("[data-left]"), function (li) {
           var row = document.getElementById("a-" + li.dataset.left);
           li.hidden = !row || row.dataset.status !== "";
           some = some || !li.hidden;
+          resting = resting || (!li.hidden && li.hasAttribute("data-left-training"));
         });
         left.hidden = !some;
+        left.querySelector("[data-left-some]").hidden = rest === 0;
+        left.querySelector("[data-left-only]").hidden = rest > 0;
+        left.querySelector("[data-left-excused]").hidden = !resting;
       }
     }
     var note = document.querySelector("[data-sheet-note]");
@@ -85,7 +93,14 @@
       var rest = e.target.closest("[data-rest]");
       if (!rest) return;
       each('[data-row][data-status=""]', function (row) {
-        if (!row.hasAttribute("data-held")) set(row, rest.dataset.rest);
+        // As MarkingService.mark_rest does it.
+        var status = rest.dataset.rest;
+        if (row.dataset.held === "notice") return;
+        if (row.dataset.held === "training") {
+          if (status === "present") return;
+          status = "excused";
+        }
+        set(row, status);
       });
     });
     sheet.addEventListener("input", function (e) {

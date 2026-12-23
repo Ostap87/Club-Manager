@@ -15,7 +15,7 @@
 {% set send = 'hx-post="' ~ post_base ~ '/mark" hx-target="closest li" hx-swap="outerHTML" hx-sync="closest li:drop"' %}
 {% set a = row.athlete %}
 {% set kinds = [("present", "check", "success"), ("absent", "x", "danger"), ("excused", "clipboard", "warning")] %}
-<li id="a-{{ a.id }}" class="px-4 py-2" data-row data-status="{{ row.status or '' }}" data-name="{{ row.search }}"{% if row.held %} data-held{% endif %}>
+<li id="a-{{ a.id }}" class="px-4 py-2" data-row data-status="{{ row.status or '' }}" data-name="{{ row.search }}"{% if row.held %} data-held="{{ row.held }}"{% endif %}>
   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
     <div class="max-w-full min-w-min flex-1 basis-0 wrap-break-word">
       {% if opens_athlete %}<a class="flex min-h-11 items-center font-medium hover:underline" href="/athletes/{{ a.id }}" aria-haspopup="dialog" data-athlete-quick="/athletes/{{ a.id }}/quick"><span class="min-w-0" data-row-name>{{ a.full_name }}</span></a>

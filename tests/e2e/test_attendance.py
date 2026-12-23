@@ -44,7 +44,7 @@ def test_a_tap_stores_the_mark_and_another_takes_it_back(page: Page) -> None:
     here, away = ids
     # A restriction shows as a warning next to the name on the sheet.
     until = (server_day() + timedelta(days=7)).isoformat()
-    restriction = {"title": "Розтягнення", "level": "limited", "until": until}
+    restriction = {"title": "Розтягнення", "level": "no_training", "until": until}
     _api(page, "POST", f"/api/v1/athletes/{away}/restrictions", restriction)
 
     errors: list[str] = []
@@ -68,10 +68,16 @@ def test_a_tap_stores_the_mark_and_another_takes_it_back(page: Page) -> None:
     page.locator(f"#m-absent-{away}").click()
     expect(page.locator(f"#a-{away}")).to_have_attribute("data-status", "")
     expect(page.locator("[data-count-unmarked]")).to_have_text("1")
-    page.reload()
-    # The rest: whoever has a restriction is left, and named.
-    expect(page.locator("[data-rest=present]")).to_have_count(0)
+    # The buttons for the rest are back without a reload; whoever may not train is named.
+    expect(page.locator("[data-rest=absent]")).to_be_visible()
+    expect(page.locator("[data-rest=present]")).to_be_hidden()
     expect(page.locator(f"[data-left='{away}']")).to_contain_text("Відвідувач")
+    page.locator(f"#m-present-{here}").click()
+    expect(page.locator("[data-rest=present]")).to_be_visible()
+    page.locator("[data-rest=absent]").click()
+    expect(page.locator(f"#a-{here}")).to_have_attribute("data-status", "absent")
+    expect(page.locator(f"#a-{away}")).to_have_attribute("data-status", "excused")
+    expect(page.locator("[data-toasts]")).to_contain_text("Поважна причина")
     assert errors == []
 
 
@@ -157,7 +163,7 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
     expect(window).to_contain_text("Мати: Вигадана")
     window.locator("[method=dialog] button").tap()
     expect(window).to_be_hidden()
-    assert window.locator("a").count() == 0  # nobody's number stays in the page
+    expect(window.locator("a")).to_have_count(0)  # nobody's number stays in the page
     page.fill("#att-q", "")
     expect(page.locator("li[data-row]:visible")).to_have_count(12)
 
