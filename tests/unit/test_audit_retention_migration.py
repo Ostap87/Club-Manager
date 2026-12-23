@@ -27,6 +27,7 @@ ROWS = {
     "A5": ("2fa_enabled", "user", None, 1),
     "A6": ("export", "athlete", None, 1),
     "A7": ("cloud_connected", "cloud", None, 1),
+    "A9": ("mail_shared", "mailbox", None, 1),
     "A8": ("update", "tournament", {"consent_given": [False, True]}, 0),
 }
 
@@ -86,7 +87,8 @@ def test_the_rule_of_the_migration_is_the_rule_of_today(app: FastAPI) -> None:
     known = entities()
     assert {t for t, e in known.items() if e.important} == set(m.TABLES)
     assert {(t, f) for t, e in known.items() for f in e.important_fields} == set(m.FIELDS)
-    actions = {a for g in kinds.GROUPS for a in g.actions if kinds.is_important("tournament", a)}
+    listed = {a for g in kinds.GROUPS for a in g.actions} | kinds.IMPORTANT_ACTIONS
+    actions = {a for a in listed if kinds.is_important("tournament", a)}
     # Entries of ``download`` begin with the version that brings this migration.
     named = {a for a in actions if not a.startswith(tuple(m.ACTION_PREFIXES))} - {"download"}
     assert named == {a for a in m.ACTIONS if not a.startswith(tuple(m.ACTION_PREFIXES))}
