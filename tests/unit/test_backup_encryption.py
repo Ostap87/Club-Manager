@@ -110,7 +110,7 @@ def test_writer_and_reader_agree_with_the_streams(
     assert reader.read() == content
     if size > 1:
         reader.seek(-size // 2, os.SEEK_END)
-        assert reader.read() == content[-(-(-size // 2)) :]
+        assert reader.read() == content[-size // 2 :]
 
 
 def test_reader_refuses_what_was_changed(monkeypatch: pytest.MonkeyPatch) -> None:
