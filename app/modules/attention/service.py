@@ -96,6 +96,11 @@ class Group:
     source: AttentionSource
     entries: list[Entry]
 
+    @property
+    def urgent(self) -> int:
+        """How many are broken or overdue."""
+        return sum(e.item.tone == DANGER for e in self.entries)
+
 
 @dataclass
 class Overview:
@@ -104,6 +109,7 @@ class Overview:
     sources: list[AttentionSource] = field(default_factory=list)
     # The sources that could not answer just now.
     failed: list[AttentionSource] = field(default_factory=list)
+    _by_athlete: dict[str, list[Entry]] | None = field(default=None, repr=False)
 
     def in_state(self, state: str) -> list[Entry]:
         return sorted((e for e in self.entries if e.state == state), key=lambda e: e.order)
@@ -125,6 +131,21 @@ class Overview:
             if mine:
                 out.append(Group(s, mine))
         return out
+
+    def also(self, entry: Entry) -> list[Entry]:
+        """What else waits about the same athlete, one entry of each other kind."""
+        if not entry.item.athlete_id:
+            return []
+        if self._by_athlete is None:
+            self._by_athlete = {}
+            for e in self.in_state(OPEN):
+                if e.item.athlete_id:
+                    self._by_athlete.setdefault(e.item.athlete_id, []).append(e)
+        found: dict[str, Entry] = {}
+        for e in self._by_athlete.get(entry.item.athlete_id, []):
+            if e.source.key != entry.source.key:
+                found.setdefault(e.source.key, e)
+        return list(found.values())
 
 
 class MarkRepository(TenantRepository[AttentionMark]):
@@ -306,6 +327,14 @@ class AttentionService:
         if entry.state == OPEN:
             return entry
         return self._set(entry, MarkState.CLEARED, None)
+
+
+def has_sources(session: Session, actor: Actor) -> bool:
+    """Whether the page can ever show this person anything (``NavItem.useful``)."""
+    assert actor.club_id is not None
+    ctx = club_context(session, actor.club_id, actor)
+    t = get_translator(get_settings().default_locale)
+    return bool(AttentionService(session, ctx, PermissionService(session, actor), t).sources())
 
 
 def _aware(moment: datetime) -> datetime:

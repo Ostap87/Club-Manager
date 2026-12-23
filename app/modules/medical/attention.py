@@ -29,6 +29,7 @@ def certificates(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=f"{r.status.value}:{r.cert.valid_until.isoformat()}",
             title=q.t.gettext(f"medical.attention.{r.status.value}"),
             subject=f"{r.athlete.last_name} {r.athlete.first_name}",
+            athlete_id=r.athlete.id,
             due=r.cert.valid_until,
             tone=DANGER if r.status == Status.EXPIRED else WARNING,
             href=f"/medical/new?athlete={r.athlete.id}" if can_add else f"/medical/{r.cert.id}",
