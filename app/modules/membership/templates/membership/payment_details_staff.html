@@ -1,0 +1,14 @@
+{# The payment details for somebody who is not an administrator but was given the right. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("membership.pay.title") }}{% endblock %}
+{% block heading %}{{ _("membership.pay.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("membership.pay.lead") }} {{ _("membership.pay.staff_note") }}</p>{% endblock %}
+{% block content %}
+{% if row %}
+{% if row.club %}<p class="mb-4 max-w-3xl text-sm text-muted" data-pay-scope>{{ _("membership.pay.staff_scope") }}</p>{% endif %}
+{% include "membership/_payment_details.html" %}
+{% else %}
+<div class="card empty-state" data-pay-no-club>{{ icon("wallet") }}<p class="font-medium">{{ _("membership.pay.no_club") }}</p><p class="text-sm">{{ _("membership.pay.no_club_hint") }}</p></div>
+{% endif %}
+{% endblock %}

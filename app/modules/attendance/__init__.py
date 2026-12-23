@@ -5,10 +5,13 @@ from pathlib import Path
 
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import (
+    HOME_PAGE_EXTENSION_POINT,
+    TOPBAR_PANEL_EXTENSION_POINT,
     AdminTab,
     DashboardWidget,
     HomeAction,
     HomeFact,
+    HomePage,
     ModuleSpec,
     NavItem,
 )
@@ -30,11 +33,12 @@ from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
 from app.modules.attendance.portal import CARD as PORTAL
-from app.modules.attendance.portal import CODE_CARD as PORTAL_CODE
+from app.modules.attendance.qr import SCAN
 from app.modules.attendance.qr_routes import DEVICES_PATH, install_log_mask
 from app.modules.attendance.reports import EXTENSION
 from app.modules.attendance.reports import KINDS as REPORT_KINDS
 from app.modules.attendance.router import api, web
+from app.modules.attendance.scan_routes import PANEL, SCANNER_PATH, starts_here
 from app.modules.attendance.seed import seed
 from app.modules.attendance.service import ATTENDANCE, present_visits, trainings_since
 from app.modules.attendance.summary import summary as block_summary
@@ -49,18 +53,44 @@ module = ModuleSpec(
     label_key="module.attendance",
     package_dir=Path(__file__).parent,
     depends_on=["athletes"],
-    resources=[Resource(ATTENDANCE, "perm.attendance", "attendance")],
+    resources=[
+        Resource(ATTENDANCE, "perm.attendance", "attendance"),
+        Resource(
+            SCAN,
+            "perm.attendance.scan",
+            "attendance",
+            on_off=True,
+            level_labels=(
+                ("none", "perm.attendance.scan.no"),
+                ("write", "perm.attendance.scan.yes"),
+            ),
+        ),
+    ],
     nav=[
         NavItem(
             "nav.attendance",
             "/attendance",
-            "calendar",
+            "check",
             permission=f"{ATTENDANCE}.read",
             order=30,
             group="training",
+            allow=(r"(/api/v1)?/attendance/scan(/clubs)?",),
             # A coach marks attendance far more often than anything else.
-            role_order=(("coach", 5),),
-        )
+            role_order=(("coach", 1),),
+        ),
+        # One place decides who has the scanner, the right; so the entry is not hidden
+        # separately, and it stays when «Відвідуваність» is hidden from a coach.
+        NavItem(
+            "nav.scanner",
+            SCANNER_PATH,
+            "scan",
+            permission=f"{SCAN}.create",
+            order=31,
+            group="training",
+            role_order=(("coach", 6),),
+            hideable=False,
+            section=False,
+        ),
     ],
     widgets=[
         DashboardWidget(
@@ -107,8 +137,12 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
-        PORTAL_CARD: [PORTAL, PORTAL_CODE],
+        PORTAL_CARD: [PORTAL],
         ENTRY_CODE: [ENTRY],
+        TOPBAR_PANEL_EXTENSION_POINT: [PANEL],
+        HOME_PAGE_EXTENSION_POINT: [
+            HomePage(roles=("coach",), href=SCANNER_PATH, when=starts_here)
+        ],
         "change.handler": [AttendanceChangeHandler()],
         "report.extension": [EXTENSION],
         "report.kind": REPORT_KINDS,

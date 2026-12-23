@@ -20,7 +20,7 @@ from app.modules.athletes.models import member_club_coach as mcc
 from app.modules.athletes.queries import live_clubs, scoped
 from app.modules.athletes.service import CORE
 from app.modules.attendance.models import AttendanceMark, AttendanceSession, MarkStatus
-from app.modules.attendance.service import ATTENDANCE
+from app.modules.attendance.service import ATTENDANCE, took_place
 from app.modules.summary.extensions import SectionData
 from app.modules.summary.service import add_months, figure
 
@@ -39,6 +39,7 @@ def _sessions(session: Session, ctx: ClubContext, first: date) -> Select[Any]:
         .where(
             AttendanceSession.held_on >= first,
             AttendanceSession.held_on < add_months(first, 1),
+            took_place(),
         )
     )
     if not ctx.actor.is_admin:

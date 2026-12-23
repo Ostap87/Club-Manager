@@ -216,9 +216,9 @@ def test_a_coach_gets_what_their_access_allows(
     mine = club(admin_client, "Південь", [seed.coach.id])
     other = club(admin_client, "Північ")
     own = _born_today(admin_client, "Свій", mine, 32)
-    _born_today(admin_client, "Чужий", other, 32)
-    _session(admin_client, mine, {})
-    _session(admin_client, other, {})
+    foreign = _born_today(admin_client, "Чужий", other, 32)
+    _session(admin_client, mine, {own: "present"})
+    _session(admin_client, other, {foreign: "present"})
 
     # No right at all: the "no access" card, and neither tiles nor facts.
     main = _main(_home(coach_client))

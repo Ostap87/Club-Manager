@@ -1,5 +1,6 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_phone.html" import phone_value with context %}
 {# Sort state travels with the filter form so a filter change keeps the current sort. #}
 <input type="hidden" name="s" value="{{ state.sort }}">
 {% if state.desc %}<input type="hidden" name="d" value="1">{% endif %}
@@ -60,18 +61,21 @@
       {% for row in rows %}
       <tr>
         {% for cell in row %}
-        {% set kind = result.columns[loop.index0].kind %}
+        {% set column = result.columns[loop.index0] %}
+        {% set kind = column.kind %}
         <td class="{{ 'text-right tabular-nums whitespace-nowrap' if cell.kind == 'number' else '' }}{{ ' whitespace-nowrap' if kind == 'date' else '' }}">
           {% if loop.first %}{{ brief(row[1:]) }}{{ row_toggle(cell.label or _("reports.row")) }}{% elif cell.kind == "empty" %}<span class="cell-none" hidden></span>{% else %}<span class="cell-label">{{ _(result.columns[loop.index0].label_key) }}</span>{% endif %}
           {% if cell.kind == "empty" %}<span class="text-fg-faint">—</span>
           {% elif cell.kind == "link" %}<a class="font-medium text-fg hover:text-link" href="{{ cell.href }}">{{ cell.label }}</a>
           {% elif cell.kind == "chips" %}<div class="flex flex-wrap gap-1">{% for c in cell.chips %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endfor %}</div>
           {% elif cell.kind == "bool" %}<span class="badge {{ 'badge-success' if cell.value else 'badge-muted' }}">{{ cell.label }}</span>
+          {% elif cell.kind == "phone" %}{% for number in cell.label.split(", ")|select %}{{ phone_value(number, _(column.label_key)) }}{% endfor %}
           {% else %}{{ cell.label }}{% endif %}
         </td>
         {% endfor %}
-        {# On a phone the name opens the row, so the way to the person is in it. #}
-        {% if row and row[0].kind == "link" %}<td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="{{ row[0].href }}" data-open-row>{{ icon("user", "size-4") }}{{ _("reports.open_row") }}</a></td>{% endif %}
+        {# On a phone the name opens the row, so the way to the person (or the call) is in it. #}
+        {% if row and row[0].kind == "link" %}<td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="{{ row[0].href }}" data-open-row>{{ icon("user", "size-4") }}{{ _("reports.open_row") }}</a></td>
+        {% elif row and row[0].kind == "phone" %}<td class="row-wide sm:hidden">{% for number in row[0].label.split(", ")|select %}{{ phone_value(number, _(result.columns[0].label_key)) }}{% endfor %}</td>{% endif %}
       </tr>
       {% endfor %}
     </tbody>

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,3 +33,35 @@ class InsuranceOut(BaseModel):
     notes: str | None
     status: str = Field(description="valid | expiring | expired | upcoming")
     has_scan: bool
+
+
+class MyPolicyUploadOut(BaseModel):
+    """A photo of a new policy, as the family sees it."""
+
+    id: str
+    status: str  # pending | declined
+    created_at: datetime
+    valid_until: date | None
+    decision_note: str | None
+
+
+class MyInsuranceOut(BaseModel):
+    status: str = Field(description="valid | expiring | expired | upcoming | none")
+    valid_until: date | None
+    upload: MyPolicyUploadOut | None
+
+
+class PolicyUploadOut(BaseModel):
+    """A photo that waits for the staff."""
+
+    id: str
+    athlete_id: str
+    athlete_name: str
+    author_name: str
+    created_at: datetime
+    valid_until: date | None = Field(description="What the family wrote; not checked")
+    file_url: str
+
+
+class PolicyUploadDeclineIn(BaseModel):
+    note: str = Field(max_length=1000)

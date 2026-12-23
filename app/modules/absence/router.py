@@ -14,6 +14,7 @@ from app.core.auth.deps import ClubCtx, DbSession
 from app.core.clock import club_local_now
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.web.templating import PageDep, redirect
 from app.modules.absence.schemas import AbsenceIn, AbsenceOut, ComingOut, StaffAbsenceOut
@@ -27,8 +28,10 @@ from app.modules.absence.service import (
     StaffRow,
     coming,
 )
+from app.modules.athletes.extensions import PortalAction, PortalTraining
 from app.modules.athletes.models import Athlete
 from app.modules.groups.service import sheet_href
+from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
 
 web = APIRouter(include_in_schema=False)
@@ -64,12 +67,47 @@ def portal_card(
     }
 
 
+def training_action(
+    _athlete: Athlete, card: dict[str, Any], training: PortalTraining, t: Translator
+) -> PortalAction | None:
+    """ "I will not come" beside the next training on the first page of the cabinet."""
+    row = next((c for c in card["rows"] if c.key == training.key), None)
+    if row is None:  # of no group, or it has begun
+        return None
+    if row.notice is not None:
+        return PortalAction(
+            t.gettext("absence.told"), "/my/absence", t.gettext("absence.withdraw"), done=True
+        )
+    when = f"{training.day:%d.%m}, {training.starts_at}"
+    return PortalAction(
+        t.gettext("absence.skip"),
+        f"/my/absence/new?t={row.key}",
+        t.gettext("absence.skip_label", when=when),
+    )
+
+
+def card_out(card: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "trainings": [
+            {
+                "key": c.key,
+                "group": c.group.name,
+                "day": c.training.day.isoformat(),
+                "starts_at": c.training.starts_at,
+                "ends_at": c.training.ends_at,
+                "told": c.notice is not None,
+            }
+            for c in card["rows"]
+        ]
+    }
+
+
 @web.get("/my/absence", dependencies=CABINET)
 def my_absence(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
     if ctx.actor.role != Role.ATHLETE:
         return redirect("/absences")
     mine = PortalService(db, ctx).mine(ctx.today())
-    current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
+    current = choose(page, mine, a)
     if current is None:
         return redirect("/my")
     svc = CabinetAbsence(db, ctx)

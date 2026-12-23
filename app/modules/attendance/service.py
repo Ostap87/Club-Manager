@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, time
 from typing import Any
 
@@ -15,6 +15,7 @@ from sqlalchemy import (
     false,
     func,
     literal,
+    or_,
     select,
     union_all,
 )
@@ -65,6 +66,13 @@ def club_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
     return AttendanceSession.member_club_id.in_(assigned)
 
 
+def took_place() -> ColumnElement[bool]:
+    """The record says something: it has a mark or a note. When every mark is taken back
+    the record stays (a scan of the entrance is remembered by it), but the training is not
+    marked: it may be cancelled or moved, and no figure counts it."""
+    return or_(AttendanceSession.marks.any(), func.coalesce(AttendanceSession.note, "") != "")
+
+
 def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) -> None:
     """Restore a deleted training (administrators only). Refused when the same training
     was marked again after the delete: two sheets of one training would count every
@@ -72,6 +80,7 @@ def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) ->
     same = [
         AttendanceSession.club_id == ctx.club_id,
         AttendanceSession.deleted_at.is_(None),
+        took_place(),
         AttendanceSession.id != s.id,
         AttendanceSession.member_club_id == s.member_club_id,
         AttendanceSession.held_on == s.held_on,
@@ -362,7 +371,7 @@ class AttendanceService:
         """The session of this training. A group's training (``source``) is its own
         session, so two groups at the same hour do not share one sheet; it is found by
         the group, its club, the date and the hour, whatever discipline the group has
-        now."""
+        now. An empty record may stand beside a restored one: the one with marks counts."""
         stmt = self.repo.query().where(
             AttendanceSession.held_on == held_on,
             AttendanceSession.start_time.is_(None)
@@ -382,7 +391,9 @@ class AttendanceService:
                 if not discipline_id
                 else AttendanceSession.discipline_id == discipline_id,
             )
-        found: AttendanceSession | None = self.session.scalars(stmt.limit(1)).first()  # type: ignore[assignment]
+        found: AttendanceSession | None = self.session.scalars(
+            stmt.order_by(took_place().desc(), AttendanceSession.id).limit(1)
+        ).first()  # type: ignore[assignment]
         return found
 
     def source_roster(self, source: str | None, day: date | None = None) -> Roster | None:
@@ -434,6 +445,23 @@ class AttendanceService:
                 and not module_hidden(self.session, actor, module)
             ):
                 found += item.trainings(self.session, self.ctx, day)
+        if any(t.present == 0 for t in found):
+            # Every mark taken back: the record is there, the training is not marked.
+            empty = {
+                (s.source, s.start_time)
+                for s in self.session.scalars(
+                    select(AttendanceSession).where(
+                        AttendanceSession.club_id == self.ctx.club_id,
+                        AttendanceSession.held_on == day,
+                        AttendanceSession.deleted_at.is_(None),
+                        ~AttendanceSession.marks.any(),
+                    )
+                )
+            }
+            found = [
+                replace(t, present=None) if (t.source, parse_time(t.time)) in empty else t
+                for t in found
+            ]
         if not every:
             found = [t for t in found if t.href]
         return sorted(found, key=lambda t: (not t.own, t.time, t.label))
@@ -598,6 +626,8 @@ class AttendanceService:
         past = date.fromisoformat(data["held_on"]) < today
         if decision == Decision.PROPOSE and past:
             before = snapshot(existing)
+            if not (_changed(data, before) if existing else data["marks"] or data.get("note")):
+                raise ValidationFailed({"marks": "attendance.error.nothing_to_send"})
             cr = ChangeRequestService(self.session, self.ctx).propose(
                 ENTITY,
                 "update" if existing else "create",
@@ -617,10 +647,13 @@ class AttendanceService:
         existing: AttendanceSession | None,
         *,
         mark_source: str | None = None,
+        led: bool = True,
     ) -> AttendanceSession:
         """Write an already validated payload (also used when a proposal is approved).
         ``mark_source`` is kept on every mark this call writes or changes: None for the
-        coach's sheet, "qr" for a scan. A mark that stays as it was keeps its own."""
+        coach's sheet, "qr" for a scan. A mark that stays as it was keeps its own.
+        ``led``: a new sheet names whoever writes it as the coach; not so for a scan at
+        the entrance."""
         s = existing
         if s is None:
             s = AttendanceSession(
@@ -628,7 +661,7 @@ class AttendanceService:
                 held_on=date.fromisoformat(data["held_on"]),
                 discipline_id=data.get("discipline_id"),
                 start_time=parse_time(data.get("start_time")),
-                coach_user_id=self.ctx.actor.user_id,
+                coach_user_id=self.ctx.actor.user_id if led else None,
                 note=data.get("note"),
                 source=data.get("source"),
             )
@@ -656,6 +689,10 @@ class AttendanceService:
         self.session.flush()
         if changes:
             record(self.session, "update", ENTITY, s.id, changes=changes)
+        self._recorded(s)
+        return s
+
+    def _recorded(self, s: AttendanceSession) -> None:
         present = tuple(sorted(m.athlete_id for m in s.marks if m.status == MarkStatus.PRESENT))
         bus.publish(
             self.session,
@@ -668,7 +705,20 @@ class AttendanceService:
                 present_ids=present,
             ),
         )
-        return s
+
+    def unmark(self, s: AttendanceSession, athlete_id: str) -> None:
+        """Take one mark back: the athlete is "not marked" again (a slip of the finger).
+        The change log keeps what it was."""
+        if self.decision(s) == Decision.DENY:
+            raise PermissionDenied(f"{ATTENDANCE}.update")
+        mark = next((m for m in s.marks if m.athlete_id == athlete_id), None)
+        if mark is None:
+            return
+        changes = {f"marks.{athlete_id}": [mark.status, None]}
+        s.marks.remove(mark)
+        self.session.flush()
+        record(self.session, "update", ENTITY, s.id, changes=changes)
+        self._recorded(s)
 
     def delete(self, s: AttendanceSession) -> None:
         self.repo.soft_delete(s)

@@ -85,6 +85,7 @@ paths: /membership
 - [Абонемент на тренування](/help/membership-trainings)
 - [Заморожування абонемента](/help/membership-freeze)
 - [Знижки на абонементи](/help/membership-discounts)
+- [Реквізити для оплати](/help/payment-details)
 - [Профіль спортсмена](/help/athlete-profile)
 - [Звіти](/help/reports)
 - [Запити на зміни](/help/change-requests)

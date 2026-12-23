@@ -77,7 +77,7 @@ def test_a_poll_from_the_window_to_the_results(page: Page, browser: Browser, bas
     results = page.url
 
     c.goto("/my")
-    expect(c.locator("[data-portal-polls]")).to_contain_text("Кубок міста")
+    expect(c.locator('[data-portal-brief][href^="/my/polls"]')).to_contain_text("Кубок міста")
     c.goto("/my/polls")
     _no_sideways_scroll(c)
     c.get_by_label("Беру участь", exact=True).check()

@@ -36,6 +36,9 @@
     <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
   </form>
 </div>
+{% if no_pay_details %}
+<p class="mb-4 text-sm text-muted" data-pay-details-invite>{{ _("membership.pay.invite") }} <a class="text-link hit-area" href="{{ pay_details_url }}">{{ _("membership.pay.invite_link") }}</a></p>
+{% endif %}
 
 {% if rows %}
 <div class="card table-scroll p-0">

@@ -35,6 +35,7 @@ from app.modules.insurance.service import (
     policies_by_athlete,
     policy_status,
 )
+from app.modules.insurance.uploads import StaffUploads
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["insurance"])
@@ -132,9 +133,11 @@ def insurance_page(
         ]
     rows.sort(key=_urgency)
     pager = paginate(rows, number, "/insurance", {"status": "" if status == "all" else status})
+    uploads = StaffUploads(db, ctx, svc.perms, None).waiting()
     db.commit()
     return page.render(
         "insurance/list.html",
+        uploads=uploads,
         rows=pager.rows,
         pager=pager,
         counts=counts,

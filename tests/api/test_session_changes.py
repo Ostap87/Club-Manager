@@ -195,14 +195,14 @@ def test_a_cancelled_training_is_crossed_out_everywhere_and_never_marked(
     assert "data-fact-off" in html and f"скасовано: {REASON}" in html
     html = admin_client.get("/attendance").text
     assert 'data-training-closed="cancelled"' in html and REASON in html
-    assert "data-training>" not in html
+    assert 'data-training="' not in html
 
     # The sheet says why, has nothing to save, and a mark is refused whatever is sent.
     sheet = admin_client.get(
         f"/attendance?source=group:{group}&date={TODAY.isoformat()}&time=18:00"
     ).text
-    assert "data-sheet-closed" in sheet and REASON in sheet and "data-save-bar" not in sheet
-    assert "data-row" not in sheet.split("data-sheet-closed")[1] and "data-sheet-count" not in sheet
+    assert "data-sheet-closed" in sheet and REASON in sheet
+    assert 'data-mark="' not in sheet and "data-sheet-rest" not in sheet
     for start in ("18:00", "", "17:00"):
         status, text = _mark(admin_client, group, hall.athlete, TODAY, start)
         assert status == 422 and "attendance.error.cancelled" in text, (start, text)
@@ -277,7 +277,7 @@ def test_a_training_moved_to_another_date_is_marked_and_counted_on_the_new_date(
 
     _at(monkeypatch, "10:05", day_shift=1)
     html = admin_client.get("/attendance").text
-    assert f"date={TOMORROW.isoformat()}" in html and "Малий зал" in html
+    assert f'datetime="{TOMORROW.isoformat()}"' in html and "Малий зал" in html
     assert _scan(app, hall.device, hall.code)["result"] == "marked"
     session = db.scalars(select(AttendanceSession)).one()
     assert (session.held_on, session.start_time) == (TOMORROW, time(10, 0))
@@ -606,7 +606,7 @@ def test_the_group_is_told_once_and_only_when_somebody_confirms(
     assert r.status_code == 303
     rows = _told(db, user)
     assert sorted(d.channel for d in rows) == ["email", "in_app"]
-    assert all(d.link == f"/my?a={first}#change-{change['id']}" for d in rows)
+    assert all(d.link == f"/my/training?a={first}#change-{change['id']}" for d in rows)
     assert all("Побачимось у п'ятницю." in (d.body or "") for d in rows)
     # A second press, by the page or by the API, sends nothing more.
     r = _post(admin_client, page + "/notice", page, notice_text=text, version="1")
@@ -624,7 +624,7 @@ def test_the_group_is_told_once_and_only_when_somebody_confirms(
     whole = next(r for r in logged if r.entity_type == "training_session_change")
     assert whole.changes["accounts"] == [None, 1] and whole.changes["notice_text"][1] == text
     # The cabinet shows it, crossed out, where the notice leads.
-    html = parent.get(f"/my?a={first}").text
+    html = parent.get(f"/my/training?a={first}").text
     assert f'id="change-{change["id"]}"' in html and REASON in html and "<s" in html
 
 
@@ -957,21 +957,21 @@ def test_the_cabinet_shows_a_move_and_a_substitute(
         new_starts_at="10:00",
         new_place="Малий зал",
     )
-    html = parent.get(f"/my?a={first}").text
+    html = parent.get(f"/my/training?a={first}").text
     assert 'data-portal-change="moved"' in html and "10:00–11:30" in html
     assert "Малий зал" in html and "18:00–19:30</s>" in html
     other = _group(admin_client, club(admin_client, "Північ"), coach_user_id=seed.coach.id)["id"]
     slot = _slot(admin_client, other)["id"]
     _members(admin_client, other, first, expect=422)  # an athlete of another member club
     _change(admin_client, other, slot, kind="substitute", substitute_user_id=seed.admin.id)
-    assert "Тренує" not in parent.get(f"/my?a={first}").text  # not this athlete's group
+    assert "Тренує" not in parent.get(f"/my/training?a={first}").text  # not this athlete's group
     _change(admin_client, group, _slot_id(admin_client, group), kind="moved", new_starts_at="20:00")
-    assert "20:00–21:30" in parent.get(f"/my?a={first}").text
+    assert "20:00–21:30" in parent.get(f"/my/training?a={first}").text
     own_slot = _slot_id(admin_client, group)
     r = admin_client.patch(f"/api/v1/groups/{group}", json={"coach_user_id": seed.coach.id})
     assert r.status_code == 200, r.text
     _change(admin_client, group, own_slot, kind="substitute", substitute_user_id=seed.admin.id)
-    html = parent.get(f"/my?a={first}").text
+    html = parent.get(f"/my/training?a={first}").text
     assert 'data-portal-change="substitute"' in html
     assert f"Тренує {seed.admin.display_name}" in html
 

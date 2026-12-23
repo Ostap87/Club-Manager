@@ -1,0 +1,60 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import field_label with context %}
+{% from "attendance/_trainings.html" import training_row with context %}
+{# Any day up to today: its trainings, and the list of a member club without a group. #}
+{% block title %}{{ _("nav.attendance") }} · {{ fmt_date(day) }}{% endblock %}
+{% block heading %}{{ _("nav.attendance") }}{% endblock %}
+{% block content %}
+<div class="max-w-2xl">
+{% include "attendance/_tabs.html" %}
+{% if not clubs %}
+<div class="card empty-state">{{ icon("shield") }}<p>{{ _("attendance.mark.no_clubs") }}</p></div>
+{% else %}
+<div class="space-y-6">
+  <form method="get" action="/attendance/day" class="flex items-end gap-2" data-guide="attendance-pick" x-data @change="$el.requestSubmit()">
+    {% if before %}<a class="btn btn-secondary w-11 justify-center px-0" href="/attendance/day?date={{ before.isoformat() }}" rel="prev" aria-label="{{ _('attendance.day.before') }}" title="{{ _('attendance.day.before') }}">{{ icon("chevron-left", "size-4") }}</a>{% endif %}
+    <div class="min-w-0 flex-1 sm:max-w-56">
+      <label class="sr-only" for="sel-date">{{ _("attendance.field.held_on") }}</label>
+      <input class="input tabular-nums" id="sel-date" type="date" name="date" value="{{ day.isoformat() }}" max="{{ today.isoformat() }}">
+    </div>
+    {% if after %}<a class="btn btn-secondary w-11 justify-center px-0" href="/attendance/day?date={{ after.isoformat() }}" rel="next" aria-label="{{ _('attendance.day.after') }}" title="{{ _('attendance.day.after') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
+    <noscript><button class="btn btn-secondary" type="submit">{{ _("attendance.day.show") }}</button></noscript>
+  </form>
+  {% if trainings %}
+  <section aria-labelledby="day-h" data-trainings>
+    <h2 id="day-h" class="section-title mb-2">{{ _("attendance.trainings.today") if day == today else _("attendance.trainings.on", date=fmt_date(day)) }}</h2>
+    <ul class="card divide-y divide-tint overflow-hidden p-0" role="list">
+      {% for t in trainings %}{{ training_row(t, "" if t.closed and (t.source, t.time) in live else href(t.source, t.time), overdue=day < today) }}{% endfor %}
+    </ul>
+  </section>
+  {% elif has_schedule %}
+  <div class="card empty-state" data-day-empty>{{ icon("calendar") }}<p>{{ _("attendance.day.empty", date=fmt_date(day)) }}</p></div>
+  {% endif %}
+  {# Not tied to a group: open at once when there is nothing else on the page. #}
+  <details class="card fold p-0" data-by-club{% if not trainings %} open{% endif %}>
+    <summary class="fold-summary">{{ icon("users", "size-5") }}<span class="min-w-0 flex-1">{{ _("attendance.club.title") }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+    <form method="get" action="/attendance" class="grid gap-3 p-4 pt-2 sm:grid-cols-2">
+      <p class="text-sm text-muted sm:col-span-2">{{ _("attendance.club.hint") }}</p>
+      <input type="hidden" name="date" value="{{ day.isoformat() }}">
+      <div>
+        {{ field_label("sel-club", _("attendance.field.member_club_id")) }}
+        <select class="input" id="sel-club" name="club" required>
+          {% if clubs|length > 1 %}<option value="">{{ _("attendance.mark.choose") }}</option>{% endif %}
+          {% for c in clubs %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        {{ field_label("sel-disc", _("attendance.field.discipline_id")) }}
+        <select class="input" id="sel-disc" name="discipline">
+          <option value="">{{ _("attendance.mark.any_discipline") }}</option>
+          {% for d in disciplines %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sm:col-span-2"><button class="btn btn-primary max-sm:w-full" type="submit">{{ _("attendance.club.open") }}</button></div>
+    </form>
+  </details>
+</div>
+{% endif %}
+</div>
+{% endblock %}

@@ -2,12 +2,14 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "portal/_upload.html" import queue with context %}
 
 {% block title %}{{ _("insurance.page.title") }}{% endblock %}
 {% block heading %}{{ _("insurance.page.title") }}{% endblock %}
 {% block subheading %}{{ _("insurance.page.subtitle", days=expiring_days) }}{% endblock %}
 
 {% block content %}
+{% if uploads %}{{ queue(uploads, "insurance.upload", "insurance", "/insurance/uploads", _("insurance.attention.uploads")) }}{% endif %}
 <nav class="tabs mb-6" aria-label="{{ _('insurance.page.title') }}">
   {% for f in filters %}
   <a href="/insurance{% if f != 'all' %}?status={{ f }}{% endif %}" class="tab{% if current == f %} tab-active{% endif %}"{% if current == f %} aria-current="page"{% endif %}>

@@ -149,13 +149,14 @@ NAV_GROUPS: dict[str, tuple[str, str]] = {
     "comms": ("nav.group.comms", "send"),
     "data": ("nav.group.data", "table"),
     "club": ("nav.group.club", "shield"),
+    "mine": ("nav.group.mine", "user"),  # the personal cabinet: what the club knows of me
 }
 # What a role opens most comes first. A coach works with people and competitions and
 # then talks to them; an administrator looks at reports before the messengers.
 NAV_GROUP_ORDER: dict[Role, tuple[str, ...]] = {
     Role.ADMIN: ("athletes", "training", "competitions", "data", "comms", "club"),
     Role.COACH: ("training", "athletes", "competitions", "comms", "data", "club"),
-    Role.ATHLETE: ("club", "training", "competitions", "athletes", "comms", "data"),
+    Role.ATHLETE: ("mine", "club", "training", "competitions", "athletes", "comms", "data"),
 }
 NAV_OPEN_COOKIE = "scm_nav_open"  # expanded groups, written by static/js/app.js
 NAV_PINS_COOKIE = "scm_nav_pins"  # pinned entries, written by POST /nav/pin
@@ -194,8 +195,11 @@ def nav_active(path: str, href: str) -> bool:
     return href != "/" and path.startswith(href.rstrip("/") + "/")
 
 
-def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> list[NavItem]:
-    """Menu entries of the enabled modules that this user may see, unordered."""
+def visible_nav_items(
+    db: Session, actor: Actor, perms: PermissionService, *, only: str | None = None
+) -> list[NavItem]:
+    """Menu entries of the enabled modules that this user may see, unordered. ``only``:
+    the entry of this address and no other."""
     assert actor.club_id is not None
     access = ModuleAccess(db, actor.club_id)
     hidden = hidden_ui(db, actor)
@@ -204,6 +208,8 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
         if not access.is_enabled(spec.name, actor.role):
             continue
         for item in spec.nav:
+            if only is not None and item.href != only:
+                continue
             if item.admin_only and not actor.is_admin:
                 continue
             if item.superadmin_only and not actor.is_superadmin:
@@ -220,8 +226,25 @@ def visible_nav_items(db: Session, actor: Actor, perms: PermissionService) -> li
                 continue
             if item.useful is not None and not item.useful(db, actor, perms, access):
                 continue
+            if item.shown is not None and not _has_something(db, actor, item):
+                continue
             items.append(item)
     return items
+
+
+def _has_something(db: Session, actor: Actor, item: NavItem) -> bool:
+    assert item.shown is not None and actor.club_id is not None
+    try:
+        return item.shown(db, clock.club_context(db, actor.club_id, actor))
+    except Exception:  # a broken question must not break every page
+        log.exception("The menu entry %s could not say whether it is shown", item.href)
+        return True
+
+
+def menu_items(items: list[NavItem]) -> list[NavItem]:
+    """The entries the menu shows: a tab of another visible entry is found there."""
+    hrefs = {i.href for i in items}
+    return [i for i in items if i.tab_of not in hrefs]
 
 
 def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavItem]]]:
@@ -239,7 +262,7 @@ def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavIte
 
 def pinnable_hrefs(items: list[NavItem]) -> set[str]:
     """Entries the user can pin: those shown inside a group."""
-    _top, by_group = _grouped(items)
+    _top, by_group = _grouped(menu_items(items))
     return {i.href for members in by_group.values() if len(members) > 1 for i in members}
 
 
@@ -279,10 +302,13 @@ def build_nav(
     visible entry is shown as that entry."""
     role = actor.role or Role.COACH
     # The entries with place == "user" are in the user menu of the top bar instead.
-    items = sorted(
-        (i for i in visible_nav_items(db, actor, perms) if i.place != "user"),
-        key=lambda i: (i.order_for(role.value), i.href),
-    )
+    visible = [i for i in visible_nav_items(db, actor, perms) if i.place != "user"]
+    items = sorted(menu_items(visible), key=lambda i: (i.order_for(role.value), i.href))
+    # The pages an entry also stands for: its tabs.
+    tabs: dict[str, list[str]] = {}
+    for i in visible:
+        if i.tab_of:
+            tabs.setdefault(i.tab_of, []).append(i.href)
 
     counted: dict[str, int] = {}
 
@@ -302,7 +328,7 @@ def build_nav(
     def entry(i: NavItem, *, child: bool = False) -> NavEntry:
         label_key = i.child_label_key if child and i.child_label_key else i.label_key
         # "/my" is not the current page on "/my/messages" when that has its own entry.
-        active = nav_active(path, i.href) and not any(
+        active = any(nav_active(path, h) for h in (i.href, *tabs.get(i.href, ()))) and not any(
             len(o.href) > len(i.href) and nav_active(path, o.href) for o in items
         )
         full = t.gettext(i.label_key) if label_key != i.label_key else ""
@@ -372,6 +398,7 @@ def build_nav(
 
 
 BOTTOM_NAV_SLOTS = 4
+REMEMBER_FOR = 365 * 24 * 3600  # seconds, see ``Page.remember``
 
 
 def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
@@ -453,6 +480,7 @@ class Page:
         self.auth = auth
         self.t = get_translator(settings.default_locale)
         self._admin_levels: dict[str, Level] | None = None
+        self.remembered: dict[str, str] = {}  # cookies to set with the page: ``remember``
 
     def admin_can(self, key: str, level: str = "read") -> bool:
         """Whether the signed-in administrator holds the admin right ``key`` at ``level``
@@ -497,7 +525,7 @@ class Page:
         if self.auth is None or actor is None or actor.club_id is None:
             return False
         perms = PermissionService(self.db, actor)
-        return any(i.href == href for i in visible_nav_items(self.db, actor, perms))
+        return bool(visible_nav_items(self.db, actor, perms, only=href))
 
     @property
     def is_htmx(self) -> bool:
@@ -683,7 +711,9 @@ class Page:
             if not self.auth.user.must_change_password:
                 path = self.request.url.path
                 ctx["topbar"] = build_topbar(self.db, actor, self.t, path)
-                if not self.is_htmx:
+                # hx-target="body" replaces the page with its top bar; htmx names no target
+                # then (HX-Target is the id of an element, and the body has none).
+                if not self.is_htmx or "HX-Target" not in self.request.headers:
                     ctx["topbar_panels"] = build_topbar_panels(self.db, actor)
                 ctx["search_scopes"] = search.scopes_for(self.db, actor, perms)
                 ctx["user_menu"] = usermenu.build(self.db, actor, perms, self.t, path)
@@ -713,7 +743,22 @@ class Page:
         )
         if self.request.cookies.get(FLASH_COOKIE):
             response.delete_cookie(FLASH_COOKIE)
+        for key, value in self.remembered.items():
+            response.set_cookie(
+                key,
+                value,
+                max_age=REMEMBER_FOR,
+                path="/",
+                samesite="lax",
+                secure=self.settings.secure_cookies,
+            )
         return response
+
+    def remember(self, cookie: str, value: str) -> None:
+        """Keep a choice of this browser (no secret: scripts may read it) with the page
+        that is about to be rendered."""
+        if self.request.cookies.get(cookie) != value:
+            self.remembered[cookie] = value
 
     def toast(self, response: Response, key: str, level: str = "success", **kw: Any) -> Response:
         # Header values must be latin-1: keep the JSON ASCII (htmx decodes the escapes).

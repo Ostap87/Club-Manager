@@ -102,6 +102,8 @@
   "medical.upload.declined": "Фото не підійшло",
   "medical.upload.review": "Нова довідка з кабінету",
   "medical.upload.from": "надсилає {name}, {when}",
+  "medical.upload.pdf": "Завантажити PDF",
+  "medical.upload.check": "Перевірити",
   "medical.upload.zoom": "Натисніть на фото, щоб відкрити його на весь екран.",
   "medical.upload.accept_title": "Дані з довідки",
   "medical.upload.accept": "Підтвердити довідку",
@@ -115,6 +117,7 @@
   "medical.upload.error.note": "Напишіть, що не так, щоб родина знала, що надіслати.",
   "medical.upload.flash.sent": "Надіслано. Клуб перевірить довідку й повідомить вас.",
   "medical.upload.flash.withdrawn": "Фото відкликано.",
+  "medical.upload.flash.checked": "Відкликати вже нічого: клуб перевірив це фото або його відкликали раніше.",
   "medical.upload.flash.accepted": "Довідку додано. Родина отримає сповіщення.",
   "medical.upload.flash.declined": "Фото відхилено. Родина отримає сповіщення.",
   "medical.attention.upload": "Надіслано нову довідку",
@@ -129,5 +132,10 @@
   "medical.empty_none": "Ще немає активних спортсменів.",
   "medical.report.kind.medical": "Медичні довідки",
   "medical.report.kind.medical.about": "У кого довідка дійсна, у кого закінчилась або її немає.",
-  "medical.flag.invalid": "Немає дійсної довідки"
+  "medical.flag.invalid": "Немає дійсної довідки",
+  "medical.portal.brief.missing": "Немає медичної довідки",
+  "medical.portal.brief.expired": "Медична довідка закінчилася {date}",
+  "medical.portal.brief.expiring": "Медична довідка діє до {date}",
+  "medical.portal.brief.photo_waiting": "Фото довідки чекає на перевірку клубом",
+  "medical.portal.brief.photo_declined": "Фото довідки не підійшло: надішліть інше"
 }

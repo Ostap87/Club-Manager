@@ -3,9 +3,12 @@
 ## The number on a page
 
 Every page of the staff that shows a phone (the athlete, the lists, a team's roster, the
-coaches, «Контакти», the trials, the club) uses `phone_value` of `core/partials/_phone.html`:
-the number (a tap calls), its copy button and the icons of the messengers. The preview of a
-report and a person's own cabinet show the plain number.
+coaches, «Контакти», the trials, the club, the preview of a report) uses `phone_value` of `core/partials/_phone.html`:
+the number (a tap calls), its copy button and the icons of the messengers. In a report the
+column says `kind="phone"`. On the printable sheet of an athlete the number is a plain `tel:`
+link. The name of an athlete on a marking sheet opens a window with the numbers of the
+athlete, the parents and the emergency contact (`app/modules/athletes/quick_routes.py`).
+The program asks nothing before a call: the phone itself does.
 
 ```html+jinja
 {% from "core/partials/_phone.html" import phone_value with context %}

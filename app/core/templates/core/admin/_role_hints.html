@@ -1,0 +1,7 @@
+{# One line about the chosen role, under its select. ``roles``: those offered; the select
+   sits in an x-data with ``role`` (x-model). Import ``with context``. #}
+{% macro role_hints(roles) %}
+<div class="field-hint" aria-live="polite" data-role-hints>
+  {% for r in roles %}<p x-show="role === '{{ r }}'" x-cloak data-role-hint="{{ r }}">{{ _("role." ~ r ~ ".hint") }}</p>{% endfor %}
+</div>
+{% endmacro %}

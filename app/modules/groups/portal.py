@@ -4,15 +4,16 @@ waits)."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.i18n import Translator
 from app.core.models import User
-from app.modules.athletes.extensions import PortalCard
-from app.modules.athletes.models import Athlete
+from app.modules.athletes.extensions import PORTAL_TRAINING, PortalCard, PortalTraining
+from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.groups import sessions, waitlist
 from app.modules.groups.models import (
     TrainingGroup,
@@ -23,6 +24,10 @@ from app.modules.groups.models import (
 )
 from app.modules.groups.service import monday_of
 from app.modules.groups.sessions import Occurrence
+
+# How far ahead the first page looks for the next training: past a holiday of three weeks.
+AHEAD = timedelta(days=28)
+TONES = {sessions.CANCELLED: "danger", sessions.SUBSTITUTE: "accent", sessions.PLANNED: "muted"}
 
 
 def _waiting(session: Session, club_id: str, athlete: Athlete) -> list[dict[str, Any]]:
@@ -73,9 +78,9 @@ def _changes(
     return found, off
 
 
-def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
-    waiting = _waiting(session, club_id, athlete)
-    groups = list(
+def _groups(session: Session, club_id: str, athlete: Athlete, today: date) -> list[TrainingGroup]:
+    """The groups the athlete is in on this day."""
+    return list(
         session.scalars(
             select(TrainingGroup)
             .join(TrainingGroupMember, TrainingGroupMember.group_id == TrainingGroup.id)
@@ -91,6 +96,18 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
             .order_by(TrainingGroup.name)
         ).unique()
     )
+
+
+def _names(session: Session, user_ids: set[str]) -> dict[str, str]:
+    if not user_ids:
+        return {}
+    rows = session.scalars(select(User).where(User.id.in_(user_ids), User.deleted_at.is_(None)))
+    return {u.id: u.display_name for u in rows}
+
+
+def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+    waiting = _waiting(session, club_id, athlete)
+    groups = _groups(session, club_id, athlete, today)
     if not groups and not waiting:
         return None
     ids = [g.id for g in groups]
@@ -118,16 +135,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         o.change.substitute_user_id for rows in changes.values() for o in rows if o.change
     }
     coach_ids = {g.coach_user_id for g in groups if g.coach_user_id}
-    coaches = (
-        {
-            u.id: u.display_name
-            for u in session.scalars(
-                select(User).where(User.id.in_(coach_ids), User.deleted_at.is_(None))
-            )
-        }
-        if coach_ids
-        else {}
-    )
+    coaches = _names(session, coach_ids)
     return {
         "groups": [
             {
@@ -153,6 +161,101 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     }
 
 
+def _note(o: Occurrence, t: Translator) -> str:
+    """What the change of a training means: when it is instead, what it replaces, why."""
+    change = o.change
+    if change is None:
+        return ""
+
+    def when(day: date, start: str) -> str:
+        return f"{t.gettext(f'groups.weekday.short.{day.isoweekday()}')} {day:%d.%m}, {start}"
+
+    parts = []
+    if o.state == sessions.AWAY and change.new_date is not None:
+        start = change.new_starts_at or o.slot.starts_at
+        parts.append(t.gettext("groups.change.takes_place", when=when(change.new_date, start)))
+    elif o.state in (sessions.HERE, sessions.MOVED):
+        planned = when(change.held_on, o.slot.starts_at)
+        parts.append(f"{t.gettext('groups.change.instead_of')} {planned}")
+    if change.reason:
+        parts.append(t.gettext("groups.change.reason", reason=change.reason))
+    return " \u00b7 ".join(parts)
+
+
+def coming(
+    session: Session, club_id: str, athlete: Athlete, now: datetime, t: Translator
+) -> list[PortalTraining]:
+    """``athlete.portal_training``: the trainings of the athlete's groups that are not over
+    yet, with their changes. An athlete who does not train now has none."""
+    if athlete.status != AthleteStatus.ACTIVE.value:
+        return []
+    today, clock = now.date(), f"{now:%H:%M}"
+    groups = {g.id: g for g in _groups(session, club_id, athlete, today)}
+    ahead = [
+        o
+        for o in sessions.trainings_between(session, club_id, list(groups), today, today + AHEAD)
+        if o.day > today or o.ends_at > clock
+    ]
+    leads = {o: o.substitute_id or groups[o.slot.group_id].coach_user_id or "" for o in ahead}
+    names = _names(session, set(leads.values()) - {""})
+    return [
+        PortalTraining(
+            o.day,
+            o.starts_at,
+            o.ends_at,
+            groups[o.slot.group_id].name,
+            place=o.place or "",
+            coach=names.get(leads[o], ""),
+            off=o.struck,
+            state=""
+            if o.state == sessions.PLANNED
+            else t.gettext(f"groups.change.state.{o.state}"),
+            tone=TONES.get(o.state, "warning"),
+            note=_note(o, t),
+            key=o.key,
+        )
+        for o in ahead
+    ]
+
+
+def out(card: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "groups": [
+            {
+                "name": row["group"].name,
+                "coach": row["coach"],
+                "slots": [
+                    {
+                        "weekday": s.weekday,
+                        "starts_at": s.starts_at,
+                        "ends_at": s.ends_at,
+                        "place": s.place,
+                    }
+                    for s in row["slots"]
+                ],
+                "plan": {"theme": row["plan"].theme, "content": row["plan"].content}
+                if row["plan"]
+                else None,
+                "changes": [
+                    {
+                        "date": o.day.isoformat(),
+                        "starts_at": o.starts_at,
+                        "ends_at": o.ends_at,
+                        "place": o.place,
+                        "state": o.state,
+                        "reason": o.change.reason if o.change else None,
+                    }
+                    for o in row["changes"]
+                ],
+            }
+            for row in card["groups"]
+        ],
+        "waiting": [
+            {"name": row["group"].name, "position": row["position"]} for row in card["waiting"]
+        ],
+    }
+
+
 CARD = PortalCard(
     key="groups",
     label_key="groups.portal.title",
@@ -160,4 +263,6 @@ CARD = PortalCard(
     context=card,
     icon="clock",
     order=10,
+    section=PORTAL_TRAINING,
+    out=out,
 )

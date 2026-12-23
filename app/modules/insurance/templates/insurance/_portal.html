@@ -1,5 +1,22 @@
-{# The personal cabinet: the general insurance policy that counts. #}
+{# The personal cabinet: the general insurance policy that counts and the photo of a new one
+   on its way to the staff. Used by the card and by the page "/my/insurance". #}
+{% from "core/partials/_form.html" import field_error, invalid_attrs with context %}
+{% from "portal/_upload.html" import declined, send, waiting with context %}
+{% set u = card.upload %}
 <div class="flex flex-wrap items-center gap-2 text-sm" data-portal-insurance>
   <span class="badge {{ card.badge }}">{{ _("insurance.status." ~ card.status) }}</span>
   {% if card.policy %}<span>{{ card.policy.provider }}</span><span class="tabular-nums">{{ _("insurance.portal.until", date=fmt_date(card.policy.valid_until)) }}</span>{% endif %}
 </div>
+{% for p in card.for_events %}<p class="mt-2 text-sm">{{ _("insurance.portal.for_event", date=fmt_date(p.valid_until)) }}</p>{% endfor %}
+{% if u and u.status == "pending" %}
+{{ waiting(u, "insurance.upload", "insurance", "/my/insurance/withdraw?a=" ~ card.athlete.id) }}
+{% else %}
+{% if u %}{{ declined(u, "insurance.upload", "insurance") }}{% endif %}
+{% call send("insurance.upload", "insurance", "/my/insurance?a=" ~ card.athlete.id, card.status in ("none", "expired", "expiring") or u, errors) %}
+<div>
+  <label class="label" for="ins-until">{{ _("insurance.upload.until") }}</label>
+  <input class="input max-w-52 tabular-nums" id="ins-until" name="valid_until" type="date" min="{{ card.today.isoformat() }}" value="{{ until }}"{{ invalid_attrs(errors, "valid_until") }}>
+  {{ field_error(errors, "valid_until") }}
+</div>
+{% endcall %}
+{% endif %}
