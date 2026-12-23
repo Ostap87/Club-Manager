@@ -1278,6 +1278,27 @@ def test_nobody_waits_while_the_hashes_are_compared(
     assert max(waits) < 2
 
 
+def test_nobody_waits_for_the_codes_of_a_sign_in(
+    app: FastAPI, coach_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_up(coach_client)
+    compared = []
+
+    def free(_hash: str | None, _text: str) -> bool:
+        with get_db().session() as other:
+            begin_write(other)
+            other.rollback()
+        compared.append(1)
+        return False
+
+    with TestClient(app) as c:
+        assert _password_step(c, "coach", COACH_PASSWORD).startswith("/login/2fa")
+        monkeypatch.setattr("app.core.auth.totp.verify_password", free)
+        data = {"code": "aaaaabbbbb", "csrf_token": page_csrf(c, "/login/2fa"), "next": "/"}
+        assert c.post("/login/2fa", data=data, follow_redirects=False).status_code != 303
+    assert len(compared) == 10
+
+
 def test_a_new_password_is_hashed_with_nothing_held(
     coach_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
