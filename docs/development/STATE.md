@@ -317,7 +317,7 @@ not have (#218). Twelve migrations: `attention_0001`, `broadcast_0001`, `equipme
 `equipment_0002`, `expenses_0001`, `groups_0005`, `membership_0004`, `membership_0005`,
 `notifications_0006`, `polls_0001`, `private_training_0001`, `tags_0001`.
 
-The rehearsal passed on `5350ae7c` (`main` with #216, before #221): on the host with all
+The rehearsal passed on `b8a5146f`, the code of the release: on the host with all
 twelve migrations, up, down and with a restored backup, and in the images for `linux/amd64`
 and `linux/arm64` (emulated).
 
