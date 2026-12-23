@@ -446,7 +446,7 @@ def test_errors_of_the_window(admin_client: TestClient, db: Session, seed: Seed)
         ({"scheduled_at": "2020-01-01T10:00"}, "scheduled_at"),
         ({"scheduled_at": "tomorrow"}, "scheduled_at"),
         ({"scheduled_at": "2090-01-01T10:00"}, "scheduled_at"),
-        ({"message_type": "poll"}, "message_type"),
+        ({"message_type": "pigeon"}, "message_type"),
         ({"selection": {}}, "selection"),
         ({"selection": {"segments": ["rich"]}}, "selection"),
         ({"selection": {"groups": ["01ARZ3NDEKTSV4RRFFQ69G5FAV"]}}, "selection"),
