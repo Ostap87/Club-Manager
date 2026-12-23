@@ -66,6 +66,7 @@ def _expired(session: Session, b: Broadcast) -> bool:
     """Nobody is invited to answer a poll that takes no answers any more."""
     poll = of_broadcast(session, b.club_id, b.id)
     if poll is not None:
+        session.refresh(poll)  # closed by hand while the queue was at work
         return not is_open(poll)
     return PollSpec.from_payload(b.payload).closes_at <= utcnow()
 

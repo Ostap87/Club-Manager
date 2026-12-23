@@ -747,6 +747,19 @@ def test_nobody_is_invited_to_a_poll_closed_while_the_text_waited(
     assert shown["payload"]["options"] == question()["options"]
 
 
+def test_nobody_is_invited_after_the_module_was_switched_off(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a, _c = _one(app, db, seed)
+    ask(admin_client, [a], channels=["telegram", "in_app"])
+    disable_module(admin_client, "polls")
+    post = Post(db)
+    for _ in range(3):
+        post.run()
+    assert post.chats() == []
+    assert db.scalars(select(Delivery).where(Delivery.status == "sent")).all() == []
+
+
 def test_the_help_about_polls_opens_a_page(admin_client: TestClient) -> None:
     assert 'href="/polls"' in admin_client.get("/help/polls").text
     r = admin_client.get("/polls")

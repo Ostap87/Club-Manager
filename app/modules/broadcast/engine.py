@@ -682,7 +682,9 @@ def check(session: Session, d: Delivery) -> str | None:
         return NO_RIGHTS
     if b.message_type != TEXT:
         own = message_types(session, sender.ctx).get(b.message_type)
-        if own is not None and own.expired is not None and own.expired(session, b):
+        if own is None:
+            return NO_RIGHTS  # its module was switched off while the text waited
+        if own.expired is not None and own.expired(session, b):
             return EXPIRED
     # Working out a list of debtors for every message costs a query or two; the other
     # selections do not say anything that must be true at this very moment.
