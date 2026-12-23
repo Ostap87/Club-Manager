@@ -110,7 +110,6 @@
   "lessons.trash.lesson": "Відеоурок",
   "lessons.trash.section": "Розділ відеоуроків",
   "lessons.portal.title": "Відеоуроки",
-  "lessons.portal.open": "Усі відеоуроки",
   "lessons.tour.title": "Відеоуроки",
   "lessons.tour.list.title": "Бібліотека",
   "lessons.tour.list.text": "Уроки за розділами. Посилання відкривається в новій вкладці, поруч видно, скільки спортсменів позначили урок переглянутим.",
@@ -120,5 +119,6 @@
   "lessons.tour.bulk.text": "Список уроків рядками «Назва | посилання | розділ»: спершу перегляд, потім створення.",
   "lessons.tour.sections.title": "Розділи",
   "lessons.tour.sections.text": "Створюйте, перейменовуйте й знімайте розділи. Знятий розділ зникає з кабінетів.",
-  "lessons.search_reset": "Скинути пошук"
+  "lessons.search_reset": "Скинути пошук",
+  "lessons.portal.brief": "Новий відеоурок: {title}"
 }

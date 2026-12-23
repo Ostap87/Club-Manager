@@ -105,14 +105,14 @@
         {% for role in roles %}
         {% set cell = role_levels[role][r.resource.key] %}
         <td class="text-center">
-          {% with user_id=None, role=role.value, coach_name="", at="t", resource=r.resource.key, resource_label_key=r.resource.label_key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
+          {% with user_id=None, role=role.value, coach_name="", at="t", resource=r.resource.key, resource_label_key=r.resource.label_key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels), admin_right=r.resource.admin_right %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>
         {% endfor %}
         {% for c in coaches %}
         <td class="text-center">
-          {% with user_id=c.id, role=None, coach_name=c.display_name, at="t", resource=r.resource.key, resource_label_key=r.resource.label_key, level=rights[c.id].level(r.resource.key), marked=rights[c.id].is_own(r.resource.key), levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
+          {% with user_id=c.id, role=None, coach_name=c.display_name, at="t", resource=r.resource.key, resource_label_key=r.resource.label_key, level=rights[c.id].level(r.resource.key), marked=rights[c.id].is_own(r.resource.key), levels=r.resource.level_values, level_labels=dict(r.resource.level_labels), admin_right=r.resource.admin_right %}
           {% include "core/admin/_level_select.html" %}
           {% endwith %}
         </td>

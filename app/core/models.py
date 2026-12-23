@@ -49,6 +49,9 @@ class ClubRole(StrEnum):
     HEAD_COACH = "head_coach"
     COACH = "coach"
     ASSISTANT = "assistant"
+    # The person at the reception: scans the visitors' codes and sees little else. Of the
+    # coach tier like any staff, but leads no trainings (``LEADING_CLUB_ROLES``).
+    RECEPTION = "reception"
     PARENT = "parent"
     ATHLETE = "athlete"
 
@@ -67,6 +70,7 @@ _TIERS: dict[ClubRole, Role] = {
     ClubRole.HEAD_COACH: Role.COACH,
     ClubRole.COACH: Role.COACH,
     ClubRole.ASSISTANT: Role.COACH,
+    ClubRole.RECEPTION: Role.COACH,
     ClubRole.PARENT: Role.ATHLETE,
     ClubRole.ATHLETE: Role.ATHLETE,
 }
@@ -78,15 +82,26 @@ STAFF_CLUB_ROLES: tuple[ClubRole, ...] = (
     ClubRole.HEAD_COACH,
     ClubRole.COACH,
     ClubRole.ASSISTANT,
+    ClubRole.RECEPTION,
 )
 # Roles with a column of default rights in the permission matrix (tier ``coach``).
-COACH_CLUB_ROLES: tuple[ClubRole, ...] = (ClubRole.HEAD_COACH, ClubRole.COACH, ClubRole.ASSISTANT)
+COACH_CLUB_ROLES: tuple[ClubRole, ...] = (
+    ClubRole.HEAD_COACH,
+    ClubRole.COACH,
+    ClubRole.ASSISTANT,
+    ClubRole.RECEPTION,
+)
+# Who may be named as the coach of a group or of a training.
+LEADING_CLUB_ROLES: tuple[str, ...] = tuple(
+    r.value for r in STAFF_CLUB_ROLES if r != ClubRole.RECEPTION
+)
 CABINET_CLUB_ROLES: tuple[ClubRole, ...] = (ClubRole.PARENT, ClubRole.ATHLETE)
 # The role an old permission preset of a coach stands for (``app.core.rbac.presets``).
 PRESET_ROLES: dict[str, ClubRole] = {
     "head": ClubRole.HEAD_COACH,
     "coach": ClubRole.COACH,
     "assistant": ClubRole.ASSISTANT,
+    "reception": ClubRole.RECEPTION,
 }
 
 

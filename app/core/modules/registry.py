@@ -74,11 +74,18 @@ class NavItem:
     # False: a top-level entry that takes no place in the phone's bottom bar (its four
     # places are for daily work); the menu shows it all the same.
     bar: bool = True
+    # Asked for the signed-in user: False leaves the entry out while its page has nothing
+    # to say (a page of the cabinet without a card). Not a right: the page still answers.
+    shown: Callable[[Session, ClubContext], bool] | None = None
+    # ``href`` of another entry this page is a tab of ("/attendance" for "/today"). The menu
+    # shows that one instead, and marks it as the current page here too; the entry itself
+    # is shown only to those who do not have the other one. Its ``ui_key`` stays: hiding it
+    # takes the tab away.
+    tab_of: str = ""
     # Asked for the entry on every page, so it must be cheap (the rights and switches the
-    # page has already read are given): False leaves out an entry
-    # that would open an empty page for this person whatever they do (a page that collects
-    # what other sections hold, for a person with none of them). It is no access rule: the
-    # address still answers.
+    # page has already read are given): False leaves out an entry that would open an empty
+    # page for this person whatever they do (a page that collects what other sections hold,
+    # for a person with none of them). It is no access rule: the address still answers.
     useful: Callable[[Session, Actor, PermissionService, ModuleAccess], bool] | None = None
 
     @property

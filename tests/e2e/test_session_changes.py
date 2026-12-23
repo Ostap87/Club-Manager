@@ -120,6 +120,13 @@ def test_the_pages_fit_a_phone(page: Page, width: int) -> None:
     page.fill("#f-reason", "Причинадовгимсловомбезпробілів" * 5)
     page.locator("[data-change-form] [data-save-bar] button[type=submit]").click()
     expect(page.locator("[data-change-now=moved]")).to_contain_text("20:00–21:30")
-    for path in (url, "/schedule", f"/schedule/groups/{group}", "/attendance", "/"):
+    for path in (
+        url,
+        "/schedule",
+        f"/schedule/groups/{group}",
+        "/attendance",
+        "/attendance/day",
+        "/",
+    ):
         page.goto(path)
         _no_sideways_scroll(page)

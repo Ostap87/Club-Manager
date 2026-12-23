@@ -3,7 +3,6 @@ the API of both. A poll is made in the window of a broadcast."""
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -15,8 +14,10 @@ from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.models import Athlete
 from app.modules.broadcast.service import CREATE
 from app.modules.polls.models import Poll, PollChannel
@@ -32,6 +33,7 @@ from app.modules.polls.schemas import (
 )
 from app.modules.polls.service import MyPoll, PollService, polls_of, waiting_for
 from app.modules.polls.voting import aware, cast_vote, is_open
+from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
 
 web = APIRouter(include_in_schema=False)
@@ -107,7 +109,7 @@ def _cabinet_page(
     page: Page, db: Session, ctx: ClubContext, a: str, errors: dict[str, str] | None = None
 ) -> Response:
     mine = PortalService(db, ctx).mine(ctx.today())
-    current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
+    current = choose(page, mine, a)
     if current is None:
         return redirect("/my")
     polls = {m.athlete.id: polls_of(db, ctx.club_id, m.athlete.id) for m in mine}
@@ -164,11 +166,16 @@ def cabinet_count(session: Session, ctx: ClubContext) -> int:
     )
 
 
-def portal_card(
-    session: Session, club_id: str, athlete: Athlete, today: date
-) -> dict[str, Any] | None:
-    polls = waiting_for(polls_of(session, club_id, athlete.id))
-    return {"polls": polls[:3], "athlete": athlete} if polls else None
+def portal_brief(
+    session: Session, ctx: ClubContext, athlete: Athlete, _card: dict[str, Any], t: Translator
+) -> list[PortalBrief]:
+    """The first page of the cabinet: the polls that wait for an answer."""
+    return [
+        PortalBrief(
+            t.gettext("polls.portal.brief", question=p.poll.question), "accent", "/my/polls"
+        )
+        for p in waiting_for(polls_of(session, ctx.club_id, athlete.id))[:2]
+    ]
 
 
 # ---- API: the staff ---------------------------------------------------------------------------

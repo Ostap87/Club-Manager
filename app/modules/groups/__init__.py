@@ -9,6 +9,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
@@ -16,10 +17,12 @@ from app.core.search import SEARCH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     BULK_ACTIONS,
     PORTAL_CARD,
+    PORTAL_TRAININGS,
     PROFILE_SECTION,
     ProfileSection,
 )
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
+from app.modules.groups.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.groups.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.groups.bulk import GroupAction
 from app.modules.groups.change_routes import api as change_api
@@ -28,6 +31,7 @@ from app.modules.groups.plan_routes import api as plan_api
 from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
 from app.modules.groups.portal import CARD as PORTAL
+from app.modules.groups.portal import coming
 from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.search import SEARCH
 from app.modules.groups.seed import seed
@@ -93,9 +97,11 @@ module = ModuleSpec(
     # An athlete who leaves the club gives up the places and the queues.
     on_startup=on_startup,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         BULK_ACTIONS: [GroupAction()],
         PORTAL_CARD: [PORTAL],
+        PORTAL_TRAININGS: [coming],
         ROSTER_SOURCE: [
             RosterSource(
                 SOURCE_KEY,

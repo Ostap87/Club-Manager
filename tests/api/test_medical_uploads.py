@@ -17,15 +17,17 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor, ClubContext
-from app.core.models import AuditLog, Role
+from app.core.models import AuditLog, Role, UiSetting
+from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage, key_area
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import member_club_coach
 from app.modules.cloud.areas import BY_KEY
 from app.modules.medical.models import CertificateUpload, MedicalCertificate
-from app.modules.medical.uploads import DAILY_LIMIT, CabinetUploads, StaffUploads
+from app.modules.medical.uploads import CabinetUploads, StaffUploads
 from app.modules.notifications.models import Delivery
+from app.modules.portal.uploads import DAILY_LIMIT
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_medical import PDF, _png
@@ -88,7 +90,7 @@ def test_a_photo_becomes_a_certificate_only_when_confirmed(
     assert stored is not None and SECRET.encode() not in stored
     mine = family.parent.get(family.api).json()
     assert (mine["status"], mine["upload"]["status"]) == ("missing", "pending")
-    assert "Надіслано, очікує перевірки" in family.parent.get("/my").text
+    assert "Надіслано, очікує перевірки" in family.parent.get("/my/documents").text
     assert db.scalar(select(MedicalCertificate.id)) is None
 
     # The staff finds it on both pages, opens the picture and confirms it.
@@ -264,3 +266,37 @@ def test_the_photo_goes_with_the_athlete(
     assert r.status_code == 204, r.text
     assert current_storage().get(key) is None
     assert db.scalar(select(CertificateUpload.id)) is None
+
+
+def test_too_late_to_take_it_back(family: Family, admin_client: TestClient) -> None:
+    sent = family.send()
+    r = admin_client.post(f"/api/v1/medical/uploads/{sent['id']}/accept", json=DATES)
+    assert r.status_code == 201, r.text
+    token = {"csrf_token": family.parent.headers["X-CSRF-Token"]}
+    html = family.parent.post(f"/my/medical/withdraw?a={family.child}", data=token).text
+    assert "Фото відкликано" not in html and "Відкликати вже нічого" in html
+
+
+def test_a_coach_with_the_section_hidden(
+    family: Family, admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
+) -> None:
+    sent = family.send()
+    page, uploads = f"/medical/uploads/{sent['id']}", "/api/v1/medical/uploads"
+    assert set_level(admin_client, seed, "medical", "write") == 204
+    assert coach_client.get(page).status_code == 200
+    assert page in coach_client.get("/attention").text
+    spec = registry.get("medical")
+    assert spec is not None
+    for n in spec.nav:
+        db.add(
+            UiSetting(club_id=seed.club.id, element=n.ui_key, user_id=seed.coach.id, visible=False)
+        )
+    db.commit()
+    for path in (page, f"{page}/file", uploads):
+        assert coach_client.get(path).status_code == 404, path
+    token = {"csrf_token": coach_client.headers["X-CSRF-Token"]}
+    assert coach_client.post(f"{page}/accept", data={**token, **DATES}).status_code == 404
+    assert coach_client.post(f"{uploads}/{sent['id']}/accept", json=DATES).status_code == 404
+    decline = f"{uploads}/{sent['id']}/decline"
+    assert coach_client.post(decline, json={"note": "Ні"}).status_code == 404
+    assert page not in coach_client.get("/attention").text

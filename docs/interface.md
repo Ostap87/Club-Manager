@@ -31,7 +31,7 @@ names its kind («меню», «блок», «частина сторінки»)
     - the member-club filter and the plan filter.
   - **Сьогодні:** «"Сьогодні" відкривається першою». On (the default): a coach who may read
     attendance and the schedule of the groups, or gives private trainings, starts on
-    `/today`, and «Головна» in the menu leads to `/?home=1`. Off: a coach starts on the home page and «Сьогодні» stays in the menu. Like every other row it
+    `/today`, and «Головна» in the menu leads to `/?home=1`. Off: a coach starts on the home page; «Сьогодні» stays the first tab of «Відвідуваність». Hiding «Відвідуваність» leaves «Сьогодні» as a menu entry of its own; hiding «Сьогодні» removes the tab. Like every other row it
     has a default for all the coaches and an exception for one.
 
 The selector "Налаштування для" has two modes:
@@ -254,6 +254,18 @@ page without any code in the template. The styles are in `static/src/behaviour.c
   - with `aria-orientation="vertical"`, Up / Down instead of Left / Right.
 - Tabs with `data-tabs` / `data-tab` / `data-tab-panel` also show their panel and
   remember the choice, as with a click.
+
+## The personal cabinet (for template authors)
+
+- The first page (`/my`) stays within about one and a half screens of a phone: the next
+  training, one line for each thing that needs the person, links to the other pages. A new
+  module adds a line (`PortalCard.brief`), not a block.
+- Each other page has one subject and carries the cards of that `section`.
+- The phone's bar holds «Мій кабінет», «Тренування», «Оплата», «Повідомлення»: the first
+  four top-level entries by `NavItem.order`. The rest is in the menu: «Про спортсмена»
+  (`group="mine"`) for the athlete's papers, results and data, «Клуб» for what the club
+  offers to everybody.
+- The children's tabs are `portal/_switch.html`; set `here` to the page's own address.
 
 ## Settings pages (for template authors)
 

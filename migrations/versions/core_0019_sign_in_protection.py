@@ -11,7 +11,7 @@ Native ADD COLUMN / DROP COLUMN only: no table is rebuilt, no row is changed. Th
 downgrade forgets the devices and the moment, nothing else.
 
 Revision ID: core_0019
-Revises: core_0015
+Revises: core_0017
 Create Date: 2026-12-23 15:00:00
 """
 
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "core_0019"
-down_revision: str | Sequence[str] | None = "core_0015"
+down_revision: str | Sequence[str] | None = "core_0017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -3,7 +3,6 @@ API of both."""
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,8 +12,10 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.models import Athlete
 from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
 from app.modules.messages.schemas import (
@@ -35,6 +36,7 @@ from app.modules.messages.service import (
     cabinets_on,
     news_for,
 )
+from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService
 
 web = APIRouter(include_in_schema=False)
@@ -228,7 +230,7 @@ def _cabinet_page(
 ) -> Response:
     today = ctx.today()
     mine = PortalService(db, ctx).mine(today)
-    current = next((m for m in mine if m.athlete.id == a), mine[0] if mine else None)
+    current = choose(page, mine, a)
     if current is None:
         return redirect("/my")
     svc = MessageService(db, ctx)
@@ -287,13 +289,14 @@ def cabinet_count(session: Session, ctx: ClubContext) -> int:
     )
 
 
-def portal_card(
-    session: Session, club_id: str, athlete: Athlete, today: date
-) -> dict[str, Any] | None:
-    """The cabinet: the latest announcements for the athlete (no card without any; the
-    menu leads to the messages)."""
-    news = news_for(session, club_id, athlete, today)
-    return {"news": list(news[:3]), "athlete": athlete} if news else None
+def portal_brief(
+    session: Session, ctx: ClubContext, athlete: Athlete, _card: dict[str, Any], t: Translator
+) -> list[PortalBrief]:
+    """The first page of the cabinet: what the account has not read yet."""
+    unread = sum(cabinet_unread(MessageService(session, ctx), athlete, ctx.today()))
+    if not unread:
+        return []
+    return [PortalBrief(t.ngettext("messages.portal.brief", unread), "accent", "/my/messages")]
 
 
 # ---- API: the staff -------------------------------------------------------------------

@@ -246,7 +246,7 @@ class InvitationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: str = Field(
-        default="coach", description="admin, head_coach, coach or assistant (the staff roles)"
+        default="coach", description="admin, head_coach, coach, assistant or reception"
     )
     display_name: str = Field(default="", max_length=200)
     preset: str = Field(

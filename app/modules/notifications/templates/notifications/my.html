@@ -52,7 +52,7 @@
         <legend class="label">{{ _("notifications.me.kinds") }}</legend>
         <div class="grid gap-2">
           {% for k in kinds %}
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox" name="kinds" value="{{ k }}"{% if k in v.kinds %} checked{% endif %}>{{ _("notifications.my.kind." ~ k) }}</label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="checkbox shrink-0" name="kinds" value="{{ k }}"{% if k in v.kinds %} checked{% endif %}>{{ _("notifications.my.kind." ~ k) }}</label>
           {% endfor %}
         </div>
         <p class="field-hint">{{ _("notifications.my.kinds_hint") }}</p>

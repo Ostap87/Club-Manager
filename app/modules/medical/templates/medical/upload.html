@@ -1,18 +1,14 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error, input, invalid_attrs, field_label with context %}
+{% from "core/partials/_form.html" import csrf, input with context %}
+{% from "portal/_upload.html" import decline, picture with context %}
 {% block title %}{{ _("medical.upload.review") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/medical">{{ icon("chevron-left", "size-4") }}{{ _("nav.medical") }}</a>{% endblock %}
 {% block heading %}{{ _("medical.upload.review") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint"><a class="text-link" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a> · {{ _("medical.upload.from", name=u.author_name, when=fmt_dt(u.created_at)) }}</p>{% endblock %}
 {% block content %}
 <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]" data-medical-review>
-  <section class="card p-5" aria-label="{{ _('medical.field.file') }}">
-    {% if is_image %}
-    <a href="/medical/uploads/{{ u.id }}/file" target="_blank" rel="noopener"><img src="/medical/uploads/{{ u.id }}/file" alt="{{ _('medical.file.preview_alt') }}" class="max-h-[32rem] w-auto max-w-full rounded-xl border border-tint"></a>
-    <p class="field-hint">{{ _("medical.upload.zoom") }}</p>
-    {% else %}<a class="btn btn-secondary min-h-11" href="/medical/uploads/{{ u.id }}/file">{{ icon("download", "size-4") }}{{ _("medical.file.pdf") }}</a>{% endif %}
-  </section>
+  {{ picture("/medical/uploads/" ~ u.id ~ "/file", is_image, "medical.upload", _("medical.file.preview_alt")) }}
   <div class="grid gap-6">
     <form method="post" action="/medical/uploads/{{ u.id }}/accept" class="card grid gap-4 p-5" novalidate>
       {{ csrf() }}
@@ -22,19 +18,7 @@
       {{ input("issuer", _("medical.field.issuer"), v.issuer, errors=errors, maxlength=200) }}
       <button class="btn btn-primary min-h-11" type="submit">{{ icon("check", "size-4") }}{{ _("medical.upload.accept") }}</button>
     </form>
-    <details class="card p-5"{% if errors.decision_note %} open{% endif %}>
-      <summary class="fold-summary min-h-11 font-medium">{{ icon("chevron-right", "size-4 fold-chevron") }}{{ _("medical.upload.decline_title") }}</summary>
-      <form method="post" action="/medical/uploads/{{ u.id }}/decline" class="mt-3 grid gap-3" novalidate>
-        {{ csrf() }}
-        <div>
-          {{ field_label("f-decision-note", _("medical.upload.decline_note"), required=True) }}
-          <textarea class="input" id="f-decision-note" name="decision_note" rows="2" maxlength="{{ note_max }}" required{{ invalid_attrs(errors, "decision_note", "decline-hint") }}>{{ v.decision_note }}</textarea>
-          <p class="field-hint" id="decline-hint">{{ _("medical.upload.decline_hint") }}</p>
-          {{ field_error(errors, "decision_note") }}
-        </div>
-        <button class="btn btn-secondary min-h-11" type="submit">{{ _("medical.upload.decline") }}</button>
-      </form>
-    </details>
+    {{ decline("/medical/uploads/" ~ u.id ~ "/decline", "medical.upload", note_max, v, errors) }}
   </div>
 </div>
 {% endblock %}

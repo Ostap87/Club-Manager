@@ -1,6 +1,7 @@
 """The migrations behind the requests from the cabinet (absence notices, photos of
-certificates, tournaments in the cabinets), with rows in the tables: up, down and up again,
-nothing of the older tables lost, and no difference from the models."""
+certificates and policies, tournaments in the cabinets and the requests to take part),
+with rows in the tables: up, down and up again, nothing of the older tables lost,
+and no difference from the models."""
 
 from __future__ import annotations
 
@@ -72,14 +73,34 @@ def test_with_rows_in_the_tables(tmp_path: Path) -> None:
         athlete_id="athlete",
         certificate_id="c",
     )
+    _insert(engine, "insurance_policy", id="p", club_id="club", athlete_id="athlete")
+    _insert(
+        engine,
+        "insurance_policy_upload",
+        id="pu",
+        club_id="club",
+        athlete_id="athlete",
+        policy_id="p",
+    )
+    entry = {"club_id": "club", "athlete_id": "athlete", "tournament_id": "new"}
+    _insert(engine, "tournament_registration", id="r", **entry)
+    _insert(engine, "tournament_request", id="q", registration_id="r", **entry)
 
     command.downgrade(cfg, "competitions@competitions_0001")
+    command.downgrade(cfg, "insurance@insurance_0001")
     command.downgrade(cfg, "medical@medical_0001")
     command.downgrade(cfg, "absence@base")
     tables = set(inspect(engine).get_table_names())
-    assert not tables & {"absence_notice", "medical_certificate_upload"}
+    assert not tables & {
+        "absence_notice",
+        "insurance_policy_upload",
+        "medical_certificate_upload",
+        "tournament_request",
+    }
     assert _rows(engine, "SELECT id FROM tournament ORDER BY id") == [("new",), ("old",)]
     assert _rows(engine, "SELECT id FROM medical_certificate") == [("c",)]
+    assert _rows(engine, "SELECT id FROM insurance_policy") == [("p",)]
+    assert _rows(engine, "SELECT id FROM tournament_registration") == [("r",)]
     assert _rows(engine, "SELECT id FROM athlete") == [("athlete",)]
 
     command.upgrade(cfg, "heads")

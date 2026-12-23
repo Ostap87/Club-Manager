@@ -1,16 +1,16 @@
 {% extends "core/base.html" %}
-{% from "core/partials/_icons.html" import icon %}
+{% from "attendance/_scanner.html" import scan_scripts, scan_words, scan_field, scan_camera, scan_answer with context %}
 {% from "core/partials/_brand.html" import club_mark with context %}
 {# The entrance device: opened by its own link, without signing in. It shows the name of
    the device and, after a scan, a first name with the first letter of the surname, the
    training and the result. No list of people, no link to any other page of the program.
    static/js/attendance-scan.js drives it: a scanner that types the code and Enter, or the
-   camera where the browser can read codes. #}
+   camera. #}
 {% block title %}{{ _("attendance.device.title") }}{% endblock %}
-{% block head %}<script src="{{ static('js/attendance-scan.js') }}" defer></script>{% endblock %}
+{% block head %}{{ scan_scripts() }}{% endblock %}
 {% block body %}
 <main id="main" class="grid min-h-full place-items-center px-4 py-8" data-scan data-scan-url="{{ scan_url }}"
-      data-scan-error="{{ _('attendance.scan.failed') }}" data-scan-gone="{{ _('attendance.scan.gone') }}" data-scan-retry="{{ _('attendance.scan.retry') }}" data-scan-camera-error="{{ _('attendance.device.camera_error') }}">
+      {{ scan_words(_('attendance.scan.gone')) }}>
   <div class="w-full max-w-xl">
     <div class="mb-6 flex flex-col items-center gap-3 text-center">
       {{ club_mark("lg") }}
@@ -19,26 +19,12 @@
     </div>
 
     <form class="card grid gap-3 p-5" data-scan-form autocomplete="off" novalidate>
-      <label class="label mb-0" for="scan-code">{{ _("attendance.device.prompt") }}</label>
-      {# inputmode none: a tablet does not open its keyboard over the page; a scanner
-         types into the field all the same. #}
-      <input class="input text-center tabular-nums" id="scan-code" name="code" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" autofocus data-scan-input aria-describedby="scan-hint">
-      <p class="field-hint mt-0" id="scan-hint">{{ _("attendance.device.hint") }}</p>
-      <div class="flex flex-wrap items-center gap-2" data-scan-camera hidden>
-        <button type="button" class="btn btn-secondary" data-scan-camera-on>{{ icon("camera", "size-4") }}{{ _("attendance.device.camera_on") }}</button>
-        <button type="button" class="btn btn-ghost" data-scan-camera-off hidden>{{ icon("x", "size-4") }}{{ _("attendance.device.camera_off") }}</button>
-      </div>
-      <video class="aspect-video w-full rounded-xl bg-black object-cover" data-scan-video muted playsinline hidden aria-label="{{ _('attendance.device.camera_view') }}"></video>
+      {{ scan_field(_("attendance.device.prompt"), _("attendance.device.hint"), autofocus=true) }}
+      {{ scan_camera() }}
     </form>
 
-    {# The answer to the last scan; it goes away by itself after a few seconds. #}
     <div class="mt-4 min-h-40" aria-live="assertive" role="status">
-      <div class="alert flex-col items-center gap-1 px-6 py-6 text-center" data-scan-result hidden>
-        <p class="text-3xl font-semibold break-words" data-scan-name hidden></p>
-        <p class="text-xl font-medium" data-scan-message></p>
-        <p class="text-lg" data-scan-training hidden></p>
-        <p class="mt-2 text-lg font-semibold" data-scan-notice hidden></p>
-      </div>
+      {{ scan_answer("px-6 py-6", "text-3xl", "text-xl font-medium", "text-lg") }}
     </div>
   </div>
 </main>

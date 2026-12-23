@@ -615,10 +615,10 @@ def test_cabinet_page_card_and_menu(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     a, c = _one(app, db, seed)
-    assert "data-portal-polls" not in c.get("/my").text
+    assert "/my/polls?a=" not in c.get("/my").text
     poll = ask(admin_client, [a], multiple=True)
     home = c.get("/my").text
-    assert "data-portal-polls" in home and "Коли зручно" in home
+    assert "/my/polls?a=" in home and "Коли зручно" in home
     token = page_csrf(c, "/my/polls")
     empty = c.post(f"/my/polls/{poll}?a={a}", data={"csrf_token": token})
     assert empty.status_code == 422 and "Оберіть відповідь." in empty.text
@@ -629,7 +629,7 @@ def test_cabinet_page_card_and_menu(
     )
     assert r.status_code == 303 and r.headers["location"] == f"/my/polls?a={a}"
     assert totals(admin_client, poll) == [(1, 0, 1), (0, 0, 0), (1, 0, 1)]
-    assert "data-portal-polls" not in c.get("/my").text
+    assert "/my/polls?a=" not in c.get("/my").text
     assert (
         c.post(
             f"/my/polls/{poll}?a={a}", data={"choices": "0"}, headers={"X-CSRF-Token": ""}

@@ -566,14 +566,14 @@ def test_the_cabinet_shows_the_own_ones_without_the_note_and_the_others(
     _train(admin_client, [mine], back=3, status="held", starts_at="07:45")
     _train(admin_client, [other], place="Чужий зал")
     me = _join(app, _invite(admin_client, mine, "self")["url"], "cabinet_user")
-    page = me.get("/my").text
+    page = me.get("/my/training").text
     assert "data-portal-private" in page and "Малий зал" in page and "07:45" in page
     assert 'data-portal-private-status="cancelled"' in page
     for secret in ("Службова нотатка", "Сусідній", "Чужий зал", WEB):
         assert secret not in page, secret
     assert me.get(API).status_code in (403, 404) and me.get(WEB).status_code in (403, 404)
     disable_module(admin_client, "private_training", "athlete")
-    assert "data-portal-private" not in me.get("/my").text
+    assert "data-portal-private" not in me.get("/my/training").text
 
 
 # ---- for «Сьогодні» --------------------------------------------------------------------

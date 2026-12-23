@@ -143,8 +143,9 @@ def test_athlete_joins_and_sees_only_the_own_cabinet(
     page = c.get("/my")
     assert page.status_code == 200
     assert "Власний" in page.text and "Сторонній" not in page.text
-    assert f"{_born(20).year}@example.com" in page.text  # the own contacts
-    assert 'data-copy="+380671112233"' in page.text  # emergency contact
+    data = c.get("/my/profile").text
+    assert f"{_born(20).year}@example.com" in data  # the own contacts
+    assert 'data-copy="+380671112233"' in data  # emergency contact
     # The menu has the cabinet and the club's page, nothing of the staff.
     hrefs = set(re.findall(r'href="(/[a-z][^"?#]*)"', page.text))
     assert "/my" in hrefs and "/club" in hrefs and "/account/settings" in hrefs
@@ -447,11 +448,11 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
     aid = _athlete(admin_client, "Картковий", _born(20), south)
     other = _athlete(admin_client, "Сусід", _born(20), south)
     c = _join(app, _invite(admin_client, aid, "self")["url"], "cards")
-    # Nothing recorded yet: only the cards that always have something to say (the QR code
-    # for the entrance is there whenever attendance is on).
-    empty = c.get("/my").text
-    found = set(re.findall(r'data-portal-card="(\w+)"', empty))
-    assert found == {"attendance_code", "medical", "insurance"}
+    # Nothing recorded yet: only the cards that always have something to say.
+    empty = c.get("/my/documents").text
+    assert re.findall(r'data-portal-card="(\w+)"', empty) == ["medical", "insurance"]
+    for section in ("training", "payment", "results"):
+        assert "data-portal-nothing" in c.get(f"/my/{section}").text, section
     assert "Немає довідки" in empty
 
     cid = seed.club.id
@@ -539,18 +540,14 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
     )
     db.commit()
 
-    page = c.get("/my").text
-    keys = re.findall(r'data-portal-card="(\w+)"', page)
-    assert keys == [
-        "restrictions",
-        "absence",
-        "groups",
-        "attendance_code",
-        "attendance",
-        "membership",
-        "medical",
-        "insurance",
-    ]
+    sections = {s: c.get(f"/my/{s}").text for s in ("training", "payment", "documents")}
+    keys = {s: re.findall(r'data-portal-card="(\w+)"', html) for s, html in sections.items()}
+    assert keys == {
+        "training": ["restrictions", "absence", "groups", "attendance"],
+        "payment": ["membership"],
+        "documents": ["medical", "insurance"],
+    }
+    page = "".join(sections.values()) + c.get("/my").text
     assert "Дорослі вечір" in page and "19:00–20:30" in page and "Зал 2" in page
     assert "Проходи в ноги" in page and "Відпрацювання" in page
     assert "Безліміт" in page and "700" in page  # what is left to pay
@@ -565,7 +562,7 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
         "/api/v1/admin/modules", json={"module": "membership", "role": "athlete", "enabled": False}
     )
     assert r.status_code == 204, r.text
-    assert "membership" not in re.findall(r'data-portal-card="(\w+)"', c.get("/my").text)
+    assert "membership" not in re.findall(r'data-portal-card="(\w+)"', c.get("/my/payment").text)
 
 
 # ---- what stays closed -----------------------------------------------------------------------

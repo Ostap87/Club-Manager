@@ -23,7 +23,7 @@ def test_core_0019_up_and_down_keeps_people_and_sessions(tmp_path: Path) -> None
     db = tmp_path / "scm.db"
     command.upgrade(cfg, "core_0002")
     _seed(db)
-    command.upgrade(cfg, "core_0015")
+    command.upgrade(cfg, "core_0017")
     assert _counts(db) == (1, 1, 1)
 
     command.upgrade(cfg, "heads")
@@ -43,7 +43,7 @@ def test_core_0019_up_and_down_keeps_people_and_sessions(tmp_path: Path) -> None
             ("2026-01-01 00:00:00", "2026-01-01 00:00:00"),
         )
 
-    command.downgrade(cfg, "core@core_0015")
+    command.downgrade(cfg, "core@core_0017")
 
     assert _counts(db) == (1, 1, 1)
     with sqlite3.connect(db) as c:

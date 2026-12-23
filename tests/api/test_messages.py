@@ -265,7 +265,7 @@ def test_announcements_reach_those_they_are_for(
     # The cabinet shows them as a card and counts the unread ones in the menu.
     assert elsewhere.get(f"/api/v1/my/athletes/{kid}/announcements").status_code == 404
     cabinet = in_club.get("/my").text
-    assert 'data-portal-card="messages"' in cabinet and "Для клубу Південь" in cabinet
+    assert _count(cabinet, "/my/messages") == 0 and "/my/messages?a=" not in cabinet
     assert "Для групи" not in cabinet
     _announce(admin_client, "all", "Свіже")
     assert _count(in_club.get("/my").text, "/my/messages") == 1
@@ -350,7 +350,7 @@ def test_a_cabinet_cannot_flood_and_the_module_can_be_off(
     assert c.get("/my/messages").status_code == 404
     page = c.get("/my")
     assert page.status_code == 200 and 'href="/my/messages"' not in page.text
-    assert 'data-portal-card="messages"' not in page.text
+    assert "/my/messages?a=" not in page.text
     assert admin_client.get("/messages").status_code == 200
     disable_module(admin_client, "messages")
     assert admin_client.get("/messages").status_code == 404
@@ -407,7 +407,7 @@ def test_an_old_announcement_is_not_pushed_out_by_other_audiences(
     )
     db.commit()
     cabinet = c.get("/my").text
-    assert _count(cabinet, "/my/messages") == 1 and 'data-portal-card="messages"' in cabinet
+    assert _count(cabinet, "/my/messages") == 1 and "/my/messages?a=" in cabinet
     seen = c.get(f"/api/v1/my/athletes/{aid}/announcements").json()
     assert [n["title"] for n in seen] == ["Старе для Півночі"]
     assert _count(c.get("/my").text, "/my/messages") == 0  # reading them reads them
@@ -433,7 +433,7 @@ def test_a_group_announcement_reaches_the_group_whatever_the_cabinets_show(
     db.commit()
     c = _join(app, _invite(admin_client, aid, "self")["url"], "member")
     disable_module(admin_client, "groups", "athlete")  # no schedule card in the cabinets
-    assert 'data-portal-card="groups"' not in c.get("/my").text
+    assert 'data-portal-card="groups"' not in c.get("/my/training").text
     _announce(admin_client, f"group:{group.id}", "Групі попри все")
     seen = c.get(f"/api/v1/my/athletes/{aid}/announcements").json()
     assert [n["title"] for n in seen] == ["Групі попри все"]

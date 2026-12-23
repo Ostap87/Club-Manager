@@ -267,7 +267,10 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
             return JSONResponse({"detail": "not_authenticated"}, status_code=401)
         if request.headers.get("HX-Request") == "true":
             return Response(status_code=204, headers={"HX-Redirect": "/login"})
-        return login_redirect(request.url.path)
+        path = request.url.path
+        if request.method == "GET" and request.url.query:  # whose page, which tab or filter
+            path = f"{path}?{request.url.query}"
+        return login_redirect(path)
 
     @app.exception_handler(PasswordChangeRequired)
     async def _pw_change(request: Request, _exc: PasswordChangeRequired) -> Response:

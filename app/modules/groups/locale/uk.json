@@ -361,5 +361,9 @@
   "groups.portal.this_week": "Цього тижня відпрацьовуємо",
   "groups.filter.reset": "Скинути фільтри",
   "groups.schedule.to_groups": "Перейти до груп",
-  "groups.plan.none_found": "За цими умовами груп немає."
+  "groups.plan.none_found": "За цими умовами груп немає.",
+  "groups.attention.title": "Права помічників тренера",
+  "groups.attention.assistant": "Помічники тренера не бачать груп і розкладу",
+  "groups.attention.assistant.detail": "Тому їхня сторінка «Сьогодні» порожня. Щоб це виправити, дайте ролі «Помічник тренера» право переглядати групи.",
+  "groups.attention.assistant.open": "Відкрити права"
 }

@@ -59,6 +59,7 @@ module = ModuleSpec(
                 engine.CREATE,
                 icon="megaphone",
                 order=80,
+                one="/broadcasts/start",
             )
         ],
         TRAINING_ACTION: [

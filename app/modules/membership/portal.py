@@ -1,23 +1,33 @@
-"""The personal cabinet: the athlete's membership and what is left to pay."""
+"""The personal cabinet: the athlete's membership, what is left to pay and how to pay the
+club."""
 
 from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.athletes.extensions import PortalCard
+from app.core.config import get_settings
+from app.core.context import ClubContext
+from app.core.i18n import Translator, get_translator
+from app.modules.athletes.extensions import PORTAL_PAYMENT, PortalBrief, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain, freezes, trainings
+from app.modules.membership.domain import Status
 from app.modules.membership.models import Membership
+from app.modules.membership.payment_details import (
+    details_for,
+    grouped,
+    paid_month,
+    purpose_for,
+)
 from app.modules.membership.service import current_by_athlete
 
 
-def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
-    # The last day and "frozen now" depend on what day it is in the club: ``today`` is
-    # the club's day, handed in by the cabinet.
+def _current(session: Session, club_id: str, athlete: Athlete) -> Membership | None:
     own = session.scalars(
         select(Membership).where(
             Membership.club_id == club_id,
@@ -25,7 +35,13 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
             Membership.deleted_at.is_(None),
         )
     ).all()
-    current = current_by_athlete(own).get(athlete.id)
+    return current_by_athlete(own).get(athlete.id)
+
+
+def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
+    # The last day and "frozen now" depend on what day it is in the club: ``today`` is
+    # the club's day, handed in by the cabinet.
+    current = _current(session, club_id, athlete)
     if current is None:
         return None
     # Only this athlete's own membership and its own numbers: no list of trainings.
@@ -40,7 +56,84 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         "status": status.value,
         "badge": domain.STATUS_BADGE[status],
         "debt": domain.fmt_money(debt, current.currency) if debt > 0 else "",
+        "debt_plain": f"{debt:.2f}" if debt > 0 else "",
     }
+
+
+def brief(
+    session: Session, ctx: ClubContext, athlete: Athlete, card: dict[str, Any], t: Translator
+) -> list[PortalBrief]:
+    """What is to be paid, and a membership that has run out or soon will."""
+    lines = []
+    if card["debt"]:
+        lines.append(
+            PortalBrief(t.gettext("membership.portal.brief.debt", sum=card["debt"]), "danger")
+        )
+    status, usage, fz = card["status"], card["usage"], card["fz"]
+    until = f"{fz.end:%d.%m.%Y}"
+    if status == Status.EXPIRED:
+        lines.append(
+            PortalBrief(t.gettext("membership.portal.brief.expired", date=until), "danger")
+        )
+    elif status == Status.USED_UP:
+        lines.append(PortalBrief(t.gettext("membership.portal.brief.used_up"), "danger"))
+    elif status == Status.EXPIRING:
+        soon = (fz.end - ctx.today()).days <= domain.EXPIRING_DAYS
+        text = (
+            t.gettext("membership.portal.brief.expiring", date=until)
+            if soon or usage is None
+            else t.ngettext("membership.portal.brief.left", usage.left)
+        )
+        lines.append(PortalBrief(text, "warning"))
+    elif status == Status.FROZEN:
+        lines.append(PortalBrief(t.gettext("membership.portal.brief.frozen")))
+    return lines
+
+
+def out(card: dict[str, Any]) -> dict[str, Any]:
+    m, usage = card["m"], card["usage"]
+    return {
+        "plan": m.plan.name,
+        "status": card["status"],
+        "starts_on": m.start_date.isoformat(),
+        "ends_on": card["fz"].end.isoformat(),
+        "trainings_left": usage.left if usage and usage.counted else None,
+        "trainings_total": usage.total if usage else None,
+        "to_pay": card["debt_plain"] or "0.00",
+        "currency": m.currency,
+    }
+
+
+def details_card(
+    session: Session, club_id: str, athlete: Athlete, today: date
+) -> dict[str, Any] | None:
+    """How to pay the club, with the purpose ready for this athlete; None while the club has
+    not filled it in."""
+    details = details_for(session, club_id, athlete)
+    if details is None:
+        return None
+    current = _current(session, club_id, athlete)
+    month = paid_month(
+        today,
+        current.start_date if current else None,
+        freezes.overview(current, today).end if current else None,
+        current is not None and domain.debt(current) > 0,
+    )
+    by_bank = details.iban or details.card_number
+    t = get_translator(get_settings().default_locale)
+    return {
+        "d": details,
+        "host": urlsplit(details.pay_url or "").hostname or "",
+        "iban": grouped(details.iban),
+        "card_number": grouped(details.card_number),
+        "purpose": purpose_for(details, athlete, month, t) if by_bank or details.pay_url else "",
+    }
+
+
+def details_out(card: dict[str, Any]) -> dict[str, Any]:
+    details = card["d"]
+    names = ("recipient", "iban", "tax_code", "bank", "card_number", "pay_url", "note")
+    return {**{n: getattr(details, n) for n in names}, "purpose": card["purpose"]}
 
 
 CARD = PortalCard(
@@ -50,4 +143,18 @@ CARD = PortalCard(
     context=card,
     icon="wallet",
     order=30,
+    section=PORTAL_PAYMENT,
+    brief=brief,
+    out=out,
+)
+
+DETAILS = PortalCard(
+    key="payment_details",
+    label_key="membership.pay.title",
+    template="membership/_portal_pay.html",
+    context=details_card,
+    icon="document",
+    order=31,
+    section=PORTAL_PAYMENT,
+    out=details_out,
 )

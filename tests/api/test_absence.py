@@ -72,6 +72,45 @@ def family(
     return Family(app, admin_client, seed)
 
 
+def test_the_marking_sheet_shows_it_and_the_rest_leaves_them(
+    family: Family, admin_client: TestClient, coach_client: TestClient, db: Session
+) -> None:
+    other = _athlete(admin_client, "Друга", _born(9), family.club)
+    _members(admin_client, family.group, other)
+    where = {"source": f"group:{family.group}", "time": "18:00"}
+    pages = (
+        ("/today/training", where),
+        ("/attendance", {**where, "date": TODAY.isoformat()}),
+    )
+
+    def chips() -> list[int]:
+        found = []
+        for path, params in pages:
+            page = coach_client.get(path, params=params)
+            assert page.status_code == 200, path
+            found.append(page.text.count("data-absence-notice"))
+        return found
+
+    def rest(status: str) -> dict[str, str]:
+        body = {**where, "day": TODAY.isoformat(), "status": status}
+        r = coach_client.post("/api/v1/attendance/rest", json=body)
+        assert r.status_code == 200, r.text
+        db.expire_all()
+        return {m.athlete_id: m.status for m in db.scalars(select(AttendanceMark))}
+
+    assert chips() == [0, 0]
+    notice = family.skip()
+    assert chips() == [1, 1]
+    assert "Хвороба: застуда" in coach_client.get("/today/training", params=where).text
+    assert rest("present") == {other: "present"}
+    assert rest("absent") == {other: "present"}  # nobody is marked by their own word
+    # Taken back in time, it holds nobody any more.
+    r = family.parent.post(f"{family.api}/absences/{notice['id']}/withdraw")
+    assert r.status_code == 200, r.text
+    assert chips() == [0, 0]
+    assert rest("present") == {other: "present", family.child: "present"}
+
+
 def test_the_parent_says_it_and_the_coach_reads_it(
     family: Family, coach_client: TestClient, db: Session
 ) -> None:
@@ -234,7 +273,8 @@ def test_switched_off_nobody_says_or_reads_anything(
     assert family.said(db) == {}
     assert family.parent.get(f"{family.api}/absences").status_code == 404
     assert family.parent.get("/my/absence").status_code == 404
-    assert "Не прийду" not in family.parent.get("/my").text
+    for path in ("/my", "/my/training"):
+        assert "Не прийду" not in family.parent.get(path).text
     assert coach_client.get(f"/absences/{notice['id']}").status_code == 404
 
 
@@ -384,3 +424,38 @@ def test_a_day_has_a_limit(family: Family) -> None:
     body = {"last_on": (TODAY + timedelta(days=50)).isoformat(), "reason": "personal"}
     r = family.parent.post(f"{family.api}/absences", json=body)
     assert r.status_code == 422 and "absence.error.limit" in r.text
+
+
+def test_the_first_page_offers_it_beside_the_next_training(
+    family: Family, admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, a = family.parent, family.child
+
+    def action() -> dict[str, Any] | None:
+        found = c.get(f"{family.api}/summary").json()["trainings"][-1]
+        assert found["key"] == family.key()
+        return dict(found["action"]) if found["action"] else None
+
+    offered = action()
+    assert offered is not None and not offered["done"]
+    assert offered["href"] == f"/my/absence/new?t={family.key()}&a={a}"
+    assert 'data-portal-action="open"' in c.get("/my").text
+    assert "Своїми словами" in c.get(offered["href"]).text  # one tap from the first page
+
+    family.skip()
+    told = action()
+    assert told is not None and told["done"] and told["href"] == f"/my/absence?a={a}"
+    page = c.get("/my").text
+    assert 'data-portal-action="done"' in page and "Усе-таки прийду" in page
+
+    _at(monkeypatch, "18:30")  # it is going on: too late to say
+    assert action() is None
+    _at(monkeypatch, "12:00")
+    disable_module(admin_client, "absence", "athlete")
+    assert action() is None and "data-portal-action" not in c.get("/my").text
+
+
+def test_a_cancelled_training_has_no_button(family: Family, coach_client: TestClient) -> None:
+    _cancel(coach_client, family.group, family.slot)
+    rows = family.parent.get(f"{family.api}/summary").json()["trainings"]
+    assert [(x["off"], x["action"] is None) for x in rows] == [(True, True), (False, False)]

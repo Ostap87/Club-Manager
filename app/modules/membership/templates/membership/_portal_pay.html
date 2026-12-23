@@ -1,0 +1,25 @@
+{# The personal cabinet: where to pay the club. Every value is copied by its button as a bank
+   takes it, without the spaces it is shown with. #}
+{% from "core/partials/_icons.html" import icon %}
+{% macro row(key, shown, plain) -%}
+{% if plain %}{% set label = _("membership.pay.field." ~ key) %}
+<div class="flex items-center gap-2 py-2" data-pay-value="{{ key }}">
+  <div class="min-w-0 flex-1"><dt class="stat-label">{{ label }}</dt><dd class="mt-0.5 copy-value font-medium tabular-nums [overflow-wrap:anywhere]">{{ shown }}</dd></div>
+  <button type="button" class="btn btn-secondary btn-sm min-h-11 shrink-0 print:hidden" data-copy="{{ plain }}" aria-label="{{ _('common.copy') }}: {{ label }}">{{ icon("copy", "size-4") }}<span class="max-[359px]:sr-only">{{ _("common.copy") }}</span></button>
+</div>{% endif %}
+{%- endmacro %}
+{% set d = card.d %}
+{% if d.pay_url %}
+<a class="btn btn-primary w-full" href="{{ d.pay_url }}" target="_blank" rel="noopener noreferrer" data-pay-link>{{ icon("external", "size-4") }}{{ _("membership.pay.open_link") }}</a>
+<p class="mt-1.5 mb-2 text-xs text-muted [overflow-wrap:anywhere]">{{ _("membership.pay.link_note", host=card.host) }}</p>
+{% endif %}
+<dl class="divide-y divide-line text-sm">
+  {{ row("recipient", d.recipient, d.recipient) }}
+  {{ row("iban", card.iban, d.iban) }}
+  {{ row("tax_code", d.tax_code, d.tax_code) }}
+  {{ row("bank", d.bank, d.bank) }}
+  {{ row("card_number", card.card_number, d.card_number) }}
+  {{ row("purpose", card.purpose, card.purpose) }}
+</dl>
+{% if d.note %}<p class="mt-3 text-sm whitespace-pre-line [overflow-wrap:anywhere]" data-pay-note>{{ d.note }}</p>{% endif %}
+<p class="mt-3 text-xs text-muted">{{ _("membership.pay.after") }}</p>

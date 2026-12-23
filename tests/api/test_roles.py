@@ -41,7 +41,7 @@ def _me(c: TestClient) -> dict[str, Any]:
 
 def test_each_staff_role_gets_its_defaults(app: FastAPI, admin_client: TestClient) -> None:
     roles = {r["role"]: r for r in admin_client.get("/api/v1/admin/roles").json()}
-    assert list(roles) == ["head_coach", "coach", "assistant"]
+    assert list(roles) == ["head_coach", "coach", "assistant", "reception"]
     assert all(r["changed"] == [] for r in roles.values())
     for role in roles:
         made = _user(admin_client, f"u_{role}", role)
@@ -53,6 +53,8 @@ def test_each_staff_role_gets_its_defaults(app: FastAPI, admin_client: TestClien
             assert me["permissions"][key] == level, (role, key)
     assert roles["head_coach"]["levels"]["athlete.identity"] == "write"
     assert roles["assistant"]["levels"]["membership.payment"] == "none"
+    given = {k: v for k, v in roles["reception"]["levels"].items() if v != "none"}
+    assert given == {"attendance.scan": "write", "training.group": "read"}
     admin = _me(admin_client)
     assert (admin["role"], admin["club_role"]) == ("admin", "admin")
     users = {u["username"]: u for u in admin_client.get("/api/v1/admin/users").json()}

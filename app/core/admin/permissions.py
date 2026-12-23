@@ -29,6 +29,7 @@ from app.core.rbac.defaults import (
     Rights,
     RoleRightsService,
     built_in_level,
+    guard_giving,
     guard_person,
     load_rights,
     valid_level,
@@ -134,12 +135,13 @@ class PermissionMatrixService:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
 
     def set_level(self, user_id: str, resource_key: str, level: str) -> Level:
-        _res, lvl = valid_level(resource_key, level)
+        res, lvl = valid_level(resource_key, level)
         self.live_coach(user_id)
         membership = self.db.get(UserClub, (user_id, self.club_id))
         if membership is None or membership.role != Role.COACH.value:
             raise ValidationFailed({"user": "admin.permissions.error.not_coach"})
         guard_person(self.actor, membership)
+        guard_giving(self.db, self.actor, res)
         grant = self.db.scalar(
             select(PermissionGrant).where(
                 PermissionGrant.club_id == self.club_id,

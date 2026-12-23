@@ -682,11 +682,11 @@ def test_cabinet_shows_only_the_own_numbers(app: FastAPI, admin_client: TestClie
     m = _membership(admin_client, own, plan)["id"]
     foreign = _membership(admin_client, other, _plan(admin_client, 12, "12 тренувань"))["id"]
     cabinet = _join(app, _invite(admin_client, own, "self")["url"], "counted")
-    assert "Залишилось 8 з 8" in _text(cabinet.get("/my").text)
+    assert "Залишилось 8 з 8" in _text(cabinet.get("/my/payment").text)
 
     _attend(admin_client, south, own, 1)
     _attend(admin_client, south, other, 5)
-    page = cabinet.get("/my").text
+    page = cabinet.get("/my/payment").text
     assert "Залишилось 7 з 8" in _text(page)
     assert "з 12" not in _text(page) and "Сусідній" not in page
     assert "/membership" not in page and "/attendance" not in page  # no links, no list
@@ -697,7 +697,7 @@ def test_cabinet_shows_only_the_own_numbers(app: FastAPI, admin_client: TestClie
         assert cabinet.get(path).status_code in (403, 404), path
 
     _attend(admin_client, south, own, 8, first=2)
-    page = _text(cabinet.get("/my").text)
+    page = _text(cabinet.get("/my/payment").text)
     assert "Вичерпаний" in page and "Залишилось 0 з 8" in page
     assert "Понад абонемент: 1 тренування" in page
 
@@ -812,7 +812,7 @@ def test_reminder_when_two_are_left_and_when_used_up(
     assert [(d.kind, d.athlete_id) for d in mine] == [("my.membership_expiring", first)]
     assert mine[0].title == "Оля: 🎫 В абонементі закінчуються тренування"
     assert mine[0].body == "Абонемент «4 тренування»: залишилось 2 тренування"
-    assert mine[0].link == "/my"
+    assert mine[0].link == f"/my/payment?a={mine[0].athlete_id}"
     # Once: neither a second look nor the next training ("one left") repeats it.
     assert _scan(db) == 0
     _mark(db, seed, hall, first, 1)
@@ -1053,7 +1053,7 @@ def test_old_news_is_not_told_to_whoever_appears_later(
     rule.to_cabinets = True
     db.commit()
     parent = _join(app, _invite(admin_client, stale, "parent")["url"], "lateparent")
-    assert "Вичерпаний" in parent.get("/my").text  # the cabinet itself shows it
+    assert "Вичерпаний" in parent.get("/my/payment").text  # the cabinet itself shows it
     assert _scan(db) == 0
     assert cabinet.reach_today(db, rule, TODAY) == 0  # "Сьогодні отримають: 0"
     assert db.scalars(select(Delivery)).all() == []

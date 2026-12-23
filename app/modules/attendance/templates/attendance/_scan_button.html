@@ -1,0 +1,4 @@
+{% from "core/partials/_icons.html" import icon %}
+{# The scanner beside the club's mark, for whoever may scan the visitors: the other half of
+   the visitors' own button with their code (portal/_entry_code.html). #}
+<a href="{{ panel.href }}" class="entry-code-btn" aria-label="{{ _('attendance.scanner.open') }}" title="{{ _('attendance.scanner.open') }}"{% if request.url.path == panel.href %} aria-current="page"{% endif %} data-scanner-open>{{ icon("scan") }}</a>
