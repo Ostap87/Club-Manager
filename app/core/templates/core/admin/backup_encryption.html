@@ -4,15 +4,18 @@
 {% set settings_subpage = true %}
 {% block heading %}{{ _("backup.enc.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-muted">{{ _("backup.enc.lead") }}</p>{% endblock %}
-{% macro post(action, label, cls="btn-secondary", icon_name=none, confirm=none, title=none) %}
+{% macro post(action, label, cls="btn-secondary", icon_name=none, confirm=none, title=none, number=none) %}
 <form method="post" action="/admin/backups/encryption/{{ action }}"{% if confirm %} data-confirm="{{ confirm }}" data-confirm-title="{{ title or label }}" data-confirm-label="{{ label }}"{% endif %}>
-  {{ csrf() }}
+  {{ csrf() }}{% if number %}<input type="hidden" name="number" value="{{ number }}">{% endif %}
   <button type="submit" class="btn {{ cls }}">{% if icon_name %}{{ icon(icon_name, "size-4") }}{% endif %}{{ label }}</button>
 </form>
 {% endmacro %}
 {% block settings_content %}
 <div class="grid max-w-2xl gap-4" data-encryption="{{ e.state }}">
 
+{% if not e.supported %}
+<div class="alert alert-warning" role="note" data-encryption-unsupported>{{ _("backup.enc.unsupported") }}</div>
+{% endif %}
 {% if shown %}
 {# The key: only ever in the answer to a POST, never on a page that can be opened again. #}
 <section class="card grid gap-4 p-5" aria-labelledby="enc-key" x-data="{ lines: {{ [_('backup.enc.file.title', number=shown_number), shown, _('backup.enc.file.text')]|tojson|forceescape }} }" data-encryption-key>
@@ -35,14 +38,20 @@
     <h2 id="enc-state" class="card-title">{{ icon("lock", "size-5") }}{{ _("backup.enc.now") }}</h2>
     <span class="badge {{ {'on': 'badge-success', 'missing': 'badge-danger'}.get(e.state, 'badge-muted') }}">{{ _("backup.enc.state." ~ ("off" if e.state == "pending" else e.state)) }}</span>
   </div>
-  <p class="text-sm">{{ _("backup.enc.text." ~ ("off" if e.state == "pending" else e.state), number=(e.active.number if e.active else e.expected)) }}</p>
+  {% if e.supported or e.state in ("on", "missing") %}
+  <p class="text-sm">{{ _("backup.enc.text." ~ ("off" if e.state == "pending" else "here" if e.here else e.state), number=(e.active.number if e.active else e.expected)) }}</p>
+  {% endif %}
   {% if e.state == "on" and e.plain %}
   <p class="text-sm text-muted" data-encryption-plain>{{ ngettext("backup.enc.plain_left", e.plain, keep=e.retention) }}</p>
   {% endif %}
   {% for k in e.older %}
   <p class="text-sm text-muted" data-encryption-older>{{ ngettext("backup.enc.older" if k.known else "backup.enc.older_unknown", k.backups, number=k.number) }}</p>
+  {% if k.known %}{{ post("key", _("backup.enc.key.show_number", number=k.number), "btn-ghost", "key", number=k.number) }}{% endif %}
   {% endfor %}
-  {% if e.state == "off" %}
+  {% for name in e.damaged %}
+  <p class="text-sm text-danger-fg" data-encryption-damaged>{{ _("backup.enc.damaged") }} <span class="break-all font-mono">{{ name }}</span></p>
+  {% endfor %}
+  {% if e.state == "off" and e.supported %}
   <ol class="list-inside list-decimal space-y-1 text-sm text-muted">
     <li>{{ _("backup.enc.step1") }}</li>
     <li>{{ _("backup.enc.step2") }}</li>
@@ -52,7 +61,7 @@
   {% endif %}
 </section>
 
-{% if e.pending %}
+{% if e.pending and e.supported %}
 <section class="card grid gap-3 p-5" aria-labelledby="enc-confirm" data-encryption-confirm>
   <h2 id="enc-confirm" class="card-title">{{ icon("check", "size-5") }}{{ _("backup.enc.confirm.title") }}</h2>
   <p class="text-sm">{{ _("backup.enc.confirm.change") if e.state == "on" else _("backup.enc.confirm.text") }}</p>
@@ -74,7 +83,12 @@
 
 {% if e.state == "missing" %}
 <section class="card grid gap-3 p-5" aria-labelledby="enc-adopt" data-encryption-adopt>
-  <h2 id="enc-adopt" class="card-title">{{ icon("key", "size-5") }}{{ _("backup.enc.adopt.title") }}</h2>
+  <h2 id="enc-adopt" class="card-title">{{ icon("key", "size-5") }}{{ _("backup.enc.here.title") if e.here else _("backup.enc.adopt.title") }}</h2>
+  {% if e.here %}
+  <p class="text-sm">{{ _("backup.enc.here.text", number=e.expected) }}</p>
+  {{ post("resume", _("backup.enc.adopt.button"), "btn-primary", "lock") }}
+  {{ field_error(errors, "key") }}
+  {% else %}
   <form method="post" action="/admin/backups/encryption/adopt" class="grid gap-3">
     {{ csrf() }}
     <div>
@@ -84,8 +98,9 @@
     </div>
     <div><button type="submit" class="btn btn-primary">{{ icon("lock", "size-4") }}{{ _("backup.enc.adopt.button") }}</button></div>
   </form>
+  {% endif %}
   <div class="grid gap-2 border-t border-line-soft/72 pt-3">
-    <p class="text-sm text-muted">{{ _("backup.enc.adopt.lost") }}</p>
+    <p class="text-sm text-muted">{{ _("backup.enc.here.off") if e.here else _("backup.enc.adopt.lost") }}</p>
     {{ post("off", _("backup.enc.off"), "btn-ghost", none, _("backup.enc.off.confirm")) }}
   </div>
 </section>
@@ -97,7 +112,7 @@
   <p class="text-sm">{{ _("backup.enc.key.keep") }}</p>
   <div class="flex flex-wrap gap-2">
     {{ post("key", _("backup.enc.key.again"), "btn-secondary", "key") }}
-    {% if not e.pending %}{{ post("start", _("backup.enc.key.change"), "btn-secondary", "refresh", _("backup.enc.key.change_confirm")) }}{% endif %}
+    {% if not e.pending and e.supported %}{{ post("start", _("backup.enc.key.change"), "btn-secondary", "refresh", _("backup.enc.key.change_confirm")) }}{% endif %}
     {{ post("off", _("backup.enc.off"), "btn-ghost", none, _("backup.enc.off.confirm")) }}
   </div>
 </section>

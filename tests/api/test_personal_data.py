@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.core import watch
@@ -22,6 +22,7 @@ from app.modules.athletes.models import Athlete
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.medical.models import MedicalCertificate
 from app.modules.membership.models import Membership, MembershipPlan
+from app.modules.shop.models import ShopOrder
 from app.modules.trials.models import Trial
 from tests.api.test_backup_api import club_admin_client  # noqa: F401 - a fixture
 from tests.conftest import Seed, club_day, page_csrf
@@ -126,6 +127,73 @@ def test_a_failed_count_never_breaks_the_page(
     assert admin_client.get(f"/athletes/{a.id}").status_code == 200
 
 
+def test_a_failed_count_never_breaks_an_export(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person(db, seed.club, "Alpha")
+
+    def broken(session: Session, *_a: object, **_k: object) -> None:
+        session.execute(text("SELECT no_such_column FROM club"))
+
+    monkeypatch.setattr(watch, "_add", broken)
+    r = admin_client.get("/athletes/export.csv")
+    assert r.status_code == 200 and "Alpha" in r.text
+    db.expire_all()
+    assert db.scalars(select(AuditLog).where(AuditLog.action == "export")).one()
+
+
+def test_full_cards_from_the_api_are_counted_and_the_web_list_is_not(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    people = [person(db, seed.club, f"N{i}") for i in range(3)]
+    for _again in range(3):  # what a coach has open all day
+        assert "N0" in coach_client.get("/athletes").text
+    assert tally(db) == []
+    assert len(admin_client.get("/api/v1/athletes").json()["items"]) == 3
+    assert sum(c for c, _r in tally(db)) == 3
+    if utcnow().minute < 59:  # within one hour the same cards add nothing
+        assert admin_client.get(f"/athletes/{people[0].id}/edit").status_code == 200
+        body = {"dataset": "athletes", "columns": ["name", "phone"]}
+        assert len(admin_client.post("/api/v1/reports/run", json=body).json()["rows"]) == 3
+        assert sum(c for c, _r in tally(db)) == 3
+
+
+@pytest.mark.parametrize(("columns", "counted"), [(["name"], 0), (["name", "phone"], 2)])
+def test_a_report_counts_when_it_shows_contacts(
+    admin_client: TestClient, db: Session, seed: Seed, columns: list[str], counted: int
+) -> None:
+    for i in range(2):
+        person(db, seed.club, f"N{i}")
+    body = {"dataset": "athletes", "columns": columns}
+    assert admin_client.post("/api/v1/reports/run", json=body).status_code == 200
+    assert sum(c for c, _r in tally(db)) == counted
+
+
+def test_the_edit_page_is_a_card_too(admin_client: TestClient, db: Session, seed: Seed) -> None:
+    a = person(db, seed.club, "Alpha")
+    assert admin_client.get(f"/athletes/{a.id}/edit").status_code == 200
+    assert tally(db) == [(1, 0)]
+
+
+def test_what_was_typed_into_the_trial_form_counts(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    typed = [{"phone": "+380000000000"}, {"similar_athlete_id": "x"}, None]
+    for i, data in enumerate(typed):
+        db.add(
+            Trial(
+                club_id=seed.club.id,
+                athlete_id=person(db, seed.club, f"N{i}").id,
+                status="requested",
+                first_contact_on=TODAY,
+                request_data=data,
+            )
+        )
+    db.commit()
+    assert len(admin_client.get("/api/v1/trials").json()) == 3
+    assert sum(c for c, _r in tally(db)) == 1
+
+
 # ---- the notice -------------------------------------------------------------------------------
 
 
@@ -157,6 +225,35 @@ def test_records_far_apart_do_not_add_up(admin_client: TestClient, db: Session, 
     put(db, seed, hours_ago=0, records=200)
     put(db, seed, hours_ago=30, records=200)
     assert admin_client.get(API).json()["alerts"] == []
+
+
+def test_one_large_export_is_told_once(
+    db: Session, seed: Seed, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next day its hour is still within the 24 hours of a small export."""
+    late = utcnow().replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=2)
+
+    def add(after: int, records: int) -> None:
+        db.add(
+            AccessTally(
+                club_id=seed.club.id,
+                user_id=seed.coach.id,
+                hour=late + timedelta(hours=after),
+                records=records,
+            )
+        )
+        db.commit()
+
+    def found() -> list[tuple[int, int]]:
+        return [(a.count, (a.at - late).days) for a in watch.alerts(db, seed.club.id)]
+
+    add(0, 400)
+    add(2, 5)
+    assert found() == [(405, 0)]  # the same evening: one warning with the whole number
+    add(12, 10)
+    assert found() == [(405, 0)]
+    add(14, 295)  # with the ten before it a new large amount
+    assert len(found()) == 2
 
 
 class Post:
@@ -206,7 +303,7 @@ def test_only_what_is_past_its_period_is_listed(
                 valid_until=until,
             )
         )
-    for until in (months_before(TODAY, 25), months_before(TODAY, 23)):
+    for until in (months_before(TODAY, 25), months_before(TODAY, 23), TODAY):
         db.add(
             InsurancePolicy(
                 club_id=seed.club.id, athlete_id=keep.id, provider="Test", valid_until=until
@@ -275,6 +372,88 @@ def test_money_keeps_the_card(admin_client: TestClient, db: Session, seed: Seed)
     assert r.status_code == 422
     db.expire_all()
     assert db.get(Athlete, payer.id).deleted_at is None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("status", "months_ago", "kept"),
+    [
+        ("requested", 20, True),
+        ("scheduled", 20, True),
+        ("declined", 2, True),
+        ("declined", 20, False),
+    ],
+)
+def test_who_came_back_for_a_trial_stays(
+    admin_client: TestClient, db: Session, seed: Seed, status: str, months_ago: int, kept: bool
+) -> None:
+    back = person(db, seed.club, "Back", left=True)
+    db.add(
+        Trial(
+            club_id=seed.club.id,
+            athlete_id=back.id,
+            status=status,
+            first_contact_on=months_before(TODAY, months_ago),
+        )
+    )
+    db.commit()
+    row = admin_client.get(f"{API}/athlete").json()["rows"][0]
+    assert row["kept_reason_key"] == ("trials.retention.keep" if kept else None)
+    r = admin_client.post(f"{API}/athlete/remove", json={"ids": [back.id], "confirmed": True})
+    assert r.status_code == (422 if kept else 200)
+
+
+@pytest.mark.parametrize(
+    ("status", "paid", "kept"),
+    [
+        ("new", True, True),
+        ("issued", False, True),
+        ("issued", True, False),
+        ("cancelled", False, False),
+    ],
+)
+def test_an_open_or_unpaid_order_keeps_the_card(
+    admin_client: TestClient, db: Session, seed: Seed, status: str, paid: bool, kept: bool
+) -> None:
+    buyer = person(db, seed.club, "Buyer", left=True)
+    db.add(
+        ShopOrder(
+            club_id=seed.club.id, item_name="Gloves", athlete_id=buyer.id, status=status, paid=paid
+        )
+    )
+    db.commit()
+    row = admin_client.get(f"{API}/athlete").json()["rows"][0]
+    assert row["kept_reason_key"] == ("shop.retention.keep" if kept else None)
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_the_last_expired_record_stays_while_it_reminds(
+    admin_client: TestClient, db: Session, seed: Seed, left: bool
+) -> None:
+    a = person(db, seed.club, "Late", left=left)
+
+    def add(months_ago: int) -> None:
+        until = months_before(TODAY, months_ago)
+        both = {"club_id": seed.club.id, "athlete_id": a.id, "valid_until": until}
+        db.add(MedicalCertificate(issued_on=until - timedelta(days=300), **both))
+        db.add(InsurancePolicy(provider="Test", **both))
+        db.commit()
+
+    add(40)
+    add(30)
+    for kind, module in (("medical_certificate", "medical"), ("insurance_policy", "insurance")):
+        rows = admin_client.get(f"{API}/{kind}").json()["rows"]
+        reasons = [r["kept_reason_key"] for r in rows]  # the oldest first
+        assert reasons == [None, None if left else f"{module}.retention.keep"]
+        if not left:
+            ids = {"ids": [rows[1]["id"]], "confirmed": True}
+            assert admin_client.post(f"{API}/{kind}/remove", json=ids).status_code == 422
+            assert f"/{a.id}" in admin_client.get("/attention").text or a.id in (
+                admin_client.get("/attention").text
+            )
+    add(-6)  # a new one: both old ones may go
+    for kind in ("medical_certificate", "insurance_policy"):
+        rows = admin_client.get(f"{API}/{kind}").json()["rows"]
+        assert [r["kept_reason_key"] for r in rows] == [None, None]
 
 
 def test_nothing_goes_unconfirmed_or_from_outside_the_list(

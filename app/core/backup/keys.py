@@ -30,6 +30,7 @@ import logging
 import os
 import secrets
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -48,6 +49,8 @@ log = logging.getLogger("scm.backup.keys")
 KEYS_NAME = ".backup-keys.json"
 SETTINGS_KEY = "backup_encryption"  # in Club.settings
 GROUP = 4
+# Seconds between the attempts of a backup to read a file that is held for a moment.
+READ_AGAIN_AFTER = (0.3, 1.0)
 _CHECK_LEN = 3  # 32 + 3 bytes are exactly 56 characters of base32
 _TEXT_LEN = 56
 # What a hand-written key is usually misread as: digits that are not in the alphabet, and
@@ -179,6 +182,18 @@ def load(settings: Settings) -> KeyRing:
         return KeyRing()
 
 
+def active_for_backup(settings: Settings) -> BackupKey | None:
+    """The key a new backup is encrypted with; None when encryption is off. Unlike
+    ``load`` it raises ``OSError`` when the file is there and still cannot be read after
+    a moment (held by another program): a backup must not turn plain because of that."""
+    for wait in READ_AGAIN_AFTER:
+        try:
+            return (_read(settings) or KeyRing()).active
+        except OSError:
+            time.sleep(wait)
+    return (_read(settings) or KeyRing()).active
+
+
 def _save(settings: Settings, ring: KeyRing) -> None:
     path = _path(settings)
     part = path.with_name(path.name + ".part")
@@ -273,6 +288,17 @@ def add(settings: Settings, key: BackupKey, *, activate: bool = False) -> None:
         _save(settings, ring)
 
 
+def resume(settings: Settings, key_id: str) -> BackupKey | None:
+    """Encrypt again with a key this server still has (a restored database says that
+    encryption is on, and here it was turned off). None when the key is not here."""
+    with _changing(settings) as ring:
+        key = ring.keys.get(key_id)
+        if key is None or key_id == ring.pending_id:
+            return None
+        _save(settings, replace(ring, active_id=key_id))
+        return key
+
+
 # ---- what the database remembers ----------------------------------------------------------
 
 
@@ -299,7 +325,8 @@ def remember(session: Session, key: BackupKey | None) -> None:
 
 
 def state(ring: KeyRing, club: Club | None) -> str:
-    """``on``; ``missing`` (it was on, and this server has no key: backups are plain);
+    """``on``; ``missing`` (the database says it is on, and this server has no key in use:
+    backups are plain; the key itself may still be in the ring, see ``resume``);
     ``pending``; ``off``. A new key waiting while an old one works is still ``on``."""
     if ring.active is not None:
         return ON

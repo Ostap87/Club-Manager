@@ -9,11 +9,13 @@ from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.retention import KEEP_EXTENSION_POINT
 from app.modules.shop.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.shop.cabinet_router import api as cabinet_api
 from app.modules.shop.cabinet_router import web as cabinet_web
 from app.modules.shop.import_router import api as import_api
 from app.modules.shop.import_router import web as import_web
+from app.modules.shop.retention import KEEP
 from app.modules.shop.router import api, web
 from app.modules.shop.seed import seed
 from app.modules.shop.service import ITEM, ORDER, new_orders
@@ -76,6 +78,7 @@ module = ModuleSpec(
     seed=seed,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        KEEP_EXTENSION_POINT: KEEP,
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "shop.import_cleanup",

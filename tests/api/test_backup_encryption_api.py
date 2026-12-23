@@ -113,6 +113,73 @@ def test_a_server_without_the_key_says_so_and_takes_it_back(
     assert admin_client.post(f"{API}/adopt", json={"recovery_key": other}).status_code == 422
 
 
+def test_a_key_that_is_here_need_not_be_typed(
+    admin_client: TestClient, settings: Settings, db: Session
+) -> None:
+    """Encryption was turned off, then a backup from before that was restored."""
+    text = turn_on(admin_client)
+    key = keys.parse_recovery(text)
+    assert admin_client.post(f"{API}/resume").status_code == 422  # it works already
+    admin_client.delete(API)
+    assert admin_client.post(f"{API}/resume").status_code == 422  # it was meant to be off
+    keys.remember(db, key)
+    db.commit()
+    body = admin_client.get(API).json()
+    assert body["state"] == "missing" and body["expected_key_here"] is True
+    page = admin_client.get(PAGE).text
+    assert f'action="{PAGE}/resume"' in page and 'name="key"' not in page
+    assert post(admin_client, "resume").status_code == 303  # type: ignore[attr-defined]
+    assert admin_client.get(API).json()["state"] == "on"
+    assert backup.create_backup(settings).encrypted
+
+
+def test_any_key_that_backups_need_is_shown_by_its_number(
+    admin_client: TestClient, settings: Settings
+) -> None:
+    first = turn_on(admin_client)
+    old = keys.parse_recovery(first).number
+    made = backup.create_backup(settings)
+    second = turn_on(admin_client)
+    r = admin_client.post(f"{API}/key", json={"key_number": old})
+    assert r.json() == {"key_number": old, "recovery_key": first}
+    assert r.headers["cache-control"] == "no-store"
+    assert admin_client.post(f"{API}/key").json()["recovery_key"] == second
+    page = admin_client.get(PAGE).text
+    assert f'name="number" value="{old}"' in page and first not in page
+    assert f'data-recovery-key="{first}"' in post(admin_client, "key", number=old).text  # type: ignore[attr-defined]
+    admin_client.delete(API)  # also while encryption is off
+    assert admin_client.post(f"{API}/key", json={"key_number": old}).status_code == 200
+    assert admin_client.post(f"{API}/key").status_code == 404
+    made.path.unlink()  # nothing needs it any more
+    for number in (old, "0000-0000"):
+        r = admin_client.post(f"{API}/key", json={"key_number": number})
+        assert r.status_code == 404 and first not in r.text
+
+
+def test_a_damaged_file_is_named_so(admin_client: TestClient, settings: Settings) -> None:
+    turn_on(admin_client)
+    made = backup.create_backup(settings)
+    made.path.write_bytes(b"\0" * 5000)
+    body = admin_client.get(API).json()
+    assert body["damaged_backups"] == [made.name] and body["plain_backups"] == 0
+    assert made.name in admin_client.get(PAGE).text
+    listed = admin_client.get("/api/v1/admin/backups").json()["backups"]
+    assert [b["damaged"] for b in listed] == [True]
+    assert "data-backup-damaged" in admin_client.get("/admin/backups").text
+
+
+def test_a_database_without_built_in_backups_says_so(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    monkeypatch.setattr(backup, "is_supported", lambda _settings: False)
+    page = admin_client.get(PAGE).text
+    assert "data-encryption-unsupported" in page and f"{PAGE}/start" not in page
+    assert admin_client.get(API).json()["supported"] is False
+    assert admin_client.post(f"{API}/start").status_code == 422
+    assert post(admin_client, "start").status_code == 422  # type: ignore[attr-defined]
+    assert keys.load(settings).keys == {}
+
+
 def test_a_lost_key_is_no_dead_end(admin_client: TestClient, settings: Settings) -> None:
     turn_on(admin_client)
     (settings.data_dir / keys.KEYS_NAME).unlink()
@@ -148,16 +215,18 @@ def test_the_key_is_nowhere_but_in_its_file(
     assert text not in log_page and "encryption" not in log_page.split("<tbody")[-1]
 
 
+PAGE_ACTIONS = ("start", "confirm", "cancel", "key", "adopt", "resume", "off")
 ROUTES = [
     ("get", API),
     ("post", f"{API}/start"),
     ("post", f"{API}/confirm"),
     ("post", f"{API}/key"),
     ("post", f"{API}/adopt"),
+    ("post", f"{API}/resume"),
     ("delete", f"{API}/pending"),
     ("delete", API),
     ("get", PAGE),
-    *(("post", f"{PAGE}/{a}") for a in ("start", "confirm", "cancel", "key", "adopt", "off")),
+    *(("post", f"{PAGE}/{a}") for a in PAGE_ACTIONS),
 ]
 
 

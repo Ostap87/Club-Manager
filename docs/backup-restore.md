@@ -103,8 +103,16 @@ receive that file as it is. Older plain zips are not rewritten; the retention re
 - **Changing the key** keeps the old one on the server; older backups open with it. Each key
   has a number (`3F2A-91BC`), shown by the page, `backup list` and the errors. Do not throw
   an old key away while a backup made with it exists anywhere.
+  The page shows any key again that stored backups still need, by its number.
 - **If the server has lost the key** (moved, a damaged key file), backups are still made but
-  plain, and the page and "Потребує уваги" say so. Type the recovery key on the page.
+  plain, and the page and "Потребує уваги" say so. Type the recovery key on the page. When
+  the key is on the server and only not in use (encryption was turned off, then an older
+  backup was restored), the page offers to go on with it.
+- **If the key file cannot be read for a moment** (held by another program, no rights), the
+  backup is tried again shortly and then fails with an error: it never turns plain silently.
+- **A damaged encrypted file** is named so by the page, `backup list`, `check` and `decrypt`.
+- **PostgreSQL** has no built-in backups, so there is nothing to encrypt here: the page says
+  so. Encrypt the output of `pg_dump` by other means.
 - **A lost recovery key and a lost server** mean that the encrypted backups cannot be
   opened by anybody.
 
@@ -116,6 +124,11 @@ python -m app.cli backup check   FILE [--key-file PATH]            # whole? does
 python -m app.cli backup restore FILE --yes [--key-file PATH]
 python -m app.cli backup decrypt FILE [--out ZIP] [--key-file PATH] # a plain zip again
 ```
+
+`check` may run while the server makes a backup. `decrypt` writes `NAME.plain.zip` into the
+current folder (or to `--out`) and refuses the folder of the backups: a plain file there
+would be copied on with the others. In Docker name a mounted folder, for example
+`--out /data/plain.zip`, and delete the file afterwards.
 
 A new computer needs only the file, the recovery key and the program of this version or a
 newer one. After the restore the server keeps the key and goes on encrypting with it.

@@ -16,7 +16,7 @@ from app.core.models import STAFF_ROLES
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.core.rbac.permissions import Resource
-from app.core.retention import RETENTION_EXTENSION_POINT
+from app.core.retention import KEEP_EXTENSION_POINT, RETENTION_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     FLAGS,
@@ -31,6 +31,7 @@ from app.modules.trials.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.trials.options import OPTIONS
 from app.modules.trials.public_router import PUBLIC_ROUTER_EXTENSION_POINT
 from app.modules.trials.public_router import router as public_router
+from app.modules.trials.retention import KEEP
 from app.modules.trials.retention import KINDS as RETENTION_KINDS
 from app.modules.trials.router import api, web
 from app.modules.trials.seed import seed
@@ -76,6 +77,7 @@ module = ModuleSpec(
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         RETENTION_EXTENSION_POINT: RETENTION_KINDS,
+        KEEP_EXTENSION_POINT: KEEP,
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         HEADER_BADGES: [HeaderBadgeProvider(TRIAL, header_badges)],
         FLAGS: [FlagProvider(TRIAL, list_flags)],

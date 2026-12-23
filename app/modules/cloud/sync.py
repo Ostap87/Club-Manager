@@ -19,6 +19,7 @@ import contextlib
 import hashlib
 import logging
 import os
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -30,7 +31,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
-from app.core.backup.service import SEALED_SUFFIX, is_valid_backup_name
+from app.core.backup.service import (
+    SEALED_SUFFIX,
+    BackupError,
+    BackupKeyNeeded,
+    is_valid_backup_name,
+    verify_backup,
+)
 from app.core.config import Settings
 from app.core.db import get_db, utcnow
 from app.core.errors import ValidationFailed
@@ -915,6 +922,23 @@ def fetch_backup(
     return target_name
 
 
+def _check_sealed(settings: Settings, path: Path, size: int | None) -> None:
+    """A downloaded encrypted backup of which no checksum is on record: as long as the
+    provider says, and whole when this server has its key (else ``backup check``)."""
+    if size is not None and path.stat().st_size != size:
+        raise SystemExit("The downloaded backup is incomplete: try again.")
+    try:
+        verify_backup(path, settings=settings)
+    except BackupKeyNeeded as e:
+        print(
+            f"The backup was not checked: this server does not have its key (number {e.needed}). "
+            f"Check it with: python -m app.cli backup check {path.name}",
+            file=sys.stderr,
+        )
+    except BackupError as e:
+        raise SystemExit(str(e)) from None
+
+
 def _fetch_backup_by_listing(
     session: Session, settings: Settings, name: str | None, env: CloudEnv
 ) -> str:
@@ -946,10 +970,11 @@ def _fetch_backup_by_listing(
             with tempfile.TemporaryDirectory(dir=settings.backups_dir, prefix=".cloud-") as tmp:
                 enc = Path(tmp) / "download.enc"
                 provider.download(remote.id, enc)
-                plain = Path(tmp) / "backup.zip"
+                plain = Path(tmp) / target_name
                 try:
                     if target_name.endswith(SEALED_SUFFIX):
                         os.replace(enc, plain)
+                        _check_sealed(settings, plain, remote.size)
                     else:
                         crypto.decrypt_file(enc, plain, files_key(settings, env))
                 except crypto.WrongKey:

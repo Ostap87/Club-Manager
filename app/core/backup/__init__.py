@@ -12,6 +12,7 @@ from app.core.backup import keys, mirror
 from app.core.backup.scheduler import start_backup_scheduler, stop_backup_scheduler
 from app.core.backup.service import (
     BACKUP_CREATED_EXTENSION_POINT,
+    BackupDamaged,
     BackupError,
     BackupHealth,
     BackupInfo,
@@ -24,6 +25,8 @@ from app.core.backup.service import (
     find_key,
     get_backup,
     get_health,
+    is_damaged,
+    is_supported,
     is_valid_backup_name,
     list_backups,
     needed_key,
@@ -35,6 +38,7 @@ from app.core.config import Settings
 
 __all__ = [
     "BACKUP_CREATED_EXTENSION_POINT",
+    "BackupDamaged",
     "BackupError",
     "BackupHealth",
     "BackupInfo",
@@ -51,6 +55,8 @@ __all__ = [
     "find_key",
     "get_backup",
     "get_health",
+    "is_damaged",
+    "is_supported",
     "list_backups",
     "needed_key",
     "read_status",

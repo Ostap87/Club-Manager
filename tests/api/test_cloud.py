@@ -502,6 +502,46 @@ def test_encrypted_backup_goes_to_the_cloud_as_it_is(
     verify_backup(own.path, [key])
 
 
+def test_an_encrypted_backup_without_records_is_checked(
+    admin_client: TestClient, db: Session, fake: FakeGoogle, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app.core.backup import keys
+
+    _connect(admin_client, db, fake)
+    admin_client.put("/api/v1/cloud/settings", json={"backups_mode": "all", "backups_keep": 3})
+    settings = storage_settings()
+    key = keys.start(settings)
+    keys.confirm(settings, keys.recovery_text(key))
+    own = create_backup(settings)
+    sync.run_sync(db)
+    for o in _objects(db):
+        db.delete(o)
+    db.commit()
+    remote = next(f for f in fake.files.values() if f["name"] == own.name)
+    whole = remote["data"]
+    own.path.unlink()
+
+    remote["data"] = whole[:-40] + bytes(40)
+    with pytest.raises(SystemExit, match="damaged"):
+        sync.fetch_backup(db, settings)
+    assert not own.path.exists()
+    path = own.path.with_name("part")
+    path.write_bytes(whole)
+    with pytest.raises(SystemExit, match="incomplete"):
+        sync._check_sealed(settings, path, len(whole) + 1)
+    path.unlink()
+
+    remote["data"] = whole
+    capsys.readouterr()
+    assert sync.fetch_backup(db, settings) == own.name
+    assert "backup check" not in capsys.readouterr().err
+    (settings.data_dir / keys.KEYS_NAME).unlink()  # another computer
+    own.path.unlink()
+    assert sync.fetch_backup(db, settings) == own.name
+    err = capsys.readouterr().err
+    assert f"backup check {own.name}" in err and key.number in err
+
+
 def test_names_from_the_cloud_are_checked() -> None:
     name = "scm-backup-20260101-030000"
     assert sync._backup_name(f"{name}.zip.enc") == f"{name}.zip"

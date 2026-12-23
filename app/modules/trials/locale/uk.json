@@ -34,6 +34,7 @@
   "trials.trash.trial": "Пробне заняття",
   "trials.retention.label": "Давні запити на пробне",
   "trials.retention.hint": "Запити й пробні, після яких не купили абонемент. Картка людини лишається: щоб прибрати і її, поставте їй статус «Вибув».",
+  "trials.retention.keep": "Є нове або незавершене пробне: картка лишається.",
   "trials.status.requested": "Заявка",
   "trials.status.scheduled": "Призначено",
   "trials.status.attended": "Прийшов",

@@ -114,6 +114,12 @@ def period_key(kind: str) -> str:
     return f"months_{kind}"
 
 
+def kind_months(session: Session, club_id: str, kind: RetentionKind) -> int:
+    """The period of a kind in a club: its own or the suggested one."""
+    values = stored(session.get(Club, club_id))
+    return number(values, period_key(kind.key), kind.months, MONTHS_MIN, MONTHS_MAX)
+
+
 class RetentionService:
     """For the super-administrator only; every query is the club's of ``ctx``."""
 
@@ -139,8 +145,7 @@ class RetentionService:
         raise NotFound(f"retention kind {key}")
 
     def months(self, kind: RetentionKind) -> int:
-        values = stored(self.session.get(Club, self.ctx.club_id))
-        return number(values, period_key(kind.key), kind.months, MONTHS_MIN, MONTHS_MAX)
+        return kind_months(self.session, self.ctx.club_id, kind)
 
     def state(self, kind: RetentionKind) -> RetentionState:
         months = self.months(kind)

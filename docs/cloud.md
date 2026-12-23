@@ -340,7 +340,9 @@ The super-admin chooses on the cloud tab:
 With [encryption of the local backups](backup-restore.md#encrypted-backups) turned on, the
 encrypted file (`….scmenc`) goes to Drive as it is, without a second layer: the recovery key
 of the backups opens it, not `SCM_CLOUD_ENCRYPTION_KEY`. `fetch-backup` brings back both
-kinds; `decrypt` of this module is for `….enc` only.
+kinds. On a new installation, which has no checksum on record, it compares the size of a
+`….scmenc` with the one in Drive and checks the file when the server has its key; otherwise
+it asks to run `python -m app.cli backup check`. `decrypt` of this module is for `….enc` only.
 
 After each backup (scheduled, "Create backup now" or `backup create`), the zip is queued.
 The next `cloud.sync` run encrypts it and uploads it in 8 MiB chunks (resumable upload).

@@ -4,9 +4,13 @@ A stolen session or a leaving member of the staff looks like this: hundreds of c
 after another, or the whole list saved to a file. The application counts and tells the
 super-administrator; it never blocks, because a warning that is wrong must not stop work.
 
-* **Cards**: different athletes whose card one account opened within an hour. The same
-  card opened again within the hour counts once: which cards those were is known only to
-  the memory of the process, for that hour, and is written nowhere.
+* **Cards**: different athletes whose card one account opened within an hour, one by one
+  or as a list of full cards through the API. The web list does not count: it is what the
+  staff has open all day. The same card opened again within the hour counts once: which
+  cards those were is known only to the memory of the process, for that hour, and is
+  written nowhere. That memory is per process: after a restart, or with several worker
+  processes, a card opened again may count once more. The numbers themselves are in the
+  database and common to all processes.
 * **Records**: people in the files, lists and contacts one account took out within 24 hours.
 
 What is stored is a number per account and hour (``AccessTally``), for ``KEEP_DAYS`` days.
@@ -15,7 +19,9 @@ super-administrator changes them (``app.core.admin.personal_data``). The notice 
 of "Needs attention" and one letter a day, with the account's name and the numbers.
 
 Every route that lets personal data out calls ``count_export`` next to its entry in the
-change log (``tests/unit/test_watch.py`` checks), every page of a card ``count_card``.
+change log (``tests/unit/test_watch.py`` checks), every page of a card ``count_card``, every
+answer of the API with the contacts of many people ``count_cards``. Counting never breaks
+what it counts: a failure is one line in the log.
 """
 
 from __future__ import annotations
@@ -103,15 +109,21 @@ def _hour(now: datetime) -> datetime:
     return now.replace(minute=0, second=0, microsecond=0)
 
 
-def _first_time(club_id: str, user_id: str, card: str, hour: datetime) -> bool:
+def _first_time(club_id: str, user_id: str, ids: Iterable[str], hour: datetime) -> set[str]:
+    """Those of ``ids`` this account has not opened within the hour yet."""
     with _lock:
         for key in [k for k, (h, _cards) in _opened.items() if h != hour]:
             del _opened[key]
         _h, cards = _opened.setdefault((club_id, user_id), (hour, set()))
-        if card in cards:
-            return False
-        cards.add(card)
-        return True
+        new = set(ids) - cards
+        cards |= new
+        return new
+
+
+def _forget(club_id: str, user_id: str, ids: set[str]) -> None:
+    with _lock:
+        _hour_of, cards = _opened.get((club_id, user_id), (None, set()))
+        cards -= ids
 
 
 def _add(session: Session, club_id: str, user_id: str, hour: datetime, **more: int) -> None:
@@ -135,28 +147,41 @@ def _add(session: Session, club_id: str, user_id: str, hour: datetime, **more: i
 
 def count_export(session: Session, records: int) -> None:
     """``records`` people's data leave the program through the current request. In the
-    transaction of the entry in the change log: the caller commits both."""
+    transaction of the entry in the change log: the caller commits both. When the number
+    cannot be written, the export and its entry still go on."""
     actor = actor_for(session)
     if actor.user_id is None or actor.club_id is None or records <= 0:
         return
-    _add(session, actor.club_id, actor.user_id, _hour(utcnow()), records=records)
+    session.flush()  # the entry of the change log is not part of what may be undone here
+    try:
+        with savepoint(session):
+            _add(session, actor.club_id, actor.user_id, _hour(utcnow()), records=records)
+    except Exception as e:
+        log.warning("An export was not counted: %s", type(e).__name__)
 
 
 def count_card(session: Session, athlete_id: str) -> None:
     """The current account opened the card of an athlete. Called when the answer is ready:
     it commits its own number, and a failure is logged and changes nothing for the person."""
+    count_cards(session, (athlete_id,))
+
+
+def count_cards(session: Session, athlete_ids: Iterable[str]) -> None:
+    """The same for an answer of the API with the full cards or the contacts of many."""
     actor = actor_for(session)
     if actor.user_id is None or actor.club_id is None:
         return
     hour = _hour(utcnow())
-    if not _first_time(actor.club_id, actor.user_id, athlete_id, hour):
+    new = _first_time(actor.club_id, actor.user_id, athlete_ids, hour)
+    if not new:
         return
     try:
-        _add(session, actor.club_id, actor.user_id, hour, cards=1)
+        _add(session, actor.club_id, actor.user_id, hour, cards=len(new))
         session.commit()
     except Exception as e:
         session.rollback()
-        log.warning("An opened card was not counted: %s", type(e).__name__)
+        _forget(actor.club_id, actor.user_id, new)
+        log.warning("Opened cards were not counted: %s", type(e).__name__)
 
 
 # ---- what is unusual ------------------------------------------------------------------------
@@ -181,14 +206,24 @@ def _aware(moment: datetime) -> datetime:
 
 
 def _records_peaks(rows: list[AccessTally], limit: int) -> Iterable[tuple[datetime, int]]:
-    """The 24-hour windows (by their last hour) with more records than the limit."""
+    """The 24-hour windows (by their last hour) with more records than the limit. One large
+    export is within the windows of two days: on the next day it is told again only when
+    what was taken out after it is over the limit by itself."""
+    known: datetime | None = None  # the last hour already told about
     for i, last in enumerate(rows):
         if not last.records:
             continue
         start = _aware(last.hour) - EXPORT_WINDOW
-        total = sum(r.records for r in rows[: i + 1] if _aware(r.hour) > start)
-        if total > limit:
-            yield _aware(last.hour), total
+        window = [r for r in rows[: i + 1] if _aware(r.hour) > start]
+        total = sum(r.records for r in window)
+        if total <= limit:
+            continue
+        at = _aware(last.hour)
+        since_known = sum(r.records for r in window if known is None or _aware(r.hour) > known)
+        if known is not None and at.date() != known.date() and since_known <= limit:
+            continue
+        known = at
+        yield at, total
 
 
 def alerts(session: Session, club_id: str, *, now: datetime | None = None) -> list[Alert]:

@@ -43,6 +43,7 @@ class BackupOut(BaseModel):
     created_at: datetime
     encrypted: bool = False
     key_number: str | None = None  # of the recovery key an encrypted one needs
+    damaged: bool = False  # named as encrypted, but no key opens it
 
 
 class BackupStatusOut(BaseModel):
@@ -68,6 +69,7 @@ def _backup_out(info: backup.BackupInfo) -> BackupOut:
         created_at=info.created_at,
         encrypted=info.encrypted,
         key_number=backup.needed_key(info.path) if info.encrypted else None,
+        damaged=backup.is_damaged(info.path),
     )
 
 
@@ -113,7 +115,8 @@ def backups_page(
     return page.render(
         "core/admin/backups.html",
         health=health,
-        backups=backup.list_backups(settings),
+        backups=(listed := backup.list_backups(settings)),
+        damaged={b.name for b in listed if backup.is_damaged(b.path)},
         retention=settings.backup_retention_count,
         encryption=keys.state(keys.load(settings), mirror.primary_club(db)),
         tab="backups",

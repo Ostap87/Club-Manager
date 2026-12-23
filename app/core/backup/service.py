@@ -55,6 +55,9 @@ BACKUP_RE = re.compile(r"^scm-backup-(\d{8})-(\d{6})\.(?:zip|scmenc)$")
 # Working folders inside the data directory; what a crash left there is swept away.
 TMP_PREFIX = ".backup-tmp-"
 RESTORE_PREFIX = ".restore-tmp-"
+# A check does not take the lock (it may run next to the nightly backup), so its folder is
+# removed only when it is too old to be in use.
+CHECK_PREFIX = ".check-tmp-"
 # A lock older than this is considered abandoned by a crashed process.
 LOCK_STALE_SECONDS = 2 * 3600
 # Health: a successful backup older than this is reported as "warn".
@@ -71,6 +74,16 @@ class BackupLocked(BackupError):
 
 class UnsupportedDatabase(BackupError):
     """Backups are implemented for SQLite only."""
+
+
+class BackupDamaged(BackupError):
+    """An encrypted backup whose beginning is not readable: no key can open it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The backup file is damaged: its beginning is not that of an encrypted backup. "
+            "Use another copy of it or another backup."
+        )
 
 
 class BackupKeyNeeded(BackupError):
@@ -147,6 +160,15 @@ def sqlite_path(settings: Settings) -> Path:
             "(see docs/backup-restore.md)."
         )
     return Path(url.database)
+
+
+def is_supported(settings: Settings) -> bool:
+    """Whether the built-in backups work with this database."""
+    try:
+        sqlite_path(settings)
+    except UnsupportedDatabase:
+        return False
+    return True
 
 
 def _name_for(moment: datetime, suffix: str = PLAIN_SUFFIX) -> str:
@@ -416,7 +438,11 @@ def _sweep(settings: Settings) -> None:
         *settings.backups_dir.glob(".tmp-*"),  # versions before 1.4
         *(p for p in settings.backups_dir.glob("*.part") if is_valid_backup_name(p.stem)),
     ]
-    for p in settings.backups_dir.glob(".cloud-*"):  # the cloud module does not take the lock
+    # The cloud module and a check do not take the lock.
+    for p in [
+        *settings.backups_dir.glob(".cloud-*"),
+        *settings.data_dir.glob(CHECK_PREFIX + "*"),
+    ]:
         with contextlib.suppress(OSError):
             if time.time() - p.stat().st_mtime > _LEFTOVER_SECONDS:
                 found.append(p)
@@ -445,7 +471,13 @@ def create_backup(settings: Settings) -> BackupInfo:
         part: Path | None = None
         try:
             _sweep(settings)
-            key = keys.load(settings).active
+            try:
+                key = keys.active_for_backup(settings)
+            except OSError as e:
+                raise BackupError(
+                    "The file of the backup keys cannot be read: no backup was made, "
+                    "because it would not be encrypted."
+                ) from e
             suffix = SEALED_SUFFIX if key is not None else PLAIN_SUFFIX
             name, moment = _free_name(settings, attempt.replace(microsecond=0), suffix)
             final = settings.backups_dir / name
@@ -540,13 +572,27 @@ def needed_key(path: Path) -> str | None:
     return keys.key_number(key_id) if key_id is not None else None
 
 
+def is_damaged(path: Path) -> bool:
+    """The file is named as an encrypted backup and is neither one nor a plain zip."""
+    if not path.name.endswith(SEALED_SUFFIX) or _sealed_key_id(path) is not None:
+        return False
+    try:
+        with path.open("rb") as fh:
+            return fh.read(4) != b"PK\x03\x04"
+    except OSError:  # not readable now: nothing is known about its content
+        return False
+
+
 def find_key(
     path: Path, typed: Iterable[BackupKey] = (), known: Iterable[BackupKey] = ()
 ) -> BackupKey | None:
     """The key that opens ``path``; None for a plain backup. ``BackupKeyNeeded`` (which
-    names the ``typed`` keys, when there are any) when none does."""
+    names the ``typed`` keys, when there are any) when none does; ``BackupDamaged`` when an
+    encrypted backup has lost its beginning."""
     key_id = _sealed_key_id(path)
     if key_id is None:
+        if is_damaged(path):
+            raise BackupDamaged
         return None
     given = list(typed)
     for key in (*given, *known):
@@ -602,7 +648,7 @@ def verify_backup(
             raise BackupError("Backup archive is corrupted.")
         if DB_NAME not in zf.namelist():
             raise BackupError("Backup does not contain the database.")
-        prefix = TMP_PREFIX if settings is not None else "scm-verify-"
+        prefix = CHECK_PREFIX if settings is not None else "scm-verify-"
         where = settings.data_dir if settings is not None else None
         with tempfile.TemporaryDirectory(prefix=prefix, dir=where) as tmp:
             _extract(zf, Path(tmp))
@@ -610,8 +656,15 @@ def verify_backup(
     return manifest
 
 
-def decrypt_backup(source: Path, target: Path, key: BackupKey) -> None:
-    """Write the plain zip of an encrypted backup to ``target`` (which must not exist)."""
+def decrypt_backup(source: Path, target: Path, key: BackupKey, *, settings: Settings) -> None:
+    """Write the plain zip of an encrypted backup to ``target``, which must not exist and
+    must not be among the backups: there it would be listed, copied to the second disk and
+    the cloud, and push an encrypted one out."""
+    if target.resolve().is_relative_to(settings.backups_dir.resolve()):
+        raise BackupError(
+            "The plain file cannot be written into the folder of the backups: "
+            "choose another place with --out."
+        )
     if target.exists():
         raise BackupError("The target file exists already: choose another name.")
     part = target.with_name(target.name + ".part")

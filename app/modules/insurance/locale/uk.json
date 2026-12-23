@@ -79,6 +79,7 @@
   "insurance.trash.policy": "Страховий поліс",
   "insurance.retention.label": "Прострочені страхові поліси",
   "insurance.retention.hint": "Строк рахується від дня, до якого поліс діяв. Видаляється поліс разом зі сканом.",
+  "insurance.retention.keep": "Новішого поліса немає: цей лишається, щоб програма нагадувала про новий.",
   "insurance.summary": "{provider} · {period}",
   "insurance.files.label": "страхові поліси: {count}",
   "insurance.page.empty_none": "Ще немає активних спортсменів",

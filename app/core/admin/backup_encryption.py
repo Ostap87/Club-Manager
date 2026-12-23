@@ -34,6 +34,7 @@ api = APIRouter(prefix="/backups/encryption", tags=["admin"])
 PAGE = "/admin/backups/encryption"
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 ANSWER_MAX = 200
+NUMBER_MAX = 20
 
 
 def summary(db: Session, settings: Settings) -> dict[str, Any]:
@@ -42,7 +43,11 @@ def summary(db: Session, settings: Settings) -> dict[str, Any]:
     ring = keys.load(settings)
     club = mirror.primary_club(db)
     needed: dict[str | None, int] = {}
+    damaged: list[str] = []
     for info in backup.list_backups(settings):
+        if backup.is_damaged(info.path):
+            damaged.append(info.name)
+            continue
         number = backup.needed_key(info.path)
         needed[number] = needed.get(number, 0) + 1
     active = ring.active
@@ -52,6 +57,10 @@ def summary(db: Session, settings: Settings) -> dict[str, Any]:
         "active": active,
         "pending": ring.pending is not None,
         "expected": keys.key_number(expected) if expected else None,
+        # The key that is missing in use is in the file of this server: no need to type it.
+        "here": active is None and expected is not None and _held(ring, expected),
+        "supported": backup.is_supported(settings),
+        "damaged": damaged,
         "plain": needed.pop(None, 0),
         "sealed": sum(needed.values()),
         # Older keys that stored backups still need, also ones this server does not have.
@@ -65,6 +74,10 @@ def summary(db: Session, settings: Settings) -> dict[str, Any]:
     }
 
 
+def _held(ring: keys.KeyRing, key_id: str) -> bool:
+    return key_id in ring.keys and key_id != ring.pending_id
+
+
 def _audit(db: Session, event: str) -> None:
     record(db, "backup", "backup", None, summary=event)
 
@@ -73,6 +86,8 @@ def _audit(db: Session, event: str) -> None:
 
 
 def _start(db: Session, settings: Settings) -> BackupKey:
+    if not backup.is_supported(settings):
+        raise ValidationFailed({"database": "backup.enc.unsupported"})
     key = keys.start(settings)
     _audit(db, "encryption_key_shown")
     db.commit()
@@ -90,8 +105,13 @@ def _confirm(db: Session, settings: Settings, answer: str) -> BackupKey:
     return key
 
 
-def _show(db: Session, settings: Settings) -> BackupKey | None:
-    key = keys.load(settings).active
+def _show(db: Session, settings: Settings, number: str = "") -> BackupKey | None:
+    """The key in use, or by its ``number`` another one that stored backups still need."""
+    ring = keys.load(settings)
+    key = ring.active
+    if number and (key is None or key.number != number):
+        stored = {backup.needed_key(info.path) for info in backup.list_backups(settings)}
+        key = next((k for k in ring.keys.values() if k.number == number and number in stored), None)
     if key is not None:
         _audit(db, "encryption_key_shown")
         db.commit()
@@ -111,6 +131,20 @@ def _adopt(db: Session, settings: Settings, text: str) -> None:
         raise ValidationFailed({"key": "backup.enc.error.other_key"})
     keys.add(settings, key, activate=True)
     _audit(db, "encryption_key_typed")
+    db.commit()
+
+
+def _resume(db: Session, settings: Settings) -> None:
+    """Go on with the key that is on this server though not in use: a restored database
+    says that encryption is on, and here it was turned off since."""
+    expected = keys.expected_id(mirror.primary_club(db))
+    if (
+        expected is None
+        or keys.load(settings).active is not None
+        or keys.resume(settings, expected) is None
+    ):
+        raise ValidationFailed({"key": "backup.enc.error.not_waiting"})
+    _audit(db, "encryption_on")
     db.commit()
 
 
@@ -165,7 +199,11 @@ def encryption_start(
     _confirmed: SensitiveStep,
 ) -> Response:
     """Make the recovery key (or show the one that waits to be confirmed)."""
-    return _page(page, db, settings, shown=_start(db, settings), new=True)
+    try:
+        key = _start(db, settings)
+    except ValidationFailed as e:
+        return _page(page, db, settings, errors=e.errors)
+    return _page(page, db, settings, shown=key, new=True)
 
 
 @web.post("/confirm")
@@ -196,9 +234,11 @@ def encryption_key(
     settings: SettingsDep,
     actor: SuperAdminActor,
     _confirmed: SensitiveStep,
+    number: Annotated[str, Form(max_length=NUMBER_MAX)] = "",
 ) -> Response:
-    """The key in use once more, for a person who lost the note while the server works."""
-    key = _show(db, settings)
+    """The key in use once more, for a person who lost the note while the server works;
+    with ``number`` an older one that stored backups still need."""
+    key = _show(db, settings, number)
     if key is None:
         return redirect(PAGE)
     return _page(page, db, settings, shown=key)
@@ -215,6 +255,21 @@ def encryption_adopt(
 ) -> Response:
     try:
         _adopt(db, settings, key)
+    except ValidationFailed as e:
+        return _page(page, db, settings, errors=e.errors)
+    return redirect(PAGE, flash=("success", "backup.enc.flash.on"))
+
+
+@web.post("/resume")
+def encryption_resume(
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: SensitiveStep,
+) -> Response:
+    try:
+        _resume(db, settings)
     except ValidationFailed as e:
         return _page(page, db, settings, errors=e.errors)
     return redirect(PAGE, flash=("success", "backup.enc.flash.on"))
@@ -239,16 +294,20 @@ class OlderKeyOut(BaseModel):
 
 class EncryptionOut(BaseModel):
     """``state``: ``off``; ``pending`` (a key waits to be confirmed, backups are plain);
-    ``on``; ``missing`` (it was on, but this server has no key: backups are plain)."""
+    ``on``; ``missing`` (it was on, but no key is in use here: backups are plain; with
+    ``expected_key_here`` the key is on this server, and ``/resume`` goes on with it)."""
 
     state: str
     key_number: str | None
     key_created_at: datetime | None
     pending: bool
     expected_key_number: str | None
+    expected_key_here: bool
+    supported: bool = Field(description="false: this database has no built-in backups")
     plain_backups: int
     encrypted_backups: int
     older_keys: list[OlderKeyOut]
+    damaged_backups: list[str] = Field(description="named as encrypted, but no key opens them")
 
 
 class RecoveryKeyOut(BaseModel):
@@ -260,6 +319,12 @@ class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answer: str = Field(max_length=ANSWER_MAX, description="the key, or its last group")
+
+
+class KeyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key_number: str = Field(default="", max_length=NUMBER_MAX, description="empty: the one in use")
 
 
 class AdoptIn(BaseModel):
@@ -277,9 +342,12 @@ def _out(db: Session, settings: Settings) -> EncryptionOut:
         key_created_at=active.created_at if active else None,
         pending=s["pending"],
         expected_key_number=s["expected"],
+        expected_key_here=s["here"],
+        supported=s["supported"],
         plain_backups=s["plain"],
         encrypted_backups=s["sealed"],
         older_keys=[OlderKeyOut(**k) for k in s["older"]],
+        damaged_backups=s["damaged"],
     )
 
 
@@ -293,7 +361,7 @@ def api_encryption(db: DbSession, settings: SettingsDep, actor: SuperAdminActor)
     return _out(db, settings)
 
 
-@api.post("/start", response_model=RecoveryKeyOut)
+@api.post("/start", response_model=RecoveryKeyOut, responses={422: {}})
 def api_encryption_start(
     response: Response,
     db: DbSession,
@@ -303,7 +371,10 @@ def api_encryption_start(
 ) -> RecoveryKeyOut:
     """Make a recovery key, to turn encryption on or to change the key. Nothing is
     encrypted with it before ``/confirm``; asked again, it returns the waiting key."""
-    return _key_out(response, _start(db, settings))
+    try:
+        return _key_out(response, _start(db, settings))
+    except ValidationFailed as e:
+        raise HTTPException(422, detail={"errors": e.errors}) from e
 
 
 @api.post("/confirm", response_model=EncryptionOut, responses={422: {}})
@@ -332,9 +403,11 @@ def api_encryption_key(
     settings: SettingsDep,
     actor: SuperAdminActor,
     _confirmed: SensitiveStep,
+    body: KeyIn | None = None,
 ) -> RecoveryKeyOut:
-    """The key in use. 404: encryption is off, or this server does not have the key."""
-    key = _show(db, settings)
+    """The key in use, or by its number an older one that stored backups still need.
+    404: there is no such key on this server, or nothing needs it."""
+    key = _show(db, settings, body.key_number if body else "")
     if key is None:
         raise HTTPException(404)
     return _key_out(response, key)
@@ -351,6 +424,18 @@ def api_encryption_adopt(
     """Give a server that has lost the key (state ``missing``) the saved one."""
     try:
         _adopt(db, settings, body.recovery_key)
+    except ValidationFailed as e:
+        raise HTTPException(422, detail={"errors": e.errors}) from e
+    return _out(db, settings)
+
+
+@api.post("/resume", response_model=EncryptionOut, responses={422: {}})
+def api_encryption_resume(
+    db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: SensitiveStep
+) -> EncryptionOut:
+    """Go on with the key that is on this server (``missing`` with ``expected_key_here``)."""
+    try:
+        _resume(db, settings)
     except ValidationFailed as e:
         raise HTTPException(422, detail={"errors": e.errors}) from e
     return _out(db, settings)

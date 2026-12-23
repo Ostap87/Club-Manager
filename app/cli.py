@@ -327,6 +327,8 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
             for b in items:
                 number = backup.needed_key(b.path)
                 note = f"  encrypted, key {number}" if number else ""
+                if backup.is_damaged(b.path):
+                    note = "  DAMAGED"
                 print(f"{b.created_at:%Y-%m-%d %H:%M:%S} UTC  {_size(b.size):>10}  {b.name}{note}")
         elif args.backup_cmd == "restore":
             if not args.yes:
@@ -356,6 +358,8 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
             )
         elif args.backup_cmd == "decrypt":
             path = _backup_path(settings, args.zip)
+            if backup.is_damaged(path):
+                raise backup.BackupDamaged
             if backup.needed_key(path) is None:
                 raise SystemExit("This backup is not encrypted: use it as it is.")
             typed = _typed_key(settings, args, path)
@@ -363,9 +367,10 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
                 path, [typed] if typed else [], backup_keys.load(settings).keys.values()
             )
             assert key is not None
-            out = Path(args.out) if args.out else path.with_suffix(".zip")
-            backup.decrypt_backup(path, out, key)
-            print(f"Written {out}. It is NOT encrypted: delete it when you no longer need it.")
+            out = Path(args.out) if args.out else Path(f"{path.stem}.plain.zip")
+            backup.decrypt_backup(path, out, key, settings=settings)
+            print(f"Written {out.resolve()}.")
+            print("It is NOT encrypted: delete it when you no longer need it.")
     except backup.BackupError as e:
         raise SystemExit(f"Error: {e}") from e
 
@@ -511,7 +516,9 @@ def main(argv: list[str] | None = None) -> None:
     br = bk.add_parser("restore", help="restore a backup (the server must be stopped)")
     bc = bk.add_parser("check", help="check that a backup is whole and can be opened")
     bd = bk.add_parser("decrypt", help="write the plain zip of an encrypted backup")
-    bd.add_argument("--out", help="default: the same name with .zip")
+    bd.add_argument(
+        "--out", help="default: NAME.plain.zip in the current folder; never among the backups"
+    )
     for one in (br, bc, bd):
         one.add_argument("zip", metavar="FILE", help="a path, or a name from `backup list`")
         one.add_argument(

@@ -425,3 +425,101 @@ def test_no_option_takes_the_key_itself(capsys: pytest.CaptureFixture[str]) -> N
         cli.main(["backup", "restore", "--help"])
     text = capsys.readouterr().out
     assert "--key-file" in text and "--key " not in text
+
+
+def test_the_plain_zip_never_lands_among_the_backups(
+    data: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    turn_on(data)
+    info = backup.create_backup(data)
+    monkeypatch.setattr(cli, "get_settings", lambda: data)
+    before = sorted(p.name for p in data.backups_dir.iterdir())
+    inside = str(data.backups_dir / "plain.zip")
+    with pytest.raises(SystemExit, match="folder of the backups"):
+        cli.main(["backup", "decrypt", info.name, "--out", inside])
+    monkeypatch.chdir(data.backups_dir)
+    with pytest.raises(SystemExit, match="folder of the backups"):
+        cli.main(["backup", "decrypt", info.name])
+    assert sorted(p.name for p in data.backups_dir.iterdir()) == before
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    cli.main(["backup", "decrypt", info.name])
+    (out,) = here.iterdir()
+    assert not backup.is_valid_backup_name(out.name)
+    assert backup.verify_backup(out)["format_version"] == 1
+
+
+def test_a_check_survives_a_backup_that_runs_meanwhile(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on(data)
+    info = backup.create_backup(data)
+    real = service._integrity_check
+
+    def meanwhile(db: Path) -> None:
+        with service.backup_lock(data):
+            service._sweep(data)
+        real(db)
+
+    monkeypatch.setattr(service, "_integrity_check", meanwhile)
+    backup.verify_backup(info.path, settings=data)
+    old = data.data_dir / f"{service.CHECK_PREFIX}old"  # what a crash left
+    old.mkdir()
+    long_ago = utcnow().timestamp() - 2 * 24 * 3600
+    os.utime(old, (long_ago, long_ago))
+    service.sweep_leftovers(data)
+    assert not old.exists()
+
+
+def test_a_key_file_that_cannot_be_read_is_no_plain_backup(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on(data)
+    monkeypatch.setattr(keys, "READ_AGAIN_AFTER", (0, 0))
+    real, left = keys._read, [2]
+
+    def held(settings: Settings) -> keys.KeyRing | None:
+        if left[0]:
+            left[0] -= 1
+            raise PermissionError
+        return real(settings)
+
+    monkeypatch.setattr(keys, "_read", held)
+    assert backup.create_backup(data).encrypted  # held for a moment only
+    left[0] = 100
+    with pytest.raises(backup.BackupError, match="cannot be read"):
+        backup.create_backup(data)
+    assert [b.encrypted for b in backup.list_backups(data)] == [True]
+    status = backup.read_status(data)
+    assert status is not None and status["ok"] is False
+
+
+@pytest.mark.parametrize("content", [b"", b"SCMB", b"\0" * 5000])
+def test_a_file_without_its_beginning_is_damaged(
+    data: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    content: bytes,
+) -> None:
+    turn_on(data)
+    info = backup.create_backup(data)
+    info.path.write_bytes(content)
+    monkeypatch.setattr(cli, "get_settings", lambda: data)
+    for command in ("check", "decrypt"):
+        with pytest.raises(SystemExit, match="is damaged"):
+            cli.main(["backup", command, info.name])
+    with pytest.raises(SystemExit, match="is damaged"):
+        cli.main(["backup", "restore", info.name, "--yes"])
+    assert marker(data) == "synthetic-marker-value"
+    cli.main(["backup", "list"])
+    assert "DAMAGED" in capsys.readouterr().out
+
+
+def test_a_plain_zip_under_the_other_name_still_opens(data: Settings) -> None:
+    """What a file is decides, not its name."""
+    info = backup.create_backup(data)
+    renamed = info.path.with_suffix(".scmenc")
+    info.path.rename(renamed)
+    assert not backup.is_damaged(renamed)
+    assert backup.verify_backup(renamed, settings=data)["format_version"] == 1
