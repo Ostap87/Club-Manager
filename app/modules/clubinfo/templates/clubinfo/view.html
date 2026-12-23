@@ -1,14 +1,16 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
-{% macro row(ic, label, text, href="", external=False, copy="") -%}
+{% from "core/partials/_phone.html" import phone_value with context %}
+{% macro row(ic, label, text, href="", external=False, copy="", phone=False) -%}
 <div class="flex items-start gap-3" data-club-row>
   <span class="mt-0.5 text-ink-400 dark:text-ink-500">{{ icon(ic, "size-4") }}</span>
   <div class="min-w-0 flex-1">
     <dt class="text-xs font-medium uppercase tracking-wide text-muted">{{ label }}</dt>
     <dd class="mt-0.5 flex min-w-0 items-center text-[0.95rem]">
-      {% if href %}<a class="copy-value truncate text-accent-600 hover:underline dark:text-accent-300" href="{{ href }}"{% if external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ text }}</a>{% else %}<span class="copy-value min-w-0 break-words">{{ text }}</span>{% endif %}
-      {{ copy_btn(copy or text, label) }}
+      {% if phone %}{{ phone_value(text, label, cls="text-accent-600 hover:underline dark:text-accent-300") }}
+      {% elif href %}<a class="copy-value truncate text-accent-600 hover:underline dark:text-accent-300" href="{{ href }}"{% if external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ text }}</a>{% else %}<span class="copy-value min-w-0 break-words">{{ text }}</span>{% endif %}
+      {% if not phone %}{{ copy_btn(copy or text, label) }}{% endif %}
     </dd>
   </div>
 </div>
@@ -52,12 +54,12 @@
       <h2 id="club-contacts" class="card-title mb-4">{{ icon("phone", "size-5") }}{{ _("clubinfo.section.contacts") }}</h2>
       <dl class="space-y-4">
         {% if info.address %}{{ row("map-pin", _("clubinfo.field.address"), info.address) }}{% endif %}
-        {% if info.phone %}{{ row("phone", _("clubinfo.field.phone"), info.phone, "tel:" ~ dial(info.phone), copy=info.phone|clipboard_phone) }}{% endif %}
-        {% if info.phone2 %}{{ row("phone", _("clubinfo.field.phone2"), info.phone2, "tel:" ~ dial(info.phone2), copy=info.phone2|clipboard_phone) }}{% endif %}
+        {% if info.phone %}{{ row("phone", _("clubinfo.field.phone"), info.phone, phone=True) }}{% endif %}
+        {% if info.phone2 %}{{ row("phone", _("clubinfo.field.phone2"), info.phone2, phone=True) }}{% endif %}
         {% if info.email %}{{ row("mail", _("clubinfo.field.email"), info.email, "mailto:" ~ info.email) }}{% endif %}
         {% if info.website %}{{ row("external", _("clubinfo.field.website"), link_text(info.website), info.website, True, info.website) }}{% endif %}
         {% if info.telegram %}{{ row("send", _("clubinfo.field.telegram"), link_text(info.telegram), info.telegram, True, info.telegram) }}{% endif %}
-        {% if info.viber %}{{ row("phone", _("clubinfo.field.viber"), info.viber, "viber://chat?number=" ~ (dial(info.viber)|urlencode), copy=info.viber|clipboard_phone) }}{% endif %}
+        {% if info.viber %}{{ row("viber", _("clubinfo.field.viber"), info.viber, "viber://chat?number=" ~ (dial(info.viber)|urlencode), copy=info.viber|clipboard_phone) }}{% endif %}
         {% if info.instagram %}{{ row("camera", _("clubinfo.field.instagram"), link_text(info.instagram), info.instagram, True, info.instagram) }}{% endif %}
         {% if info.facebook %}{{ row("share", _("clubinfo.field.facebook"), link_text(info.facebook), info.facebook, True, info.facebook) }}{% endif %}
         {% if info.youtube %}{{ row("external", _("clubinfo.field.youtube"), link_text(info.youtube), info.youtube, True, info.youtube) }}{% endif %}
@@ -72,7 +74,7 @@
         <li class="py-3 first:pt-0 last:pb-0" data-club-person>
           <p class="font-medium">{{ c.name }}</p>
           {% if c.role %}<p class="text-sm text-muted">{{ c.role }}</p>{% endif %}
-          {% if c.phone %}<p class="mt-1 flex items-center text-[0.95rem] tabular-nums"><a class="copy-value text-accent-600 hover:underline dark:text-accent-300" href="tel:{{ dial(c.phone) }}">{{ c.phone }}</a>{{ copy_btn(c.phone|clipboard_phone, _("clubinfo.field.contact_phone")) }}</p>{% endif %}
+          {% if c.phone %}<p class="mt-1 text-[0.95rem]">{{ phone_value(c.phone, _("clubinfo.field.contact_phone") ~ " · " ~ c.name, cls="text-accent-600 hover:underline dark:text-accent-300") }}</p>{% endif %}
         </li>
         {% endfor %}
       </ul>

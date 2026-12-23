@@ -24,6 +24,13 @@
     <input class="input tabular-nums" id="{{ prefix }}-sessions" name="sessions_count" type="number" min="1" max="500" value="{{ (p.sessions_count if p else v.get('sessions_count')) or '' }}" aria-describedby="{{ prefix }}-sessions-hint">
     <p class="field-hint" id="{{ prefix }}-sessions-hint">{{ _("membership.plans.sessions_hint") }}</p>
   </div>
+  <div class="col-span-2">
+    <label class="flex items-center gap-2 text-sm">
+      <input class="checkbox" type="checkbox" name="counts_private" value="true"{% if (p.counts_private if p else v.get("counts_private")) %} checked{% endif %} aria-describedby="{{ prefix }}-private-hint">
+      {{ _("membership.plans.counts_private") }}
+    </label>
+    <p class="field-hint" id="{{ prefix }}-private-hint">{{ _("membership.plans.counts_private_hint") }}</p>
+  </div>
 </div>
 {%- endmacro %}
 {% block settings_content %}

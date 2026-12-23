@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.auth.passwords import hash_password, password_policy_errors
+from app.core.auth.reset import PasswordResetService, ResetRoute, ResetSent
 from app.core.auth.service import AuthService, normalize_username
 from app.core.config import Settings
 from app.core.context import Actor
@@ -339,6 +340,26 @@ class UserAdminService:
         AuthService(self.db, self.settings).cancel_resets(row.user.id)
         record(self.db, "password_reset", "user", row.user.id)
         self.db.commit()
+
+    def reset_link_route(self, user_id: str) -> ResetRoute:
+        """How a reset link would reach the person, or why it cannot (the user page)."""
+        row = self.get(user_id)
+        return PasswordResetService(self.db, self.settings).route_for(row.user, self.club_id)
+
+    def send_reset_link(self, user_id: str) -> ResetSent:
+        """Send the owner of the account a link to set a new password (requirement 4.3).
+        The password, the sessions and two-step sign-in stay as they are until the owner
+        uses it. The same people as for a temporary password, and the administrator's own
+        account too: the link goes to the account's address, never to this page."""
+        row = self.get(user_id)
+        if row.is_admin_level and row.user.id != self.actor.user_id:
+            self._superadmin_only()
+        assert self.actor.user_id is not None
+        svc = PasswordResetService(self.db, self.settings)
+        route = svc.route_for(row.user, self.club_id)
+        if route.problem:
+            raise ValidationFailed({"_": route.problem})
+        return svc.send_for(row.user, self.actor.user_id, self.club_id)
 
     def set_email(self, user_id: str, raw: str | None, *, commit: bool = True) -> str | None:
         """Set the account's e-mail address. Returns the previous address when it changed

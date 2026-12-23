@@ -28,6 +28,9 @@ class MembershipPlan(BusinessModel, Base):
     currency: Mapped[str] = mapped_column(String(3), default="UAH")
     duration_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sessions_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A held private training is charged to memberships of this plan. Not copied to the
+    # memberships: switching it counts for those already issued too.
+    counts_private: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=100)
 
