@@ -1,0 +1,101 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% from "broadcast/_macros.html" import status_badge, recipient_badge with context %}
+{% block title %}{{ b.title or _("broadcast.untitled") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/broadcasts">{{ icon("chevron-left", "size-4") }}{{ _("nav.broadcasts") }}</a>{% endblock %}
+{% block heading %}<span class="wrap-anywhere">{{ b.title or _("broadcast.untitled") }}</span>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ author or _("broadcast.admin_name") }} · <span class="tabular-nums">{{ fmt_dt(b.started_at or b.created_at) }}</span></p>{% endblock %}
+{% set over = b.status in ("done", "cancelled") %}
+{% block content %}
+<div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  <section class="card min-w-0 p-0" aria-labelledby="bd-h" data-recipients>
+    <div class="grid gap-3 p-5 pb-3">
+      <h2 id="bd-h" class="card-title">{{ icon("users", "size-5") }}{{ _("broadcast.field.recipients") }}{% if counts.total %} <span class="tabular-nums text-muted">{{ counts.total }}</span>{% endif %}</h2>
+      {% if visible and counts.total %}
+      <nav class="flex flex-wrap gap-2" aria-label="{{ _('broadcast.filter') }}">
+        <a class="btn btn-sm {{ 'btn-secondary' if not status else 'btn-ghost' }}" href="/broadcasts/{{ b.id }}"{% if not status %} aria-current="true"{% endif %}>{{ _("broadcast.filter.all") }}</a>
+        {% for s in statuses if counts.of(s) %}<a class="btn btn-sm {{ 'btn-secondary' if status == s else 'btn-ghost' }}" href="/broadcasts/{{ b.id }}?status={{ s }}"{% if status == s %} aria-current="true"{% endif %}>{{ _("broadcast.recipient." ~ s) }} <span class="tabular-nums">{{ counts.of(s) }}</span></a>{% endfor %}
+      </nav>
+      {% endif %}
+    </div>
+    {% if not visible %}
+    <p class="px-5 pb-5 text-sm text-muted" data-people-hidden>{{ _("broadcast.people_hidden") }}</p>
+    {% elif rows %}
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr>
+          <th scope="col">{{ _("broadcast.field.person") }}</th>
+          <th scope="col" class="hidden sm:table-cell">{{ _("broadcast.field.channel") }}</th>
+          <th scope="col" class="hidden sm:table-cell">{{ _("broadcast.field.sent_at") }}</th>
+          <th scope="col">{{ _("broadcast.field.status") }}</th>
+        </tr></thead>
+        <tbody>
+          {% for r in rows %}
+          {% set x = r.recipient %}
+          <tr data-recipient="{{ x.id }}">
+            <td class="min-w-0"><span class="wrap-anywhere">{% for a in r.athletes %}<a class="text-link hover:underline" href="/athletes/{{ a.id }}">{{ a.short_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
+              <span class="block text-xs text-muted">{{ _("broadcast.relation." ~ x.relation) }}<span class="sm:hidden" data-phone-fold>{% if x.channel %} · {{ _("broadcast.channel." ~ x.channel) }}{% endif %}{% if x.sent_at %} · <span class="tabular-nums">{{ fmt_dt(x.sent_at) }}</span>{% endif %}</span></span></td>
+            <td class="hidden sm:table-cell">{{ _("broadcast.channel." ~ x.channel) if x.channel else "—" }}</td>
+            <td class="hidden whitespace-nowrap tabular-nums sm:table-cell">{{ fmt_dt(x.sent_at) if x.sent_at else "—" }}</td>
+            <td>{{ recipient_badge(x.status) }}{% if r.next_attempt_at %}<span class="mt-1 block text-xs text-muted">{{ _("broadcast.next_attempt", at=fmt_dt(r.next_attempt_at)) }}</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% elif b.status == "scheduled" %}
+    <p class="px-5 pb-5 text-sm text-muted">{{ ngettext("broadcast.scheduled_people", b.confirmed|length) }}</p>
+    {% else %}
+    <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("users") }}<p>{{ _("broadcast.no_recipients") }}</p></div>
+    {% endif %}
+    {% if hidden %}<p class="px-5 py-3 text-sm text-muted" data-hidden-people>{{ ngettext("broadcast.hidden", hidden) }}</p>{% endif %}
+  </section>
+
+  <aside class="grid gap-6">
+    <section class="card grid gap-3 p-5" aria-labelledby="bs-h">
+      <h2 id="bs-h" class="card-title">{{ icon("info", "size-5") }}{{ _("broadcast.about") }}</h2>
+      <p>{{ status_badge(b.status) }}</p>
+      {% if b.reason %}<p class="alert alert-warning text-sm" data-reason>{{ icon("alert") }}<span>{{ _("broadcast.reason." ~ b.reason) }}</span></p>{% endif %}
+      <dl class="grid gap-2 text-sm">
+        <div><dt class="text-xs text-muted">{{ _("broadcast.step.people") }}</dt><dd class="wrap-anywhere">{{ label or "—" }}</dd></div>
+        <div><dt class="text-xs text-muted">{{ _("broadcast.field.audience") }}</dt><dd>{{ _("broadcast.money_to") if b.about_money and visible else _("broadcast.audience." ~ b.audience) }}</dd></div>
+        <div><dt class="text-xs text-muted">{{ _("broadcast.step.channels") }}</dt><dd>{% for c in b.channels %}{{ _("broadcast.channel." ~ c) }}{% if not loop.last %} → {% endif %}{% endfor %}</dd></div>
+        {% if b.scheduled_at %}<div><dt class="text-xs text-muted">{{ _("broadcast.field.scheduled_at") }}</dt><dd class="tabular-nums">{{ fmt_dt(b.scheduled_at) }}</dd></div>{% endif %}
+        {% if b.finished_at %}<div><dt class="text-xs text-muted">{{ _("broadcast.field.finished_at") }}</dt><dd class="tabular-nums">{{ fmt_dt(b.finished_at) }}</dd></div>{% endif %}
+      </dl>
+      {% if results %}<a class="btn btn-secondary" href="{{ results }}" data-results>{{ icon("chart", "size-4") }}{{ _("broadcast.results") }}</a>{% endif %}
+      {% if can_send %}
+      <div class="grid gap-3">
+        {% if over and b.started_at and type_known and (counts.undelivered or counts.of("unconfirmed")) %}
+        <form method="post" action="/broadcasts/{{ b.id }}/retry" class="grid gap-2" data-retry>
+          {{ csrf() }}
+          {% if counts.of("unconfirmed") %}
+          <label class="flex items-start gap-2 text-sm"><input class="checkbox mt-0.5" type="checkbox" name="unconfirmed" value="1"><span>{{ ngettext("broadcast.retry_unconfirmed", counts.of("unconfirmed")) }}<span class="block text-xs text-muted">{{ _("broadcast.retry_unconfirmed_hint") }}</span></span></label>
+          {% endif %}
+          <button class="btn btn-primary" type="submit">{{ icon("refresh", "size-4") }}{{ _("broadcast.retry") }}</button>
+          <p class="field-hint">{{ _("broadcast.retry_hint") }}</p>
+        </form>
+        {% endif %}
+        <div class="flex flex-wrap gap-2">
+          {% if b.status == "scheduled" %}
+          <form method="post" action="/broadcasts/{{ b.id }}/reopen">{{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit" data-reopen>{{ icon("pencil", "size-4") }}{{ _("broadcast.reopen") }}</button></form>
+          {% endif %}
+          {% if b.status in ("scheduled", "sending") %}
+          <form method="post" action="/broadcasts/{{ b.id }}/cancel" data-confirm="{{ _('broadcast.cancel_confirm' if b.status == 'scheduled' else 'broadcast.stop_confirm') }}" data-confirm-label="{{ _('broadcast.cancel' if b.status == 'scheduled' else 'broadcast.stop') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-cancel>{{ icon("x", "size-4") }}{{ _("broadcast.cancel" if b.status == "scheduled" else "broadcast.stop") }}</button></form>
+          {% endif %}
+          {% if visible %}<form method="post" action="/broadcasts/{{ b.id }}/copy">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-copy-broadcast>{{ icon("copy", "size-4") }}{{ _("broadcast.copy") }}</button></form>{% endif %}
+          {% if actor.is_admin and b.status not in ("scheduled", "sending") %}
+          <form method="post" action="/broadcasts/{{ b.id }}/delete" data-confirm="{{ _('broadcast.delete_confirm') }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" data-delete>{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button></form>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </section>
+    <section class="card grid gap-2 p-5" aria-labelledby="bt-h">
+      <h2 id="bt-h" class="card-title">{{ icon("document", "size-5") }}{{ _("broadcast.field.text") }}</h2>
+      <p class="text-sm wrap-anywhere whitespace-pre-wrap">{{ b.text }}</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

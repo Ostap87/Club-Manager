@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db, utcnow
@@ -62,6 +62,11 @@ SENDING = "sending"
 STALE_SENDING = timedelta(minutes=10)
 UNCONFIRMED = "telegram_hub.error.unconfirmed"
 INTERNAL = "telegram_hub.error.internal"
+NOT_SET = "telegram_hub.error.no_token"
+# How often the bot, and a chat that gave an error, are asked again without a request.
+RECHECK_AFTER = timedelta(minutes=15)
+# No connection for this long is a failure somebody should know about.
+DOWN_AFTER = timedelta(hours=1)
 
 
 # Tests replace the launcher (run inline or collect) instead of starting threads.
@@ -81,7 +86,7 @@ def backoff(attempts: int) -> timedelta:
 
 def _short(e: BotError) -> str:
     if isinstance(e, NotConfigured):
-        return "telegram_hub.error.no_token"
+        return NOT_SET
     return e.message[:200]
 
 
@@ -216,19 +221,49 @@ def _set(session: Session, key: str, value: str) -> None:
         row.value = value
 
 
+def _moment(value: Any) -> datetime | None:
+    try:
+        return _aware(datetime.fromisoformat(value)) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def bot_down(session: Session) -> bool:
+    """The bot does not work and somebody must act: Telegram refuses the token, or there
+    has been no connection for a while. A bot without a token is not set up, not broken."""
+    status = bot_status(session)
+    if status.get("ok") is not False or status.get("error") == NOT_SET:
+        return False
+    since = _moment(status.get("failing_since"))
+    return bool(status.get("permanent")) or (since is not None and utcnow() - since > DOWN_AFTER)
+
+
 def _bot_status(session: Session, bot: BotApi, now: datetime) -> None:
     req = session.get(TgState, STATUS_REQUEST_KEY)
+    before = bot_status(session)
     if req is None or req.value != "1":
-        return
+        # By itself from time to time, so that the state is today's and not that of the
+        # last time somebody pressed the button.
+        if not bot.configured and before.get("ok") is False:
+            _set(session, STATUS_KEY, "")  # the refused token was taken away
+            session.commit()
+            return
+        checked = _moment(before.get("checked_at"))
+        if bot.dry_run or not bot.configured or (checked and now - checked < RECHECK_AFTER):
+            return
     status: dict[str, Any] = {"checked_at": now.isoformat(), "dry_run": bot.dry_run}
     try:
         me = bot.get_me()
         status.update(ok=True, username=me.get("username"), id=me.get("id"))
         status["webhook"] = bool(bot.webhook_url())
     except BotError as e:
-        status.update(ok=False, error=_short(e))
+        status.update(
+            ok=False, error=_short(e), permanent=e.permanent or e.message.startswith("401")
+        )
+        status["failing_since"] = before.get("failing_since") or now.isoformat()
     _set(session, STATUS_KEY, json.dumps(status))
-    req.value = ""
+    if req is not None:
+        req.value = ""
     session.commit()
 
 
@@ -240,14 +275,18 @@ def _bot_id(bot: BotApi) -> int | None:
 
 
 def _chat_checks(session: Session, bot: BotApi, now: datetime, on: Callable[[str], bool]) -> None:
+    wanted = [TgChat.check_requested.is_(True), TgChat.invite_requested.is_(True)]
+    again = and_(
+        TgChat.status == ChatStatus.ACTIVE.value,
+        TgChat.last_error.is_not(None),
+        TgChat.can_post.is_(False),  # not a failed invite link: that one is to be read
+        or_(TgChat.checked_at.is_(None), TgChat.checked_at < now - RECHECK_AFTER),
+    )
+    if bot.configured and not bot.dry_run:
+        wanted.append(again)  # an old error must not outlive its cause
     chats = [
         c
-        for c in session.scalars(
-            select(TgChat).where(
-                TgChat.deleted_at.is_(None),
-                or_(TgChat.check_requested.is_(True), TgChat.invite_requested.is_(True)),
-            )
-        )
+        for c in session.scalars(select(TgChat).where(TgChat.deleted_at.is_(None), or_(*wanted)))
         if on(c.club_id)
     ]
     if not chats:
@@ -256,7 +295,7 @@ def _chat_checks(session: Session, bot: BotApi, now: datetime, on: Callable[[str
     for chat in chats:
         chat_id = chat.id
         try:
-            if chat.check_requested:
+            if chat.check_requested or not chat.invite_requested:
                 chat = _check_chat(session, chat, bot, bot_id, now)
                 chat.check_requested = False
             if chat.invite_requested:
@@ -273,7 +312,12 @@ def _chat_checks(session: Session, bot: BotApi, now: datetime, on: Callable[[str
             session.execute(
                 update(TgChat)
                 .where(TgChat.id == chat_id)
-                .values(check_requested=False, invite_requested=False, last_error=INTERNAL)
+                .values(
+                    check_requested=False,
+                    invite_requested=False,
+                    last_error=INTERNAL,
+                    checked_at=now,
+                )
             )
             session.commit()
 

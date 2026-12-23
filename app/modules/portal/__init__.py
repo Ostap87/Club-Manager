@@ -15,8 +15,14 @@ from app.core.modules.registry import (
     NavItem,
 )
 from app.core.rbac.permissions import Resource
-from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
+from app.modules.athletes.extensions import (
+    FAMILY_LINKS,
+    PROFILE_SECTION,
+    FamilyLinkSource,
+    ProfileSection,
+)
 from app.modules.portal.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.portal.family import links as family_links
 from app.modules.portal.router import api, profile_context, web
 from app.modules.portal.service import ACCOUNT, INVITE_OPTION, role_label
 
@@ -38,6 +44,8 @@ module = ModuleSpec(
         HOME_PAGE_EXTENSION_POINT: [HomePage(roles=ATHLETE_ROLES, href="/my")],
         INVITE_OPTION_POINT: [INVITE_OPTION],
         ACTOR_ROLE_LABEL_EXTENSION_POINT: [role_label],
+        # Children of one cabinet account are one family (membership discounts ask).
+        FAMILY_LINKS: [FamilyLinkSource(family_links)],
         PROFILE_SECTION: [
             ProfileSection(
                 key="portal",

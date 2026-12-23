@@ -2,13 +2,30 @@
 ``audit.entity``, settings specification 4.5): the labels of the forms, the words of
 the stored values and which record an entry is about."""
 
-from app.core.audit.labels import AuditEntity, choice, money, named, owned, path
+from sqlalchemy.orm import Session
+
+from app.core.audit.labels import AuditEntity, choice, money, named, number, owned, path
+
+_joined_person = owned("membership_discount_member", "athlete_id", "athlete")
+_joined_to = owned("membership_discount_member", "group_id", "membership_discount_group")
+
+
+def _member(session: Session, entity_id: str) -> str | None:
+    """«<athlete> · <family or group>»: adding and removing both say where."""
+    parts = (_joined_person(session, entity_id), _joined_to(session, entity_id))
+    return " · ".join(p for p in parts if p) or None
+
 
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "membership",
         "entity.membership",
-        values={"price": money()},
+        values={
+            "price": money(),
+            "base_price": money(),
+            "discount_amount": money(),
+            "discount_percent": number(),
+        },
         title=owned("membership", "athlete_id", "athlete", "start_date"),
         url=path("/membership/{id}"),
     ),
@@ -40,5 +57,49 @@ ENTITIES: list[AuditEntity] = [
         },
         values={"price": money()},
         title=named("membership_plan", "name"),
+    ),
+    AuditEntity(
+        "membership_discount_rule",
+        "entity.membership_discount_rule",
+        fields={
+            f: f"membership.discount.field.{f}"
+            for f in (
+                "name",
+                "basis",
+                "min_people",
+                "kind",
+                "value",
+                "currency",
+                "plan_ids",
+                "starts_on",
+                "ends_on",
+            )
+        }
+        | {"is_active": "membership.discount.active"},
+        values={
+            "basis": choice("membership.discount.basis."),
+            "kind": choice("membership.discount.kind_name."),
+            "value": money(),
+        },
+        title=named("membership_discount_rule", "name"),
+        refs={"plan_ids": "membership_plan"},
+        lists=frozenset({"plan_ids"}),
+    ),
+    AuditEntity(
+        "membership_discount_group",
+        "entity.membership_discount_group",
+        fields={
+            "name": "membership.discount.field.name",
+            "basis": "membership.discount.field.basis",
+        },
+        values={"basis": choice("membership.discount.basis.")},
+        title=named("membership_discount_group", "name"),
+        url=path("/admin/membership-discounts/groups/{id}"),
+    ),
+    AuditEntity(
+        "membership_discount_member",
+        "entity.membership_discount_member",
+        fields={"group_id": "entity.membership_discount_group"},
+        title=_member,
     ),
 ]
