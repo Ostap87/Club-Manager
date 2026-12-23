@@ -1,0 +1,191 @@
+{% extends "core/admin/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, error_summary, field_error, field_label, invalid_attrs with context %}
+{# A rule's fields. `r`: the rule or none; `x`: what was typed in this form when it was
+   refused, else none; `e`: its errors. #}
+{% macro rule_fields(r, p, x, e) -%}
+{% set val = x if x is not none else {} %}
+{% set typed = x is not none %}
+{% set kind = val.get("kind") if typed else (r.kind if r else "percent") %}
+{% set chosen = val.get("plan_ids") if typed else (r.plan_ids if r else []) %}
+<div class="grid gap-3 sm:grid-cols-2">
+  <div class="sm:col-span-2">
+    {{ field_label(p ~ "-name", _("membership.discount.field.name"), required=True) }}
+    <input class="input" id="{{ p }}-name" name="name" maxlength="120" required value="{{ val.get('name', '') if typed else (r.name if r else '') }}"{{ invalid_attrs(e, "name") }}>
+    {{ field_error(e, "name") }}
+  </div>
+  <div>
+    {{ field_label(p ~ "-basis", _("membership.discount.field.basis")) }}
+    <select class="input" id="{{ p }}-basis" name="basis">
+      {% for b in bases %}<option value="{{ b }}"{% if b == (val.get("basis") if typed else (r.basis if r else "family")) %} selected{% endif %}>{{ _("membership.discount.basis." ~ b) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    {{ field_label(p ~ "-min", _("membership.discount.field.min_people"), required=True) }}
+    <input class="input tabular-nums" id="{{ p }}-min" name="min_people" type="number" min="2" max="50" required value="{{ val.get('min_people', '') if typed else (r.min_people if r else 2) }}"{{ invalid_attrs(e, "min_people") }}>
+    {{ field_error(e, "min_people") }}
+  </div>
+  <div>
+    {{ field_label(p ~ "-kind", _("membership.discount.field.kind")) }}
+    {% set own = val.get("currency") or (r.currency if r else settings.currency) %}
+    <select class="input" id="{{ p }}-kind" name="kind">
+      <option value="percent"{% if kind == "percent" %} selected{% endif %}>{{ _("membership.discount.kind.percent") }}</option>
+      {% for c in ([own, settings.currency] + plan_currencies)|unique(case_sensitive=true) %}<option value="amount:{{ c }}"{% if kind == "amount" and c == own %} selected{% endif %}>{{ _("membership.discount.kind.amount", currency=c) }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    {{ field_label(p ~ "-value", _("membership.discount.field.value"), required=True) }}
+    <input class="input tabular-nums" id="{{ p }}-value" name="value" inputmode="decimal" required value="{{ val.get('value', '') if typed else (r.value if r else '') }}"{{ invalid_attrs(e, "value") }}>
+    {{ field_error(e, "value") }}
+  </div>
+  <div>
+    {{ field_label(p ~ "-from", _("membership.discount.field.starts_on")) }}
+    <input class="input tabular-nums" id="{{ p }}-from" type="date" name="starts_on" value="{{ val.get('starts_on', '') if typed else (r.starts_on.isoformat() if r and r.starts_on else '') }}"{{ invalid_attrs(e, "starts_on", p ~ "-period-hint") }}>
+    {{ field_error(e, "starts_on") }}
+  </div>
+  <div>
+    {{ field_label(p ~ "-to", _("membership.discount.field.ends_on")) }}
+    <input class="input tabular-nums" id="{{ p }}-to" type="date" name="ends_on" value="{{ val.get('ends_on', '') if typed else (r.ends_on.isoformat() if r and r.ends_on else '') }}"{{ invalid_attrs(e, "ends_on", p ~ "-period-hint") }}>
+    {{ field_error(e, "ends_on") }}
+  </div>
+  <p class="field-hint sm:col-span-2" id="{{ p }}-period-hint">{{ _("membership.discount.period_hint") }}</p>
+  <fieldset class="sm:col-span-2" id="{{ p }}-plans" tabindex="-1">
+    <legend class="label">{{ _("membership.discount.field.plan_ids") }}</legend>
+    <div class="flex flex-wrap gap-x-5 gap-y-1">
+      {% for plan in plans %}
+      <label class="flex min-w-0 items-center gap-2 text-sm"><input class="checkbox shrink-0" type="checkbox" name="plan_ids" value="{{ plan.id }}"{% if plan.id in chosen %} checked{% endif %}><span class="min-w-0 break-words">{{ plan.name }}</span></label>
+      {% endfor %}
+      {# A plan deleted since: it stays in the rule until somebody unticks it. #}
+      {% for id in chosen if id not in plans|map(attribute="id")|list %}
+      <label class="flex items-center gap-2 text-sm"><input class="checkbox shrink-0" type="checkbox" name="plan_ids" value="{{ id }}" checked>{{ _("membership.discount.plan_deleted") }}</label>
+      {% endfor %}
+    </div>
+    <p class="field-hint">{{ _("membership.discount.plans_hint") }}</p>
+    {{ field_error(e, "plan_ids") }}
+  </fieldset>
+</div>
+{%- endmacro %}
+{% macro active_switch(on) -%}
+<label class="flex items-center gap-2 text-sm">
+  <span class="switch"><input type="checkbox" class="peer sr-only" name="is_active" value="true"{% if on %} checked{% endif %}><span class="switch-track"></span></span>
+  {{ _("membership.discount.active") }}
+</label>
+{%- endmacro %}
+{% macro summary(p, e) -%}
+{% if e %}
+{% set labels = {} %}
+{% for name in e %}{% if name != "_" %}{% set _x = labels.update({name: _("membership.discount.field." ~ name)}) %}{% endif %}{% endfor %}
+{{ error_summary(e, labels, {"name": p ~ "-name", "basis": p ~ "-basis", "min_people": p ~ "-min", "kind": p ~ "-kind", "currency": p ~ "-kind", "value": p ~ "-value", "starts_on": p ~ "-from", "ends_on": p ~ "-to", "plan_ids": p ~ "-plans", "athlete_ids": p ~ "-a1"}) }}
+{% endif %}
+{%- endmacro %}
+{% block settings_content %}
+{% for r in rules %}
+<form id="rule-del-{{ r.id }}" method="post" action="/admin/membership-discounts/rules/{{ r.id }}/delete" class="hidden" data-confirm="{{ _('membership.discount.delete_confirm', name=r.name) }}" data-confirm-label="{{ _('common.delete') }}">{{ csrf() }}</form>
+{% endfor %}
+
+<section aria-labelledby="rules-h">
+  <h2 id="rules-h" class="card-title mb-3">{{ icon("wallet", "size-5") }}{{ _("membership.discount.rules") }}</h2>
+  <div class="grid gap-4 lg:grid-cols-2">
+    {% for r in rules %}
+    {% set refused = at == r.id %}
+    <details class="card p-5" data-discount-rule{% if refused %} open{% endif %}>
+      <summary class="cursor-pointer">
+        <span class="font-semibold break-words">{{ r.name }}</span>
+        <span class="mt-1 flex flex-wrap items-center gap-2 text-sm">
+          <span class="chip chip-emerald tabular-nums">−{{ percent(r.value) if r.kind == "percent" else money(r.value, r.currency) }}</span>
+          <span>{{ _("membership.discount.basis." ~ r.basis) }}, {{ _("membership.discount.from_people", n=r.min_people) }}</span>
+          {% if r.starts_on or r.ends_on %}<span class="tabular-nums">{{ fmt_date(r.starts_on) if r.starts_on else "…" }} – {{ fmt_date(r.ends_on) if r.ends_on else "…" }}</span>{% endif %}
+          {% if not r.is_active %}<span class="badge badge-muted">{{ _("membership.discount.off") }}</span>{% endif %}
+        </span>
+      </summary>
+      <form method="post" action="/admin/membership-discounts/rules/{{ r.id }}" class="mt-4 grid gap-4 border-t border-tint pt-4">
+        {{ csrf() }}
+        {% if refused %}{{ summary("r-" ~ r.id, errors) }}{% endif %}
+        {{ rule_fields(r, "r-" ~ r.id, v if refused else none, errors if refused else {}) }}
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-tint pt-4">
+          {{ active_switch(v.get("is_active") if refused else r.is_active) }}
+          <div class="flex gap-2">
+            <button class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" type="submit" form="rule-del-{{ r.id }}">{{ icon("trash", "size-4") }}{{ _("common.delete") }}</button>
+            <button class="btn btn-secondary btn-sm" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+          </div>
+        </div>
+      </form>
+    </details>
+    {% else %}
+    <div class="card empty-state lg:col-span-2">{{ icon("wallet") }}<p>{{ _("membership.discount.empty") }}</p><a class="btn btn-secondary" href="#new-rule">{{ _("membership.discount.add") }}</a></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card mt-6 p-5" aria-labelledby="new-rule">
+  <h2 id="new-rule" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("membership.discount.add") }}</h2>
+  {% set refused = at == "new-rule" %}
+  <form method="post" action="/admin/membership-discounts/rules" class="grid gap-4">
+    {{ csrf() }}
+    {% if refused %}{{ summary("new", errors) }}{% endif %}
+    {{ rule_fields(none, "new", v if refused else none, errors if refused else {}) }}
+    {{ active_switch(v.get("is_active") if refused else true) }}
+    <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
+  </form>
+</section>
+
+<section class="card mt-6 p-5" aria-labelledby="joined-h">
+  <h2 id="joined-h" class="card-title mb-1">{{ icon("users", "size-5") }}{{ _("membership.discount.joined") }}</h2>
+  <p class="field-hint mb-4">{{ _("membership.discount.joined_hint") }}</p>
+  {% if groups %}
+  <ul class="mb-5 divide-y divide-tint" data-joined>
+    {% for g in groups %}
+    <li class="py-3">
+      <a class="font-medium break-words hover:underline" href="/admin/membership-discounts/groups/{{ g.id }}">{{ g.name }}</a>
+      <span class="chip chip-muted ml-1">{{ _("membership.discount.basis." ~ g.basis) }}</span>
+      <p class="mt-1 text-sm break-words">{% for a in people[g.id] %}{{ a.full_name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="mb-5 text-sm text-ink-500 dark:text-ink-400">{{ _("membership.discount.joined_empty") }}</p>
+  {% endif %}
+  {% set refused = at == "new-group" %}
+  {% set e = errors if refused else {} %}
+  <form method="post" action="/admin/membership-discounts/groups" class="grid gap-3 border-t border-tint pt-4 sm:grid-cols-2">
+    {{ csrf() }}
+    {% if refused %}<div class="sm:col-span-2">{{ summary("group", errors) }}</div>{% endif %}
+    <div>
+      {{ field_label("group-name", _("membership.discount.field.name"), required=True) }}
+      <input class="input" id="group-name" name="name" maxlength="120" required value="{{ v.get('name', '') if refused else '' }}"{{ invalid_attrs(e, "name") }}>
+      {{ field_error(e, "name") }}
+    </div>
+    <div>
+      {{ field_label("group-basis", _("membership.discount.field.basis")) }}
+      <select class="input" id="group-basis" name="basis">{% for b in bases %}<option value="{{ b }}"{% if refused and b == v.get("basis") %} selected{% endif %}>{{ _("membership.discount.basis." ~ b) }}</option>{% endfor %}</select>
+    </div>
+    {% for n in (1, 2) %}
+    {% set was = (v.get("athlete_ids") or [])[n - 1] if refused and (v.get("athlete_ids") or [])|length >= n else "" %}
+    <div>
+      {{ field_label("group-a" ~ n, _("membership.discount.person", n=n), required=True) }}
+      <select class="input" id="group-a{{ n }}" name="athlete_ids" required{{ invalid_attrs(e, "athlete_ids") }}>
+        <option value="">{{ _("membership.form.choose_athlete") }}</option>
+        {% for a in athletes %}<option value="{{ a.id }}"{% if a.id == was %} selected{% endif %}>{{ a.full_name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <div class="sm:col-span-2">{{ field_error(e, "athlete_ids") }}</div>
+    <div class="sm:col-span-2"><button class="btn btn-secondary" type="submit">{{ icon("plus", "size-4") }}{{ _("membership.discount.join") }}</button></div>
+  </form>
+</section>
+
+<section class="card mt-6 p-5" aria-labelledby="found-h">
+  <h2 id="found-h" class="card-title mb-1">{{ icon("users", "size-5") }}{{ _("membership.discount.found") }}</h2>
+  <p class="field-hint mb-3">{{ _("membership.discount.found_hint") }}</p>
+  {% if families %}
+  <details>
+    <summary class="cursor-pointer text-sm font-medium">{{ ngettext("membership.discount.families", families|length) }}</summary>
+    <ul class="mt-2 divide-y divide-tint text-sm" data-families>
+      {% for f in families %}<li class="py-2 break-words">{% for a in f %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}
+    </ul>
+  </details>
+  {% else %}
+  <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("membership.discount.found_empty") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

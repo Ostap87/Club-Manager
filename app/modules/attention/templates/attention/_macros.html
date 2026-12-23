@@ -10,6 +10,6 @@
 {{ csrf() }}
 <input type="hidden" name="source" value="{{ e.source.key }}">
 <input type="hidden" name="key" value="{{ e.item.key }}">
-<input type="hidden" name="occurrence" value="{{ e.occurrence }}">
+<input type="hidden" name="occurrence" value="{{ e.version }}">
 <input type="hidden" name="back" value="{{ back }}">
 {%- endmacro %}

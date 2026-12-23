@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec
+from app.modules.storage_monitor.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.storage_monitor.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.storage_monitor.jobs import JOBS
 from app.modules.storage_monitor.router import (
@@ -51,7 +53,11 @@ module = ModuleSpec(
     api_router=api,
     web_router=web,
     on_startup=install_template_globals,
-    extensions={JOB_EXTENSION_POINT: JOBS, AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES},
+    extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
+        JOB_EXTENSION_POINT: JOBS,
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+    },
     audiences=(),
     area="service",
 )

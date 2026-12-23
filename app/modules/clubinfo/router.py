@@ -18,7 +18,6 @@ from app.modules.clubinfo.service import (
     MAX_CONTACTS,
     ClubInfoService,
     ClubPage,
-    dial,
     link_text,
 )
 
@@ -82,7 +81,6 @@ def club_page(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
         "clubinfo/view.html",
         info=svc.page(),
         can_edit=svc.can_edit,
-        dial=dial,
         link_text=link_text,
     )
 

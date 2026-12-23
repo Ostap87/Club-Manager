@@ -67,6 +67,19 @@ def test_a_debt_is_postponed_returned_and_opened(page: Page) -> None:
         expect(item.locator("input[type=date]")).to_be_visible()
         _fits(page)
 
+    # An address or a chat name without a space, in every line of an item.
+    grow = "(els, text) => els.forEach(e => { e.textContent = text })"
+    for path, lines in (
+        ("/", "[data-attention-widget] li .font-medium"),
+        ("/attention", "[data-attention-item] p > span:not(.dot):not(.badge)"),
+    ):
+        page.goto(path)
+        page.locator(lines).evaluate_all(grow, "very.long.address." * 6 + "@example.com")
+        _fits(page)
+    page.goto("/attention")
+    item = page.locator('[data-attention-item="membership.debt"]').first
+    item.locator("[data-attention-snooze] summary").click()
+
     item.locator("[data-attention-snooze] button[type=submit]").click()
     expect(page).to_have_url(re.compile(r"/attention$"))
     expect(page.locator('[data-attention-item="membership.debt"]')).to_have_count(0)

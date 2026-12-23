@@ -2,6 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
+{% from "core/partials/_phone.html" import phone_value, save_contact with context %}
 {% block title %}{{ h.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/helpers">{{ icon("chevron-left", "size-4") }}{{ _("nav.helpers") }}</a>{% endblock %}
 {% block heading %}{{ h.full_name }}{% endblock %}
@@ -41,7 +42,7 @@
       <h2 id="contacts-h" class="card-title mb-4">{{ icon("phone", "size-5") }}{{ _("helpers.section.contacts") }}</h2>
       {% if h.phone or h.telegram or h.email %}
       <dl class="grid gap-3 sm:grid-cols-3">
-        {% if h.phone %}<div><dt class="label">{{ _("helpers.field.phone") }}</dt><dd class="flex items-center"><a class="copy-value inline-flex items-center gap-1.5 hover:underline" href="tel:{{ h.phone }}">{{ icon("phone", "size-4") }}{{ phone }}</a>{{ copy_btn(h.phone, _("helpers.field.phone")) }}</dd></div>{% endif %}
+        {% if h.phone %}<div><dt class="label">{{ _("helpers.field.phone") }}</dt><dd>{{ phone_value(h.phone, _("helpers.field.phone"), text=phone, lead="phone") }}{% if not h.deleted_at %}<span class="mt-1 block">{{ save_contact("/helpers/" ~ h.id ~ "/contact") }}</span>{% endif %}</dd></div>{% endif %}
         {% if h.telegram %}<div><dt class="label">{{ _("helpers.field.telegram") }}</dt><dd class="flex items-center"><a class="copy-value inline-flex items-center gap-1.5 hover:underline" href="https://t.me/{{ h.telegram }}" target="_blank" rel="noopener noreferrer">{{ icon("send", "size-4") }}@{{ h.telegram }}</a>{{ copy_btn("@" ~ h.telegram, _("helpers.field.telegram")) }}</dd></div>{% endif %}
         {% if h.email %}<div><dt class="label">{{ _("helpers.field.email") }}</dt><dd class="flex min-w-0 items-center"><a class="copy-value inline-flex min-w-0 items-center gap-1.5 break-all hover:underline" href="mailto:{{ h.email }}">{{ icon("mail", "size-4") }}{{ h.email }}</a>{{ copy_btn(h.email, _("helpers.field.email")) }}</dd></div>{% endif %}
       </dl>

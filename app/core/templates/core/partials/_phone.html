@@ -1,0 +1,23 @@
+{# A phone number for the people who may see it: the number (a tap calls), its copy button
+   and the messengers. Used wherever a phone is shown; import it WITH CONTEXT. The caller
+   checks the right to see the phone: without it nothing of this is rendered. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_copy.html" import copy_btn with context %}
+{# The icons of the messengers (app/core/phones.py). "noreferrer": the messenger's site must
+   not learn the address of the page, which names a person's record. #}
+{% macro messengers(raw, text="") -%}
+{% set links = raw|messenger_links %}
+{% if links %}<span class="messengers print:hidden" data-messengers>
+{%- for m in links %}{% set label = _("common.messenger." ~ m.key, phone=text or raw) %}<a class="messenger-link" href="{{ m.href }}"{% if m.external %} target="_blank"{% endif %} rel="noopener noreferrer" title="{{ label }}" aria-label="{{ label }}" data-messenger="{{ m.key }}">{{ icon(m.key, "size-4") }}</a>{% endfor -%}
+</span>{% endif %}
+{%- endmacro %}
+{# raw: the stored number; text: how it is shown; what: what the copy button copies; cls: the
+   classes of the link; lead: an icon before the number; title, attr: of the link. A number
+   stays on one line; longer free text («067… (Вайбер), 050…») wraps. #}
+{% macro phone_value(raw, what="", text="", cls="hover:underline", lead="", title="", attr="") -%}
+{% if raw %}{% set number = raw|clipboard_phone %}{% set long = (text or raw)|length > 20 %}<span class="phone-value"><span class="inline-flex min-w-0 items-center"><a class="{% if lead %}inline-flex items-center gap-1 {% endif %}{{ "min-w-0 [overflow-wrap:anywhere]" if long else "whitespace-nowrap" }} tabular-nums {{ cls }}" href="tel:{{ number }}"{% if title %} title="{{ title }}"{% endif %}{% if attr %} {{ attr }}{% endif %}>{% if lead %}{{ icon(lead, "size-4") }}{% endif %}<span class="copy-value">{{ text or raw }}</span></a>{{ copy_btn(number, what) }}</span>{{ messengers(raw, text) }}</span>{% endif %}
+{%- endmacro %}
+{# To the page with the QR code and the .vcf file of this contact (core/contact.html). #}
+{% macro save_contact(href, name="") -%}
+<a class="contact-link print:hidden" href="{{ href }}"{% if name %} aria-label="{{ _('common.contact.save') }}: {{ name }}"{% endif %} data-save-contact>{{ icon("qr", "size-3.5") }}{{ _("common.contact.save") }}</a>
+{%- endmacro %}

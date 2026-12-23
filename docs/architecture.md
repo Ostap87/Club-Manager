@@ -159,7 +159,8 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
 | `athlete.flags` | athletes | `FlagProvider` (bulk, per day; `training_only`: on the sheet of a training only) | "не тренується до 20.12" next to a name on the attendance sheet and in the team picker; "Залишилось 2 тренування" and "Абонемент заморожено" from memberships on the attendance sheet only |
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
-| `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance gives memberships the single trainings athletes attended, to count them against a number of trainings. The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
+| `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
+| `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete) | the membership, the groups with the plan of the week in the personal cabinet |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page |
@@ -178,10 +179,12 @@ non-admin users in *Settings → Система → Що бачать трене
 | `profile.tab` | profiles | `ProfileTab` | "Сповіщення" tab in the user's own area |
 | `core.mailer` | core | `Mailer` (`configured`, `send`; `app/core/mailer.py`) | notifications sends the core's password reset letters through the club's mail |
 | `core.reset_channel` | core | `ResetChannel` (`key`, `label_key`, `configured`, `reaches`, `send`; `app/core/auth/reset_channels.py`) | notifications sends the same single-use password reset link to the user's linked Telegram chat, next to the letter |
+| `notifications.delivery_guard` | notifications | `DeliveryGuard` (kinds, `check(session, delivery)` -> reason or `None`; `app/modules/notifications/guard.py`) | the broadcasts put their messages into the one delivery queue and say right before sending whether each may still go; a guarded delivery that was cut off on its way out is not sent again by itself |
+| `broadcast.message_type` | broadcast | `MessageType` (key, label, form partial, `clean`, `body`, `link`; `app/modules/broadcast/message_types.py`) | a poll sent through the broadcasts' window: its own fields in the first step, its text and its link per person |
 | `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`, a `purge` for every kind (`app/core/purge.py`); `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
-| `attention.source` | core attention | `AttentionSource` (key, label, `items(query)` returning `AttentionItem`s, `permissions`, `admin_right`, `superadmin_only`; `app/core/attention.py`) | debts and memberships that run out, medical certificates, insurance policies on «Потребує уваги» (see "What needs attention") |
+| `attention.source` | core attention | `AttentionSource` (key, label, `items(query)` returning `AttentionItem`s, `permissions`, `admin_right`, `superadmin_only`; `app/core/attention.py`) | debts and memberships that run out, medical certificates, insurance policies, letters, notices, Telegram, cabinet messages and trial requests without an answer, the cloud, disk space on «Потребує уваги»; the attention module brings the core's backups (see "What needs attention") |
 | `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Система → Загальні налаштування*, such as a switch of a module's function |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
@@ -239,9 +242,10 @@ and a contributor does not depend on the attention module.
   person and item, audited, never deleted): they hide the item from nobody else and do not
   touch the record. A decision is about one `occurrence`, the item's own description of
   its cause. The item is shown again when the occurrence changes (a certificate that was
-  running out has run out, a debt has another amount), when the day of a postponed item
-  comes, when the person returns it, and when the cause went away and came back, even
-  exactly the same. While the cause persists unchanged, a solved item stays on the tab
+  running out has run out, a debt has another amount), when something newer than the
+  decision happened (`moment`: one more failed notice, one more message), when the day of
+  a postponed item comes, when the person returns it, and when the cause went away and
+  came back, even exactly the same. While the cause persists unchanged, a solved item stays on the tab
   «Вирішені».
 - **The job `attention.sweep`** (every 15 minutes) clears the decisions whose cause is gone
   or changed, as each person's own rights show it; that is how a cause that returns
@@ -250,8 +254,15 @@ and a contributor does not depend on the attention module.
   right was taken, the source failed) is left alone. A tab hidden from a coach
   (`ui:membership.tab.*`) counts as "no such items": the decision is cleared, and the item
   is shown again when the tab is.
-- **Failures.** A source that raises is logged (the type of the error only) and named on the page as not checked; the
-  others are shown. Nothing of the error reaches the page.
+- **Failures.** A source that raises is logged (the type of the error only) and named on
+  the page as not checked; the others are shown. Nothing of the error reaches the page.
+- **Requests without an answer** (cabinet messages, Telegram, trial requests) wait for the
+  hours of the club option `attention.request_hours` (72 unless the club says otherwise),
+  counted from the first message after the last answer: `query.unanswered_before`.
+- **What failed for good** (a letter, a notice, a post) is an item for
+  `FAILURES_SHOWN` = 30 days. Trouble of the club's settings (cloud, bot, delivery log) is
+  for holders of `admin.options`; backups and disk space are the super-administrator's; a
+  mailbox is its owner's and of those who may write from it.
 
 ### Club options
 
