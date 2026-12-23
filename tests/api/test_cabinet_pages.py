@@ -5,15 +5,17 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
+from html import unescape
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from app.core.models import User
+from app.core.models import ChangeRequest, User
 from app.modules.athletes.extensions import PORTAL_CARD, PORTAL_SECTIONS, PortalCard
 from app.modules.athletes.models import MemberClub
 from app.modules.groups.models import (
@@ -25,8 +27,8 @@ from app.modules.groups.models import (
 from app.modules.portal.pages import CHILD_COOKIE
 from app.modules.private_training.models import PrivateTraining, PrivateTrainingAthlete
 from tests.api.conftest_b import disable_module
-from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join, _link
-from tests.conftest import Seed
+from tests.api.test_portal import PASSWORD, TODAY, _athlete, _born, _invite, _join, _link
+from tests.conftest import Seed, page_csrf
 
 PAGES = ("training", "payment", "documents", "results", "profile")
 
@@ -231,3 +233,123 @@ def test_the_menu_and_the_bar_lead_to_the_daily_things(
         r'href="([^"]+)"[^>]*class="bottom-nav-item', page
     )
     assert bar[:3] == ["/my", "/my/training", "/my/messages"]
+
+
+def test_a_guest_returns_to_the_page_of_the_same_child(
+    app: FastAPI, family: tuple[Any, str, str]
+) -> None:
+    _parent, _first, second = family
+    with TestClient(app) as phone:  # no cookie of a chosen child here
+        r = phone.get(f"/my/payment?a={second}", follow_redirects=False)
+        assert r.status_code == 303
+        login = r.headers["location"]
+        assert parse_qs(urlsplit(login).query)["next"] == [f"/my/payment?a={second}"]
+        form = phone.get(login).text
+        kept = re.search(r'name="next" value="([^"]*)"', form)
+        assert kept is not None
+        r = phone.post(
+            "/login",
+            data={
+                "username": "mama",
+                "password": PASSWORD,
+                "next": unescape(kept.group(1)),
+                "csrf_token": page_csrf(phone, login),
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303 and r.headers["location"] == f"/my/payment?a={second}"
+    with TestClient(app) as phone:  # an address of another site is still not kept
+        assert "evil" not in phone.get("/login?next=//evil.example/%3Fa=1").text
+
+
+def test_the_calm_line_names_the_child_and_the_other_tab_is_marked(
+    admin_client: TestClient, family: tuple[Any, str, str]
+) -> None:
+    parent, first, second = family
+    disable_module(admin_client, "insurance", "athlete")
+    r = admin_client.post(
+        "/api/v1/medical/certificates",
+        data={
+            "athlete_id": first,
+            "issued_on": TODAY.isoformat(),
+            "valid_until": (TODAY + timedelta(days=200)).isoformat(),
+        },
+    )
+    assert r.status_code == 201, r.text
+    page = parent.get(f"/my?a={first}").text
+    calm = page.split("data-portal-calm", 1)[1].split("</p>", 1)[0]
+    assert "Абрамчук" in calm
+    tabs = page.split("data-portal-switch", 1)[1].split("</nav>", 1)[0].split("<a ")[1:]
+    marks = {("a=" + second) in tab: "data-portal-pressing" in tab for tab in tabs}
+    assert marks == {False: False, True: True}  # only the other child needs something
+    assert "(є важливе)" in tabs[1]
+
+
+def test_a_request_and_its_decision_are_named_on_the_first_page(
+    admin_client: TestClient, db: Session, family: tuple[Any, str, str]
+) -> None:
+    parent, first, second = family
+
+    def lines(aid: str = first) -> list[tuple[str, str]]:
+        found = _summary(parent, aid)["lines"]
+        return [(x["tone"], x["text"]) for x in found if x["href"] == f"/my/profile?a={aid}"]
+
+    assert lines() == []
+    r = parent.post(f"/api/v1/my/athletes/{first}/changes", json={"email": "new@example.com"})
+    assert r.is_success, r.text
+    [(tone, text)] = lines()
+    assert tone == "muted" and "чекає" in text and lines(second) == []
+    change = db.scalar(select(ChangeRequest).where(ChangeRequest.entity_id == first))
+    assert change is not None
+    r = admin_client.post(f"/api/v1/changes/{change.id}/reject", json={"note": "Ні"})
+    assert r.status_code == 200, r.text
+    [(tone, text)] = lines()
+    assert tone == "warning" and "відхилив" in text
+    assert f'href="/my/profile?a={first}"' in parent.get(f"/my?a={first}").text
+    # A decision is news for a week.
+    db.expire_all()
+    change = db.get(ChangeRequest, change.id)
+    assert change is not None and change.decided_at is not None
+    change.decided_at -= timedelta(days=8)
+    db.commit()
+    assert lines() == []
+
+
+def test_the_pages_stay_cheap_with_three_children(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    family: tuple[Any, str, str],
+) -> None:
+    """The menu asks which pages have a card for some child: each card is drawn once a
+    request, and none any more once a child has one on the page."""
+    parent, first, _second = family
+    engine = db.get_bind()
+
+    def counted(path: str) -> int:
+        seen: list[str] = []
+
+        def watch(*args: Any) -> None:
+            seen.append(args[2])
+
+        event.listen(engine, "before_cursor_execute", watch)
+        try:
+            assert parent.get(path).status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", watch)
+        return len(seen)
+
+    _group(db, seed, first, TODAY + timedelta(days=1))  # a page of trainings
+    r = admin_client.put("/api/v1/membership/payment-details", json={"note": "На рецепції"})
+    assert r.status_code == 200, r.text
+    paths = ("/my", *(f"/my/{p}" for p in PAGES))
+    two = {p: counted(f"{p}?a={first}") for p in paths}
+    third = _athlete(admin_client, "Третя", _born(8))
+    user = db.scalar(select(User).where(User.username == "mama"))
+    assert user is not None
+    _link(admin_client, third, user_id=user.id, relation="parent")
+    more = {p: counted(f"{p}?a={first}") - n for p, n in two.items()}
+    print("queries", two, more)
+    assert more.pop("/my") <= 40, two  # its lines are looked for, to mark the tab
+    assert max(more.values()) <= 20, more

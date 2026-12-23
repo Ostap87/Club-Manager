@@ -3,6 +3,7 @@ everybody else."""
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -15,7 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog, Role
 from app.modules.athletes.models import MemberClub
+from app.modules.membership.audit import ENTITIES
 from app.modules.membership.models import Membership, MembershipPlan, PaymentDetails
+from app.modules.membership.payment_details import PaymentDetailsService
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join
@@ -144,6 +147,119 @@ def test_a_member_club_with_an_account_of_its_own(
     # A member club of nobody, or gone.
     assert admin_client.get(f"{PAGE}?club=NOPE").status_code == 404
     _put(admin_client, 404, member_club_id="NOPE", card_number=CARD)
+
+
+def _own_line(client: TestClient) -> bool:
+    return "data-pay-details-invite" in client.get("/membership").text
+
+
+def test_the_invitation_stays_until_everybody_is_told(admin_client: TestClient) -> None:
+    south, north = club(admin_client, "Південь"), club(admin_client, "Північ")
+    assert _own_line(admin_client)
+    _put(admin_client, member_club_id=south, card_number=CARD)
+    assert _own_line(admin_client)  # the athletes of the other club are told nothing
+    _put(admin_client, member_club_id=north, card_number=CARD)
+    assert not _own_line(admin_client)  # every club has its own
+    _put(admin_client, member_club_id=north)
+    assert _own_line(admin_client)
+    _put(admin_client, note="На рецепції")
+    assert not _own_line(admin_client)  # the common set is enough
+
+
+def test_no_invitation_while_the_cabinets_show_no_memberships(admin_client: TestClient) -> None:
+    disable_module(admin_client, "membership", "athlete")
+    assert not _own_line(admin_client)
+
+
+def _version(client: TestClient) -> str:
+    found = re.search(r'name="version" value="([^"]*)"', client.get(PAGE).text)
+    assert found
+    return found.group(1)
+
+
+def test_an_old_open_page_does_not_put_the_old_account_back(
+    admin_client: TestClient, db: Session
+) -> None:
+    empty = _version(admin_client)
+    assert empty == ""
+    _put(admin_client, card_number=CARD)
+    # A page opened before the first save, and one opened before the second.
+    r = admin_client.post(PAGE, data={"note": "old", "version": empty}, follow_redirects=False)
+    assert r.status_code == 409 and "data-pay-changed" in r.text
+    assert "4111 1111 1111 1111" in r.text and ">old<" not in r.text  # what is there now
+    before = _version(admin_client)
+    now = _put(admin_client, iban=iban())["version"]
+    assert now != before
+    old = {"card_number": CARD, "version": before}
+    assert admin_client.post(PAGE, data=old, follow_redirects=False).status_code == 409
+    assert _put(admin_client, 422, **old)["errors"] == {"version": "membership.error.pay_changed"}
+    db.expire_all()
+    assert db.scalars(select(PaymentDetails.iban)).all() == [iban()]
+    # With the state that was read last it is saved; a mistake keeps that state.
+    r = admin_client.post(PAGE, data={"tax_code": "1", "version": now})
+    assert r.status_code == 422 and f'name="version" value="{now}"' in r.text
+    r = admin_client.post(PAGE, data={**old, "version": now}, follow_redirects=False)
+    assert r.status_code == 303
+
+
+@pytest.mark.parametrize("version", [None, ""])
+def test_two_first_saves_at_once(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str | None,
+) -> None:
+    """The other save comes in after this one has looked: no second row and no crash."""
+    _put(admin_client, card_number=CARD)
+    look = PaymentDetailsService._locked
+    looks: list[int] = []
+
+    def late(self: PaymentDetailsService, club: MemberClub | None) -> PaymentDetails | None:
+        looks.append(1)
+        return None if len(looks) == 1 else look(self, club)
+
+    monkeypatch.setattr(PaymentDetailsService, "_locked", late)
+    body = {"note": "x", "version": version}
+    if version is None:
+        assert _put(admin_client, **body)["note"] == "x"
+    else:
+        assert "version" in _put(admin_client, 422, **body)["errors"]
+    db.expire_all()
+    [row] = db.scalars(select(PaymentDetails)).all()
+    assert row.card_number == (None if version is None else CARD) and len(looks) == 2
+
+
+def test_a_purpose_saved_by_the_api_is_saved_again_from_the_page(
+    admin_client: TestClient, db: Session
+) -> None:
+    text = "x" * (160 - 14) + "{name} {month}"
+    assert len(text) == 160
+    _put(admin_client, purpose=text, note="x")
+    page = admin_client.get(PAGE).text
+    shown = re.search(r'<input[^>]*name="purpose"[^>]*>', page)
+    assert shown is not None
+    value = re.search(r'value="([^"]*)"', shown.group(0))
+    limit = re.search(r'maxlength="(\d+)"', shown.group(0))
+    assert value and limit and 160 < len(value.group(1)) <= int(limit.group(1))
+    form = {"purpose": value.group(1), "note": "y", "version": _version(admin_client)}
+    assert admin_client.post(PAGE, data=form, follow_redirects=False).status_code == 303
+    assert db.scalars(select(PaymentDetails.purpose)).all() == [text]
+    errors = _put(admin_client, 422, purpose="x" + text)["errors"]
+    assert errors == {"purpose": "membership.error.too_long"}
+
+
+def test_the_change_log_leads_to_the_right_set(admin_client: TestClient, db: Session) -> None:
+    south = club(admin_client, "Південь")
+    _put(admin_client, card_number=CARD)
+    _put(admin_client, member_club_id=south, note="Своє")
+    for row in db.scalars(select(PaymentDetails)).all():
+        entity = next(e for e in ENTITIES if e.table == "membership_payment_details")
+        assert entity.url is not None
+        r = admin_client.get(entity.url(row.id), follow_redirects=False)
+        want = f"{PAGE}?club={south}" if row.member_club_id else PAGE
+        assert r.status_code == 303 and r.headers["location"] == want
+    assert admin_client.get(f"{PAGE}?id=NOPE", follow_redirects=False).headers["location"] == PAGE
 
 
 def test_the_debt_the_month_and_the_line_of_the_first_page(

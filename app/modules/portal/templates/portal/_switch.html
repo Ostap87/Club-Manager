@@ -1,8 +1,9 @@
 {# Whose cabinet: the children of the account; `here` is the page the tabs stay on. #}
+{% from "core/partials/_icons.html" import icon %}
 {% if mine|length > 1 %}
 <nav class="tabs mb-4" aria-label="{{ _('portal.switch') }}" data-portal-switch>
   {% for m in mine %}
-  <a class="tab{% if m.athlete.id == athlete.id %} tab-active{% endif %}" href="{{ here }}?a={{ m.athlete.id }}"{% if m.athlete.id == athlete.id %} aria-current="page"{% endif %}>{{ m.athlete.short_name }}</a>
+  <a class="tab{% if m.athlete.id == athlete.id %} tab-active{% endif %}" href="{{ here }}?a={{ m.athlete.id }}"{% if m.athlete.id == athlete.id %} aria-current="page"{% endif %}>{{ m.athlete.short_name }}{% if pressing is defined and m.athlete.id in pressing %}<span class="ml-1.5 text-warning-fg" data-portal-pressing>{{ icon("alert", "size-4") }}</span><span class="sr-only">{{ _("portal.now.pressing") }}</span>{% endif %}</a>
   {% endfor %}
 </nav>
 {% endif %}

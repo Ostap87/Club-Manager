@@ -85,7 +85,7 @@ def photo_url(athlete: Athlete, size: str = "") -> str | None:
 
 
 def _current(page: Page, db: Session, ctx: ClubContext, a: str) -> tuple[list[Mine], Mine | None]:
-    mine = PortalService(db, ctx).mine(ctx.today())
+    mine = pages.children(db, ctx)
     current = pages.choose(page, mine, a)
     if current is not None:
         entry_code.make(db, ctx, ctx.today())
@@ -105,6 +105,7 @@ def cabinet(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response
         mine=mine,
         athlete=current.athlete,
         first=pages.first_page(db, ctx, current.athlete, page.t),
+        pressing=pages.pressing(db, ctx, mine, page.t) if len(mine) > 1 else (),
         icons=pages.ICONS,
         today=today,
         tomorrow=today + timedelta(days=1),

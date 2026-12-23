@@ -117,5 +117,10 @@
   "portal.weekday.4": "Четвер",
   "portal.weekday.5": "П'ятниця",
   "portal.weekday.6": "Субота",
-  "portal.weekday.7": "Неділя"
+  "portal.weekday.7": "Неділя",
+  "portal.now.calm_for": "{name}: усе гаразд, робити нічого не потрібно.",
+  "portal.now.pressing": "(є важливе)",
+  "portal.brief.request.pending": "Ваш запит на зміну даних чекає на рішення клубу",
+  "portal.brief.request.approved": "Клуб підтвердив зміну ваших даних",
+  "portal.brief.request.rejected": "Клуб відхилив зміну даних: подивіться чому"
 }

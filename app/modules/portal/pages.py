@@ -11,15 +11,18 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.models import Role
+from app.core.invitations.service import aware
+from app.core.models import ChangeStatus, Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.web.templating import Page
+from app.modules.athletes import selfedit
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PORTAL_DOCUMENTS,
@@ -49,6 +52,8 @@ ICONS = {
 # static/js/entry-code.js too.
 CHILD_COOKIE = "scm_child"
 TONES = ("danger", "warning", "accent", "muted")  # the most pressing first
+PRESSING = ("danger", "warning")
+DECIDED_FOR = timedelta(days=7)  # how long the first page names a decided request
 OFF_SHOWN = 2  # cancelled trainings named before the next one that takes place
 
 
@@ -71,26 +76,52 @@ class Card:
     data: dict[str, Any]
 
 
-def _items(session: Session, club_id: str, point: str, kind: Any) -> list[Any]:
-    access = ModuleAccess(session, club_id)
-    return [
-        item
-        for module, item in registry.extensions(point)
-        if isinstance(item, kind) and access.is_enabled(module, Role.ATHLETE)
-    ]
+def children(session: Session, ctx: ClubContext) -> list[Mine]:
+    """The athletes of the account: the page and its menu ask for the same ones, so they are
+    read once a request."""
+    key = ("portal.mine", ctx.club_id, ctx.actor.user_id)
+    if key not in session.info:
+        session.info[key] = PortalService(session, ctx).mine(ctx.today())
+    found: list[Mine] = session.info[key]
+    return found
+
+
+def _items(session: Session, club_id: str) -> list[PortalCard]:
+    """The cards of the modules the club shows to athletes, in their order; read once a
+    request, as ``children``."""
+    key = ("portal.items", club_id)
+    if key not in session.info:
+        access = ModuleAccess(session, club_id)
+        session.info[key] = sorted(
+            (
+                item
+                for module, item in registry.extensions(PORTAL_CARD)
+                if isinstance(item, PortalCard) and access.is_enabled(module, Role.ATHLETE)
+            ),
+            key=lambda c: c.order,
+        )
+    found: list[PortalCard] = session.info[key]
+    return found
 
 
 def _drawn(session: Session, ctx: ClubContext, athlete: Athlete, item: PortalCard) -> Card | None:
+    """The card of the athlete, None while it has nothing to say. The page, the marks of the
+    other children and the menu ask for the same ones: drawn once a request."""
     if item.context is None:
         return Card(item, {})
-    data = item.context(session, ctx.club_id, athlete, ctx.today())
-    return None if data is None else Card(item, data)
+    drawn = session.info.setdefault("portal.cards", {})
+    key = (ctx.club_id, athlete.id, item.key)
+    if key not in drawn:
+        data = item.context(session, ctx.club_id, athlete, ctx.today())
+        drawn[key] = None if data is None else Card(item, data)
+    found: Card | None = drawn[key]
+    return found
 
 
 def cards(session: Session, ctx: ClubContext, athlete: Athlete, section: str = "") -> list[Card]:
     """What the enabled modules have to say to this athlete, in their order: of one page, or
     of all (then also the modules that give only lines for the first page)."""
-    items = sorted(_items(session, ctx.club_id, PORTAL_CARD, PortalCard), key=lambda c: c.order)
+    items = _items(session, ctx.club_id)
     if section:
         items = [i for i in items if i.section == section and i.template]
     return [c for i in items if (c := _drawn(session, ctx, athlete, i)) is not None]
@@ -107,19 +138,57 @@ class FirstPage:
     sections: list[str]
 
 
+def _request_lines(
+    session: Session, ctx: ClubContext, athlete: Athlete, t: Translator
+) -> list[PortalBrief]:
+    """The person's own requests to change the data: the last decision, and that one waits."""
+    waiting, decided = selfedit.own_requests(session, ctx, athlete, decided=1)
+    lines = []
+    for cr in decided:
+        if cr.decided_at and ctx.local_now() - aware(cr.decided_at) < DECIDED_FOR:
+            tone = "warning" if cr.status == ChangeStatus.REJECTED.value else "accent"
+            text = t.gettext(f"portal.brief.request.{cr.status}")
+            lines.append(PortalBrief(text, tone, PROFILE))
+    if waiting:
+        lines.append(PortalBrief(t.gettext("portal.brief.request.pending"), "muted", PROFILE))
+    return lines
+
+
+def pressing(
+    session: Session, ctx: ClubContext, mine: Sequence[Mine], t: Translator
+) -> frozenset[str]:
+    """The children with a line that asks for an action: their tabs are marked, so the first
+    page of one child does not hide what another one needs."""
+    return frozenset(
+        m.athlete.id
+        for m in mine
+        if any(b.tone in PRESSING for b in _briefs(session, ctx, m.athlete, t))
+    )
+
+
 def first_page(session: Session, ctx: ClubContext, athlete: Athlete, t: Translator) -> FirstPage:
+    has = {c.card.section for c in cards(session, ctx, athlete) if c.card.template}
+    return FirstPage(
+        _next(session, ctx, athlete, t),
+        _briefs(session, ctx, athlete, t),
+        [s for s in PORTAL_SECTIONS if s in has],
+    )
+
+
+def _briefs(
+    session: Session, ctx: ClubContext, athlete: Athlete, t: Translator
+) -> list[PortalBrief]:
     found = cards(session, ctx, athlete)
-    briefs: list[PortalBrief] = []
+    briefs = [
+        replace(b, href=link(b.href, athlete)) for b in _request_lines(session, ctx, athlete, t)
+    ]
     for c in found:
         if c.card.brief is None:
             continue
         for b in c.card.brief(session, ctx, athlete, c.data, t):
             briefs.append(replace(b, href=link(b.href or f"{HOME}/{c.card.section}", athlete)))
     briefs.sort(key=lambda b: TONES.index(b.tone))
-    has = {c.card.section for c in found if c.card.template}
-    return FirstPage(
-        _next(session, ctx, athlete, t), briefs, [s for s in PORTAL_SECTIONS if s in has]
-    )
+    return briefs
 
 
 def _next(
@@ -150,8 +219,8 @@ def offered(section: str) -> Callable[[Session, ClubContext], bool]:
                 item.section == section
                 and item.template
                 and _drawn(session, ctx, m.athlete, item) is not None
-                for m in PortalService(session, ctx).mine(ctx.today())
-                for item in _items(session, ctx.club_id, PORTAL_CARD, PortalCard)
+                for m in children(session, ctx)
+                for item in _items(session, ctx.club_id)
             )
         return bool(session.info[key])
 

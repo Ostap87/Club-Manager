@@ -6,7 +6,8 @@ beside the debt.
   never mix. A set with nothing in it counts as not filled in.
 * **Money goes there**, so only administrators read and change the settings, the change log
   keeps every value before and after, and the other administrators are told
-  (``PaymentDetailsChanged``).
+  (``PaymentDetailsChanged``). A page opened before somebody else's change cannot put the
+  old account back: a save names the ``version`` it started from.
 * **The purpose** is a template: ``{name}`` is the athlete, ``{month}`` the month paid for.
   People type the words of their own language (``membership.pay.token.*``).
 
@@ -18,14 +19,16 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
@@ -156,6 +159,14 @@ def filled(details: PaymentDetails | None) -> bool:
     )
 
 
+def version_of(details: PaymentDetails | None) -> str:
+    """Which state of a set somebody has read; empty: there was none yet."""
+    if details is None:
+        return ""
+    at = details.updated_at  # SQLite gives UTC without a zone
+    return (at.astimezone(UTC) if at.tzinfo else at).strftime("%Y%m%dT%H%M%S%f")
+
+
 def details_for(session: Session, club_id: str, athlete: Athlete) -> PaymentDetails | None:
     """What the athlete pays by: the set of their member club when it is filled in, else
     the club's. By club and athlete only, no viewer: the cabinet asks."""
@@ -188,6 +199,10 @@ class DetailsRow:
     def filled(self) -> bool:
         return filled(self.details)
 
+    @property
+    def version(self) -> str:
+        return version_of(self.details)
+
 
 class PaymentDetailsService:
     """The settings: administrators only."""
@@ -215,6 +230,16 @@ class PaymentDetailsService:
                 return row
         raise NotFound(f"MemberClub {member_club_id}")
 
+    def by_id(self, details_id: str) -> DetailsRow | None:
+        """The set of a change log entry, while its member club is there."""
+        return next((r for r in self.rows() if r.details and r.details.id == details_id), None)
+
+    def missing(self) -> bool:
+        """Some athletes are not told where to pay: there is no common set, and not every
+        member club has its own."""
+        common, *own = self.rows()
+        return not common.filled and not (own and all(r.filled for r in own))
+
     def clean(self, raw: Mapping[str, Any], t: Translator) -> dict[str, str | None]:
         """Checked values, every field in; spaces and dashes in the numbers do not matter."""
         errors: dict[str, str] = {}
@@ -223,7 +248,9 @@ class PaymentDetailsService:
             value = str(raw.get(name) or "").replace("\r\n", "\n").strip()
             if name in ("iban", "card_number", "tax_code"):
                 value = re.sub(r"[\s\-\u2010-\u2015]", "", value).upper()
-            if len(value) > limit:
+            # The purpose is measured as it is stored, below: its words in braces are of
+            # another length there.
+            if name != "purpose" and len(value) > limit:
                 errors[name] = "membership.error.too_long"
             out[name] = value or None
         checks = {
@@ -240,26 +267,31 @@ class PaymentDetailsService:
             stored = _stored_purpose(" ".join(out["purpose"].split()), t)
             if stored is None:
                 errors["purpose"] = "membership.error.purpose"
+            elif len(stored) > LIMITS["purpose"]:
+                errors["purpose"] = "membership.error.too_long"
             out["purpose"] = stored
         if errors:
             raise ValidationFailed(errors)
         return out
 
-    def save(self, member_club_id: str | None, values: Mapping[str, str | None]) -> bool:
-        """Whether anything changed. The other administrators are told after the commit."""
-        row = self.row(member_club_id)
-        details = row.details
+    def save(
+        self,
+        member_club_id: str | None,
+        values: Mapping[str, str | None],
+        version: str | None = None,
+    ) -> bool:
+        """Whether anything changed. ``version`` is the state the values were typed over
+        (``version_of``): another one by now, and nothing is saved; None: not asked. The
+        other administrators are told after the commit."""
+        club = self.row(member_club_id).club
+        try:
+            with savepoint(self.session):
+                details = self._write(club, values, version)
+        except IntegrityError:  # somebody else's first save of this set came in between
+            with savepoint(self.session):
+                details = self._write(club, values, version)
         if details is None:
-            if not any(values.values()):
-                return False
-            details = self.repo.add(
-                PaymentDetails(member_club_id=row.club.id if row.club else None, **values)
-            )
-        elif all(getattr(details, k) == v for k, v in values.items()):
             return False
-        else:
-            self.repo.update(details, dict(values))
-        self.session.flush()
         bus.publish(
             self.session,
             PaymentDetailsChanged(
@@ -270,6 +302,35 @@ class PaymentDetailsService:
             ),
         )
         return True
+
+    def _write(
+        self, club: MemberClub | None, values: Mapping[str, str | None], version: str | None
+    ) -> PaymentDetails | None:
+        """The set as it is saved; None: nothing to change."""
+        details = self._locked(club)
+        if details is not None and all(getattr(details, k) == v for k, v in values.items()):
+            return None
+        if version is not None and version != version_of(details):
+            raise ValidationFailed({"version": "membership.error.pay_changed"})
+        if details is not None:
+            self.repo.update(details, dict(values))
+        elif any(values.values()):
+            details = self.repo.add(
+                PaymentDetails(member_club_id=club.id if club else None, **values)
+            )
+        self.session.flush()
+        return details
+
+    def _locked(self, club: MemberClub | None) -> PaymentDetails | None:
+        """The set as it is in the database now, held until the commit."""
+        stmt = self.repo.query().where(
+            PaymentDetails.member_club_id == club.id
+            if club
+            else PaymentDetails.member_club_id.is_(None)
+        )
+        return self.session.scalars(
+            stmt.with_for_update().execution_options(populate_existing=True)
+        ).first()
 
 
 def _tax_code_valid(value: str) -> bool:

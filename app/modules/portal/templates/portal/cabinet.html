@@ -39,7 +39,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      <p class="flex min-h-11 items-center gap-3 text-sm" data-portal-calm><span class="shrink-0 text-success-fg">{{ icon("check", "size-5") }}</span>{{ _("portal.now.calm") }}</p>
+      <p class="flex min-h-11 items-center gap-3 text-sm" data-portal-calm><span class="shrink-0 text-success-fg">{{ icon("check", "size-5") }}</span>{{ _("portal.now.calm_for", name=athlete.short_name) if mine|length > 1 else _("portal.now.calm") }}</p>
       {% endif %}
     </section>
   </div>

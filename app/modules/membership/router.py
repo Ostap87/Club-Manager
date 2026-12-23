@@ -257,8 +257,11 @@ def list_page(
         today=today,
         # Parents pay by the details in the cabinet: invite to enter them while there are none.
         no_pay_details=ctx.actor.is_admin
-        and ModuleAccess(db, ctx.club_id).is_enabled("portal", Role.ATHLETE)
-        and not any(r.filled for r in PaymentDetailsService(db, ctx).rows()),
+        and all(
+            ModuleAccess(db, ctx.club_id).is_enabled(m, Role.ATHLETE)
+            for m in ("portal", "membership")
+        )
+        and PaymentDetailsService(db, ctx).missing(),
         **caps,
         **_pay_extras(page, state, shown),
     )

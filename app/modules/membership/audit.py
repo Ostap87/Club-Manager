@@ -81,7 +81,7 @@ ENTITIES: list[AuditEntity] = [
             "purpose": lambda t, v: shown_purpose(v, t) or None,
         },
         title=owned("membership_payment_details", "member_club_id", "member_club"),
-        url=path("/admin/payment-details"),
+        url=path("/admin/payment-details?id={id}"),
     ),
     AuditEntity(
         "membership_discount_rule",

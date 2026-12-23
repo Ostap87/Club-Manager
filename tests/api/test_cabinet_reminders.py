@@ -221,7 +221,7 @@ def test_t2_t4_t5_membership_expiring(
     titles = sorted(d.title for d in mine)
     assert titles[0].startswith("Оля:") and titles[1].startswith("Петро:")
     assert all(end.strftime("%d.%m.%Y") in d.title for d in mine)
-    assert all(d.link == "/my" for d in mine)
+    assert all(d.link == f"/my/payment?a={d.athlete_id}" for d in mine)
     # T4: the other family hears only about its own child, without a name (one child).
     theirs = _mine(db, stranger)
     assert [d.athlete_id for d in theirs] == [kid]
@@ -1271,7 +1271,7 @@ def test_an_e_mail_says_how_to_switch_it_off(
     assert len(sent["parent@example.com"]) == 2  # one per child
     for text in sent["parent@example.com"]:
         assert how + "https://club.example/my/notifications" in text
-        assert "https://club.example/my\n" in text and "/athletes/" not in text
+        assert "https://club.example/my/payment?a=" in text and "/athletes/" not in text
     assert len(sent["office@example.com"]) == 2
     assert not any("Вимкнути" in text for text in sent["office@example.com"])
     # Without a public address there is no link to give: the place is named in words.

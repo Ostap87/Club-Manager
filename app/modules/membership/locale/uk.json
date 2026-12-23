@@ -414,5 +414,7 @@
   "membership.pay.month.10": "жовтень",
   "membership.pay.month.11": "листопад",
   "membership.pay.month.12": "грудень",
-  "membership.pay.filled": "(заповнено)"
+  "membership.pay.filled": "(заповнено)",
+  "membership.error.pay_changed": "Реквізити щойно змінив хтось інший. Ваші зміни не збережено.",
+  "membership.pay.changed_hint": "Нижче — нинішні реквізити. Перевірте їх і, якщо треба, внесіть свої зміни ще раз."
 }

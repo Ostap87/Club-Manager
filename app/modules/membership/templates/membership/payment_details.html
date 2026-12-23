@@ -18,8 +18,12 @@
 {% elif not row.filled %}
 <div class="alert alert-info mb-4 max-w-3xl" data-pay-empty>{{ icon("info") }}<div><p class="font-medium">{{ _("membership.pay.empty") }}</p><p class="text-sm">{{ _("membership.pay.empty_hint") }}</p></div></div>
 {% endif %}
+{% if changed %}
+<div class="alert alert-warning mb-4 max-w-3xl" role="alert" data-pay-changed>{{ icon("alert") }}<div><p class="font-medium">{{ _("membership.error.pay_changed") }}</p><p class="text-sm">{{ _("membership.pay.changed_hint") }}</p></div></div>
+{% endif %}
 <form method="post" action="{{ page_url }}{% if club %}?club={{ club.id }}{% endif %}" class="grid max-w-3xl gap-5" data-pay-form novalidate>
   {{ csrf() }}
+  <input type="hidden" name="version" value="{{ version }}">
   {% set ns = namespace(labels={}) %}
   {% for f in limits %}{% set ns.labels = dict(ns.labels, **{f: _("membership.pay.field." ~ f)}) %}{% endfor %}
   {{ error_summary(errors, ns.labels) }}
@@ -29,7 +33,7 @@
     <div class="sm:col-span-2">{{ input("iban", ns.labels.iban, v.iban, errors=errors, maxlength=50, autocomplete="off", classes="tabular-nums", attrs={"spellcheck": "false", "autocapitalize": "characters"}, hint=_("membership.pay.hint.iban")) }}</div>
     {{ input("tax_code", ns.labels.tax_code, v.tax_code, errors=errors, maxlength=20, autocomplete="off", classes="tabular-nums", attrs={"inputmode": "numeric"}, hint=_("membership.pay.hint.tax_code")) }}
     {{ input("bank", ns.labels.bank, v.bank, errors=errors, maxlength=limits.bank, autocomplete="off") }}
-    <div class="sm:col-span-2">{{ input("purpose", ns.labels.purpose, v.purpose, errors=errors, maxlength=limits.purpose, autocomplete="off", hint=_("membership.pay.hint.purpose", default=default_purpose)) }}</div>
+    <div class="sm:col-span-2">{{ input("purpose", ns.labels.purpose, v.purpose, errors=errors, maxlength=limits.purpose * 2, autocomplete="off", hint=_("membership.pay.hint.purpose", default=default_purpose)) }}</div>
   </section>
   <section class="card grid gap-4 p-5" aria-labelledby="pay-other">
     <h2 id="pay-other" class="card-title">{{ icon("tag", "size-5") }}{{ _("membership.pay.section.other") }}</h2>

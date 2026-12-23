@@ -282,6 +282,7 @@ class PaymentDetailsIn(BaseModel):
     card_number: str | None = None
     pay_url: str | None = None
     note: str | None = None
+    version: str | None = None
 
 
 class PaymentDetailsOut(PaymentDetailsIn):
