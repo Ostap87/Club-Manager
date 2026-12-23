@@ -874,7 +874,8 @@ flowchart TD
   paths, backups, the administrators' rights and making administrators are his alone.
   Module routers are mounted with `require_module_area` too: a module's settings page
   that reaches outside the club (cloud, Telegram bot, club mail, notification
-  destinations, attendance scanners) needs `admin.options`.
+  destinations, attendance scanners) needs `admin.options`, the payment details
+  `admin.payment_details`.
   `user_club.admin_rights` gives a coach-tier person the `admin` tier in that club only
   (`UserClub.tier`).
 * **Propose** stores a change request with a before/after diff. An admin approves or
@@ -926,16 +927,20 @@ ignored. Notices sent before the pages existed lead to `/my?a=…#change-…`;
 needed, a set for a member club, which replaces the club's as a whole
 (`membership/payment_details.py`; two partial unique indexes allow one live row each). An
 IBAN is checked by its form and mod 97, a card number by Luhn, a payment link must be
-`https` without a user name. The purpose is a template with `{name}` and `{month}`, typed in
-the words of the locale. The settings are open by the right `membership.details` (on or off;
-only administrators have it until it is given): `/admin/payment-details` among the settings,
+`https` without a user name, each part of its host in one alphabet. The purpose is a
+template with `{name}` and `{month}`, typed in the words of the locale. The settings are open by a right nobody but the
+super-administrator has until it is given: `admin.payment_details` for an administrator, the
+resource `membership.details` (on or off) for the others. `Resource.admin_right` ties the two:
+an administrator without the first neither opens the pages nor gives the second.
+`/admin/payment-details` is among the settings,
 `/membership/payment-details` for the others, `GET`/`PUT /api/v1/membership/payment-details`.
 Who is not an administrator changes only the sets of the member clubs they work in, and the
 common one only while there are no member clubs. The change log has the values before and
 after; `PaymentDetailsChanged` tells every administrator but the author in the application
 (`notifications/payment_details_notice.py`) who changed them and for which club, without the
-values. The cabinet
-shows the set through a card, so only an account linked to an athlete sees it. The
+values. The set of a deleted member club stays while the club is in the trash and goes with it
+for good (`athletes.member_club`); deleting or restoring such a club is told as well. The
+cabinet shows the set through a card, so only an account linked to an athlete sees it. The
 application takes no payments.
 
 Invitations to the cabinet reuse the core invitation service. A module vouches for the

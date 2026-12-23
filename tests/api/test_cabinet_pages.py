@@ -26,7 +26,8 @@ from app.modules.groups.models import (
     TrainingSessionChange,
     TrainingSlot,
 )
-from app.modules.medical.models import CertificateUpload
+from app.modules.insurance.models import InsurancePolicy, PolicyUpload
+from app.modules.medical.models import CertificateUpload, MedicalCertificate
 from app.modules.portal.models import DECLINED
 from app.modules.portal.pages import CHILD_COOKIE
 from app.modules.private_training.models import PrivateTraining, PrivateTrainingAthlete
@@ -431,3 +432,34 @@ def test_only_a_near_tournament_the_athlete_is_entered_for_is_on_the_first_page(
     assert lines(second) == []
     html = parent.get(f"/my/results?a={second}").text  # all of them are on the page
     assert "Кубок" in html and "Далекий" in html and "Чужий" in html
+
+
+@pytest.mark.parametrize("module", ["medical", "insurance"])
+def test_a_document_entered_after_the_answer_asks_for_no_other_photo(
+    family: tuple[Any, str, str], seed: Seed, db: Session, module: str
+) -> None:
+    parent, first, _second = family
+    now = utcnow()
+    whose = {"club_id": seed.club.id, "athlete_id": first}
+    dates = {"valid_until": TODAY + timedelta(days=200), "created_at": now - timedelta(hours=2)}
+    document: MedicalCertificate | InsurancePolicy
+    photo: CertificateUpload | PolicyUpload
+    if module == "medical":
+        document = MedicalCertificate(**whose, **dates, issued_on=TODAY)
+        photo = CertificateUpload(**whose, author_name="Олена")
+    else:
+        document = InsurancePolicy(**whose, **dates, provider="Демо", valid_from=TODAY)
+        photo = PolicyUpload(**whose, author_name="Олена")
+    photo.status, photo.decided_at = DECLINED, now - timedelta(hours=1)
+    photo.decision_note = "Не видно дати"
+    db.add_all([document, photo])
+    db.commit()
+
+    def asked() -> bool:
+        return any("надішліть інше" in x["text"] for x in _summary(parent, first)["lines"])
+
+    assert asked()  # the document was there before the photo: it was about another one
+    document.created_at = now
+    db.commit()
+    assert not asked()
+    assert "Не видно дати" not in parent.get(f"/my/documents?a={first}").text

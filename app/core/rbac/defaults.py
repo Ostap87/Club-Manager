@@ -35,7 +35,13 @@ from app.core.models import (
     UserClub,
 )
 from app.core.rbac import presets
-from app.core.rbac.admin_rights import ADMIN_PREFIX, SUPERADMIN_ONLY_MESSAGE, is_admin_right
+from app.core.rbac.admin_rights import (
+    ADMIN_PREFIX,
+    DENIED_MESSAGE,
+    SUPERADMIN_ONLY_MESSAGE,
+    has_admin_right,
+    is_admin_right,
+)
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.service import PermissionDenied
 
@@ -170,6 +176,14 @@ def guard_role(db: Session, actor: Actor, role: ClubRole) -> None:
         raise PermissionDenied("admin.permissions", SUPERADMIN_ONLY_MESSAGE)
 
 
+def guard_giving(db: Session, actor: Actor, res: Resource | None) -> None:
+    """What an administrator needs a right of their own for (``Resource.admin_right``) is
+    given to others only by those who have it."""
+    right = res.admin_right if res is not None else ""
+    if right and not has_admin_right(db, actor, right, Level.WRITE):
+        raise PermissionDenied(right, DENIED_MESSAGE)
+
+
 class RoleRightsService:
     """The administrator's side: the roles' defaults and the people's own levels. Every
     change is in the audit log (``role_grant`` and ``permission_grant`` are audited; a
@@ -196,6 +210,7 @@ class RoleRightsService:
         club_role = _coach_role(role)
         res, lvl = valid_level(resource_key, level)
         guard_role(self.db, self.actor, club_role)
+        guard_giving(self.db, self.actor, res)
         row = self.db.scalar(
             select(RoleGrant).where(
                 RoleGrant.club_id == self.club_id,
@@ -239,6 +254,7 @@ class RoleRightsService:
         if res is None or res.admin_only:
             raise ValidationFailed({"resource": "validation.invalid_choice"})
         guard_role(self.db, self.actor, club_role)
+        guard_giving(self.db, self.actor, res)
         for row in self.db.scalars(
             select(RoleGrant).where(
                 RoleGrant.club_id == self.club_id,
@@ -272,6 +288,7 @@ class RoleRightsService:
         guard_person(self.actor, membership)
         if is_admin_right(resource_key):
             raise ValidationFailed({"resource": "validation.invalid_choice"})
+        guard_giving(self.db, self.actor, resources.get(resource_key))
         for g in self.db.scalars(
             select(PermissionGrant).where(
                 PermissionGrant.club_id == self.club_id,
@@ -294,6 +311,12 @@ class RoleRightsService:
         """All of the person's own levels go; the role's defaults apply from now on."""
         membership = self._coach_membership(user_id)
         guard_person(self.actor, membership)
+        role = membership.club_role_enum
+        changed, now = club_levels(self.db, self.club_id, role), self.rights(user_id)
+        for res in (r for r in resources.all() if r.admin_right):
+            # The role's default may be more than the person has.
+            if now.level(res.key).rank < role_level(role, res.key, changed).rank:
+                guard_giving(self.db, self.actor, res)
         drop_own_levels(self.db, self.club_id, membership)
         record(
             self.db,

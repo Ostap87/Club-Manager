@@ -26,7 +26,7 @@ from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join
-from tests.conftest import Seed, add_user
+from tests.conftest import Seed, add_user, web_login
 from tests.unit.test_payment_details import iban
 
 API = "/api/v1/membership/payment-details"
@@ -351,8 +351,17 @@ def test_the_other_administrators_are_told_without_the_values(
     db.expire_all()
     told = db.scalars(select(Delivery).where(Delivery.kind == "payment_details")).all()
     assert [d.recipient_user_id for d in told] == [second.id]
-    assert told[0].link == PAGE and CARD not in f"{told[0].title}{told[0].body}"
-    assert "Для всього клубу" in told[0].body
+    said = f"{told[0].title} {told[0].body}"
+    assert CARD not in said and "Для всього клубу" in said
+    # The super-administrator is not named to the others, and who may not open the page is
+    # not sent to it.
+    assert seed.admin.display_name not in said and "Автор" not in said
+    assert told[0].link is None
+    _give(admin_client, second.id, "write")
+    _put(admin_client, note="x")
+    db.expire_all()
+    links = db.scalars(select(Delivery.link).where(Delivery.kind == "payment_details")).all()
+    assert sorted(str(x) for x in links) == [PAGE, "None"]
 
 
 def test_the_page_of_the_club_leads_to_the_details(admin_client: TestClient) -> None:
@@ -484,3 +493,127 @@ def test_a_right_taken_away_while_the_page_is_open(
     assert f'href="{STAFF_PAGE}"' not in coach_client.get("/").text
     db.expire_all()
     assert db.scalar(select(PaymentDetails)) is None
+
+
+# ---- an administrator needs to be given it too -----------------------------------------------
+
+ADMIN_RIGHT = "admin.payment_details"
+ADMIN_RIGHTS_API = "/api/v1/admin/admin-rights"
+
+
+def _give(admin: TestClient, user_id: str, level: str, right: str = ADMIN_RIGHT) -> None:
+    r = admin.put(ADMIN_RIGHTS_API, json={"user_id": user_id, "right": right, "level": level})
+    assert r.status_code == 200, r.text
+
+
+def _deputy(app: FastAPI, db: Session, seed: Seed) -> tuple[str, TestClient]:
+    user = add_user(db, seed.club, "admin2", "Second-Admin-2026", Role.ADMIN)
+    db.commit()
+    client = TestClient(app)
+    web_login(client, "admin2", "Second-Admin-2026")
+    return user.id, client
+
+
+def test_an_administrator_has_it_only_when_it_was_given(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    me, deputy = _deputy(app, db, seed)
+    token = {"csrf_token": deputy.headers["X-CSRF-Token"]}
+    for path in (PAGE, STAFF_PAGE):
+        assert deputy.get(path, follow_redirects=False).status_code == 403
+        assert deputy.post(path, data={**token, "note": "x"}).status_code == 403
+    assert deputy.get(API).status_code == 403
+    _put(deputy, 403, note="x")
+    # Nothing leads there either.
+    for path in ("/", "/admin", "/membership", "/club/edit"):
+        assert "payment-details" not in deputy.get(path).text, path
+    # Not to be given to oneself.
+    own = {"user_id": me, "right": ADMIN_RIGHT, "level": "write"}
+    assert deputy.put(ADMIN_RIGHTS_API, json=own).status_code == 403
+    assert db.scalar(select(PaymentDetails)) is None
+
+    _give(admin_client, me, "write")
+    assert deputy.get(PAGE).status_code == 200
+    assert f'href="{PAGE}"' in deputy.get("/club/edit").text
+    _put(deputy, card_number=CARD)
+    # The super-administrator is told who did it.
+    db.expire_all()
+    told = db.scalars(select(Delivery).where(Delivery.kind == "payment_details")).one()
+    assert told.recipient_user_id == seed.admin.id and "Автор зміни" in told.body
+    # Taken away while the page is open.
+    _give(admin_client, me, "none")
+    assert deputy.post(PAGE, data={**token, "note": "x"}).status_code == 403
+
+
+def test_who_does_not_have_it_does_not_give_it(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    me, deputy = _deputy(app, db, seed)
+    _give(admin_client, me, "write", "admin.permissions")
+    assert set_level(deputy, seed, "membership", "read") == 204  # the other rights are theirs
+    roles = "/api/v1/admin/roles/coach/permissions"
+    assert set_level(deputy, seed, RIGHT, "write") == 403
+    r = deputy.put(roles, json={"resource": RIGHT, "level": "write"})
+    assert r.status_code == 403
+    assert coach_client.get(API).status_code == 403
+    page = deputy.get(f"/admin/permissions?coach={seed.coach.id}").text
+    row = page.split(f'data-coach-row="{RIGHT}"')[1].split("</li>")[0]
+    assert "<select" not in row and "Ні" in row  # shown, not offered
+    # Nor by going back to a role that has it, over a "no" somebody set for the person.
+    membership = db.get(UserClub, (seed.coach.id, seed.club.id))
+    assert membership is not None
+    membership.inherit_defaults = True
+    db.commit()
+    assert admin_client.put(roles, json={"resource": RIGHT, "level": "write"}).status_code == 200
+    assert set_level(admin_client, seed, RIGHT, "none") == 204
+    reset = f"/api/v1/admin/permissions/{seed.coach.id}/reset"
+    assert deputy.post(reset).status_code == 403
+    assert coach_client.get(API).status_code == 403
+    # With the right it is theirs to give.
+    _give(admin_client, me, "write")
+    assert set_level(deputy, seed, RIGHT, "write") == 204
+    assert coach_client.get(API).status_code == 200
+
+
+# ---- the member club goes and comes back -------------------------------------------------------
+
+
+def test_the_set_goes_for_good_with_its_member_club(admin_client: TestClient, db: Session) -> None:
+    south = club(admin_client, "Південь")
+    _put(admin_client, note="Спільні")
+    _put(admin_client, member_club_id=south, card_number=CARD)
+    r = admin_client.post(f"/admin/member-clubs/{south}/delete", follow_redirects=False)
+    assert r.status_code == 303
+    assert admin_client.delete(f"/api/v1/admin/trash/member_club/{south}").status_code == 204
+    db.expire_all()
+    assert db.scalars(select(PaymentDetails.note)).all() == ["Спільні"]
+    entries = db.scalars(
+        select(AuditLog).where(AuditLog.entity_type == "membership_payment_details")
+    ).all()
+    gone = [e for e in entries if e.action == "purge"]
+    assert len(gone) == 1 and CARD in str(gone[0].changes)  # the change log keeps it
+
+
+def test_the_administrators_are_told_when_the_club_goes_or_comes_back(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    second = add_user(db, seed.club, "admin2", "Second-Admin-2026", Role.ADMIN)
+    db.commit()
+    south, empty = club(admin_client, "Південь"), club(admin_client, "Порожній")
+    _put(admin_client, member_club_id=south, card_number=CARD)
+
+    def told() -> list[str]:
+        db.expire_all()
+        rows = db.scalars(select(Delivery).where(Delivery.kind == "payment_details")).all()
+        assert {r.recipient_user_id for r in rows} == {second.id}
+        return [r.body for r in rows]
+
+    assert len(told()) == 1
+    for id_ in (south, empty):  # the empty one changes nothing for its athletes
+        admin_client.post(f"/admin/member-clubs/{id_}/delete")
+    assert len(told()) == 2 and any("Клуб видалено" in b for b in told())
+    for id_ in (south, empty):
+        r = admin_client.post(f"/api/v1/admin/trash/member_club/{id_}/restore")
+        assert r.status_code == 204
+    assert len(told()) == 3 and any("Клуб відновлено" in b for b in told())
+    assert all("Південь" in b and CARD not in b for b in told())

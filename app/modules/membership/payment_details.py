@@ -5,12 +5,16 @@ debt.
   club.** A set of a member club replaces the club's as a whole: fields of two accounts
   never mix. A set with nothing in it counts as not filled in.
 * **Money goes there**, so the settings are open by a right of their own (``DETAILS``),
-  which nobody but administrators has until it is given. Who is not an administrator
+  which nobody but the super-administrator has until it is given: to an administrator as
+  ``admin.payment_details``, to the others as this resource. Who is not an administrator
   changes only the sets of the member clubs they work in; the club's own set is theirs only
   while there are no member clubs. The change log keeps every value before and after, and
   the administrators are told (``PaymentDetailsChanged``). A page opened before somebody
   else's change cannot put the old account back: a save names the ``version`` it started
   from.
+* **With its member club.** The set of a deleted member club is kept while the club is in
+  the trash and goes with it for good (``CLUB_DETAILS``). Deleting or restoring the club
+  changes where its athletes pay, so the administrators are told then too.
 * **The purpose** is a template: ``{name}`` is the athlete, ``{month}`` the month paid for.
   People type the words of their own language (``membership.pay.token.*``).
 
@@ -20,6 +24,7 @@ The program takes no payments: it only shows where to send the money.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, timedelta
@@ -37,6 +42,7 @@ from app.core.events.bus import bus
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.extensions import MemberClubData
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.athletes.service import MemberClubService
 from app.modules.membership.domain import EXPIRING_DAYS
@@ -62,6 +68,7 @@ TOKENS = ("name", "month")
 _IBAN = re.compile(r"UA\d{27}")
 _CARD = re.compile(r"\d{13,19}")
 _TOKEN = re.compile(r"\{([^{}]*)\}")
+# The form of a host name; ``_one_alphabet`` looks at its letters.
 _HOST = re.compile(r"(?=.{4,253}\Z)([^\W_]([\w-]*[^\W_])?\.)+[^\W\d_][\w-]*[^\W_]")
 
 
@@ -93,6 +100,19 @@ def grouped(value: str | None) -> str:
     return " ".join(text[i : i + 4] for i in range(0, len(text), 4))
 
 
+def _one_alphabet(label: str) -> bool:
+    """A part of a host name in letters of one alphabet: a Cyrillic letter among Latin
+    ones looks the same and leads elsewhere. A name wholly in Cyrillic is fine."""
+    if label.startswith("xn--"):  # the same name as it is sent over the network
+        try:
+            label = label[4:].encode("ascii").decode("punycode")
+        except UnicodeError:
+            return False
+    if unicodedata.normalize("NFKC", label) != label:  # letters drawn as other ones
+        return False
+    return len({unicodedata.name(c, "?").split()[0] for c in label if c.isalpha()}) <= 1
+
+
 def _link_valid(value: str) -> bool:
     if any(c.isspace() or ord(c) < 32 for c in value) or "\\" in value:
         return False
@@ -106,6 +126,7 @@ def _link_valid(value: str) -> bool:
         parts.scheme == "https"
         and parts.username is None
         and _HOST.fullmatch(parts.hostname or "") is not None
+        and all(_one_alphabet(label) for label in (parts.hostname or "").split("."))
     )
 
 
@@ -352,6 +373,36 @@ class PaymentDetailsService:
         return self.session.scalars(
             stmt.with_for_update().execution_options(populate_existing=True)
         ).first()
+
+
+def _of_club(session: Session, club: MemberClub) -> list[PaymentDetails]:
+    """The sets of a member club, deleted ones too."""
+    return list(
+        session.scalars(
+            select(PaymentDetails).where(
+                PaymentDetails.club_id == club.club_id, PaymentDetails.member_club_id == club.id
+            )
+        )
+    )
+
+
+def _club_switched(session: Session, ctx: ClubContext, club: MemberClub, live: bool) -> None:
+    """The member club was deleted or restored: its athletes pay by another set now."""
+    for details in _of_club(session, club):
+        if details.deleted_at is None and filled(details):
+            bus.publish(
+                session,
+                PaymentDetailsChanged(
+                    club_id=ctx.club_id,
+                    actor_id=ctx.actor.user_id,
+                    details_id=details.id,
+                    member_club_id=club.id,
+                    reason="club_restored" if live else "club_deleted",
+                ),
+            )
+
+
+CLUB_DETAILS = MemberClubData(PaymentDetails.__tablename__, _of_club, _club_switched)
 
 
 def _tax_code_valid(value: str) -> bool:

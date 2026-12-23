@@ -1,5 +1,6 @@
 {{ _("notifications.msg.payment_details.title") }}
-{% if author %}{{ _("notifications.msg.payment_details.body", author=author) }}{% endif %}
+{% if author %}{{ _("notifications.msg.payment_details.body", author=author) }} {% endif %}{{ _("notifications.msg.payment_details.money") }}
 {% if club %}{{ _("notifications.msg.payment_details.club", club=club) }}{% else %}{{ _("notifications.msg.payment_details.common") }}{% endif %}
+{% if reason in ("club_deleted", "club_restored") %}{{ _("notifications.msg.payment_details." ~ reason) }}{% endif %}
 
-{{ _("notifications.msg.payment_details.where") }}
+{{ _("notifications.msg.payment_details." ~ ("where" if opens else "ask")) }}

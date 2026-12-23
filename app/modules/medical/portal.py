@@ -34,7 +34,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         "cert": current,
         "status": status.value,
         "badge": domain.STATUS_BADGE[status],
-        "upload": latest(session, CertificateUpload, club_id, athlete.id),
+        "upload": latest(session, CertificateUpload, club_id, athlete.id, since=current),
     }
 
 

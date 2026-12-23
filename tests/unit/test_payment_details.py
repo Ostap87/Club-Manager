@@ -61,6 +61,11 @@ def test_a_card_number_is_checked_by_luhn() -> None:
     [
         ("https://pay.example.com/club?id=1", True),
         ("https://xn--80ak6aa92e.com/", True),
+        ("https://оплата.укр/клуб", True),
+        ("https://оплата-1.example.com/", True),
+        ("https://p\u0430y.example.com/", False),  # one Cyrillic letter among the Latin
+        ("https://xn--py-7kc.example.com/", False),  # the same, as it is sent
+        ("https://\uff50ay.example.com/", False),
         ("http://pay.example.com", False),
         ("javascript:alert(1)", False),
         ("https://bank.example@evil.example/", False),

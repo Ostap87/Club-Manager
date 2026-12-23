@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 
 from app.core.context import ClubContext
-from app.core.db import begin_write, savepoint, utcnow
+from app.core.db import BusinessModel, begin_write, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.rbac.permissions import Decision
@@ -59,10 +59,15 @@ def is_image(key: str | None) -> bool:
 
 
 def latest[U: DocumentUpload](
-    session: Session, model: type[U], club_id: str, athlete_id: str
+    session: Session,
+    model: type[U],
+    club_id: str,
+    athlete_id: str,
+    since: BusinessModel | None = None,
 ) -> U | None:
     """What the cabinet shows by the document: the photo that waits, or the last one when
-    it was declined lately."""
+    it was declined lately. ``since`` is the document that counts now: entered after the
+    answer, it settles the matter, and nobody is asked for another photo."""
     row = session.scalar(
         select(model)
         .where(
@@ -79,6 +84,8 @@ def latest[U: DocumentUpload](
     if row.status != DECLINED or row.decided_at is None:
         return None
     decided = row.decided_at.replace(tzinfo=None)
+    if since is not None and since.created_at.replace(tzinfo=None) > decided:
+        return None
     return row if decided > utcnow().replace(tzinfo=None) - timedelta(days=SHOWN_DAYS) else None
 
 

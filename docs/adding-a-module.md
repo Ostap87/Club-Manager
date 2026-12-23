@@ -307,7 +307,8 @@ module = ModuleSpec(
   `athletes.family.family_links`), `athlete.portal_card` (a read-only
   card in the personal cabinet of the athlete, see below), `athlete.files` (the documents
   your module keeps for an athlete, with the keys of their files: named in the warning of a
-  deletion for good and removed with it), `athlete.bulk_action` (an action over the
+  deletion for good and removed with it), `athletes.member_club` (what your module keeps
+  about a member club, see `MemberClubData`), `athlete.bulk_action` (an action over the
   athletes chosen in the list, see `BulkAction`), `athlete.selection_link` (a button that
   takes the chosen athletes to a page of yours, see `SelectionLink`), `attendance.roster_source` (the
   marking sheet for a list of athletes of your own, as groups do), `report.dataset` /

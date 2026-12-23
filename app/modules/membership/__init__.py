@@ -19,6 +19,7 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     FLAGS,
+    MEMBER_CLUB_DATA,
     PORTAL_CARD,
     PROFILE_SECTION,
     FlagProvider,
@@ -38,7 +39,7 @@ from app.modules.membership.handlers import (
 )
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.options import OPTIONS
-from app.modules.membership.payment_details import DETAILS, RIGHT
+from app.modules.membership.payment_details import CLUB_DETAILS, DETAILS, RIGHT
 from app.modules.membership.payment_routes import STAFF_PAGE
 from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
@@ -78,6 +79,7 @@ module = ModuleSpec(
             "perm.membership.details",
             "membership",
             on_off=True,
+            admin_right="admin.payment_details",
             level_labels=(
                 ("none", "perm.membership.details.no"),
                 ("write", "perm.membership.details.yes"),
@@ -174,6 +176,7 @@ module = ModuleSpec(
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL, PORTAL_DETAILS],
+        MEMBER_CLUB_DATA: [CLUB_DETAILS],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "membership.daily_check",

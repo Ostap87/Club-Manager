@@ -678,7 +678,6 @@ OUTSIDE_THE_RIGHTS = (
     "/admin/member-clubs",
     "/admin/membership-discounts",
     "/admin/membership-plans",
-    "/admin/payment-details",
     "/admin/ranks",
     "/admin/tags",
     "/admin/weight-categories",
@@ -913,10 +912,13 @@ def test_migration_keeps_what_existing_admins_had(tmp_path: Path) -> None:
         ("U_ADMIN", "admin.options"): "write",
         ("U_ADMIN", "admin.purge"): "none",  # a level already set stays
     }
-    # Whatever is left out has a default that is already the widest level.
+    # Whatever is left out has a default that is already the widest level, or came later
+    # and is given by name (where the parents send the money).
     widest = {r.key: r.levels[-1] for r in ADMIN_RIGHTS}
     for r in ADMIN_RIGHTS:
-        if ("U_ADMIN", r.key) not in grants:
+        if r.key == "admin.payment_details":
+            assert r.default == Level.NONE
+        elif ("U_ADMIN", r.key) not in grants:
             assert r.default == widest[r.key], r.key
     command.downgrade(cfg, "core@core_0012")
     with sqlite3.connect(path) as c:

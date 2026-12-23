@@ -43,7 +43,7 @@ from app.modules.athletes.domain import (
     normalize_email,
     normalize_phone,
 )
-from app.modules.athletes.extensions import ATHLETE_FILES, AthleteDocuments
+from app.modules.athletes.extensions import ATHLETE_FILES, MEMBER_CLUB_DATA, AthleteDocuments
 from app.modules.athletes.models import (
     MAX_PARENTS,
     AgeGroupDef,
@@ -690,6 +690,14 @@ class DisciplineService:
             raise PermissionDenied("athlete.discipline.update")
 
 
+def club_switched(session: Session, ctx: ClubContext, c: MemberClub, *, live: bool) -> None:
+    """A member club was deleted or is back: the modules that keep something about it are
+    asked to say so (``athletes.member_club``)."""
+    for _module, data in registry.extensions(MEMBER_CLUB_DATA):
+        if data.switched is not None:
+            data.switched(session, ctx, c, live)
+
+
 class MemberClubService:
     """Admin-managed list of member clubs and the coaches limited to each of them."""
 
@@ -828,6 +836,7 @@ class MemberClubService:
     def delete(self, c: MemberClub) -> None:
         """Soft delete; athletes keep the reference and can be reassigned."""
         self.repo.soft_delete(c)
+        club_switched(self.session, self.ctx, c, live=False)
 
     def _require_admin(self) -> None:
         if not self.ctx.actor.is_admin:

@@ -48,6 +48,9 @@ insurance policies with their scans). When the athlete is deleted for good the p
 names them in the warning, the rows go with the athlete and the files are removed once
 that is committed. A deletion into the trash keeps them all.
 
+``athletes.member_club``: what a module keeps about a member club, which goes with it for
+good, and a call when the club is deleted or restored (:class:`MemberClubData`).
+
 ``athlete.bulk_action``: an action over many athletes at once, offered over the chosen
 athletes of the list (move to a group, change the status, add a tag). The module says
 what would change for whom and changes it; the confirmation, the rights, the journal, the
@@ -66,10 +69,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import BusinessModel
 from app.core.i18n import Translator
 
 if TYPE_CHECKING:
-    from app.modules.athletes.models import Athlete
+    from app.modules.athletes.models import Athlete, MemberClub
 
 PROFILE_SECTION = "athlete.profile_section"
 TIMELINE = "athlete.timeline"
@@ -86,6 +90,19 @@ ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
 SELECTION_LINKS = "athlete.selection_link"
 FAMILY_LINKS = "athlete.family_links"
+MEMBER_CLUB_DATA = "athletes.member_club"
+
+
+@dataclass(frozen=True)
+class MemberClubData:
+    """What a module keeps about a member club itself (the account it is paid to).
+    ``rows(session, club)``: everything of it, deleted too; it goes for good with the club
+    instead of holding it in the trash. ``switched(session, ctx, club, live)``: the club was
+    deleted (``live`` False) or restored, in the transaction that did it."""
+
+    table: str
+    rows: Callable[[Session, MemberClub], Sequence[BusinessModel]]
+    switched: Callable[[Session, ClubContext, MemberClub, bool], None] | None = None
 
 
 @dataclass(frozen=True)

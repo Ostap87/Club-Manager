@@ -3,7 +3,9 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn, copy_value with context %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% macro tel(shown, what) %}{{ copy_value(shown|clipboard_phone, what, text=shown, href="tel:" ~ shown|clipboard_phone, cls="hit-area whitespace-nowrap tabular-nums hover:underline") }}{% endmacro %}
+{% from "core/partials/_phone.html" import phone_link with context %}
+{# The family's own numbers: a tap calls, but no messengers to write to oneself. #}
+{% macro tel(shown, what) %}<span class="inline-flex max-w-full items-center">{{ phone_link(shown, cls="hit-area min-w-0 tabular-nums hover:underline") }}{{ copy_btn(shown|clipboard_phone, what) }}</span>{% endmacro %}
 {% block title %}{{ _("nav.my.profile") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
 {% block heading %}{{ athlete.full_name }}{% endblock %}

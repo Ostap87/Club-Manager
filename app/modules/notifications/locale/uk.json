@@ -423,8 +423,12 @@
   "notifications.show_all_items": "Показати всі",
   "notifications.kind.payment_details": "Зміна реквізитів для оплати",
   "notifications.msg.payment_details.title": "Змінено реквізити для оплати",
-  "notifications.msg.payment_details.body": "Автор зміни: {author}. За цими реквізитами батьки переказують гроші клубу.",
+  "notifications.msg.payment_details.body": "Автор зміни: {author}.",
   "notifications.msg.payment_details.where": "Перевірте, чи все правильно, на сторінці «Реквізити для оплати».",
   "notifications.msg.payment_details.club": "Клуб: {club}.",
-  "notifications.msg.payment_details.common": "Для всього клубу."
+  "notifications.msg.payment_details.common": "Для всього клубу.",
+  "notifications.msg.payment_details.money": "За цими реквізитами батьки переказують гроші клубу.",
+  "notifications.msg.payment_details.club_deleted": "Клуб видалено: для його спортсменів тепер діють реквізити всього клубу.",
+  "notifications.msg.payment_details.club_restored": "Клуб відновлено: для його спортсменів знову діють його власні реквізити.",
+  "notifications.msg.payment_details.ask": "Якщо ця зміна для вас несподівана, уточніть її в того, хто відповідає за оплати."
 }

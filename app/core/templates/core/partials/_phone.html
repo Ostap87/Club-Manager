@@ -18,8 +18,8 @@
 {% if raw %}{% set number = raw|clipboard_phone %}{% set long = (text or raw)|length > 20 %}<span class="phone-value"><span class="inline-flex min-w-0 items-center"><a class="{% if lead %}inline-flex items-center gap-1 {% endif %}{{ "min-w-0 [overflow-wrap:anywhere]" if long else "whitespace-nowrap" }} tabular-nums {{ cls }}" href="tel:{{ number }}"{% if title %} title="{{ title }}"{% endif %}{% if attr %} {{ attr }}{% endif %}>{% if lead %}{{ icon(lead, "size-4") }}{% endif %}<span class="copy-value">{{ text or raw }}</span></a>{{ copy_btn(number, what) }}</span>{{ messengers(raw, text) }}</span>{% endif %}
 {%- endmacro %}
 {# The number as a link alone, for paper and other places without the icons. #}
-{% macro phone_link(raw, text="") -%}
-<a href="tel:{{ raw|clipboard_phone }}">{{ text or raw }}</a>
+{% macro phone_link(raw, text="", cls="") -%}
+<a href="tel:{{ raw|clipboard_phone }}"{% if cls %} class="{{ cls }}"{% endif %}>{{ text or raw }}</a>
 {%- endmacro %}
 {# A button that calls. `who`: whose number it is, for a screen reader. #}
 {% macro call_button(raw, label, who="", cls="btn btn-secondary") -%}

@@ -58,7 +58,7 @@
       {% set cell = subject.levels[r.resource.key] %}
       <li class="matrix-list-row" data-coach-row="{{ r.resource.key }}">
         <span class="min-w-0 text-sm break-words">{{ _(r.resource.label_key) }}</span>
-        {% with user_id=(person.id if person else None), role=(None if person else subject.role.value), coach_name=(person.display_name if person else ""), at="l", resource=r.resource.key, resource_label_key=r.resource.label_key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels) %}
+        {% with user_id=(person.id if person else None), role=(None if person else subject.role.value), coach_name=(person.display_name if person else ""), at="l", resource=r.resource.key, resource_label_key=r.resource.label_key, level=cell[0], marked=cell[1], levels=r.resource.level_values, level_labels=dict(r.resource.level_labels), admin_right=r.resource.admin_right %}
         {% include "core/admin/_level_select.html" %}
         {% endwith %}
       </li>
