@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.auth.account_lock import hold_account, hold_own_account, let_go
+from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.passwords import verify_password
 from app.core.context import ClubContext
 from app.core.db import utcnow
@@ -449,7 +449,7 @@ class PrefService:
         link."""
         user = self.session.get(User, self.user_id)
         if user is not None:
-            hold_account(self.session, user)
+            hold_own_account(self.session, user)
         if user is None or not verify_password(user.password_hash, current_password):
             let_go(self.session)
             raise ValidationFailed({"current_password": "auth.password.current_wrong"})

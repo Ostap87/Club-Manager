@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
-from app.core.auth.account_lock import hold_account, hold_own_account
+from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.passwords import (
     hash_password,
     needs_rehash,
@@ -349,13 +349,13 @@ class AuthService:
     def change_password(
         self, user: User, current: str, new: str, *, keep_session: str | None
     ) -> list[str]:
-        hold_account(self.db, user)
+        hold_own_account(self.db, user)
         if not verify_password(user.password_hash, current):
-            self.db.rollback()
+            let_go(self.db)
             return ["auth.password.current_wrong"]
         errors = self.check_policy(new, user.username)
         if errors:
-            self.db.rollback()
+            let_go(self.db)
             return errors
         user.password_hash = hash_password(new)
         user.must_change_password = False

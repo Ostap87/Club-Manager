@@ -303,10 +303,11 @@ def test_a_request_begun_before_does_not_undo_the_change(
             change()
         late.rollback()
     auth = AuthService(late, settings)
-    errors = auth.change_password(user, COACH_PASSWORD, NEW_PASSWORD, keep_session=None)
-    assert errors == ["auth.password.current_wrong"]
-    late.rollback()
     for step in (
+        lambda: auth.change_password(user, COACH_PASSWORD, NEW_PASSWORD, keep_session=None),
+        lambda: change_email(
+            late, settings, user, seed.club.id, COACH_PASSWORD, "late@example.com"
+        ),
         lambda: auth.create_session(user, seed.club.id, "127.0.0.1"),
         lambda: TwoFactorService(late, settings).setup_info(user),
         lambda: TwoFactorService(late, settings).confirm(user, "123456"),
@@ -371,3 +372,18 @@ def test_the_second_step_needs_the_first_one_still_there(
     with pytest.raises(NotAuthenticated):
         service.finish_forced_setup(pending, user, "127.0.0.1")
     assert not db.scalars(select(UserSession).where(UserSession.user_id == user.id)).all()
+
+
+def test_a_refused_request_gets_its_page(
+    app: FastAPI, ready: TestClient, db: Session, seed: Seed
+) -> None:
+    """The error page is made after the account was let go."""
+    add_user(db, seed.club, "second", ADMIN_PASSWORD, Role.ADMIN)
+    with TestClient(app) as second:
+        web_login(second, "second", ADMIN_PASSWORD)
+        assert _web(second, seed.coach.id, "role").status_code == 403
+        assert _api(second, seed.coach.id, "role").status_code == 403
+        for path in ("", "/password", "/reset-link", "/delete", "/restore"):
+            r = second.post(f"/admin/users/nobody{path}", data={"password": NEW_PASSWORD})
+            assert r.status_code == 404, path
+        assert second.get("/").status_code == 200

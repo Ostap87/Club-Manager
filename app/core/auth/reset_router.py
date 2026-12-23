@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.auth.account_lock import hold_account
+from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.deps import (
     ActorDep,
     Auth,
@@ -122,23 +122,23 @@ def change_email(
 ) -> tuple[dict[str, str], OutgoingMail | None]:
     """Set the account's address after checking the current password. Returns field
     errors and, when mail is set up, a letter to the old address."""
-    hold_account(db, user)
+    hold_own_account(db, user)
     if not verify_password(user.password_hash, current):
-        db.rollback()
+        let_go(db)
         return {"current_password": "auth.password.current_wrong"}, None
     try:
         email = normalize_email(raw)
     except InvalidEmail:
-        db.rollback()
+        let_go(db)
         return {"email": "auth.email.invalid"}, None
     old = user.email
     if email == old:
-        db.rollback()
+        let_go(db)
         return {}, None
     if email is None and (
         user.is_superadmin or any(m.role == Role.ADMIN.value for m in user.memberships)
     ):
-        db.rollback()
+        let_go(db)
         return {"email": "auth.email.required_admin"}, None
     user.email = email
     AuthService(db, settings).cancel_resets(user.id)
