@@ -20,9 +20,10 @@ def test_core_0019_up_and_down_keeps_people_and_sessions(tmp_path: Path) -> None
     cfg = migrate.alembic_config(settings)
     cfg.attributes["no_logging"] = True
     db = tmp_path / "scm.db"
-    command.upgrade(cfg, "heads")
-    command.downgrade(cfg, "core@core_0015")
+    command.upgrade(cfg, "core_0002")
     _seed(db)
+    command.upgrade(cfg, "core_0015")
+    assert _counts(db) == (1, 1, 1)
 
     command.upgrade(cfg, "heads")
 

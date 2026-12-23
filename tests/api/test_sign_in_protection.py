@@ -25,6 +25,7 @@ from app.core.auth.second_step import GRACE_DAYS
 from app.core.auth.service import AuthService, hash_token
 from app.core.auth.twofactor import TwoFactorService
 from app.core.config import Settings
+from app.core.context import Actor
 from app.core.db import get_db, utcnow
 from app.core.models import (
     AuditLog,
@@ -69,6 +70,13 @@ def _outbox() -> Iterator[None]:
     yield
     TEST_OUTBOX.clear()
     get_notify_settings.cache_clear()
+
+
+def _ask_staff(db: Session, seed: Seed) -> None:
+    """The club switches «Обов'язковий другий крок для працівників» on."""
+    actor = Actor(seed.admin.id, "Admin", seed.club.id, Role.ADMIN, is_superadmin=True)
+    ClubOptions(db, seed.club.id).set(STAFF_SECOND_STEP, True, actor)
+    db.commit()
 
 
 def _upgraded(db: Session, days_ago: float) -> None:
@@ -190,8 +198,7 @@ def test_the_rule_does_not_touch_the_coach_until_the_club_asks(
     coach_client.post("/account/2fa/later")
     assert "data-second-step" not in coach_client.get("/").text
 
-    ClubOptions(db, seed.club.id).set(STAFF_SECOND_STEP, True)
-    db.commit()
+    _ask_staff(db, seed)
     status = coach_client.get("/api/v1/auth/2fa").json()
     assert status["required"] is True and status["due_at"]
     assert 'data-second-step="due"' in coach_client.get("/account/password").text
@@ -208,8 +215,7 @@ def test_the_rule_does_not_touch_the_coach_until_the_club_asks(
 def test_a_parent_is_never_asked(app: FastAPI, db: Session, seed: Seed) -> None:
     add_user(db, seed.club, "parent", COACH_PASSWORD, Role.ATHLETE)
     _upgraded(db, 400)
-    ClubOptions(db, seed.club.id).set(STAFF_SECOND_STEP, True)
-    db.commit()
+    _ask_staff(db, seed)
     with TestClient(app) as c:
         web_login(c, "parent", COACH_PASSWORD)
         assert "data-second-step" not in c.get("/", follow_redirects=True).text
@@ -376,7 +382,7 @@ def test_opening_the_link_changes_nothing_the_button_ends_every_session(
         assert len(mailbox) == 1 and RESET_RE.search(_text(mailbox[0]))
         # The old password is dead, for the stranger too.
         body = {"username": "coach", "password": COACH_PASSWORD}
-        assert guest.post("/api/v1/auth/login", json=body).status_code == 401
+        assert guest.post("/api/v1/auth/login", json=body).status_code == 400
         # Once only.
         assert guest.get(path).status_code == 404
         assert guest.post(path, data={"csrf_token": csrf}).status_code == 404
@@ -496,7 +502,7 @@ def test_a_guessable_password_is_refused_wherever_it_is_set(
 ) -> None:
     body = {"current_password": COACH_PASSWORD, "new_password": "Test-Club-2026"}  # the club
     r = coach_client.post("/api/v1/auth/password", json=body)
-    assert r.status_code == 422 and "auth.password.common" in r.text
+    assert r.status_code == 400 and "auth.password.common" in r.text
     r = admin_client.post(
         f"/api/v1/admin/users/{seed.coach.id}/password", json={"password": "Password2026!"}
     )

@@ -229,15 +229,16 @@ def test_cancel_second_step(app: FastAPI, admin_client: TestClient) -> None:
         assert c.get("/login").status_code == 200
 
 
-def test_disable_requires_password_and_code(admin_client: TestClient) -> None:
-    secret, codes = _enable(admin_client)
+def test_disable_requires_password_and_code(coach_client: TestClient) -> None:
+    """A coach may switch it off; for an administrator it is obligatory (below)."""
+    secret, codes = _enable(coach_client)
     bad_pw = {"password": "wrong-password", "code": _next_code(secret)}
-    assert admin_client.post("/api/v1/auth/2fa/disable", json=bad_pw).status_code == 400
-    bad_code = {"password": ADMIN_PASSWORD, "code": "000000"}
-    assert admin_client.post("/api/v1/auth/2fa/disable", json=bad_code).status_code == 400
-    ok = {"password": ADMIN_PASSWORD, "code": codes[3]}
-    assert admin_client.post("/api/v1/auth/2fa/disable", json=ok).status_code == 204
-    assert admin_client.get("/api/v1/auth/2fa").json()["enabled"] is False
+    assert coach_client.post("/api/v1/auth/2fa/disable", json=bad_pw).status_code == 400
+    bad_code = {"password": COACH_PASSWORD, "code": "000000"}
+    assert coach_client.post("/api/v1/auth/2fa/disable", json=bad_code).status_code == 400
+    ok = {"password": COACH_PASSWORD, "code": codes[3]}
+    assert coach_client.post("/api/v1/auth/2fa/disable", json=ok).status_code == 204
+    assert coach_client.get("/api/v1/auth/2fa").json()["enabled"] is False
 
 
 def test_regenerate_requires_current_code(admin_client: TestClient) -> None:
