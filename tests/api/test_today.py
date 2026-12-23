@@ -313,6 +313,17 @@ def test_the_rest_get_one_mark_and_the_marked_keep_theirs(
     assert _statuses(db) == {gym.a: "excused", gym.b: "present"}
 
 
+def test_the_change_log_names_everybody_marked_at_once(
+    admin_client: TestClient, coach_client: TestClient, gym: Gym
+) -> None:
+    """ "The rest" is one entry of the training: every athlete by name, the mark in words."""
+    coach_client.post(f"{API}/rest", json={**gym.key, "status": "present"})
+    sheet = _sheet(coach_client, gym)["session_id"]
+    page = admin_client.get(f"/admin/audit?entity_type=attendance_session&entity_id={sheet}").text
+    assert "Вигаданий Іван" in page and "Приклад Олена" in page
+    assert "Присутній" in page and "marks." not in page
+
+
 def test_a_page_left_open_overnight_marks_nothing(
     coach_client: TestClient, gym: Gym, db: Session
 ) -> None:

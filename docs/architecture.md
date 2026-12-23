@@ -944,7 +944,8 @@ the full log is rendered only when `page.can_open_audit()`.
 type: the label key, field labels (else `<module>.field.<col>`, else
 `field.common.<col>`), value formatters (`choice`, `money`, `number`, `joined`),
 `title(session, id)`, which still names a removed record from its last entries
-(`named`, `owned`), `url(id)` and `medical`. `app/core/audit/describe.py` turns an entry
+(`named`, `owned`), `url(id)`, `keyed` (an entry with one change per record, `marks.<id>`:
+labelled with that record's title) and `medical`. `app/core/audit/describe.py` turns an entry
 into the row (badges, summary line, Було/Стало, the private-fields line) by W-21 of the
 settings specification: dates and times in the club's format, decimal commas, enums as
 words, linked records by their names, `*_key` files as a status, never a raw id.

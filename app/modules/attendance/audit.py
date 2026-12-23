@@ -2,15 +2,17 @@
 ``audit.entity``, settings specification 4.5): the labels of the forms, the words of
 the stored values and which record an entry is about."""
 
-from app.core.audit.labels import AuditEntity, named, owned, path
+from app.core.audit.labels import AuditEntity, choice, named, owned, path
 
 ENTITIES: list[AuditEntity] = [
     AuditEntity(
         "attendance_session",
         "entity.attendance_session",
         fields={"coach_user_id": "attendance.field.coach_user_id"},
+        values={"marks": choice("attendance.status.")},
         title=owned("attendance_session", "discipline_id", "discipline", "held_on"),
         url=path("/attendance/sessions/{id}"),
+        keyed={"marks": "athlete"},
     ),
     AuditEntity(
         "attendance_code",
