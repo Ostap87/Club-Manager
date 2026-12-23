@@ -846,13 +846,19 @@
     padding-right: env(safe-area-inset-right);
   }
   .bottom-nav-item {
-    @apply flex h-[3.75rem] min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[0.625rem] leading-[1.15] font-medium
+    @apply flex h-[3.75rem] min-w-0 flex-col items-center justify-center gap-0.5 text-[0.625rem] leading-[1.15] font-medium
       text-fg-muted transition-colors active:bg-tint;
     letter-spacing: -0.01em;
   }
   .bottom-nav-item svg { @apply size-5; }
-  /* Two words go on two lines; one long word breaks rather than runs under its neighbour. */
+  /* Two words go on two lines. A place is 72px wide on a 360px phone, and the longest words of
+     the menu («Відвідуваність») take nearly all of it: so no padding at the sides, and smaller
+     letters on a narrower screen. With larger letters set in the browser a long word breaks
+     rather than runs under its neighbour. */
   .bottom-nav-label { @apply line-clamp-2 max-w-full text-center; overflow-wrap: anywhere; }
+  @media (max-width: 359px) {
+    .bottom-nav-item { @apply text-[0.5625rem]; letter-spacing: -0.02em; }
+  }
   .bottom-nav-active { @apply text-link; }
   .bottom-nav-count {
     @apply absolute -top-1 -right-2.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-semibold
