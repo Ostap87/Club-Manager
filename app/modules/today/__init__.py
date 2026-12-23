@@ -44,5 +44,5 @@ module = ModuleSpec(
         HOME_PAGE_EXTENSION_POINT: [HomePage(roles=("coach",), href=PATH, when=starts_here)]
     },
     audiences=("coach",),
-    area="athletes",
+    area="training",
 )
