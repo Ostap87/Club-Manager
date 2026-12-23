@@ -43,7 +43,6 @@
         {% if v.club and show_club %}<p class="mt-1 flex items-center gap-1.5 truncate text-xs text-ink-500 max-sm:hidden dark:text-ink-400"><span class="dot dot-{{ v.club.color }}"></span>{{ v.club.label }}</p>{% endif %}
       </div>
       <div class="flex shrink-0 gap-1 sm:hidden">
-        {{ minor_badge(v) }}
         {% if v.a.status != "active" %}{{ athlete_status(v) }}{% endif %}
         {% if v.a.deleted_at %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% endif %}
       </div>
