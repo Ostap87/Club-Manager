@@ -171,6 +171,7 @@ def test_scripts_are_loaded_in_the_agreed_order() -> None:
         "hints",
         "tours",
         "pwa",
+        "confirm-again",
         "settings",
     ]
     for name in loaded:

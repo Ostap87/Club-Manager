@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.auth import devices, totp
+from app.core.auth import devices, page_notices, totp
 from app.core.auth.confirm import CONFIRM_FIELD
 from app.core.auth.devices import DEVICE_COOKIE
 from app.core.auth.second_step import GRACE_DAYS
@@ -210,6 +210,16 @@ def test_the_rule_does_not_touch_the_coach_until_the_club_asks(
     db.commit()
     r = coach_client.get("/", follow_redirects=False)
     assert r.headers["location"] == "/account/2fa"
+
+
+def test_the_reminder_stands_on_the_page_the_person_starts_on(
+    coach_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A coach with trainings today starts on a module's page, not on the dashboard."""
+    assert "data-second-step" not in coach_client.get("/help").text
+    monkeypatch.setattr(page_notices, "start_page", lambda *_: "/help")
+    assert 'data-second-step="invite"' in coach_client.get("/help").text
+    assert "data-second-step" not in coach_client.get("/help/account").text
 
 
 def test_a_parent_is_never_asked(app: FastAPI, db: Session, seed: Seed) -> None:

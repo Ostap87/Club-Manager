@@ -10,6 +10,7 @@ from pathlib import Path
 from alembic import command
 
 from app.core import migrate
+from app.core.db import utcnow
 from tests.conftest import make_settings
 from tests.unit.test_twofactor_migration import _counts, _seed
 
@@ -35,7 +36,7 @@ def test_core_0019_up_and_down_keeps_people_and_sessions(tmp_path: Path) -> None
         marks = c.execute("SELECT key, at FROM installation_mark").fetchall()
         assert [k for k, _at in marks] == ["second_step"]
         at = datetime.fromisoformat(marks[0][1]).replace(tzinfo=UTC)
-        assert abs(datetime.now(UTC) - at) < timedelta(minutes=5)
+        assert abs(utcnow() - at) < timedelta(minutes=5)
         c.execute(
             "INSERT INTO known_device (id, user_id, token_hash, kind, created_at,"
             " last_seen_at, sign_ins) VALUES ('D1', 'U1', 'h', 'Firefox', ?, ?, 1)",

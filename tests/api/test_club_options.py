@@ -56,6 +56,7 @@ def _put(client: TestClient, key: str, value: Any, expect: int = 200) -> Any:
 RETENTION = ["core.trash_purge", "core.trash_days", "mail.retention", "mail.retention_days"]
 TRIALS = ["trials.price", "trials.newcomer_days", "trials.privacy_url"]
 ATTENTION = ["attention.request_hours"]
+SIGN_IN = ["core.staff_second_step"]
 SUMMARY = ["summary.send", "summary.recipients"]
 
 
@@ -200,6 +201,7 @@ def test_defaults_then_a_value_of_every_kind(
         "membership.freeze",  # a real module's option: freezing memberships
         *ATTENTION,
         *SUMMARY,
+        *SIGN_IN,
         *RETENTION,
     ]
     zone = listed[ZONE]
@@ -235,6 +237,7 @@ def test_defaults_then_a_value_of_every_kind(
     kept |= {"mail.retention": True, "mail.retention_days": 90}
     kept |= {"trials.price": 0, "trials.newcomer_days": 30, "trials.privacy_url": ""}
     kept["attention.request_hours"] = 72
+    kept["core.staff_second_step"] = False
     kept |= {"summary.send": False, "summary.recipients": "admins"}
     assert listed == {**expected, "core.ui_style": "classic", "membership.freeze": True, **kept}
 
@@ -427,7 +430,7 @@ def test_options_of_a_switched_off_module(
     _put(admin_client, "sample.limit", 7)
     disable_module(admin_client, "sample")
     # Not listed, not on the page, not settable, not resettable.
-    rest = [*TRIALS, "membership.freeze", *ATTENTION, *SUMMARY, *RETENTION]
+    rest = [*TRIALS, "membership.freeze", *ATTENTION, *SUMMARY, *SIGN_IN, *RETENTION]
     assert list(_listed(admin_client)) == ["core.ui_style", ZONE, *rest]
     page = admin_client.get(PAGE).text
     assert f'data-option="{ZONE}"' in page and 'data-option="sample.limit"' not in page
@@ -438,6 +441,7 @@ def test_options_of_a_switched_off_module(
         "Абонементи",
         "Потребує уваги",
         "Підсумок місяця",
+        "Вхід у програму",
         "Видалені записи",
         "Електронна пошта",
     ]
@@ -648,6 +652,7 @@ def test_the_page_lists_and_saves_through_the_form(
         "Абонементи",
         "Потребує уваги",
         "Підсумок місяця",
+        "Вхід у програму",
         "Видалені записи",
         "Електронна пошта",
     ]

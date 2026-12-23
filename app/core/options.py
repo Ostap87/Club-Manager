@@ -267,16 +267,6 @@ STAFF_SECOND_STEP = "core.staff_second_step"
 
 CORE_OPTIONS: list[ClubOption] = [
     ClubOption(
-        key=STAFF_SECOND_STEP,
-        kind=OptionKind.BOOL,
-        default=False,
-        label_key="auth.option.staff_second_step.label",
-        hint_key="auth.option.staff_second_step.hint",
-        affects=("coaches",),
-        group="auth.option.group",
-        order=80,
-    ),
-    ClubOption(
         key=TIMEZONE,
         kind=OptionKind.CHOICE,
         default=timezones.installation_zone_name,
@@ -320,6 +310,16 @@ CORE_OPTIONS: list[ClubOption] = [
         order=91,
         min=TRASH_DAYS_MIN,
         max=TRASH_DAYS_MAX,
+    ),
+    ClubOption(
+        key=STAFF_SECOND_STEP,
+        kind=OptionKind.BOOL,
+        default=False,
+        label_key="auth.option.staff_second_step.label",
+        hint_key="auth.option.staff_second_step.hint",
+        affects=("coaches",),
+        group="auth.option.group",
+        order=80,
     ),
 ]
 
