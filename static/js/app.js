@@ -21,7 +21,9 @@
     var bar = document.querySelector("[data-bulk-bar]");
     var box = bar && bar.getBoundingClientRect();
     var lift = 0;
-    if (box && box.height && box.top < window.innerHeight && window.innerHeight - box.bottom < 160) {
+    var stack = document.querySelector("[data-toasts]");
+    var room = (stack ? stack.offsetHeight : 0) + 32; // under a bar that is higher they fit
+    if (box && box.height && box.top < window.innerHeight && window.innerHeight - box.bottom < room) {
       var menu = bar.querySelector("[data-bulk-menu][open] > ul");
       var list = menu && menu.getBoundingClientRect();
       var top = list && list.height ? Math.min(box.top, list.top) : box.top;
