@@ -38,6 +38,7 @@ from app.modules.competitions.models import (
     Tournament,
     TournamentLevel,
 )
+from app.modules.competitions.requests import NOTE_MAX, StaffRequests
 from app.modules.competitions.schemas import (
     RegistrationIn,
     RegistrationOut,
@@ -272,6 +273,8 @@ def _detail_page(
         else []
     )
     today = ctx.today()
+    asked_svc = StaffRequests(db, ctx, perms)
+    asked = asked_svc.waiting(tournament_id=t.id)
     common = _form_common(db, ctx)
     sections = _sections(db, ctx, perms, t)
     weight_control = _weight_control(db, ctx, perms, t, regs, today) if show_results else None
@@ -281,6 +284,12 @@ def _detail_page(
         status_code=422 if errors else 200,
         t=t,
         sections=sections,
+        asked=asked,
+        asked_warnings={
+            w.request.id: registration_warnings(db, ctx, perms, w.athlete, t) for w in asked
+        },
+        can_enter=asked_svc.can_enter(),
+        note_max=NOTE_MAX,
         weight=weight_control,
         kg=weight.fmt_kg,
         regs=regs if show_results else [],

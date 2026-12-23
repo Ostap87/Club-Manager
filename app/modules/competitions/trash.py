@@ -11,6 +11,7 @@ from app.core.trash import TrashError, TrashKind, day, join, restore_row
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
 from app.modules.competitions.models import Registration, Result, Tournament
+from app.modules.competitions.service import registration_service
 
 
 def _tournament(session: Session, t: Tournament) -> str:
@@ -45,6 +46,7 @@ def _restore_registration(session: Session, ctx: ClubContext, r: Registration) -
     if again is not None:
         raise TrashError("trash.error.conflict")
     restore_row(session, ctx, r)
+    registration_service(session, ctx).answer_request(r)
 
 
 KINDS = [
@@ -53,8 +55,9 @@ KINDS = [
         Tournament,
         "competitions.trash.tournament",
         _tournament,
-        # Its registrations go with it; results, policies and teams keep their place.
-        purge=purge_kind("tournament_registration"),
+        # Its registrations and the requests of the cabinets go with it; results,
+        # policies and teams keep their place.
+        purge=purge_kind("tournament_registration", "tournament_request"),
         order=40,
     ),
     # A result outlives its tournament (the event's name and date are kept in the result),
