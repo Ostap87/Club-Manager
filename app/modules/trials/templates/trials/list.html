@@ -9,7 +9,10 @@
 {% endblock %}
 {% block content %}
 {% set back = path_qs %}
-<form method="get" action="/trials" class="card mb-4 flex flex-wrap items-end gap-3 p-4" role="search" data-trial-filter>
+{# On a phone the filters and the numbers are one line each, and the list is seen at once. #}
+<details class="card fold mb-4 p-0" open data-fold-narrow="1">
+<summary class="fold-summary sm:hidden">{{ icon("filter", "size-5") }}<span class="min-w-0 flex-1">{{ _("trials.filter.title") }}</span>{% if filtered %}<span class="badge badge-accent" data-trial-filtered>{{ _("trials.filter.active") }}</span>{% endif %}<span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+<form method="get" action="/trials" class="flex flex-wrap items-end gap-3 p-4" role="search" data-trial-filter>
   <div>
     <label class="label" for="f-from">{{ _("common.date_from") }}</label>
     <input class="input" id="f-from" name="from" type="date" value="{{ f.date_from.isoformat() }}">
@@ -41,8 +44,11 @@
   <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
   <a class="btn btn-ghost" href="/trials">{{ _("common.reset") }}</a>
 </form>
+</details>
 
-<section class="card mb-4 p-5" aria-labelledby="trial-stats-h" data-trial-stats>
+<details class="card fold mb-4 p-0" open data-fold-narrow="1" data-trial-stats>
+<summary class="fold-summary sm:hidden">{{ icon("chart", "size-5") }}<span class="min-w-0 flex-1">{{ _("trials.stats.short") }}<span class="fold-lead tabular-nums">{{ _("trials.stats.requests") }}: {{ stats.requests }} · {{ _("trials.stats.newcomers") }}: {{ stats.newcomers }}</span></span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+<section class="p-5 max-sm:pt-2" aria-labelledby="trial-stats-h">
   <h2 id="trial-stats-h" class="card-title mb-3">{{ icon("chart", "size-5") }}{{ _("trials.stats.title", date_from=fmt_date(f.date_from), date_to=fmt_date(f.date_to)) }}</h2>
   <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
     <div class="stat"><dt class="stat-label">{{ _("trials.stats.requests") }}</dt><dd class="stat-value" data-stat="requests">{{ stats.requests }}</dd></div>
@@ -59,6 +65,7 @@
   <p class="mt-4 text-sm text-ink-500 dark:text-ink-400" data-stat="conversion-off">{{ _("trials.stats.no_membership") }}</p>
   {% endif %}
 </section>
+</details>
 
 {% if rows %}
 <section class="card p-5" aria-labelledby="trial-list-h">

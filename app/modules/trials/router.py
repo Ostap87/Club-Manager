@@ -120,6 +120,7 @@ def trials_page(
         rows=svc.rows(f),
         stats=svc.stats(f),
         f=f,
+        filtered=f != TrialFilter.parse({}, ctx.today()),
         clubs=svc.member_clubs(),
         statuses=STATUSES,
         manual=MANUAL_STATUSES,
