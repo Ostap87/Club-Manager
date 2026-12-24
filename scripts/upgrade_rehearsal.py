@@ -265,6 +265,8 @@ def missing_files(shot: Snapshot, files: Collection[str]) -> list[str]:
     named = [*inside.FILES, ("athlete", "photo_key"), ("athlete", "photo_thumb_key")]
     problems = []
     for table, column in named:
+        if table not in shot.rows:  # a table that this version does not have yet
+            continue
         keys = [r.get(column) for r in shot.rows.get(table, {}).values() if r.get(column)]
         if not keys:
             problems.append(f"{table}.{column}: no file to check")

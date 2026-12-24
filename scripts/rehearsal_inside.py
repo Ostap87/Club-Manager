@@ -448,7 +448,9 @@ def _attach_files(session: Any, club_id: str) -> int:
 
     n = 0
     for (table_name, column_name), (area, kind) in FILES.items():
-        table = Base.metadata.tables[table_name]
+        table = Base.metadata.tables.get(table_name)
+        if table is None:  # a table that the old version does not have yet
+            continue
         for row_id in session.scalars(select(table.c.id).order_by(table.c.id).limit(3)).all():
             n += 1
             key = new_key(club_id, area, kind)
