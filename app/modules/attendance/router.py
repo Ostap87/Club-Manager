@@ -16,6 +16,7 @@ from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
+from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
@@ -110,13 +111,24 @@ def sessions_page(
     f = SessionFilter.from_params(request.query_params)
     if f.deleted and not ctx.actor.is_admin:
         f.deleted = False
-    items = list(svc.sessions(f))
+    params = {
+        "club": f.member_club_id,
+        "discipline": f.discipline_id,
+        "from": f.date_from.isoformat() if f.date_from else None,
+        "to": f.date_to.isoformat() if f.date_to else None,
+        "deleted": "1" if f.deleted else None,
+    }
+    pager = paginate(
+        list(svc.sessions(f)), request.query_params.get("page"), "/attendance/sessions", params
+    )
+    items = pager.rows
     return page.render(
         "attendance/sessions.html",
         tabs=tabs(db, ctx),
         tab="journal",
         f=f,
         items=items,
+        pager=pager,
         counts=counts_by_session(db, [s.id for s in items]),
         clubs={c.id: c for c in svc.clubs()},
         disciplines={d.id: d for d in svc.disciplines()},

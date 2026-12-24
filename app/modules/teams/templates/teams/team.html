@@ -77,7 +77,7 @@
 {%- endmacro %}
 
 {% block title %}{{ team.name }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-fg-faint hover:text-link" href="/teams">{{ icon("arrow-left", "size-4") }} {{ _("nav.teams") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/teams">{{ icon("chevron-left", "size-4") }}{{ _("nav.teams") }}</a>{% endblock %}
 {% block heading %}{{ team.name }}{% endblock %}
 {% block subheading %}<span class="inline-flex flex-wrap items-center gap-2">{{ status_badge(team.status) }}{{ [period(team), team.destination, team.member_club.name if team.member_club else none]|select|join(" · ") }}{% if team.deleted_at %}<span class="badge badge-danger">{{ _("teams.deleted") }}</span>{% endif %}</span>{% endblock %}
 {% block actions %}

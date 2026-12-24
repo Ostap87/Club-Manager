@@ -33,7 +33,9 @@
   .profile-tabs .tab svg { @apply hidden xl:block; }
 
   /* ---- Blocks (spec 2.8) ---- */
-  .block { @apply p-0; }
+  /* Only the blocks: "block" is also the name of a Tailwind utility, and a plain rule took
+     the padding from every card that is a link (the help, for one). */
+  :is(details, section).block { @apply p-0; }
   .block-head {
     @apply flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-[var(--radius-card)] px-5 py-3;
   }
@@ -53,7 +55,9 @@
 
   /* 390 px: the head wraps; line 1 title, badges, chevron; line 2 the summary, two lines at most. */
   @media (max-width: 639px) {
-    .block-head { @apply flex-wrap gap-y-1; }
+    .block-head { @apply relative flex-wrap gap-y-1; }
+    /* The arrow keeps the corner: a long title with a status took the line without it. */
+    .block-head:has(.block-chevron) { @apply pr-12; }
     .block-head .card-title { @apply shrink; }
     .block-summary {
       @apply order-last basis-full whitespace-normal;
@@ -62,6 +66,6 @@
       -webkit-line-clamp: 2;
       line-clamp: 2;
     }
-    .block-chevron { @apply ml-auto; }
+    .block-chevron { @apply absolute top-4.5 right-5; }
   }
 }

@@ -260,7 +260,14 @@ def _error_page(request: Request, settings: Settings, status: int, key: str) -> 
     db = get_db().session()
     try:
         page = Page(request, db, settings, getattr(request.state, "auth", None))
-        return page.render("core/error.html", status_code=status, status=status, message_key=key)
+        # "About this page" would lead to a chapter the person may not read either.
+        return page.render(
+            "core/error.html",
+            status_code=status,
+            status=status,
+            message_key=key,
+            manual_href="/help",
+        )
     finally:
         db.close()
 

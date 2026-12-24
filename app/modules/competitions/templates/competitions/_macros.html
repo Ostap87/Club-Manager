@@ -109,7 +109,7 @@
 
 {% macro summary_stats(s) -%}
 <div class="@container">
-<dl class="grid grid-cols-3 gap-3 @xl:grid-cols-6">
+<dl class="grid grid-cols-3 gap-3 max-[359px]:grid-cols-2 @xl:grid-cols-6">
   {% for p, n in ((1, s.gold), (2, s.silver), (3, s.bronze)) %}
   <div class="stat"><dt class="stat-label flex items-center gap-1.5">{{ medal(p) }}{{ _("competitions.place_short." ~ p) }}</dt><dd class="stat-value">{{ n }}</dd></div>
   {% endfor %}

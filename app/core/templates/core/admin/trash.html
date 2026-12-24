@@ -5,7 +5,7 @@
 {% set can_purge = admin_can("admin.purge", "write") %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-retention="{{ 'off' if not retention.enabled else ('on' if automatic else 'idle') }}">
   {% if not retention.enabled %}{{ _("trash.retention.off") }}{% elif automatic %}{{ ngettext("trash.retention.on", retention.days) }}{% else %}{{ _("trash.retention.idle") }}{% endif %}
-  <a href="/admin/options#option-core-trash_purge" class="underline">{{ _("trash.retention.change") }}</a>
+  {% if admin_can("admin.options") %}<a href="/admin/options#option-core-trash_purge" class="underline">{{ _("trash.retention.change") }}</a>{% endif %}
 </p>
 
 {% if not total %}

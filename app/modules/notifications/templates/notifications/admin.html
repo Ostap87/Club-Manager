@@ -9,8 +9,8 @@
 <section class="card mb-6 p-5" aria-labelledby="status-h">
   <h2 id="status-h" class="card-title mb-3">{{ icon("info", "size-5") }}{{ _("notifications.admin.status") }}</h2>
   <ul class="grid gap-2 text-sm">
-    <li class="flex items-center gap-2"><span class="badge {{ 'badge-success' if telegram_configured else 'badge-muted' }}">{{ icon("check" if telegram_configured else "x", "size-3.5") }}</span>{{ _("notifications.admin.telegram_ok") if telegram_configured else _("notifications.admin.telegram_off") }}</li>
-    <li class="flex items-center gap-2"><span class="badge {{ 'badge-success' if smtp_configured else 'badge-muted' }}">{{ icon("check" if smtp_configured else "x", "size-3.5") }}</span>{{ _("notifications.admin.smtp_ok") if smtp_configured else _("notifications.admin.smtp_off") }}</li>
+    <li class="flex items-center gap-2 [overflow-wrap:anywhere]"><span class="badge {{ 'badge-success' if telegram_configured else 'badge-muted' }}">{{ icon("check" if telegram_configured else "x", "size-3.5") }}</span>{{ _("notifications.admin.telegram_ok") if telegram_configured else _("notifications.admin.telegram_off") }}</li>
+    <li class="flex items-center gap-2 [overflow-wrap:anywhere]"><span class="badge {{ 'badge-success' if smtp_configured else 'badge-muted' }}">{{ icon("check" if smtp_configured else "x", "size-3.5") }}</span>{{ _("notifications.admin.smtp_ok") if smtp_configured else _("notifications.admin.smtp_off") }}</li>
   </ul>
   {% if dry_run %}<div class="alert mt-3">{{ icon("info") }}<p>{{ _("notifications.admin.dry_run") }}</p></div>{% endif %}
   {% if not public_url %}<p class="field-hint mt-2">{{ _("notifications.admin.public_url_off") }}</p>{% endif %}
@@ -128,7 +128,7 @@
       {% for d in deliveries %}
       <tr>
         <td class="whitespace-nowrap text-xs tabular-nums">{{ fmt_dt(d.created_at) }}</td>
-        <td class="text-sm"><p>{{ _("notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-muted" title="{{ d.title }}">{{ d.title }}</p></td>
+        <td class="text-sm">{% set own = "notifications.my.kind." ~ d.kind[3:] if d.kind.startswith("my.") else "" %}<p>{{ _(own if own and has_t(own) else "notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-muted" title="{{ d.title }}">{{ d.title }}</p></td>
         <td class="text-sm"><span class="flex items-center gap-1.5">{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}.get(d.channel, "info"), "size-4") }}<span class="max-w-[14rem] truncate font-mono text-xs">{{ "—" if d.channel == "in_app" else d.recipient }}</span></span></td>
         <td class="whitespace-nowrap">
           <span class="badge {{ {'sent': 'badge-success', 'failed': 'badge-danger', 'queued': 'badge-warning', 'sending': 'badge-accent'}.get(d.status, 'badge-muted') }}">{{ _("notifications.status." ~ d.status) }}</span>

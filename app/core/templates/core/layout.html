@@ -73,8 +73,8 @@
         {{ club_mark("md") }}
         <span class="line-clamp-2 min-w-0 break-words text-sm font-semibold leading-tight" title="{{ club_name }}">{{ club_name }}</span>
       </a>
-      <button type="button" class="btn-icon ml-auto lg:hidden" @click="closeNav()" data-nav-close aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
-      <noscript class="nav-nojs"><a href="#" class="btn-icon ml-auto lg:hidden" aria-label="{{ _('common.close') }}">{{ icon("x") }}</a></noscript>
+      <button type="button" class="btn-icon ml-auto shrink-0 lg:hidden" @click="closeNav()" data-nav-close aria-label="{{ _('common.close') }}">{{ icon("x") }}</button>
+      <noscript class="nav-nojs"><a href="#" class="btn-icon ml-auto shrink-0 lg:hidden" aria-label="{{ _('common.close') }}">{{ icon("x") }}</a></noscript>
     </div>
 
     <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3" aria-label="{{ _('nav.main') }}" data-guide="menu">

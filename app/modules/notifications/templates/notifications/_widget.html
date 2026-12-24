@@ -9,8 +9,8 @@
     <a href="{{ e.href }}" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
       <span class="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-500/10 text-accent-600 dark:text-accent-300">{{ icon("cake" if e.kind == "birthday" else "trophy", "size-4") }}</span>
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-sm font-medium">{{ e.title }}</span>
-        <span class="block truncate text-xs tabular-nums text-muted">{{ _("notifications.widget.birthday", age=e.age) if e.kind == "birthday" else _("notifications.widget.tournament") }} · {{ fmt_date(e.on) }}</span>
+        <span class="block break-words sm:truncate text-sm font-medium">{{ e.title }}</span>
+        <span class="block break-words sm:truncate text-xs tabular-nums text-muted">{{ _("notifications.widget.birthday", age=e.age) if e.kind == "birthday" else _("notifications.widget.tournament") }} · {{ fmt_date(e.on) }}</span>
       </span>
       <span class="badge {{ 'badge-accent' if e.days == 0 else 'badge-muted' }} whitespace-nowrap">{% if e.days == 0 %}{{ _("notifications.widget.today") }}{% elif e.days == 1 %}{{ _("notifications.widget.tomorrow") }}{% else %}{{ ngettext("notifications.widget.in_days", e.days) }}{% endif %}</span>
     </a>

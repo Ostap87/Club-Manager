@@ -21,7 +21,7 @@
         {% if n.body %}<p class="mt-1 whitespace-pre-line break-words text-sm text-ink-600 dark:text-ink-300">{{ n.body }}</p>{% endif %}
         <p class="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted">
           <span>{{ fmt_dt(n.created_at) }}</span>
-          {% if n.link and n.link.startswith("/my") %}<a class="link" href="{{ n.link }}">{{ _("notifications.msg.open") }}</a>{% endif %}
+          {% if n.link and n.link.startswith("/my") %}<a class="link hit-area" href="{{ n.link }}">{{ _("notifications.msg.open") }}</a>{% endif %}
         </p>
       </li>
       {% endfor %}

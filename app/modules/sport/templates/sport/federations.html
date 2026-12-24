@@ -67,7 +67,7 @@
   <details class="group{% if not f.is_active %} opacity-60{% endif %}">
     <summary class="flex cursor-pointer list-none items-center gap-3 px-5 py-3 hover:bg-tint/40">
       <span class="pill min-w-16 justify-center font-semibold">{{ f.short_name }}</span>
-      <span class="min-w-0 flex-1 truncate text-sm">{{ f.name }}</span>
+      <span class="min-w-0 flex-1 break-words sm:truncate text-sm">{{ f.name }}</span>
       <span class="hidden gap-1 lg:flex">
         {% for d in disciplines if d.code in f.discipline_codes %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}
       </span>

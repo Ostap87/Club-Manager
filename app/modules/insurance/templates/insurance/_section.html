@@ -53,7 +53,7 @@
   <div class="min-w-0 flex-1">
     <p class="text-xs font-medium uppercase tracking-wide text-muted">{{ _("insurance.current") }}</p>
     {% if ctx.current %}
-    <p class="flex min-w-0 items-center font-semibold"><span class="truncate">{{ ctx.current.provider }}{% if ctx.current.policy_number %} · № <span class="copy-value">{{ ctx.current.policy_number }}</span>{% endif %}</span>{% if ctx.current.policy_number %}{{ copy_btn(ctx.current.policy_number, _("insurance.field.policy_number")) }}{% endif %}</p>
+    <p class="flex min-w-0 items-center font-semibold"><span class="break-words sm:truncate">{{ ctx.current.provider }}{% if ctx.current.policy_number %} · № <span class="copy-value">{{ ctx.current.policy_number }}</span>{% endif %}</span>{% if ctx.current.policy_number %}{{ copy_btn(ctx.current.policy_number, _("insurance.field.policy_number")) }}{% endif %}</p>
     <p class="text-sm tabular-nums text-muted">{{ period(ctx.current) }}</p>
     {% else %}
     <p class="font-semibold">{{ _("insurance.status.none") }}</p>
@@ -71,8 +71,8 @@
     <details class="group">
       <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-sm font-medium">{{ p.provider }}{% if p.policy_number %} <span class="font-normal text-ink-500">№ {{ p.policy_number }}</span>{% endif %}</span>
-          <span class="block truncate text-xs tabular-nums text-muted">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% endif %}</span>
+          <span class="block break-words sm:truncate text-sm font-medium">{{ p.provider }}{% if p.policy_number %} <span class="font-normal text-ink-500">№ {{ p.policy_number }}</span>{% endif %}</span>
+          <span class="block break-words sm:truncate text-xs tabular-nums text-muted">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% endif %}</span>
         </span>
         {% if p.scan_key %}<a href="/athletes/{{ a.id }}/insurance/{{ p.id }}/scan" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="{{ _('insurance.scan_open') }}" aria-label="{{ _('insurance.scan_open') }}">{{ icon("document", "size-4") }}</a>{% endif %}
         {{ status_badge(ctx.statuses[p.id]) }}

@@ -704,7 +704,7 @@
   .belt-pink { @apply bg-pink-500; }
 
   /* Medal colours */
-  .medal { @apply inline-flex size-6 items-center justify-center rounded-full text-xs font-bold shadow-sm ring-1 ring-inset; }
+  .medal { @apply inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold shadow-sm ring-1 ring-inset; }
   .medal-1 { @apply bg-amber-300 text-amber-900 ring-amber-500/40; }
   .medal-2 { @apply bg-slate-200 text-slate-700 ring-slate-400/40; }
   .medal-3 { @apply bg-orange-300 text-orange-900 ring-orange-500/40; }
@@ -1061,7 +1061,7 @@
     /* Small things that keep their look but get a 44 px target: an invisible layer
        around them (".hit-area" adds it to anything else). A summary gets it only when it
        holds no control of its own, or the layer would swallow taps on that control. */
-    .copy-btn, .messenger-link, .contact-link, .breadcrumb a, a.chip, a.badge,
+    .copy-btn, .messenger-link, .contact-link, .breadcrumb a, a.breadcrumb, a.chip, a.badge,
     :where(summary:not(:has(a, button, input, select, textarea))),
     .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge), .hit-area { position: relative; }
     .copy-btn::after, .messenger-link::after, .contact-link::after, .hit-area::after {
@@ -1070,7 +1070,7 @@
       inset-block: min(0px, calc((100% - 2.75rem) / 2));
       inset-inline: min(0px, calc((100% - 2.75rem) / 2));
     }
-    .breadcrumb a::after, a.chip::after, a.badge::after,
+    .breadcrumb a::after, a.breadcrumb::after, a.chip::after, a.badge::after,
     :where(summary:not(:has(a, button, input, select, textarea)))::after,
     .table td > a:not(.btn, .btn-icon, .copy-btn, .chip, .badge)::after {
       content: "";

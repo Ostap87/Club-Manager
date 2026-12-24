@@ -5,7 +5,7 @@
   <li>
     <a href="/teams/{{ c.team.id }}" class="flex items-center gap-3 py-2 hover:text-accent-700 dark:hover:text-accent-300">
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-sm font-medium">{{ c.team.name }}</span>
+        <span class="block break-words sm:truncate text-sm font-medium">{{ c.team.name }}</span>
         <span class="block text-xs text-muted">{{ _("teams.status." ~ c.team.status) }}</span>
       </span>
       <span class="pill tabular-nums" title="{{ _('teams.count.confirmed') }}">{{ icon("check", "size-3.5") }}{{ c.confirmed }}/{{ c.total }}</span>
