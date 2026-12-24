@@ -587,6 +587,7 @@ class TrashService:
                     kind.model.club_id == self.ctx.club_id, kind.model.deleted_at.is_not(None)
                 )
             )
+            if at is not None
         ]
         return sorted(found, key=lambda d: (d.at, d.id), reverse=True)
 
