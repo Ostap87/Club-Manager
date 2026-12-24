@@ -153,7 +153,7 @@ EXTENSION = DatasetExtension(
             _has_rank,
             _rank_options,
             GROUP,
-            10,
+            order=10,
             list_filter=True,
             section="training",
             list_options=_held_options,
@@ -166,7 +166,7 @@ EXTENSION = DatasetExtension(
             _min_stripes,
             _stripe_options,
             GROUP,
-            20,
+            order=20,
         ),
     ],
     columns=[

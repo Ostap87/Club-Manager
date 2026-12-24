@@ -126,6 +126,7 @@
     }
     .filter-section:first-child { @apply border-t-0; }
     .filter-section-body { @apply grid-cols-4; }
+    .filter-section-body .filter-group-dates { @apply col-span-2; }
   }
 
   /* ---- Chips of the active filters (the first thing of the results) ---- */
@@ -146,7 +147,7 @@
   /* A finger needs 44 px: the controls, the chips and their remove control. */
   @media (pointer: coarse) {
     .filter-chip { min-height: var(--control-h-touch); }
-    .filter-chip-remove { @apply size-9; }
+    .filter-chip-remove { @apply -mr-1 size-11; }
     .filter-toolbar .btn, .filter-toolbar .input, .filter-panel .pill, .filter-panel .input {
       min-height: var(--control-h-touch);
     }

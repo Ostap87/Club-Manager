@@ -35,6 +35,8 @@ def _no_visits(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
         days = int(value)
     except (TypeError, ValueError):
         return stmt
+    if days not in NO_VISITS_DAYS:
+        return stmt
     since = rc.today - timedelta(days=days)
     return stmt.where(Athlete.id.not_in(attended_since(rc.ctx.club_id, since)))
 

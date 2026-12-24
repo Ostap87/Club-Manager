@@ -145,3 +145,56 @@ def test_the_panel_of_a_wide_screen(page: Page) -> None:
     expect(more).to_be_visible()
     page.locator("[data-filter-toggle]").click()
     expect(more).not_to_be_visible()
+
+
+def test_the_first_click_after_a_search_is_not_lost(page: Page) -> None:
+    """Leaving the search line asks for nothing: the results stay under the click."""
+    page.set_viewport_size({"width": 1280, "height": 800})
+    login(page)
+    _child_and_adult(page)
+    page.goto("/athletes")
+    page.locator("#q").press_sequentially("фільтренко", delay=20)
+    expect(page.locator("#results")).not_to_contain_text("Фільтрович")
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url))
+    page.locator("#q").evaluate("e => e.blur()")
+    page.wait_for_timeout(700)
+    assert asked == []
+
+
+def test_an_odd_number_does_not_switch_the_filters_off(page: Page) -> None:
+    page.set_viewport_size({"width": 1280, "height": 800})
+    login(page)
+    _child_and_adult(page)
+    page.goto("/athletes?panel=1")
+    years = page.locator("input[name='f.years.min']")
+    years.fill("10.5")
+    years.press("Tab")
+    expect(page).to_have_url(re.compile(r"f\.years\.min=10"))
+    page.locator("#q").fill("фільтрович")
+    expect(page.locator("#results")).to_contain_text("Фільтрович")
+    expect(page.locator("#results")).not_to_contain_text("Фільтренко")
+    # A chosen birth date is read whole.
+    born = page.locator("input[name='f.born.min']")
+    assert born.evaluate("e => e.getBoundingClientRect().width") >= 130
+
+
+def test_the_sheet_works_without_scripts(browser: Browser, base_url: str) -> None:
+    context = browser.new_context(
+        base_url=base_url, viewport={"width": 360, "height": 640}, locale="uk-UA"
+    )
+    page = context.new_page()
+    login(page)
+    plain = browser.new_context(
+        base_url=base_url,
+        viewport={"width": 360, "height": 640},
+        java_script_enabled=False,
+        storage_state=context.storage_state(),
+    )
+    sheet = plain.new_page()
+    sheet.goto("/athletes?panel=1")
+    sheet.locator("input[name='f.years.min']").fill("18")
+    sheet.locator(".filter-sheet-foot button[type=submit]").click()
+    expect(sheet).to_have_url(re.compile(r"f\.years\.min=18"))
+    plain.close()
+    context.close()

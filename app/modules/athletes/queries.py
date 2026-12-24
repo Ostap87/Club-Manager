@@ -8,14 +8,14 @@ from calendar import isleap, monthrange
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, extract, false, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.filters import span
+from app.core.filters import day, number, span
 from app.core.names import fold_name
 from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, AgeGroup, years_ago
 from app.modules.athletes.models import (
@@ -35,11 +35,9 @@ SORTS = ("name", "-name", "age", "-age", "joined", "-joined", "weight", "-weight
 
 
 def _dec(raw: str) -> Decimal | None:
-    try:
-        value = Decimal(raw.replace(",", ".")) if raw else None
-    except InvalidOperation:
-        return None
-    return value if value is not None and value.is_finite() and abs(value) < 10_000 else None
+    """As the chip reads it (``filters.number``)."""
+    value = number(raw)
+    return None if value is None else Decimal(str(value))
 
 
 @dataclass
@@ -244,19 +242,22 @@ _TYPED_DAY = re.compile(r"(?:(?:(\d{1,2})[./])?(\d{1,2})[./])?((?:19|20)\d{2})")
 
 
 def typed_birth(q: str) -> tuple[date, date] | None:
-    """The first and the last birth date the query means: a day (12.03.2010), a month
-    (03.2010) or a year (2010); None when it is none of them."""
+    """The first and the last birth date the query means: a day (12.03.2010, 2010-03-12), a
+    month (03.2010) or a year (2010); None when it is none of them."""
+    if re.fullmatch(r"(?:19|20)\d{2}-\d{2}-\d{2}", q.strip()):
+        found_day = day(q.strip())
+        return (found_day, found_day) if found_day else None
     found = _TYPED_DAY.fullmatch(q.strip())
     if found is None:
         return None
-    day, month, year = (int(x) if x else None for x in found.groups())
+    d, month, year = (int(x) if x else None for x in found.groups())
     assert year is not None
     try:
         if month is None:
             return date(year, 1, 1), date(year, 12, 31)
-        if day is None:
+        if d is None:
             return date(year, month, 1), date(year, month, monthrange(year, month)[1])
-        return date(year, month, day), date(year, month, day)
+        return date(year, month, d), date(year, month, d)
     except ValueError:
         return None
 
@@ -274,15 +275,21 @@ def search(q: str, *, contacts: bool = False, births: bool = False) -> ColumnEle
     may read the athletes, not only see their names in a list). With ``contacts`` (the
     viewer may read contacts) the e-mail and the phone match too: the athlete's own and
     the parents'."""
-    terms = fold_name(q).split()
-    if not terms:  # only signs that names are compared without
-        return false() if q.strip() else true()
-    conds: list[ColumnElement[bool]] = [
-        and_(*(Athlete.search_text.contains(t, autoescape=True) for t in terms))
-    ]
-    born = typed_birth(q) if births else None
-    if born is not None:
-        conds.append(Athlete.birth_date.between(*born))
+    if not q.strip():
+        return true()
+    # «Бойко 2005»: the words of a name and a birth date stand in any order.
+    words = q.split()
+    born = [d for w in words if (d := typed_birth(w))] if births else []
+    name = " ".join(w for w in words if not (births and typed_birth(w)))
+    terms = fold_name(name).split()
+    conds: list[ColumnElement[bool]] = []
+    if (terms or born) and (terms or not name):  # not only signs names are compared without
+        conds.append(
+            and_(
+                *(Athlete.search_text.contains(t, autoescape=True) for t in terms),
+                *(Athlete.birth_date.between(*d) for d in born),
+            )
+        )
     if contacts:
         # "03.2012" is a month, not the start of a phone.
         digits = None if "." in q and typed_birth(q) else phone_digits(q)
@@ -295,7 +302,7 @@ def search(q: str, *, contacts: bool = False, births: bool = False) -> ColumnEle
         mail = q.strip().lower()
         if len(mail.split()) == 1:
             conds.append(func.lower(Athlete.email).contains(mail, autoescape=True))
-    return or_(*conds)
+    return or_(false(), *conds)
 
 
 def aged(lo: float | None, hi: float | None, today: date) -> ColumnElement[bool]:

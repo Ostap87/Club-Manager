@@ -109,7 +109,7 @@ EXTENSION = DatasetExtension(
             _filter,
             _options,
             GROUP,
-            10,
+            order=10,
             list_filter=True,
             section="papers",
             list_options=_list_options,

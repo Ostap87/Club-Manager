@@ -66,7 +66,7 @@
 {% macro filter_field(bar, f) -%}
 {% set value = bar.values.get(f.key) %}
 {% set primary = f.place == "quick" %}
-<div class="filter-group{% if primary %} filter-primary{% endif %}{% if f.folded %} filter-group-long{% endif %}" role="group" aria-labelledby="filter-{{ f.key }}-label" data-filter-group="{{ f.key }}">
+<div class="filter-group{% if primary %} filter-primary{% endif %}{% if f.folded %} filter-group-long{% endif %}{% if f.kind == "dates" %} filter-group-dates{% endif %}" role="group" aria-labelledby="filter-{{ f.key }}-label" data-filter-group="{{ f.key }}">
   <div class="filter-label"><span id="filter-{{ f.key }}-label" class="label">{{ f.label }}{% if f.unit %}, {{ f.unit }}{% endif %}</span>{% if f.about %}{{ filter_hint(f.about, about=f.label) }}{% endif %}</div>
   {% if f.kind == "multi" and f.folded %}
   {# Many choices: one line that opens; it says how many are chosen. #}
@@ -104,7 +104,7 @@
 {% set sections = bar.sections %}
 {% set panel = bar.quick or sections %}
 {% set remembered = request.cookies.get(bar.cookie) == "1" %}
-<form id="{{ id }}" class="filter-bar" method="get" action="{{ bar.base }}" role="search" data-filter-form data-panel-cookie="{{ bar.cookie }}"
+<form id="{{ id }}" class="filter-bar" method="get" action="{{ bar.base }}" role="search" novalidate data-filter-form data-panel-cookie="{{ bar.cookie }}"
       hx-get="{{ bar.base }}" hx-target="#results" hx-push-url="true" hx-indicator="#results" hx-sync="this:replace"
       {% if not partial %}hx-select="#results" hx-swap="outerHTML"{% if panel %} hx-select-oob="#filter-count-more,#filter-count-all,#filter-apply-count"{% endif %}{% endif %}
       hx-trigger="change, input from:#q delay:300ms, submit">
@@ -148,6 +148,7 @@
     </div>
     <div class="filter-sheet-foot flex-wrap">
       <a class="btn btn-ghost" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
+      <noscript><button class="btn btn-secondary" type="submit">{{ _("filter.apply") }}</button></noscript>
       <button type="button" class="btn btn-primary flex-1" data-filter-close><span id="filter-apply-count">{{ _("filter.sheet_done", n=total) }}</span></button>
     </div>
   </div>

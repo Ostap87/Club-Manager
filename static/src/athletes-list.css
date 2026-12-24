@@ -114,6 +114,6 @@
   /* A finger needs 44 px. */
   @media (pointer: coarse) {
     .bulk-bar .btn { min-height: var(--control-h-touch); min-width: var(--control-h-touch); }
-    .view-switch .segmented-item, .club-switch .segmented-item { min-height: var(--control-h-touch); }
+    .view-switch .segmented-item, .club-switch .segmented-item { min-height: var(--control-h-touch); min-width: var(--control-h-touch); }
   }
 }

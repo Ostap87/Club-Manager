@@ -298,6 +298,34 @@ def test_telegram_finds_a_person_by_the_same_words(
         assert page.status_code == 200 and "Ґудзь-Іваненко" in page.text, q
 
 
+def test_a_name_with_a_birth_date(admin_client: TestClient, db: Session, seed: Seed) -> None:
+    _person(db, seed, "Т-Бойко", birth_date=date(2005, 3, 12))
+    _person(db, seed, "Т-Бойко-Старша", birth_date=date(1999, 3, 12))
+    db.commit()
+    for q in ("бойко 2005", "2005 бойко", "бойко 12.03.2005", "2005-03-12", "03.2005 т-бойко"):
+        page = admin_client.get("/athletes", params={"view": "table", "q": q}).text
+        assert "Т-Бойко" in page and "Т-Бойко-Старша" not in page, q
+
+
+def test_every_label_and_number_is_whole(
+    admin_client: TestClient, db: Session, seed: Seed, caplog: pytest.LogCaptureFixture
+) -> None:
+    a = _person(db, seed, "Т-Мітка", current_weight_kg=70)
+    _papers(db, a, 100)
+    db.commit()
+    for url in ("/athletes", "/membership?tab=all", "/reports?ds=athletes&f.years.min=40"):
+        assert admin_client.get(url).status_code == 200
+    assert "Missing translation key" not in caplog.text
+    report = admin_client.get("/reports?ds=athletes&f.years.min=40").text
+    assert 'value="40"' in report and 'value="40.0"' not in report
+    # A chip says what the list really did.
+    heavy = admin_client.get("/athletes?view=table&wmin=50000").text
+    assert "50000" in heavy and "Т-Мітка" not in heavy
+    odd = "/reports?ds=athletes&f.attendance_no_visits=99999999999999999999"
+    assert admin_client.get(odd).status_code == 200
+    assert admin_client.get("/api/v1/athletes?page=99999999999999999999").status_code == 422
+
+
 def test_the_ends_of_the_weight_change_places(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:

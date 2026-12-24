@@ -22,6 +22,13 @@
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  // Typing in the search line asks for the results by itself ("input"). The "change" that
+  // follows when the line is left would ask for the same again and take the results away
+  // from under the finger: the first tap on them would be lost.
+  document.addEventListener("change", function (e) {
+    if (e.target.id === "q" && e.target.closest("[data-filter-form]")) e.stopPropagation();
+  }, true);
+
   // Only what is chosen goes into the address: it can be read and sent.
   document.addEventListener("htmx:configRequest", function (e) {
     var data = e.detail && e.detail.formData;

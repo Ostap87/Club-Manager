@@ -37,17 +37,17 @@
 <fieldset>
   <legend class="label">{{ _(f.label_key) }}{% if f.unit %}, {{ _(f.unit) }}{% endif %}</legend>
   <div class="flex items-center gap-2">
-    <input class="input" type="number" inputmode="decimal" step="0.1" name="{{ name }}.min" value="{{ val[0] if val and val[0] is not none else '' }}" placeholder="{{ _('reports.from') }}" aria-label="{{ _(f.label_key) }} — {{ _('reports.from') }}">
+    <input class="input" type="number" inputmode="decimal" step="0.1" name="{{ name }}.min" value="{{ '%g' % val[0] if val and val[0] is not none else '' }}" placeholder="{{ _('reports.from') }}" aria-label="{{ _(f.label_key) }} — {{ _('reports.from') }}">
     <span class="text-muted" aria-hidden="true">–</span>
-    <input class="input" type="number" inputmode="decimal" step="0.1" name="{{ name }}.max" value="{{ val[1] if val and val[1] is not none else '' }}" placeholder="{{ _('reports.to') }}" aria-label="{{ _(f.label_key) }} — {{ _('reports.to') }}">
+    <input class="input" type="number" inputmode="decimal" step="0.1" name="{{ name }}.max" value="{{ '%g' % val[1] if val and val[1] is not none else '' }}" placeholder="{{ _('reports.to') }}" aria-label="{{ _(f.label_key) }} — {{ _('reports.to') }}">
   </div>
 </fieldset>
 {% elif f.kind == "dates" %}
 <fieldset>
   <legend class="label">{{ _(f.label_key) }}</legend>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     {% for end, word in [("min", _("reports.from")), ("max", _("reports.to"))] %}
-    <label class="min-w-0 flex-1 text-xs text-muted">{{ word }}<input class="input mt-0.5" type="date" min="1900-01-01" name="{{ name }}.{{ end }}" value="{{ (val[end] if val else none) or '' }}" aria-label="{{ _(f.label_key) }} — {{ word }}"></label>
+    <label class="min-w-36 flex-1 text-xs text-muted">{{ word }}<input class="input mt-0.5" type="date" min="1900-01-01" name="{{ name }}.{{ end }}" value="{{ (val[end] if val else none) or '' }}" aria-label="{{ _(f.label_key) }} — {{ word }}"></label>
     {% endfor %}
   </div>
 </fieldset>
