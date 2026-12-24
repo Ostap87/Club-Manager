@@ -3,16 +3,17 @@ while the family has it, one discount at most, and never a changed price of what
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from itertools import count
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
+from app.core.db import get_db
 from app.core.models import AuditLog
 from app.modules.membership.models import DiscountGroup, DiscountMember
 from tests.api.conftest_b import club, disable_module, set_level
@@ -333,3 +334,47 @@ def test_the_settings_say_which_one_does_not_hold(pair: Pair, admin_client: Test
     assert "data-idle" not in admin_client.get(page).text
     _status(admin_client, pair.father, "left")
     assert "data-idle" in admin_client.get(page).text
+
+
+def _reads(client: TestClient, ids: list[str]) -> tuple[int, dict[str, Any]]:
+    """The preview of the renewal of these memberships, and how many queries of the
+    discounts it took: the groups, the relations."""
+    seen: list[str] = []
+
+    def watch(_c: Any, _cur: Any, statement: str, *_a: Any) -> None:
+        if "FROM membership_discount_group" in statement or "FROM family_relation" in statement:
+            seen.append(statement)
+
+    engine = get_db().engine
+    event.listen(engine, "before_cursor_execute", watch)
+    try:
+        r = client.post(f"{API}/renewals/preview", json={"membership_ids": ids})
+    finally:
+        event.remove(engine, "before_cursor_execute", watch)
+    assert r.status_code == 200, r.text
+    return len(seen), r.json()
+
+
+def test_many_renewed_at_once(pair: Pair, admin_client: TestClient) -> None:
+    """The family is offered its discount there too, and is looked for once for everybody."""
+    give(admin_client, pair.son, "10")
+    others = [person(admin_client, f"Інший{i}", 30, pair.gym) for i in range(6)]
+    days = {
+        "start_date": (club_day() - timedelta(days=26)).isoformat(),
+        "end_date": (club_day() + timedelta(days=3)).isoformat(),
+    }
+    ids = {
+        who: issue(admin_client, who, pair.plan, **days)["id"]
+        for who in (pair.father, pair.son, *others)
+    }
+    few, _ = _reads(admin_client, [ids[pair.father], ids[pair.son]])
+    many, seen = _reads(admin_client, list(ids.values()))
+    assert 0 < few == many
+    prices = {row["athlete_id"]: (row["price"], row["discount_name"] or "") for row in seen["rows"]}
+    assert prices[pair.father] == prices[pair.son] == ("900.00", TITLE)
+    assert {prices[who] for who in others} == {("1000.00", "")}
+    rows = [{"membership_id": r["membership_id"], "token": r["token"]} for r in seen["rows"]]
+    r = admin_client.post(f"{API}/renewals", json={"rows": rows})
+    assert r.is_success, r.text
+    sold = admin_client.get(f"{API}/athletes/{pair.son}").json()
+    assert sorted(m["price"] for m in sold) == ["1000.00", "900.00"]  # the old one, the next
