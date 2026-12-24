@@ -228,7 +228,8 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
         yield from _setup(q, list(chats.values()))
 
 
-def _setup(q: AttentionQuery, chats: Sequence[TgChat]) -> Iterator[AttentionItem]:
+def bot_trouble(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """The bot itself (one for the installation): the posts and chats have names."""
     if bot_down(q.session):
         yield AttentionItem(
             key="bot",
@@ -238,7 +239,13 @@ def _setup(q: AttentionQuery, chats: Sequence[TgChat]) -> Iterator[AttentionItem
             tone=DANGER,
             href=SETTINGS,
             action_key="telegram_hub.attention.settings",
+            installation=True,
+            channel="telegram",
         )
+
+
+def _setup(q: AttentionQuery, chats: Sequence[TgChat]) -> Iterator[AttentionItem]:
+    yield from bot_trouble(q)
     for chat in chats:
         # A short network failure leaves ``can_post`` as it was; the worker asks again.
         if chat.status == ChatStatus.ACTIVE.value and chat.last_error and not chat.can_post:
@@ -270,5 +277,6 @@ SOURCES = [
         icon="send",
         order=71,
         permissions=(RESOURCE,),
+        troubles=bot_trouble,
     ),
 ]

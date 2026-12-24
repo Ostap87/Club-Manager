@@ -1,5 +1,11 @@
 {
   "app.name": "Sport Club Manager",
+  "job.core.backup": "Нічна резервна копія",
+  "job.core.held_uploads": "Прибирання тимчасових файлів форм",
+  "job.core.sign_in_changes": "Прибирання старих записів про зміну даних для входу",
+  "job.core.trash_retention": "Остаточне видалення старих вилучених записів",
+  "job.core.audit_retention": "Прибирання старих записів журналу змін",
+  "job.core.watch": "Перевірка доступу до особистих даних",
   "app.version": "Версія {version}",
   "app.tagline": "База спортсменів клубу",
   "mail_error.code": "Технічний код: {code}",

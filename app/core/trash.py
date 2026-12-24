@@ -82,7 +82,7 @@ from app.core.db import Base, BusinessModel, savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import get_translator
-from app.core.jobs import ScheduledJob, find_job, session_job
+from app.core.jobs import ScheduledJob, find_job, partly_failed, session_job
 from app.core.mailer import mailer_for
 from app.core.models import AuditLog, Club, Role, TrashRetentionRun, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
@@ -1132,6 +1132,7 @@ def run_retention(session: Session, settings: Settings | None = None) -> dict[st
         except Exception as e:
             session.rollback()
             log.error("Trash retention failed for club %s: %s", club_id, type(e).__name__)
+            partly_failed(e)
             continue
         if report is not None:
             reports[club_id] = report

@@ -428,3 +428,12 @@ def test_deliveries_by_recipient_kind_and_page(
     assert _deliveries(admin_client.get(f"{log}?q=admin").text) == 1
     deputy = _signed_in(app, "deputy")
     assert _deliveries(deputy.get(f"{log}?q=admin").text) == 0
+
+    # A notice about the program's own failure is the owner's: no search, no number and no
+    # choice tells the others that there is one.
+    add(40, kind="program_trouble", recipient="owner@example.com")
+    db.commit()
+    assert _deliveries(admin_client.get(f"{log}?q=owner@&kind=program_trouble").text) == 1
+    page = deputy.get(log).text
+    assert "Знайдено: 25" in page and "program_trouble" not in page.split('id="log"', 1)[1]
+    assert _deliveries(deputy.get(f"{log}?q=owner@").text) == 0

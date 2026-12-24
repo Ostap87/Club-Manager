@@ -7,6 +7,9 @@
   "notifications.field.telegram_linked_at": "Telegram підключено",
   "notifications.field.user_ids": "Користувачі",
   "module.notifications.about": "Сповіщення у дзвіночку, нагадування за правилами, надсилання в Telegram і поштою.",
+  "job.notifications.daily_scan": "Підготовка нагадувань",
+  "job.notifications.dispatch": "Надсилання сповіщень",
+  "job.notifications.telegram_poll": "Отримання повідомлень бота",
   "perm.notification": "Правила нагадувань",
   "nav.notifications": "Сповіщення",
   "entity.reminder_rule": "Правило нагадування",
@@ -452,5 +455,8 @@
   "notifications.msg.payment_details.money": "За цими реквізитами батьки переказують гроші клубу.",
   "notifications.msg.payment_details.club_deleted": "Клуб видалено: для його спортсменів тепер діють реквізити всього клубу.",
   "notifications.msg.payment_details.club_restored": "Клуб відновлено: для його спортсменів знову діють його власні реквізити.",
-  "notifications.msg.payment_details.ask": "Якщо ця зміна для вас несподівана, уточніть її в того, хто відповідає за оплати."
+  "notifications.msg.payment_details.ask": "Якщо ця зміна для вас несподівана, уточніть її в того, хто відповідає за оплати.",
+  "notifications.attention.down": "Не надсилаються",
+  "notifications.attention.channel.email": "Сповіщення електронною поштою",
+  "notifications.attention.channel.telegram": "Сповіщення в Telegram"
 }

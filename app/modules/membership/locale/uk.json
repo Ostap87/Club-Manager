@@ -3,6 +3,7 @@
   "membership.field.duration_months": "Тривалість, міс.",
   "membership.field.sessions_count": "Кількість тренувань",
   "module.membership.about": "Абонементи, тарифи, оплати й нагадування про закінчення.",
+  "job.membership.daily_check": "Перевірка строків абонементів",
   "nav.membership": "Абонементи",
   "perm.membership": "Абонементи",
   "perm.membership.payment": "Абонементи: оплати",

@@ -198,6 +198,7 @@ module = ModuleSpec(
                 {"hour": 6, "minute": 10},
                 "Publish MembershipExpiring for memberships ending in 7 days",
                 min_interval_seconds=3600,
+                same_day=True,
             )
         ],
         "change.handler": [

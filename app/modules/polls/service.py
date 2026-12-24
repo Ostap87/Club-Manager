@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
+from app.core.jobs import partly_failed
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
@@ -116,6 +117,7 @@ def apart(session: Session, poll_id: str) -> Iterator[None]:
     except Exception as e:
         session.rollback()
         log.error("Poll %s: a step of the job failed: %s", poll_id, type(e).__name__)
+        partly_failed(e)
 
 
 def address_all(session: Session) -> None:

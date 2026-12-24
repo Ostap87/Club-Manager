@@ -28,6 +28,7 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
+from app.core.jobs import partly_failed
 from app.core.models import Club
 from app.core.modules.registry import ModuleAccess
 from app.core.names import sort_key
@@ -316,9 +317,10 @@ def hourly_sync(session: Session) -> None:
             if ModuleAccess(session, club_id).is_enabled(MODULE):
                 sync_conversions(session, club_id)
             session.commit()
-        except Exception:
+        except Exception as e:
             session.rollback()
             log.exception("trials: conversions of club %s failed", club_id)
+            partly_failed(e)
 
 
 # ---- the staff ----------------------------------------------------------------------------

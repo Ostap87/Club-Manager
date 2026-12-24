@@ -11,6 +11,7 @@ from app.core.attention import (
     AttentionItem,
     AttentionQuery,
     AttentionSource,
+    AttentionUnknown,
 )
 from app.core.storage import storage_settings
 from app.core.storage.space import format_size, space_status
@@ -34,6 +35,7 @@ def space(q: AttentionQuery) -> Iterator[AttentionItem]:
             ),
             tone=DANGER if status.level == "critical" else WARNING,
             href=PAGE,
+            installation=True,
         )
     for quota in quotas(q.session, q.ctx.club_id):
         if quota.low:
@@ -47,6 +49,12 @@ def space(q: AttentionQuery) -> Iterator[AttentionItem]:
             )
 
 
+def space_troubles(q: AttentionQuery) -> Iterator[AttentionItem]:
+    if space_status(storage_settings()).level == "unknown":
+        raise AttentionUnknown
+    yield from space(q)
+
+
 SOURCES = [
     AttentionSource(
         f"{MODULE}.space",
@@ -55,5 +63,6 @@ SOURCES = [
         icon="server",
         order=91,
         superadmin_only=True,
+        troubles=space_troubles,
     )
 ]

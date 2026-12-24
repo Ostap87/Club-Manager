@@ -1,6 +1,8 @@
 {
   "module.attention": "Потребує уваги",
   "module.attention.about": "Один список справ, що чекають на дію: борги, строки абонементів, довідок і страховок, звернення без відповіді, збої пошти, Telegram, хмари й резервних копій.",
+  "job.attention.sweep": "Оновлення сторінки «Потребує уваги»",
+  "job.attention.tell": "Сповіщення про збої",
   "nav.attention": "Потребує уваги",
   "entity.attention_mark": "Рішення щодо пункту «Потребує уваги»",
   "attention.title": "Потребує уваги",
@@ -74,5 +76,14 @@
   "attention.watch.title": "Доступ до особистих даних",
   "attention.watch.cards": "Відкрито незвично багато карток",
   "attention.watch.records": "Вивантажено незвично багато даних",
-  "attention.widget.all": "Усі пункти: {n}"
+  "attention.widget.all": "Усі пункти: {n}",
+  "attention.jobs.title": "Регулярна робота програми",
+  "attention.jobs.failing": "Не виконується через помилку",
+  "attention.jobs.other": "Службове завдання",
+  "attention.jobs.read": "Що робити",
+  "attention.tell.title": "{subject}: {title}",
+  "attention.tell.hint": "Програма напише ще раз, коли проблеми більше не буде.",
+  "attention.tell.over": "Проблеми більше немає: {subject}",
+  "attention.tell.was": "Було: {title}.",
+  "notifications.kind.program_trouble": "Збій у роботі програми"
 }

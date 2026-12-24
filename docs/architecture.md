@@ -356,6 +356,15 @@ and a contributor does not depend on the attention module.
 - **Requests without an answer** (cabinet messages, Telegram, trial requests) wait for the
   hours of the club option `attention.request_hours` (72 unless the club says otherwise),
   counted from the first message after the last answer: `query.unanswered_before`.
+- **Notices about the program's own failures** (`app/modules/attention/troubles.py`, the
+  job `attention.tell`, every 15 minutes). A source whose cause is the program itself also
+  names it in `AttentionSource.troubles`: backups and their second copy, the regular jobs,
+  a channel of notices by which nothing arrives, the Telegram bot, the cloud, the disk
+  space. The super-administrator gets one notice when a problem begins and lasts ten
+  minutes (one more if it becomes urgent) and one an hour after it is gone, in the application and by his own
+  channels; the same problem begins at most once in 12 hours. `attention_trouble` keeps
+  what was told. Words that leave the program carry no names, addresses, paths or answers
+  of a server.
 - **What failed for good** (a letter, a notice, a post) is an item for
   `FAILURES_SHOWN` = 30 days. Trouble of the club's settings (cloud, bot, delivery log) is
   for holders of `admin.options`; backups and disk space are the super-administrator's; a
@@ -794,10 +803,22 @@ warning in the log. Errors are logged and do not stop
 the scheduler. The scheduler is not started when `SCM_ENV=test`. Jobs can also be run
 by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
 
+A nightly job (a fixed hour and minute) whose hour passed while the computer was off or
+asleep is **made up**: `jobs.catch_up` looks every 10 minutes, first two minutes after
+the start. One run however many nights were missed, the backup before the others, not
+later than `ScheduledJob.catch_up` (20 hours) after the hour. A job about "today"
+(`same_day`: the membership and medical checks) is made up on the same day only. The start
+marker and the lock keep it single across restarts and processes; a run that was cut off
+is repeated once its lock is half an hour old (a running job freshens its own), one that failed waits for its next hour. A
+job that ends with an error, or catches the error of one club and calls
+`jobs.partly_failed(error)`, leaves `data/jobs/<id>.failed` (the type of the error only)
+until it works; `jobs.failing` reads it. Every job has a name for people: the locale key
+`job.<id>`.
+
 Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15),
 `notifications.daily_scan` (every 15 min), `notifications.dispatch` (every 2 min),
 `notifications.telegram_poll` (every minute), `polls.tick` (every minute) and `shop.import_cleanup` (every 30 min: photo
-archives of an import nobody applied). Backups keep their own scheduler (see
+archives of an import nobody applied). Backups keep their own scheduler but are made up with the other jobs (see
 [backup-restore.md](backup-restore.md)).
 
 ## Time: the club's today

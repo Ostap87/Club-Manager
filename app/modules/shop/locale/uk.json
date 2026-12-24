@@ -4,6 +4,7 @@
   "entity.shop_order": "Замовлення",
   "shop.field.item_name": "Назва товару",
   "module.shop.about": "Каталог товарів клубу та замовлення.",
+  "job.shop.import_cleanup": "Прибирання файлів завантаження каталогу",
   "perm.shop.item": "Магазин: каталог",
   "perm.shop.order": "Магазин: замовлення",
   "nav.shop": "Магазин",

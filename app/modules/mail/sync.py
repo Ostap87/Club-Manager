@@ -36,6 +36,7 @@ from app.core import mail_errors
 from app.core.audit.service import record
 from app.core.config import Settings, get_settings
 from app.core.db import get_db, utcnow
+from app.core.jobs import partly_failed
 from app.core.modules.registry import ModuleAccess
 from app.core.storage import (
     Storage,
@@ -208,6 +209,7 @@ def run_sync(
                 session.rollback()
                 stats["errors"] += 1
                 log.error("Mail sync failed for a mailbox: %s", type(e).__name__)
+                partly_failed(e)
     return stats
 
 
