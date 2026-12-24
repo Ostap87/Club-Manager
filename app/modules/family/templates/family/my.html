@@ -18,10 +18,12 @@
 <div class="grid max-w-3xl gap-6">
   {% if errors._ %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(errors._) }}</p></div>{% endif %}
 
+  {% if refused %}<div class="alert alert-warning" role="status" data-family-refused>{{ icon("alert") }}<p>{{ _("family.code.refused") }}</p></div>{% endif %}
+
   {% if code %}
   <section class="card p-5 text-center" id="code" aria-labelledby="code-h" data-family-code>
     <h2 id="code-h" class="card-title justify-center">{{ icon("qr", "size-5") }}{{ _("family.code.title") }}</h2>
-    <p class="mt-1 text-sm">{{ _("family.code.who", choice=_("family.choice." ~ code.invite.choice)) }}</p>
+    <p class="mt-1 text-sm">{{ _("family.code.who", name=athlete.short_name, choice=_("family.choice." ~ code.invite.choice)) }}</p>
     <div class="mx-auto mt-4 w-64 max-w-full rounded-xl bg-white p-2 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full" role="img" aria-label="{{ _('family.code.title') }}" data-family-qr>{{ code.svg }}</div>
     <p class="mt-4 text-sm">{{ _("family.code.how") }}</p>
     <p class="mt-1 text-sm text-muted">{{ _("family.code.lives", until=fmt_dt(code.invite.expires_at)) }}</p>

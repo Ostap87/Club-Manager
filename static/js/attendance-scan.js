@@ -370,7 +370,12 @@
     cameraOn.addEventListener("click", startCamera);
     if (cameraOff) cameraOff.addEventListener("click", function () { wanted = false; stopCamera(); });
     window.addEventListener("pagehide", stopCamera);
-    window.addEventListener("pageshow", function (e) { if (e.persisted && wanted) startCamera(); });
+    window.addEventListener("pageshow", function (e) {
+      if (!e.persisted) return;
+      busy = false; // the page went away with an answer that led to another page
+      queue = [];
+      if (wanted) startCamera();
+    });
     // A phone that was put away gives the camera back; it starts again with the page.
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) stopCamera();

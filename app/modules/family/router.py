@@ -148,6 +148,7 @@ def _family_page(
         choices=svc.choices(current),
         others=[m for m in mine if m.athlete.id != current.athlete.id],
         code=code,
+        refused=invite is None and svc.was_refused(current.athlete, token),
         lives=int(CODE_LIVES.total_seconds() // 60),
         errors=errors or {},
         v=values or {},
@@ -517,6 +518,7 @@ def _staff_out(r: StaffRow, can_edit: bool, t: Translator) -> StaffRelativeOut:
         asked_name=row.asked_name,
         agreed_name=row.agreed_name,
         gives_access=r.gives_access,
+        access=r.access,
         problem=r.problem,
     )
 

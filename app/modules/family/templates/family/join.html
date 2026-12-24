@@ -13,8 +13,10 @@
     <p class="text-sm text-muted">{{ _("family.join.lead") }}</p>
   </div>
   <dl class="grid gap-3 text-sm sm:grid-cols-2">
-    <div><dt class="stat-label">{{ _("family.join.they") }}</dt><dd class="mt-1 font-medium" data-family-asker-word>{{ _(word) }}</dd></div>
-    <div><dt class="stat-label">{{ _("family.join.you") }}</dt><dd class="mt-1 font-medium">{{ _("family.choice." ~ offer.invite.choice) }}</dd></div>
+    <div><dt class="stat-label normal-case [overflow-wrap:anywhere]">{{ offer.asker.short_name }}</dt><dd class="mt-1 text-base font-medium" data-family-asker-word>{{ _(word) }}</dd></div>
+    {% for a in offer.fits %}
+    <div><dt class="stat-label normal-case [overflow-wrap:anywhere]">{{ a.short_name }}</dt><dd class="mt-1 text-base font-medium">{{ _(offer.word_of(a)) }}</dd></div>
+    {% endfor %}
   </dl>
   {% if offer.problem %}
   <div class="alert alert-warning" role="alert" data-family-problem>{{ icon("alert") }}<p>{{ _(offer.problem) }}</p></div>
@@ -24,7 +26,6 @@
     {% if not offer.problem %}
     {% if offer.fits|length == 1 %}
     <input type="hidden" name="athlete_id" value="{{ offer.fits[0].id }}">
-    <p class="text-sm">{{ _("family.join.about", name=offer.fits[0].short_name) }}</p>
     {{ field_error(errors, "athlete_id") }}
     {% else %}
     <fieldset>

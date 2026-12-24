@@ -164,6 +164,8 @@ def test_code_is_hashed_works_once_and_expires(fam: Family, db: Session) -> None
 
     refused = code(fam.dad, fam.father, "relative")
     reply(fam.mum, refused, agree=False)
+    fam.dad.cookies.set("scm_family_code", refused.rsplit("/", 1)[-1], path="/my/family")
+    assert "data-family-refused" in fam.dad.get("/my/family").text
     reply(fam.mum, refused, fam.son, expect=404)
 
     old = code(fam.dad, fam.father, "relative")
@@ -255,6 +257,10 @@ def test_two_athletes_of_one_account(fam: Family) -> None:
     assert fam.mum.post(f"/my/family/own?a={fam.son}", data=data).status_code == 404
 
 
+def _waits_for(c: TestClient, athlete_id: str) -> bool:
+    return f"/athletes/{athlete_id}/family#relation-" in c.get("/attention").text
+
+
 def _user_id(db: Session, username: str) -> str:
     from app.core.models import User
 
@@ -300,6 +306,52 @@ def test_access_comes_and_goes_with_the_own_account(fam: Family, db: Session) ->
     assert not sees(her, fam.son)
 
 
+def _links(db: Session, athlete_id: str, relation: str) -> list[PortalLink]:
+    db.expire_all()
+    stmt = select(PortalLink).where(
+        PortalLink.athlete_id == athlete_id,
+        PortalLink.relation == relation,
+        PortalLink.ended_at.is_(None),
+    )
+    return list(db.scalars(stmt))
+
+
+def _close_link(fam: Family, link: PortalLink) -> None:
+    r = fam.admin.delete(f"/api/v1/athletes/{link.athlete_id}/account/links/{link.id}")
+    assert r.status_code == 204, r.text
+
+
+def test_access_closed_by_hand_does_not_come_back(fam: Family, db: Session) -> None:
+    fam.confirmed()
+    dad = _user_id(db, "dad")
+    _close_link(fam, next(x for x in _links(db, fam.son, "parent") if x.user_id == dad))
+    assert not sees(fam.dad, fam.son)
+    [row] = fam.admin.get(f"/api/v1/athletes/{fam.son}/family").json()["relatives"]
+    assert row["access"] == "closed"
+    # The own account goes and another one comes: still closed.
+    _close_link(fam, _links(db, fam.father, "self")[0])
+    again = fam.join(fam.father, "self", "dadtwo")
+    assert not sees(again, fam.son) and sees(fam.mum, fam.son)
+
+
+def test_access_follows_the_parents_card_to_the_trash_and_back(fam: Family) -> None:
+    fam.confirmed()
+    assert fam.admin.delete(f"/api/v1/athletes/{fam.father}").status_code in (200, 204)
+    assert not sees(fam.dad, fam.son)
+    r = fam.admin.post(f"/api/v1/athletes/{fam.father}/restore")
+    assert r.status_code in (200, 204), r.text
+    assert sees(fam.dad, fam.son)
+
+
+def test_who_left_the_club_is_not_confirmed(fam: Family, db: Session) -> None:
+    rid = fam.pair()
+    row = db.get(Athlete, fam.father)
+    assert row is not None
+    row.status = "left"
+    db.commit()
+    assert "family.error.left" in str(answer(fam.admin, fam.son, rid, "confirm", expect=422))
+
+
 # ---- the staff ----------------------------------------------------------------------------
 
 
@@ -312,6 +364,11 @@ def test_who_may_confirm(fam: Family, coach_client: TestClient, seed: Seed) -> N
     assert not seen["can_edit"] and len(seen["relatives"]) == 1
     answer(coach_client, fam.son, rid, "confirm", expect=403)
     assert set_level(fam.admin, seed, "athlete.core", "write") == 204
+    # It opens a cabinet: the right to manage cabinets is asked for as well.
+    assert "cabinet_right" in str(answer(coach_client, fam.son, rid, "confirm", expect=422))
+    assert not _waits_for(coach_client, fam.son)
+    assert set_level(fam.admin, seed, "athlete.account", "write") == 204
+    assert _waits_for(coach_client, fam.son)
     # The father trains in a club this coach does not lead.
     assert coach_client.get(f"/api/v1/athletes/{fam.father}/family").status_code == 404
     answer(coach_client, fam.father, rid, "confirm", expect=404)

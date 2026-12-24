@@ -24,8 +24,14 @@ from app.modules.family.router import (
     profile_context,
     web,
 )
-from app.modules.family.service import MODULE, own_account_changed
+from app.modules.family.service import MODULE, on_startup, own_account_changed
 from app.modules.portal.service import OWN_ACCOUNT
+
+
+def _on_startup() -> None:
+    install_log_mask()
+    on_startup()
+
 
 module = ModuleSpec(
     name=MODULE,
@@ -48,7 +54,7 @@ module = ModuleSpec(
     models="app.modules.family.models",
     depends_on=["athletes", "portal", "attendance"],
     requires=("portal",),
-    on_startup=install_log_mask,
+    on_startup=_on_startup,
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,

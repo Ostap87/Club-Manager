@@ -29,6 +29,7 @@ class StaffRelativeOut(RelativeOut):
     gives_access: bool = Field(
         description="Confirmed, it gives the parent's own account the child's cabinet"
     )
+    access: str = Field(description="open | closed (by the staff) | no_account | empty")
     problem: str | None = Field(description="Why it cannot be confirmed (a message key)")
 
 
