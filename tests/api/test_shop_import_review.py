@@ -517,13 +517,13 @@ def test_broken_utf8_is_refused_not_read_as_windows_1251(admin_client: TestClien
     legacy = "code;name;category\r\nX-2;Рукавиці боксерські, сині;gloves\r\n".encode("cp1251")
     assert _api(admin_client, legacy)["rows"][0]["name"] == "Рукавиці боксерські, сині"
     # 1251 that names no known column, UTF-16 and a file that is no text are refused.
-    for odd in (
-        "Назва товару;Скільки\r\nШорти;1\r\n".encode("cp1251"),
-        good.decode("utf-8").encode("utf-16"),
-        b"code;name;category\r\n\x00\x01\x02\xe0\xe1\xe2;x;other\r\n",
+    for odd, error in (
+        ("Назва товару;Скільки\r\nШорти;1\r\n".encode("cp1251"), "shop.import.error.encoding"),
+        (good.decode("utf-8").encode("utf-16"), "error.upload.workbook"),
+        (b"code;name;category\r\n\x00\x01\x02\xe0\xe1\xe2;x;other\r\n", "error.upload.workbook"),
     ):
         r = _api(admin_client, odd, expect=422)
-        assert r["errors"] == {"file": "shop.import.error.encoding"}
+        assert r["errors"] == {"file": error}
 
 
 # ---- the page: escaping, a second import, who may ---------------------------------------

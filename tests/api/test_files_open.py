@@ -69,6 +69,7 @@ def test_pdfs_of_every_kind_come_back_whole_under_a_readable_name(
             "last_name": "Д'яченко",
             "first_name": "Ґалина",
             "birth_date": "1999-01-01",
+            "consent_given": "1",
         },
         files={"consent_doc": file},
         follow_redirects=False,
