@@ -22,6 +22,6 @@
     </div>
   </li>
   {% endfor %}
-  <li class="flex flex-wrap items-center justify-between gap-3 p-4"><button class="btn btn-ghost btn-sm" type="submit" form="basket-form" formaction="{{ url }}/lines" formnovalidate data-recount>{{ _("shop.basket.recount") }}</button><span class="ml-auto text-sm text-muted">{{ _("shop.basket.total") }}</span><span class="text-right text-lg font-semibold tabular-nums" data-basket-total>{% for amount, currency in sums %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}{% if lines|rejectattr("total", "none")|list|length < lines|length %}<span class="block text-xs font-normal text-muted">{{ _("shop.basket.some_unpriced") }}</span>{% endif %}</span></li>
+  <li class="flex flex-wrap items-center justify-between gap-3 p-4"><button class="btn btn-secondary btn-sm" type="submit" form="basket-form" formaction="{{ url }}/lines" formnovalidate data-recount>{{ _("shop.basket.recount") }}</button><span class="ml-auto flex items-baseline gap-2"><span class="text-sm text-muted">{{ _("shop.basket.total") }}</span><span class="text-right text-lg font-semibold tabular-nums" data-basket-total>{% for amount, currency in sums %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}{% if lines|rejectattr("total", "none")|list|length < lines|length %}<span class="block text-xs font-normal text-muted">{{ _("shop.basket.some_unpriced") }}</span>{% endif %}</span></span></li>
 </ul>
 {%- endmacro %}
