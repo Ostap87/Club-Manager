@@ -505,6 +505,7 @@ GET /api/v1/membership login no no yes yes
 POST /api/v1/membership login no no form no
 GET /api/v1/membership/athletes/{athlete_id} login no no none yes
 GET /api/v1/membership/discounts/families login no no no no
+GET /api/v1/membership/discounts/family/{athlete_id} login no no none yes
 GET /api/v1/membership/discounts/groups login no no no no
 POST /api/v1/membership/discounts/groups login no no no no
 DELETE /api/v1/membership/discounts/groups/{group_id} login no no no no
