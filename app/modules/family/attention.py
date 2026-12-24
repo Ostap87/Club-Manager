@@ -48,8 +48,8 @@ SOURCES = [
         waiting,
         icon="users",
         order=46,
+        # Who may answer depends on the relation: ``StaffFamily.waiting`` asks for each.
         permissions=(CORE,),
-        actions=(EDIT,),
     ),
     AttentionSource(
         "family.doubt",

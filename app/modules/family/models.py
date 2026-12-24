@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel
@@ -78,6 +78,9 @@ class FamilyRelation(BusinessModel, Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # A guardian less than 16 years older: the staff said that it is so.
     age_checked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # An administrator said that the documents were seen (``options.BY_ADMIN``): who and when
+    # are ``decided_name`` and ``decided_at``. Nothing of the documents is kept.
+    documents_seen: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # A child under 18 asked or agreed by an own account: no parent of theirs spoke.
     child_alone: Mapped[bool] = mapped_column(Boolean, default=False)
     # The staff's word on the child's cabinet: yes from whoever confirmed with the right to
