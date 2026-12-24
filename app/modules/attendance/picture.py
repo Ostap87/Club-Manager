@@ -158,7 +158,7 @@ class Bar:
 @dataclass(frozen=True)
 class Month:
     first: date
-    weeks: list[list[Day | None]]  # Monday first; None: a day outside the month
+    weeks: list[list[Day | None]]  # Monday first; None: outside the month or chosen dates
     empty: bool
 
 
@@ -169,7 +169,6 @@ class Picture:
     days: dict[date, Day]
     last_visit: date | None  # ever, not only in the period
     ever: bool  # the athlete has at least one mark
-    pause_named: bool  # the viewer may know that a day not counted was a pause
     bars: list[Bar] = field(default_factory=list)
     months: list[Month] = field(default_factory=list)
     months_cut: bool = False
@@ -194,7 +193,7 @@ def _days(
     athlete_id: str,
     q: Query,
     viewer: ClubContext | None,
-) -> tuple[dict[date, Day], bool]:
+) -> dict[date, Day]:
     rows = session.execute(
         select(
             AttendanceSession.held_on,
@@ -233,11 +232,14 @@ def _days(
         if PRESENT.value in marks:
             status = PRESENT.value
         elif ABSENT.value in marks:
-            status = PAUSED if on in paused else ABSENT.value
+            # To those who may not read the memberships it is a day with a valid reason: the
+            # share is the same, and nothing says that there was a freeze.
+            missed_free = PAUSED if named else EXCUSED.value
+            status = missed_free if on in paused else ABSENT.value
         elif marks:
             status = EXCUSED.value
         out[on] = Day(on, status, marks.count(PRESENT.value), private.get(on, 0))
-    return out, named
+    return out
 
 
 def _next_month(first: date) -> date:
@@ -262,11 +264,17 @@ def _bars(q: Query, days: Mapping[date, Day]) -> list[Bar]:
 
 def _months(q: Query, days: Mapping[date, Day]) -> tuple[list[Month], bool]:
     """The newest month first, a year of them at most."""
+
+    def shown(d: date) -> bool:
+        """Days outside chosen dates are left out: they would look like days without a
+        mark. The other periods end today, and the rest of the month is drawn."""
+        return d >= q.first and (q.period != "dates" or d <= q.last)
+
     out: list[Month] = []
     first = q.last.replace(day=1)
     while first >= q.first.replace(day=1) and len(out) < CALENDAR_MONTHS:
         weeks = [
-            [days.get(d, Day(d)) if d.month == first.month else None for d in week]
+            [days.get(d, Day(d)) if d.month == first.month and shown(d) else None for d in week]
             for week in calendar.Calendar().monthdatescalendar(first.year, first.month)
         ]
         empty = not any(first <= on < _next_month(first) for on in days)
@@ -284,7 +292,7 @@ def picture(
 ) -> Picture:
     """``viewer``: who looks, for the private trainings and the pauses only (the caller has
     checked the right to the attendance of this athlete); None: the athlete's cabinet."""
-    days, named = _days(session, club_id, athlete_id, q, viewer)
+    days = _days(session, club_id, athlete_id, q, viewer)
     ever = (
         select(func.max(AttendanceSession.held_on))
         .join(AttendanceMark, AttendanceMark.session_id == AttendanceSession.id)
@@ -301,7 +309,6 @@ def picture(
         days=days,
         last_visit=session.scalar(ever.where(AttendanceMark.status == PRESENT.value)),
         ever=session.scalar(ever) is not None,
-        pause_named=named,
         bars=_bars(q, days) if q.view == "chart" else [],
         months=months,
         months_cut=months_cut,

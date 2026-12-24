@@ -1,5 +1,5 @@
-"""The personal cabinet: how the athlete has been coming (``picture``). The QR code for the entrance is the
-button of the top bar (``athlete.entry_code``)."""
+"""The personal cabinet: how the athlete has been coming (``picture``). The QR code for the
+entrance is the button of the top bar (``athlete.entry_code``)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ RECENT = 6
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
     # Asked by club and athlete only; nobody's permissions are involved.
     found = picture(session, club_id, athlete.id, ask({}, today), None)
-    if not found.ever:
+    if not found.ever and not found.days:  # not even a private training
         return None
     return {"picture": found, "base": f"/my/attendance?a={athlete.id}"}
 

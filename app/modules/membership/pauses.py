@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.modules.membership import domain
 from app.modules.membership.models import Membership
@@ -17,12 +17,14 @@ def pause_days(
     """The days between ``first`` and ``last`` on which a membership of the athlete was
     frozen and no other one was valid: with a second membership the athlete trains on."""
     rows = session.scalars(
-        select(Membership).where(
+        select(Membership)
+        .where(
             Membership.club_id == club_id,
             Membership.athlete_id == athlete_id,
             Membership.deleted_at.is_(None),
             Membership.start_date <= last,
         )
+        .options(lazyload(Membership.plan), lazyload(Membership.payments))
     ).all()
     frozen: set[date] = set()
     for m in rows:

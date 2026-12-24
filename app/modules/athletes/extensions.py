@@ -344,7 +344,7 @@ class VisitSource:
 @dataclass(frozen=True)
 class PauseSource:
     """``athlete.pauses``. The days are for arithmetic and take no viewer; that they are a
-    pause is told only to those who may read ``resource``."""
+    pause is told only to those who may read ``resource``; the others see a valid reason."""
 
     resource: str
     # (session, club id, athlete id, first day, last day) -> the days of the pause between

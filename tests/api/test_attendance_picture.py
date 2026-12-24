@@ -15,6 +15,7 @@ from app.core import clock
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.attendance.picture import Query, ask
 from tests.api.conftest_b import athlete, club, disable_module, set_level
+from tests.api.test_groups import _group, _slot
 from tests.api.test_membership_freeze import _freeze, _membership, _plan
 from tests.api.test_portal import _athlete, _born, _invite, _join
 from tests.conftest import Seed
@@ -100,13 +101,15 @@ def test_a_pause_is_not_an_absence(
     out = told(admin_client, a, period="month")
     assert (out["present"], out["total"], out["not_counted"]) == (2, 3, 2)
 
-    # The figures are the same for everybody; the word only for whom memberships are open.
+    # The share is the same for everybody; that it was a pause only for whom memberships are
+    # open: the others see a valid reason.
     url = f"/attendance/athletes/{a}?view=numbers"
     assert "Пауза в абонементі" in admin_client.get(url).text
     assert set_level(admin_client, seed, "membership", "none") == 204
     page = coach_client.get(url).text
-    assert "Не рахується" in page and "Пауза" not in page
-    assert told(coach_client, a, period="month")["total"] == 3
+    assert "Пауза" not in page and "заморожено" not in page
+    out = told(coach_client, a, period="month")
+    assert (out["total"], out["pct"], out["excused"], out["not_counted"]) == (3, 67, 2, 0)
 
     # Another membership is valid on those days: the athlete was expected.
     _membership(
@@ -148,25 +151,37 @@ def test_private_trainings_are_their_own_line(
     assert told(coach_client, a)["private"] == 0
 
 
-def test_a_cancelled_or_moved_training_is_nobodys_absence(
-    admin_client: TestClient, db: Session, seed: Seed
-) -> None:
-    """The sheet of the old day refuses marks, and a training with marks is not cancelled;
-    what is left of it is an empty sheet, which says nothing."""
+def test_a_cancelled_or_moved_training_is_nobodys_absence(admin_client: TestClient) -> None:
     north = club(admin_client, "Північ")
     a = athlete(admin_client, "Перенесений", north)
-    empty = AttendanceSession(
-        club_id=seed.club.id,
-        member_club_id=north,
-        held_on=date(2026, 3, 11),
-        start_time=time(18),
-        source="group:x",
-    )
-    db.add(empty)
-    db.commit()
-    mark(db, seed, north, a, date(2026, 3, 12), "present", start_time=time(18), source="group:x")
+    group = _group(admin_client, north)["id"]
+    days = [date(2026, 3, d) for d in (9, 10, 11, 12)]
+    slots = [_slot(admin_client, group, d.isoweekday(), started_on="2026-03-02") for d in days]
+
+    def change(n: int, expect: int = 200, **body: Any) -> None:
+        path = f"/api/v1/groups/{group}/trainings/{slots[n]['id']}/{days[n].isoformat()}/change"
+        r = admin_client.put(path, json=body)
+        assert r.status_code == expect, r.text
+
+    def absent(on: date, start: str = "18:00") -> int:
+        body = {
+            "held_on": on.isoformat(),
+            "start_time": start,
+            "source": f"group:{group}",
+            "marks": [{"athlete_id": a, "status": "absent"}],
+        }
+        return admin_client.post("/api/v1/attendance/sessions", json=body).status_code
+
+    change(0, kind="cancelled", reason="Зал зайнято")
+    moved = date(2026, 3, 14)
+    change(1, kind="moved", new_date=moved.isoformat(), new_starts_at="11:00")
+    assert [absent(days[0]), absent(days[1])] == [422, 422]
+    assert [absent(moved, "11:00"), absent(days[2])] == [201, 201]
+    # What was marked took place: it is not cancelled any more.
+    change(2, 422, kind="cancelled", reason="Зал зайнято")
     out = told(admin_client, a)
-    assert (out["present"], out["total"], len(out["days"])) == (1, 1, 1)
+    assert [d["date"] for d in out["days"]] == ["2026-03-11", "2026-03-14"]
+    assert (out["present"], out["total"]) == (0, 2)
 
 
 def own(first: str, last: str) -> dict[str, str]:
@@ -235,6 +250,42 @@ def test_the_views(admin_client: TestClient, db: Session, seed: Seed) -> None:
     assert "За цей час відміток немає." in admin_client.get(own).text
 
 
+def test_the_calendar_keeps_to_the_chosen_dates(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    north = club(admin_client, "Північ")
+    a = athlete(admin_client, "Межовий", north)
+    for day in (3, 12):
+        mark(db, seed, north, a, date(2026, 2, day), "present")
+    url = f"/attendance/athletes/{a}?view=calendar"
+    page = admin_client.get(f"{url}&period=dates&from=2026-02-10&to=2026-02-20").text
+    # Nothing is drawn for a day outside, or it would look like one without a mark.
+    drawn = re.findall(r"tabular-nums[^>]*><span>(\d+)</span>", page)
+    assert drawn == [str(d) for d in range(10, 21)]
+    month = admin_client.get(f"{url}&period=month").text
+    assert re.findall(r"tabular-nums[^>]*><span>(\d+)</span>", month)[-1] == "31"
+
+
+def test_the_api_names_the_periods_it_knows(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Періодний", club(admin_client, "Північ"))
+    r = admin_client.get(f"/api/v1/attendance/athletes/{a}", params={"period": "yeer"})
+    assert r.status_code == 422
+
+
+def test_a_deleted_athlete(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The administrator still opens the profile, so the block in it works too."""
+    north = club(admin_client, "Північ", [seed.coach.id])
+    a = athlete(admin_client, "Видалений", north)
+    mark(db, seed, north, a, TODAY, "present")
+    assert admin_client.delete(f"/api/v1/athletes/{a}").status_code in (200, 204)
+    page, api = f"/attendance/athletes/{a}", f"/api/v1/attendance/athletes/{a}"
+    assert admin_client.get(page).status_code == 200
+    assert [coach_client.get(page).status_code, coach_client.get(api).status_code] == [404, 404]
+    assert admin_client.get(api).status_code == 404
+
+
 def test_who_sees_it(
     admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
@@ -275,3 +326,40 @@ def test_the_cabinet_sees_the_same(
     assert c.get(f"/attendance/athletes/{a}").status_code == 403
     disable_module(admin_client, "attendance", "athlete")
     assert c.get("/my/attendance").status_code == 404
+
+
+def test_a_cabinet_with_private_trainings_only(
+    app: FastAPI, admin_client: TestClient, seed: Seed
+) -> None:
+    south = club(admin_client, "Південь")
+    a = _athlete(admin_client, "Приватна", _born(20), south)
+    c = _join(app, _invite(admin_client, a, "self")["url"], "only.private")
+    body = {
+        "athlete_ids": [a],
+        "held_on": "2026-03-10",
+        "starts_at": "12:00",
+        "coach_user_id": seed.admin.id,
+        "status": "held",
+    }
+    assert admin_client.post("/api/v1/private-trainings", json=body).status_code == 201
+    card = c.get("/my/training").text
+    assert "data-portal-attendance" in card and "Відміток ще немає" not in card
+    assert told(c, a, "/api/v1/my")["private"] == 1
+    disable_module(admin_client, "private_training", "athlete")
+    assert told(c, a, "/api/v1/my")["private"] == 0
+    assert "data-portal-attendance" not in c.get("/my/training").text
+
+
+def test_a_parent_of_two(app: FastAPI, admin_client: TestClient, db: Session, seed: Seed) -> None:
+    south = club(admin_client, "Південь")
+    kids = [_athlete(admin_client, last, _born(9), south) for last in ("Перша", "Друга")]
+    c = _join(app, _invite(admin_client, kids[0], "parent")["url"], "two.kids")
+    me = c.get("/api/v1/auth/me").json()["id"]
+    r = admin_client.post(
+        f"/api/v1/athletes/{kids[1]}/account/links", json={"user_id": me, "relation": "parent"}
+    )
+    assert r.status_code == 201, r.text
+    mark(db, seed, south, kids[1], TODAY, "present")
+    assert [told(c, k, "/api/v1/my")["present"] for k in kids] == [0, 1]
+    assert "100%" in c.get(f"/my/attendance?a={kids[1]}").text
+    assert "100%" not in c.get(f"/my/attendance?a={kids[0]}").text
