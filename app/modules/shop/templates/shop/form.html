@@ -14,6 +14,7 @@
       "code": _("shop.field.code"),
       "category": _("shop.field.category"),
       "availability": _("shop.field.availability"),
+      "expected_on": _("shop.field.expected_on"),
       "price": _("shop.field.price"),
       "currency": _("shop.field.currency"),
       "sizes": _("shop.field.sizes"),
@@ -39,10 +40,16 @@
       <div>
         <label class="label" for="f-availability">{{ _("shop.field.availability") }}</label>
         <select class="input{% if errors.availability %} input-invalid{% endif %}" id="f-availability" name="availability"{% if errors.availability %} aria-invalid="true" aria-describedby="availability-error"{% endif %}>
-          {% for a in availabilities %}<option value="{{ a }}"{% if v.get("availability") == a %} selected{% endif %}>{{ _("shop.availability." ~ a) }}</option>{% endfor %}
+          {% for group, options in (("shop.form.not_counted", ("in_stock", "to_order", "out")), ("shop.form.counted", ("count", "count_to_order"))) %}
+          <optgroup label="{{ _(group) }}">
+            {% for a in options %}<option value="{{ a }}"{% if v.get("availability") == a %} selected{% endif %}>{{ _("shop.availability." ~ a) }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
         </select>
+        <p class="field-hint">{{ _("shop.field.availability_hint") }}</p>
         {{ field_error(errors, "availability") }}
       </div>
+      {{ input("expected_on", _("shop.field.expected_on"), val("expected_on"), type="date", errors=errors, hint=_("shop.field.expected_on_hint")) }}
       <div>
         <label class="label" for="f-price">{{ _("shop.field.price") }}</label>
         <div class="flex gap-2">

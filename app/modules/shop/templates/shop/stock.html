@@ -1,0 +1,120 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, input, select, field_error, error_summary with context %}
+{% from "core/partials/_fold.html" import fold with context %}
+{% from "shop/_sizes.html" import state_text with context %}
+{% set url = "/shop/items/" ~ item.id ~ "/stock" %}
+{% macro size_title(v) %}{{ v.name or _("shop.stock.one_size") }}{% endmacro %}
+{% block title %}{{ _("shop.stock.title") }}: {{ item.name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/shop/items/{{ item.id }}">{{ icon("chevron-left", "size-4") }}{{ item.name }}</a>{% endblock %}
+{% block heading %}{{ _("shop.stock.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ item.name }}{% if item.count_stock %} · {{ _("shop.stock.total", n=item.stock) }}{% endif %}</p>{% endblock %}
+{% block content %}
+<div class="grid max-w-3xl gap-6">
+  {% if item.count_stock %}
+  <section class="card p-5" aria-labelledby="receive-h">
+    <h2 id="receive-h" class="card-title mb-1">{{ icon("package", "size-5") }}{{ _("shop.stock.receive") }}</h2>
+    <p class="mb-4 text-sm text-muted">{{ _("shop.stock.receive_lead") }}</p>
+    <form method="post" action="{{ url }}/receive" class="grid gap-4" data-receive-form>
+      {{ csrf() }}
+      {% if form == "receive" %}{{ error_summary(errors, {"numbers": _("shop.stock.received_number"), "note": _("shop.stock.note")}, {"numbers": "n-" ~ sizes[0].row.id, "note": "r-note"}) }}{% endif %}
+      <ul class="grid gap-2 sm:grid-cols-2">
+        {% for v in sizes %}
+        <li class="flex items-center justify-between gap-3">
+          <label for="n-{{ v.row.id }}" class="min-w-0"><span class="font-semibold">{{ size_title(v) }}</span> <span class="block text-xs text-muted">{{ _("shop.stock.now", n=v.row.stock) }}</span></label>
+          <span class="flex items-center gap-1.5"><span class="text-muted" aria-hidden="true">+</span><input class="input w-24 text-right tabular-nums" id="n-{{ v.row.id }}" name="number_{{ v.row.id }}" type="number" inputmode="numeric" min="0" max="{{ stock_max }}" placeholder="0" value="{{ typed.get('number_' ~ v.row.id, '') if form == 'receive' else '' }}"></span>
+        </li>
+        {% endfor %}
+      </ul>
+      {{ input("note", _("shop.stock.note"), typed.get("note", "") if form == "receive" else "", maxlength=reason_max, id="r-note", hint=_("shop.stock.note_hint")) }}
+      <div><button class="btn btn-primary max-sm:w-full" type="submit">{{ icon("check", "size-4") }}{{ _("shop.stock.receive_submit") }}</button></div>
+    </form>
+  </section>
+  {% else %}
+  <section class="card p-5" data-not-counted>
+    <p class="font-medium">{{ _("shop.stock.not_counted") }}</p>
+    <p class="mt-1 text-sm text-muted">{{ _("shop.stock.not_counted_hint") }}</p>
+    <form method="post" action="{{ url }}/count" class="mt-4">{{ csrf() }}<button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("shop.stock.begin") }}</button></form>
+  </section>
+  {% endif %}
+
+  <section aria-labelledby="sizes-h">
+    <h2 id="sizes-h" class="card-title mb-1">{{ _("shop.stock.sizes") }}</h2>
+    <p class="mb-3 text-sm text-muted">{{ _("shop.stock.sizes_lead" if item.count_stock else "shop.stock.sizes_lead_plain") }}</p>
+    <div class="card fold-list p-0">
+      {% for v in sizes %}
+      {% set sid = v.row.id %}
+      {% set lead %}{{ state_text(v.state, v.expected) }}{% if v.late %} · {{ _("shop.stock.late", day=fmt_date(v.late)) }}{% endif %}{% endset %}
+      {% set after %}{% if v.late %}<span class="badge badge-warning" data-late>{{ _("shop.stock.late_badge") }}</span>{% endif %}{% if item.count_stock %}<span class="font-semibold tabular-nums" data-left="{{ v.row.stock }}">{{ _("shop.orders.qty", n=v.row.stock) }}</span>{% endif %}{% endset %}
+      {% call fold(size_title(v), lead=lead, after=after, id="size-" ~ sid, open=form in ("correct:" ~ sid, "size:" ~ sid)) %}
+      <div class="grid gap-6">
+        {% if item.count_stock %}
+        {% set bad = errors if form == "correct:" ~ sid else {} %}
+        <form method="post" action="{{ url }}/sizes/{{ sid }}/correct" class="grid gap-3" data-correct-form>
+          {{ csrf() }}
+          <input type="hidden" name="was" value="{{ v.row.stock }}">
+          <h3 class="font-medium">{{ _("shop.stock.correct") }}</h3>
+          <div class="grid gap-3 sm:grid-cols-[8rem_1fr]">
+            {{ input("number", _("shop.stock.counted"), typed.number if bad else v.row.stock|string, type="number", errors=bad, required=True, id="c-" ~ sid, attrs={"min": 0, "max": stock_max, "inputmode": "numeric"}, classes="tabular-nums") }}
+            {{ input("note", _("shop.stock.reason"), typed.note if bad else "", errors=bad, required=True, maxlength=reason_max, id="cn-" ~ sid, attrs={"list": "reasons"}) }}
+          </div>
+          <div><button class="btn btn-secondary" type="submit">{{ _("shop.stock.correct_submit") }}</button></div>
+        </form>
+        {% endif %}
+        {% set bad = errors if form == "size:" ~ sid else {} %}
+        <form method="post" action="{{ url }}/sizes/{{ sid }}" class="grid gap-3" data-size-form>
+          {{ csrf() }}
+          <h3 class="font-medium">{{ _("shop.stock.about_size") }}</h3>
+          <div class="grid gap-3 sm:grid-cols-3">
+            {% if v.name %}{{ input("name", _("shop.field.size"), typed.name if bad else v.name, errors=bad, required=True, maxlength=20, id="sn-" ~ sid) }}{% endif %}
+            {{ select("availability", _("shop.stock.when_gone" if item.count_stock else "shop.field.availability"),
+                 [("", _("shop.stock.as_item")), ("to_order", _("shop.availability.to_order")), ("out", _("shop.availability.out"))] if item.count_stock
+                 else [("", _("shop.stock.as_item")), ("in_stock", _("shop.availability.in_stock")), ("to_order", _("shop.availability.to_order")), ("out", _("shop.availability.out"))],
+                 typed.availability if bad else (v.row.availability or ""), errors=bad, id="sa-" ~ sid) }}
+            {{ input("expected_on", _("shop.field.expected_on"), typed.expected_on if bad else (v.row.expected_on.isoformat() if v.row.expected_on else ""), type="date", errors=bad, id="se-" ~ sid) }}
+          </div>
+          <div><button class="btn btn-secondary" type="submit">{{ _("common.save") }}</button></div>
+        </form>
+      </div>
+      {% endcall %}
+      {% endfor %}
+    </div>
+    <datalist id="reasons">{% for r in ("counted", "damaged", "sold", "mistake") %}<option value="{{ _('shop.stock.reason.' ~ r) }}"></option>{% endfor %}</datalist>
+  </section>
+
+  {% if item.size_list %}
+  {% call fold(_("shop.stock.chart"), lead=_("shop.stock.chart_lead"), id="chart", card=True, open=form == "chart") %}
+  <form method="post" action="{{ url }}/chart" class="grid gap-3" data-chart-form>
+    {{ csrf() }}
+    {% if form == "chart" %}{{ field_error(errors, "chart") }}{% endif %}
+    <div class="grid grid-cols-3 items-center gap-2 text-sm sm:grid-cols-[3.5rem_repeat(3,minmax(0,1fr))]">
+      <span class="hidden text-muted sm:inline">{{ _("shop.field.size") }}</span>
+      {% for c in chart %}<span class="text-muted">{{ _("shop.field." ~ c) }}</span>{% endfor %}
+      {% for v in sizes %}
+      <span class="col-span-3 mt-1 break-words font-semibold sm:col-span-1 sm:mt-0">{{ v.name }}</span>
+      {% for c in chart %}{% set f = c ~ "_" ~ v.row.id %}<input class="input px-2" name="{{ f }}" maxlength="40" aria-label="{{ v.name }}: {{ _('shop.field.' ~ c) }}" value="{{ typed.get(f, '') if form == 'chart' else (v.row[c] or '') }}"{% if loop.first and loop.index0 == 0 and v.name == sizes[0].name %} placeholder="160–170"{% endif %}>{% endfor %}
+      {% endfor %}
+    </div>
+    <div><button class="btn btn-secondary" type="submit">{{ _("common.save") }}</button></div>
+  </form>
+  {% endcall %}
+  {% endif %}
+
+  {% if moves %}
+  {% call fold(_("shop.stock.history"), lead=_("shop.stock.history_lead"), id="history", card=True) %}
+  <ul class="grid gap-3 text-sm" data-stock-moves>
+    {% for m in moves %}
+    <li class="flex items-start justify-between gap-3" data-move="{{ m.kind }}">
+      <span class="min-w-0">
+        <span class="font-medium">{{ _("shop.stock.kind." ~ m.kind) }}{% if m.size_name %} · {{ m.size_name }}{% endif %}</span>
+        {% if m.note %}<span class="block break-words">{{ m.note }}</span>{% endif %}
+        <span class="block text-xs text-muted">{{ fmt_dt(m.created_at) }}{% if names.get(m.created_by) %} · {{ names[m.created_by] }}{% endif %}</span>
+      </span>
+      <span class="shrink-0 text-right tabular-nums"><span class="font-semibold">{{ "%+d"|format(m.delta) }}</span><span class="block text-xs text-muted">{{ _("shop.stock.after", n=m.after) }}</span></span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endcall %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,46 @@
+{# What can be had of an item, size by size. Import WITH CONTEXT (`_`, `fmt_date`).
+   `v` is a ``SizeView``: the row, its state now, the promised day, the day that is over. #}
+
+{# "to order, about 15.01.2027": the words of a state; the day only while it is ahead. #}
+{% macro state_text(state, expected=none) -%}
+{% if state == "to_order" and expected %}{{ _("shop.size.expected", day=fmt_date(expected)) }}{% else %}{{ _("shop.availability." ~ state) }}{% endif %}
+{%- endmacro %}
+
+{# The names on a card of the catalogue: what is gone is crossed out, and said in words. #}
+{% macro size_names(item) -%}
+<span class="text-muted">{% for s in item.size_rows if s.name %}{% if not loop.first %}, {% endif %}{% if s.state(item) == "out" and item.state != "out" %}<s class="opacity-60" title="{{ _('shop.availability.out') }}">{{ s.name }}</s><span class="sr-only"> ({{ _("shop.availability.out") }})</span>{% else %}{{ s.name }}{% endif %}{% endfor %}</span>
+{%- endmacro %}
+
+{# The table of sizes: whom each fits and what can be had now. `numbers`: for the staff. #}
+{% macro size_table(sizes, chart, badge, numbers=False) -%}
+{% macro state_of(v) %}{% if v.state == "to_order" and v.expected %}{{ state_text(v.state, v.expected) }}{% else %}<span class="badge {{ badge[v.state] }}">{{ state_text(v.state) }}</span>{% endif %}{% endmacro %}
+{# With several columns of numbers the state stands under the size: at the end of a row it
+   would hide behind the edge of a phone. #}
+{% set own = chart|length + (1 if numbers else 0) < 2 %}
+<div class="mt-4 overflow-x-auto" data-size-table>
+  <table class="table w-full text-sm">
+    <thead><tr>
+      <th scope="col">{{ _("shop.field.size") }}</th>
+      {% for c in chart %}<th scope="col">{{ _("shop.field." ~ c) }}</th>{% endfor %}
+      {% if numbers %}<th scope="col" class="text-right">{{ _("shop.field.stock") }}</th>{% endif %}
+      {% if own %}<th scope="col">{{ _("shop.field.availability") }}</th>{% endif %}
+    </tr></thead>
+    <tbody>
+      {% for v in sizes %}
+      <tr data-size="{{ v.name }}" data-state="{{ v.state }}">
+        <th scope="row" class="font-semibold">{{ v.name }}{% if not own %}<span class="mt-1 block text-xs font-normal">{{ state_of(v) }}</span>{% endif %}</th>
+        {% for c in chart %}<td class="whitespace-nowrap tabular-nums">{{ v.row[c] or "—" }}</td>{% endfor %}
+        {% if numbers %}<td class="text-right tabular-nums">{{ v.row.stock }}</td>{% endif %}
+        {% if own %}<td>{{ state_of(v) }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{%- endmacro %}
+
+{# The options of the choice of a size: one that is gone cannot be chosen. #}
+{% macro size_options(sizes, chosen, numbers=False) -%}
+<option value="">{{ _("shop.order.choose_size") }}</option>
+{% for v in sizes %}<option value="{{ v.name }}"{% if v.state == "out" %} disabled{% elif chosen == v.name %} selected{% endif %}>{{ v.name }}{% if v.state != "in_stock" %} — {{ state_text(v.state, v.expected)|lower }}{% elif numbers %} — {{ _("shop.orders.qty", n=v.row.stock) }}{% endif %}</option>{% endfor %}
+{%- endmacro %}

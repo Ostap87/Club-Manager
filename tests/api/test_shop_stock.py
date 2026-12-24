@@ -1,0 +1,554 @@
+"""The number left of each size: goods that arrive, corrections with a reason, what an
+order takes and gives back (two at once too), what is awaited and from when, the table of
+sizes, the numbers in the import, who may do it and what a family sees."""
+
+from __future__ import annotations
+
+import re
+import threading
+from datetime import date, timedelta
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.context import Actor, ClubContext
+from app.core.db import get_db
+from app.core.errors import ValidationFailed
+from app.core.models import AuditLog, Role
+from app.modules.shop.models import ShopItem, ShopOrder, ShopSize
+from app.modules.shop.service import shop_service
+from tests.api.conftest_b import athlete, club
+from tests.api.test_admin import set_level
+from tests.api.test_shop import _item, _order
+from tests.api.test_shop_cabinet import _ask, _family
+from tests.api.test_shop_import import _api, _csv
+from tests.conftest import Seed, page_csrf
+
+
+def _counted(client: TestClient, numbers: dict[str, int] | None = None, **over: Any) -> dict:
+    """An item that counts, with these numbers left."""
+    numbers = {"S": 3, "M": 1, "L": 0} if numbers is None else numbers
+    body = {"sizes": [n for n in numbers if n], "count_stock": True, "availability": "in_stock"}
+    item = _item(client, **{**body, **over})
+    _receive(client, item["id"], numbers)
+    return dict(client.get(f"/api/v1/shop/items/{item['id']}").json())
+
+
+def _ids(client: TestClient, item_id: str) -> dict[str, str]:
+    rows = client.get(f"/api/v1/shop/items/{item_id}").json()["size_rows"]
+    return {r["name"]: r["id"] for r in rows}
+
+
+def _receive(client: TestClient, item_id: str, numbers: dict[str, int], expect: int = 200) -> Any:
+    ids = _ids(client, item_id)
+    body = {"numbers": {ids[n]: v for n, v in numbers.items()}}
+    r = client.post(f"/api/v1/shop/items/{item_id}/stock/receive", json=body)
+    assert r.status_code == expect, r.text
+    return r.json()
+
+
+def _left(client: TestClient, item_id: str) -> dict[str, int | None]:
+    rows = client.get(f"/api/v1/shop/items/{item_id}").json()["size_rows"]
+    return {r["name"]: r["stock"] for r in rows}
+
+
+def _states(client: TestClient, item_id: str) -> dict[str, str]:
+    rows = client.get(f"/api/v1/shop/items/{item_id}").json()["size_rows"]
+    return {r["name"]: r["availability"] for r in rows}
+
+
+def _move(client: TestClient, order_id: str, status: str, expect: int = 200) -> Any:
+    r = client.patch(f"/api/v1/shop/orders/{order_id}", json={"status": status})
+    assert r.status_code == expect, r.text
+    return r.json()
+
+
+def _kinds(client: TestClient, item_id: str) -> list[tuple[str, int, int]]:
+    moves = client.get(f"/api/v1/shop/items/{item_id}/stock").json()["moves"]
+    return [(m["kind"], m["delta"], m["after"]) for m in moves]
+
+
+# ---- the number --------------------------------------------------------------------------
+
+
+def test_an_item_nobody_counts_works_as_before(admin_client: TestClient) -> None:
+    item = _item(admin_client, availability="in_stock")
+    assert item["count_stock"] is False and item["stock"] is None
+    assert set(_states(admin_client, item["id"]).values()) == {"in_stock"}
+    order = _order(admin_client, item["id"], customer="Гість", size="S", quantity=50)
+    _move(admin_client, order["id"], "issued")
+    assert _kinds(admin_client, item["id"]) == []
+    _receive(admin_client, item["id"], {"S": 1}, 422)
+    page = admin_client.get(f"/shop/items/{item['id']}/stock").text
+    assert "data-not-counted" in page and "data-receive-form" not in page
+
+
+def test_receive_and_correct(admin_client: TestClient, db: Session) -> None:
+    item = _counted(admin_client, {"S": 3, "M": 0})
+    ids = _ids(admin_client, item["id"])
+    assert (item["stock"], item["availability"]) == (3, "in_stock")
+    assert _states(admin_client, item["id"]) == {"S": "in_stock", "M": "out"}
+    url = f"/api/v1/shop/items/{item['id']}/sizes/{ids['S']}/stock"
+    assert admin_client.put(url, json={"stock": 2, "reason": " "}).status_code == 422
+    assert admin_client.put(url, json={"stock": -1, "reason": "x"}).status_code == 422
+    assert admin_client.put(url, json={"stock": 10000, "reason": "x"}).status_code == 422
+    # Somebody changed the number since the person looked: nothing is written over it.
+    r = admin_client.put(url, json={"stock": 9, "reason": "Перерахували", "was": 7})
+    assert r.json()["errors"] == {"number": "shop.error.stock_changed"}
+    r = admin_client.put(url, json={"stock": 2, "reason": "Пошкоджено", "was": 3})
+    assert r.status_code == 200 and r.json()["stock"] == 2
+    moves = r.json()["moves"]
+    assert [(m["kind"], m["delta"], m["after"], m["note"]) for m in moves] == [
+        ("corrected", -1, 2, "Пошкоджено"),
+        ("received", 3, 3, None),
+    ]
+    # The change log has the number before and after.
+    log = db.scalars(select(AuditLog).where(AuditLog.entity_type == "shop_size")).all()
+    assert any((a.changes or {}).get("stock") == [3, 2] for a in log)
+    for bad in ({"S": -1}, {"S": 0}, {"S": 9999}):
+        _receive(admin_client, item["id"], bad, 422)
+    assert _left(admin_client, item["id"]) == {"S": 2, "M": 0}
+    other = _counted(admin_client, {"S": 1}, name="Інше")
+    r = admin_client.post(
+        f"/api/v1/shop/items/{item['id']}/stock/receive",
+        json={"numbers": {_ids(admin_client, other["id"])["S"]: 1}},
+    )
+    assert r.status_code == 404  # a size of another item
+
+
+def test_an_order_takes_when_put_aside_and_gives_back(admin_client: TestClient) -> None:
+    item = _counted(admin_client, {"S": 3})
+    order = _order(admin_client, item["id"], customer="Гість", size="S", quantity=2)
+    assert _left(admin_client, item["id"]) == {"S": 3}  # a request reserves nothing
+    _move(admin_client, order["id"], "ordered")
+    assert _left(admin_client, item["id"]) == {"S": 3}
+    _move(admin_client, order["id"], "ready")
+    assert _left(admin_client, item["id"]) == {"S": 1}
+    _move(admin_client, order["id"], "issued")
+    _move(admin_client, order["id"], "issued")
+    assert _left(admin_client, item["id"]) == {"S": 1}  # once
+    _move(admin_client, order["id"], "cancelled")
+    _move(admin_client, order["id"], "cancelled")
+    assert _left(admin_client, item["id"]) == {"S": 3}
+    _move(admin_client, order["id"], "issued")  # given out at once
+    assert _left(admin_client, item["id"]) == {"S": 1}
+    assert _kinds(admin_client, item["id"])[:3] == [
+        ("taken", -2, 1),
+        ("returned", 2, 3),
+        ("taken", -2, 1),
+    ]
+
+
+def test_never_below_zero(admin_client: TestClient) -> None:
+    item = _counted(admin_client, {"S": 1})
+    first = _order(admin_client, item["id"], customer="Перший", size="S")
+    second = _order(admin_client, item["id"], customer="Другий", size="S")
+    _move(admin_client, first["id"], "ready")
+    r = _move(admin_client, second["id"], "ready", 422)
+    assert r["errors"] == {"status": "shop.error.stock_short"}
+    assert _left(admin_client, item["id"]) == {"S": 0}
+    page = admin_client.get("/shop/orders").text
+    assert 'data-order-left="0"' in page
+    # It is gone: no new request, neither by the page's choice nor past it.
+    html = admin_client.get(f"/shop/items/{item['id']}").text
+    assert "data-order-form" not in html
+    assert _order(admin_client, item["id"], 422, customer="Третій", size="S")
+    _move(admin_client, first["id"], "cancelled")
+    _move(admin_client, second["id"], "ready")
+    assert _left(admin_client, item["id"]) == {"S": 0}
+
+
+def test_two_orders_at_once_take_one_thing_once(admin_client: TestClient, seed: Seed) -> None:
+    item = _counted(admin_client, {"S": 1})
+    orders = [_order(admin_client, item["id"], customer=f"К{n}", size="S")["id"] for n in range(6)]
+    gate = threading.Barrier(len(orders))
+    done: list[str] = []
+
+    def put_aside(order_id: str) -> None:
+        session = get_db().session()
+        try:
+            ctx = ClubContext(seed.club.id, Actor(seed.admin.id, "a", seed.club.id, Role.ADMIN))
+            svc = shop_service(session, ctx)
+            order = svc.order(order_id)
+            gate.wait(10)
+            svc.update_order(order, {"status": "ready"})
+            session.commit()
+            done.append("took")
+        except ValidationFailed as exc:
+            session.rollback()
+            done.append(exc.errors["status"])
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=put_aside, args=(o,)) for o in orders]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert sorted(done) == ["shop.error.stock_short"] * 5 + ["took"]
+    assert _left(admin_client, item["id"]) == {"S": 0}
+
+
+def test_one_order_changed_twice_at_once_takes_once(admin_client: TestClient, seed: Seed) -> None:
+    item = _counted(admin_client, {"S": 5})
+    order_id = _order(admin_client, item["id"], customer="К", size="S")["id"]
+    gate = threading.Barrier(4)
+
+    def put_aside() -> None:
+        session = get_db().session()
+        try:
+            ctx = ClubContext(seed.club.id, Actor(seed.admin.id, "a", seed.club.id, Role.ADMIN))
+            svc = shop_service(session, ctx)
+            order = svc.order(order_id)
+            gate.wait(10)
+            svc.update_order(order, {"status": "ready"})
+            session.commit()
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=put_aside) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert _left(admin_client, item["id"]) == {"S": 4}
+
+
+def test_a_page_that_is_old_changes_nothing(admin_client: TestClient) -> None:
+    item = _counted(admin_client, {"S": 2})
+    order = _order(admin_client, item["id"], customer="Гість", size="S")
+    token = page_csrf(admin_client, "/shop/orders")
+    _move(admin_client, order["id"], "cancelled")
+    r = admin_client.post(
+        f"/shop/orders/{order['id']}",
+        data={"csrf_token": token, "status": "ready", "was": "new"},
+    )
+    assert "щойно змінив хтось інший" in r.text
+    assert _left(admin_client, item["id"]) == {"S": 2}
+
+
+# ---- sizes -------------------------------------------------------------------------------
+
+
+def test_names_keep_their_numbers(admin_client: TestClient, db: Session) -> None:
+    item = _counted(admin_client, {"S": 3, "M": 0})
+    url = f"/api/v1/shop/items/{item['id']}"
+    before = _ids(admin_client, item["id"])
+    r = admin_client.patch(url, json={"sizes": ["XS", "s", "M"]})
+    assert r.json()["sizes"] == ["XS", "s", "M"]
+    after = _ids(admin_client, item["id"])
+    assert (after["s"], after["M"]) == (before["S"], before["M"])
+    assert _left(admin_client, item["id"]) == {"XS": 0, "s": 3, "M": 0}
+    # A size with goods on the shelf is not taken off in silence; an empty one is.
+    r = admin_client.patch(url, json={"sizes": ["M"]})
+    assert r.status_code == 422 and r.json()["errors"] == {"sizes": "shop.error.size_has_stock"}
+    assert admin_client.patch(url, json={"sizes": ["s"]}).json()["sizes"] == ["s"]
+    assert admin_client.patch(url, json={"sizes": []}).status_code == 422
+    # Renamed on the page of the stock: the number and the orders stay with it.
+    order = _order(admin_client, item["id"], customer="Гість", size="s")
+    r = admin_client.patch(f"{url}/sizes/{after['s']}", json={"name": "Small"})
+    assert r.status_code == 200 and r.json()["sizes"][0]["name"] == "Small"
+    _move(admin_client, order["id"], "ready")
+    assert _left(admin_client, item["id"]) == {"Small": 2}
+    assert admin_client.patch(f"{url}/sizes/{after['s']}", json={"name": "a,b"}).status_code == 422
+    # The size goes, the order is cancelled: the goods bring it back.
+    fix = {"stock": 0, "reason": "Перерахували"}
+    assert admin_client.put(f"{url}/sizes/{after['s']}/stock", json=fix).status_code == 200
+    assert admin_client.patch(url, json={"sizes": ["L"]}).status_code == 200
+    _move(admin_client, order["id"], "cancelled")
+    assert _left(admin_client, item["id"]) == {"L": 0, "Small": 1}
+
+
+def test_one_size_counts_too(admin_client: TestClient) -> None:
+    item = _counted(admin_client, {"": 2}, name="Капа", sizes=[])
+    assert item["sizes"] == [] and item["stock"] == 2
+    order = _order(admin_client, item["id"], customer="Гість", quantity=2)
+    _move(admin_client, order["id"], "issued")
+    got = admin_client.get(f"/api/v1/shop/items/{item['id']}").json()
+    assert (got["stock"], got["availability"]) == (0, "out")
+    assert _order(admin_client, item["id"], 422, customer="Гість")["errors"] == {
+        "item_id": "shop.error.unavailable"
+    }
+
+
+def test_table_of_sizes(admin_client: TestClient) -> None:
+    item = _item(admin_client, "Рукавиці", category="gloves", sizes=["S", "M"])
+    ids = _ids(admin_client, item["id"])
+    page = f"/shop/items/{item['id']}/stock"
+    token = page_csrf(admin_client, page)
+    form = {"csrf_token": token, f"ounces_{ids['S']}": "10", f"weight_{ids['M']}": "65–80"}
+    r = admin_client.post(f"{page}/chart", data=form, follow_redirects=False)
+    assert r.status_code == 303
+    html = admin_client.get(f"/shop/items/{item['id']}").text
+    table = html[html.index("data-size-table") :]
+    assert "Унції" in table and "Вага, кг" in table and "Зріст, см" not in table
+    assert "65–80" in table
+    long = admin_client.post(f"{page}/chart", data={**form, f"ounces_{ids['S']}": "x" * 41})
+    assert long.status_code == 422 and "до 40 символів" in long.text
+
+
+# ---- what is awaited ---------------------------------------------------------------------
+
+
+def test_expected_day(app: FastAPI, admin_client: TestClient, db: Session) -> None:
+    parent, first, _second = _family(app, admin_client, db)
+    today = date.today()
+    soon, over = today + timedelta(days=20), today - timedelta(days=2)
+    item = _counted(admin_client, {"S": 1, "M": 0}, availability="to_order")
+    url = f"/api/v1/shop/items/{item['id']}"
+    assert _states(admin_client, item["id"]) == {"S": "in_stock", "M": "to_order"}
+    assert admin_client.patch(url, json={"expected_on": over.isoformat()}).status_code == 422
+    assert admin_client.patch(url, json={"expected_on": "2999-01-01"}).status_code == 422
+    assert admin_client.patch(url, json={"expected_on": "колись"}).status_code == 422
+    r = admin_client.patch(url, json={"expected_on": soon.strftime("%d.%m.%Y")})
+    assert r.status_code == 200 and r.json()["expected_on"] == soon.isoformat()
+
+    mine = f"/my/shop/items/{item['id']}"
+    said = f"орієнтовно {soon:%d.%m.%Y}"
+    assert (
+        said in parent.get(mine).text and said in admin_client.get(f"/shop/items/{item['id']}").text
+    )
+    api = parent.get(f"/api/v1{mine}").json()
+    assert {s["name"]: s["expected_on"] for s in api["size_rows"]} == {
+        "S": None,
+        "M": soon.isoformat(),
+    }
+    assert "stock" not in api and "stock" not in api["size_rows"][0]
+    assert _ask(parent, item["id"], athlete_id=first, size="M", quantity=3)["status"] == "new"
+    assert "Дата надходження минула" not in admin_client.get("/attention").text
+
+    # The day is over: a family sees no promise, the staff is asked for a new day.
+    row = db.get(ShopItem, item["id"])
+    assert row is not None
+    row.expected_on = over
+    db.commit()
+    html = parent.get(mine).text
+    assert f"{over:%d.%m.%Y}" not in html and "Під замовлення" in html
+    assert parent.get(f"/api/v1{mine}").json()["expected_on"] is None
+    assert "data-late" in admin_client.get(f"/shop/items/{item['id']}").text
+    assert "data-late" in admin_client.get("/shop").text
+    attention = admin_client.get("/attention").text
+    assert "Дата надходження минула" in attention and f"/shop/items/{item['id']}/stock" in attention
+    # Another change of the item is still saved with the old day in the form.
+    assert admin_client.patch(url, json={"name": "Рашгард новий"}).status_code == 200
+    # The goods came: nobody waits any more.
+    _receive(admin_client, item["id"], {"M": 2})
+    assert admin_client.get(url).json()["expected_on"] is None
+    assert "Дата надходження минула" not in admin_client.get("/attention").text
+
+
+def test_one_size_to_order(admin_client: TestClient) -> None:
+    """Without counting: one size is awaited, another is gone, the rest is there."""
+    item = _item(admin_client, availability="in_stock")
+    ids = _ids(admin_client, item["id"])
+    day = (date.today() + timedelta(days=9)).isoformat()
+    base = f"/api/v1/shop/items/{item['id']}/sizes"
+    r = admin_client.patch(
+        f"{base}/{ids['M']}", json={"availability": "to_order", "expected_on": day}
+    )
+    assert r.status_code == 200, r.text
+    assert admin_client.patch(f"{base}/{ids['L']}", json={"availability": "out"}).status_code == 200
+    assert admin_client.patch(f"{base}/{ids['L']}", json={"availability": "x"}).status_code == 422
+    assert _states(admin_client, item["id"]) == {"S": "in_stock", "M": "to_order", "L": "out"}
+    html = admin_client.get(f"/shop/items/{item['id']}").text
+    assert re.search(r'<option value="L" disabled>', html)
+    r = _order(admin_client, item["id"], 422, customer="Гість", size="L")
+    assert r["errors"] == {"size": "shop.error.size_out"}
+    assert _order(admin_client, item["id"], customer="Гість", size="M")
+
+
+def test_what_a_family_sees_and_may_ask(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    parent, first, _second = _family(app, admin_client, db)
+    item = _counted(admin_client, {"S": 2, "M": 0})
+    html = parent.get(f"/my/shop/items/{item['id']}").text
+    assert (
+        'data-size="M" data-state="out"' in html and 'data-size="S" data-state="in_stock"' in html
+    )
+    assert '<option value="M" disabled>' in html and "Немає" in html
+    assert "2 шт." not in html  # how many is the club's own matter
+    for body, field in (({"size": "M"}, "size"), ({"size": "S", "quantity": 3}, "quantity")):
+        r = _ask(parent, item["id"], 422, athlete_id=first, **body)
+        assert list(r["errors"]) == [field]
+    order = _ask(parent, item["id"], athlete_id=first, size="S", quantity=2)
+    _move(admin_client, order["id"], "ready")
+    assert _left(admin_client, item["id"]) == {"S": 0, "M": 0}
+    assert "Немає" in parent.get("/my/shop").text
+    assert parent.get(f"/shop/items/{item['id']}/stock").status_code in (403, 404)
+
+
+# ---- pages, rights, clubs ----------------------------------------------------------------
+
+
+def test_pages_of_the_stock(admin_client: TestClient) -> None:
+    token = page_csrf(admin_client, "/shop/items/new")
+    form = {
+        "csrf_token": token,
+        "name": "Рукавиці",
+        "category": "gloves",
+        "currency": "UAH",
+        "sizes": "S, M",
+        "availability": "count_to_order",
+        "sort_order": "0",
+    }
+    r = admin_client.post("/shop/items/new", data=form, follow_redirects=False)
+    page = r.headers["location"]
+    assert r.status_code == 303 and page.endswith("/stock")  # the numbers come next
+    item_id = page.split("/")[3]
+    ids = _ids(admin_client, item_id)
+    r = admin_client.post(
+        f"{page}/receive",
+        data={
+            "csrf_token": token,
+            f"number_{ids['S']}": "4",
+            f"number_{ids['M']}": "",
+            "note": "№ 7",
+        },
+    )
+    assert r.status_code == 200 and "Надходження записано" in r.text and "№ 7" in r.text
+    bad = admin_client.post(f"{page}/receive", data={"csrf_token": token})
+    assert bad.status_code == 422 and "data-error-summary" in bad.text
+    url = f"{page}/sizes/{ids['S']}"
+    bad = admin_client.post(f"{url}/correct", data={"csrf_token": token, "number": "3", "was": "4"})
+    assert bad.status_code == 422 and "Вкажіть причину" in bad.text
+    data = {"csrf_token": token, "number": "3", "was": "4", "note": "Помилка в записі"}
+    assert "Залишок виправлено" in admin_client.post(f"{url}/correct", data=data).text
+    bad = admin_client.post(url, data={"csrf_token": token, "expected_on": "2001-01-01"})
+    assert bad.status_code == 422
+    ok = {"csrf_token": token, "name": "S", "availability": "out", "expected_on": ""}
+    assert admin_client.post(url, data=ok, follow_redirects=False).status_code == 303
+    assert _left(admin_client, item_id) == {"S": 3, "M": 0}
+    # The form says which choice it was; the catalogue and the item show the number.
+    edit = admin_client.get(f"/shop/items/{item_id}/edit").text
+    assert '<option value="count_to_order" selected>' in edit
+    assert 'data-stock="3"' in admin_client.get("/shop").text
+    # Counting is switched off and on again: the numbers wait.
+    admin_client.post(
+        f"/shop/items/{item_id}/edit", data={**form, "availability": "in_stock", "is_active": "1"}
+    )
+    assert _left(admin_client, item_id) == {"S": None, "M": None}
+    admin_client.post(f"{page}/count", data={"csrf_token": token})
+    assert _left(admin_client, item_id) == {"S": 3, "M": 0}
+
+
+def test_who_may_change_the_stock(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    item = _counted(admin_client, {"S": 3})
+    sid = _ids(admin_client, item["id"])["S"]
+    base, api = f"/shop/items/{item['id']}/stock", f"/api/v1/shop/items/{item['id']}"
+    set_level(admin_client, seed, "shop.item", "read")
+    set_level(admin_client, seed, "shop.order", "write")
+    token = page_csrf(coach_client, "/shop")
+    assert coach_client.get(base).status_code == 403
+    assert "data-stock-link" not in coach_client.get(f"/shop/items/{item['id']}").text
+    for path in ("receive", "chart", "count", f"sizes/{sid}", f"sizes/{sid}/correct"):
+        assert coach_client.post(f"{base}/{path}", data={"csrf_token": token}).status_code == 403
+    assert coach_client.get(f"{api}/stock").status_code == 403
+    assert coach_client.post(f"{api}/stock/receive", json={"numbers": {sid: 1}}).status_code == 403
+    r = coach_client.put(f"{api}/sizes/{sid}/stock", json={"stock": 9, "reason": "x"})
+    assert r.status_code == 403
+    assert coach_client.patch(f"{api}/sizes/{sid}", json={"name": "x"}).status_code == 403
+    # Whoever hands out goods moves the number through the order all the same.
+    home = club(admin_client, "Північ", [seed.coach.id])
+    mine = _order(
+        coach_client, item["id"], athlete_id=athlete(admin_client, "Свій", home), size="S"
+    )
+    _move(coach_client, mine["id"], "issued")
+    assert _left(admin_client, item["id"]) == {"S": 2}
+    set_level(admin_client, seed, "shop.item", "write")
+    assert coach_client.get(base).status_code == 200
+
+
+# ---- the import --------------------------------------------------------------------------
+
+HEAD = "code;name;category;sizes;availability;stock;expected"
+
+
+def test_import_of_numbers(admin_client: TestClient, db: Session) -> None:
+    soon = date.today() + timedelta(days=30)
+    rows = (
+        f"GLV;Рукавиці;gloves;S, M, L;to_order;S=3, m: 0;{soon:%d.%m.%Y}",
+        "CAP;Капа;protection;;in_stock;12;",
+        "TEE;Футболка;merch;;in_stock;S=1, XL=2;",
+        "OLD;Пояс;belt;A1, A2;in_stock;;",
+        "BAD1;Шорти;shorts;S, M;in_stock;5;",
+        "BAD2;Шорти;shorts;S, M;in_stock;S=багато;",
+        "BAD3;Шорти;shorts;S, M;in_stock;XXL=1;",
+    )
+    report = _api(admin_client, _csv(*rows, header=HEAD), dry_run=False)
+    outcomes = [r["outcome"] for r in report["rows"]]
+    assert outcomes == ["create"] * 4 + ["error"] * 3
+    assert all("stock" in r["errors"] for r in report["rows"][4:])
+    items = {i.code: i for i in db.scalars(select(ShopItem))}
+    assert {s.name: s.stock for s in items["GLV"].size_rows} == {"S": 3, "M": 0, "L": 0}
+    assert items["GLV"].count_stock and items["GLV"].expected_on == soon
+    assert items["CAP"].stock == 12 and items["CAP"].size_list == []
+    assert {s.name: s.stock for s in items["TEE"].size_rows} == {"S": 1, "XL": 2}
+    assert items["OLD"].count_stock is False
+
+    # The same file again changes nothing; a new number is shown and written with a reason.
+    again = _api(admin_client, _csv(*rows[:4], header=HEAD), dry_run=False)
+    assert again["summary"]["same"] == 4
+    fresh = _csv("CAP;Капа;protection;;in_stock;10;", header=HEAD)
+    preview = _api(admin_client, fresh)["rows"][0]
+    assert preview["changes"] == [{"field": "stock", "old": "12", "new": "10"}]
+    _api(admin_client, fresh, dry_run=False)
+    assert _kinds(admin_client, items["CAP"].id)[0] == ("corrected", -2, 10)
+    # A file of before, without the columns: the numbers stay.
+    old = _csv("CAP;Капа одношарова;protection;in_stock", header="code;name;category;availability")
+    assert _api(admin_client, old, dry_run=False)["summary"]["update"] == 1
+    assert _left(admin_client, items["CAP"].id) == {"": 10}
+    # Counting is given up by the file.
+    off = _csv("CAP;Капа одношарова;protection;;in_stock;ні;", header=HEAD)
+    _api(admin_client, off, dry_run=False)
+    assert _left(admin_client, items["CAP"].id) == {"": None}
+
+
+def test_import_does_not_drop_a_size_with_goods(admin_client: TestClient) -> None:
+    first = _csv("GLV;Рукавиці;gloves;S, M;in_stock;S=3, M=1;", header=HEAD)
+    _api(admin_client, first, dry_run=False)
+    r = _api(admin_client, _csv("GLV;Рукавиці;gloves;S;in_stock;S=3;", header=HEAD))
+    assert r["rows"][0]["errors"] == {"sizes": "shop.error.size_has_stock"}
+
+
+@pytest.mark.parametrize("path", ["", "?show=all"])
+def test_no_query_per_item(admin_client: TestClient, path: str, db: Session) -> None:
+    from sqlalchemy import event
+
+    def count() -> int:
+        seen = []
+        engine = get_db().engine
+
+        def on(*_a: Any) -> None:
+            seen.append(1)
+
+        event.listen(engine, "after_cursor_execute", on)
+        try:
+            assert admin_client.get(f"/shop{path}").status_code == 200
+        finally:
+            event.remove(engine, "after_cursor_execute", on)
+        return len(seen)
+
+    _counted(admin_client, {"S": 1}, name="Перший")
+    one = count()
+    for n in range(8):
+        _counted(admin_client, {"S": 1, "M": 2}, name=f"Товар {n}")
+    assert count() <= one + 1
+
+
+def test_old_orders_find_their_size(admin_client: TestClient, db: Session) -> None:
+    """An order of before the rows has only the name of its size."""
+    item = _counted(admin_client, {"S": 3})
+    made = _order(admin_client, item["id"], customer="Гість", size="S")
+    row = db.get(ShopOrder, made["id"])
+    assert row is not None and row.size_id == db.scalar(select(ShopSize.id))
+    row.size_id = None
+    db.commit()
+    _move(admin_client, made["id"], "ready")
+    assert _left(admin_client, item["id"]) == {"S": 2}
