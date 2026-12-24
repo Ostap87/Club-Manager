@@ -20,7 +20,7 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.membership import discounts, domain
 from app.modules.membership.discounts import DiscountService, GroupService, Offer, RuleService
-from app.modules.membership.family_discount import FamilyDiscountService
+from app.modules.membership.family_discount import FamilyDiscountService, held
 from app.modules.membership.models import DiscountBasis, DiscountGroup, DiscountKind, DiscountRule
 from app.modules.membership.schemas import (
     DiscountGroupIn,
@@ -152,6 +152,8 @@ def _settings(
     it is shown again with what was typed and its errors."""
     groups = GroupService(db, ctx)
     joined, given = groups.all(), groups.all(given=True)
+    found = DiscountService(db, ctx, perms).found_families()
+    families = [frozenset(a.id for a in f) for f in found]
     plans = PlanService(db, ctx).all()
     return page.render(
         "membership/discounts.html",
@@ -161,8 +163,9 @@ def _settings(
         plan_currencies=sorted({p.currency for p in plans}),
         groups=joined,
         given=given,
+        idle={g.id for g in given} - {g.id for f in families for g in held(given, f)},
         people=groups.people([*joined, *given]),
-        families=DiscountService(db, ctx, perms).found_families(),
+        families=found,
         athletes=_choosable(db, ctx),
         bases=[b.value for b in DiscountBasis],
         money=domain.fmt_money,
@@ -332,9 +335,11 @@ async def group_update(
 @web.post(PAGE + "/groups/{group_id}/delete")
 def group_delete(group_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
     svc = GroupService(db, ctx)
-    svc.delete(svc.get(group_id))
+    group = svc.get(group_id)
+    said = "group_deleted" if group.percent is None else "family_taken"
+    svc.delete(group)
     db.commit()
-    return redirect(PAGE, flash=("success", "membership.flash.group_deleted"))
+    return redirect(PAGE, flash=("success", f"membership.flash.{said}"))
 
 
 # ---- JSON API -------------------------------------------------------------------------------

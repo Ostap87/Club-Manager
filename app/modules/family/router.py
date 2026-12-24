@@ -296,6 +296,21 @@ def _staff_path(athlete_id: str) -> str:
     return f"/athletes/{athlete_id}/family"
 
 
+def _panels(
+    db: Session, ctx: ClubContext, perms: PermissionService, athlete: Athlete
+) -> list[tuple[ProfileSection, dict[str, Any]]]:
+    """What other modules say about the family to this person (``athlete.family_panel``)."""
+    access = ModuleAccess(db, ctx.club_id)
+    found = [
+        (item, item.context(db, ctx, athlete))
+        for module, item in registry.extensions(FAMILY_PANEL)
+        if isinstance(item, ProfileSection)
+        and access.is_enabled(module)
+        and perms.can_read(item.resource)
+    ]
+    return [(item, shown) for item, shown in found if shown]
+
+
 def _staff_page(
     page: Page,
     db: Session,
@@ -308,20 +323,12 @@ def _staff_page(
     svc = StaffFamily(db, ctx, perms)
     rows = svc.of(athlete)
     today = ctx.today()
-    access = ModuleAccess(db, ctx.club_id)
-    panels = [
-        (item, item.context(db, ctx, athlete))
-        for module, item in registry.extensions(FAMILY_PANEL)
-        if isinstance(item, ProfileSection)
-        and access.is_enabled(module)
-        and perms.can_read(item.resource)
-    ]
     return page.render(
         "family/staff.html",
         status_code=422 if errors else 200,
         athlete=athlete,
         rows=rows,
-        panels=[(item, shown) for item, shown in panels if shown],
+        panels=_panels(db, ctx, perms, athlete),
         ages={r.relative.other.id: age_on(r.relative.other.birth_date, today) for r in rows},
         guardian_gap=rules.GUARDIAN_GAP,
         can_edit=svc.can_edit(),
@@ -395,13 +402,16 @@ async def staff_family_answer(
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     """The block «Родина» of the athlete's card."""
-    svc = StaffFamily(session, ctx, PermissionService(session, ctx.actor))
+    perms = PermissionService(session, ctx.actor)
+    svc = StaffFamily(session, ctx, perms)
     rows = svc.of(athlete)
+    can_edit = svc.can_edit()
+    waiting = sum(1 for r in rows if r.relative.relation.status == WAITING)
     return {
         "athlete": athlete,
         "family": [r for r in rows if r.relative.relation.status == CONFIRMED],
-        "waiting": sum(1 for r in rows if r.relative.relation.status == WAITING),
-        "can_edit": svc.can_edit(),
+        "waiting": waiting,
+        "manage": can_edit or waiting or bool(_panels(session, ctx, perms, athlete)),
     }
 
 

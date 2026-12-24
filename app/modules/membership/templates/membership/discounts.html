@@ -182,6 +182,7 @@
     {% for g in given %}
     <li class="flex flex-wrap items-center gap-3 py-3">
       <span class="chip chip-muted tabular-nums">{{ percent(g.percent) }}</span>
+      {% if g.id in idle %}<span class="badge badge-muted" data-idle>{{ _("membership.family.idle") }}</span>{% endif %}
       <span class="min-w-40 flex-1 text-sm [overflow-wrap:anywhere]">{% for a in people[g.id] %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
       <form method="post" action="/admin/membership-discounts/groups/{{ g.id }}/delete" data-confirm="{{ _('membership.family.take_confirm') }}">{{ csrf() }}
         <button class="btn btn-ghost min-h-11" type="submit">{{ icon("x", "size-4") }}{{ _("membership.discount.remove") }}</button>

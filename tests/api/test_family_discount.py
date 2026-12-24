@@ -292,3 +292,44 @@ def test_off_with_the_modules(pair: Pair, admin_client: TestClient) -> None:
     disable_module(admin_client, "family")
     assert percent(admin_client, pair.son) is None
     assert offer(admin_client, pair.son, pair.plan) is None
+
+
+def _status(client: TestClient, athlete_id: str, status: str) -> None:
+    r = client.patch(f"/api/v1/athletes/{athlete_id}", json={"status": status})
+    assert r.status_code == 200, r.text
+
+
+def test_a_removed_one_does_not_come_back_with_those_who_left(
+    pair: Pair, admin_client: TestClient
+) -> None:
+    two = [person(admin_client, "Донька", 9), person(admin_client, "Менший", 7)]
+    for child in two:
+        tie(admin_client, pair.father, child, "child")
+    give(admin_client, pair.son, "30")
+    for child in two:
+        _status(admin_client, child, "left")
+    take(admin_client, pair.father)
+    for child in two:
+        _status(admin_client, child, "active")
+    assert percent(admin_client, pair.father) is None
+
+
+def test_the_way_to_the_form(
+    pair: Pair, admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """A coach who may correct memberships but not the athletes' cards finds the page."""
+    link = f'href="/athletes/{pair.son}/family"'
+    profile = f"/athletes/{pair.son}"
+    set_level(admin_client, seed.coach.id, "athlete.core", "read")
+    set_level(admin_client, seed.coach.id, "membership", "read")
+    assert link not in coach_client.get(profile, params={"tab": "contact"}).text
+    set_level(admin_client, seed.coach.id, "membership", "write")
+    assert link in coach_client.get(profile, params={"tab": "contact"}).text
+
+
+def test_the_settings_say_which_one_does_not_hold(pair: Pair, admin_client: TestClient) -> None:
+    give(admin_client, pair.son, "10")
+    page = "/admin/membership-discounts"
+    assert "data-idle" not in admin_client.get(page).text
+    _status(admin_client, pair.father, "left")
+    assert "data-idle" in admin_client.get(page).text

@@ -4,7 +4,8 @@ joined by hand).
 
 It is a :class:`DiscountGroup` with a ``percent``. Such a group joins nobody: it holds only
 while at least two of the people it was given to are still in one family and in the club, and
-then it is the discount of that whole family, a child who came later too. When the relation
+then it is the discount of that whole family, a child who came later too (who is written
+into it when the staff saves the percent again). When the relation
 ends or the people leave, nothing of it is offered or shown.
 
 It is one of the discounts :mod:`app.modules.membership.discounts` chooses from when a
@@ -231,7 +232,9 @@ class FamilyDiscountService:
         self.session.flush()
 
     def _leave(self, group: DiscountGroup, family: frozenset[str]) -> None:
-        if len(set(group.athlete_ids) - family) < 2:
+        # Those who left the club do not keep it alive: it would come back with them.
+        present = present_athletes(self.session, self.ctx.club_id)
+        if len((set(group.athlete_ids) - family) & present) < 2:
             self.groups.soft_delete(group)
             return
         for row in group.member_rows:
