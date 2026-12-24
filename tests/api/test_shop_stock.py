@@ -763,7 +763,7 @@ def test_a_return_when_the_sizes_are_others_now(admin_client: TestClient) -> Non
     _move(admin_client, order["id"], "ready")
     ids = _ids(admin_client, one["id"])
     url = f"/api/v1/shop/items/{one['id']}"
-    r = admin_client.put(f"{url}/sizes/{ids['']}/stock", json={"number": 0, "note": "x"})
+    r = admin_client.put(f"{url}/sizes/{ids['']}/stock", json={"stock": 0, "reason": "x"})
     assert r.status_code == 200, r.text
     assert admin_client.patch(url, json={"sizes": ["S", "M"]}).status_code == 200
     _move(admin_client, order["id"], "cancelled")
