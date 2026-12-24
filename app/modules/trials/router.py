@@ -167,7 +167,8 @@ def trials_page(
     # Whoever is looked for by name is looked for among all trials, not in the last month.
     wanted = f
     if first or last:
-        wanted = replace(f, date_from=first or f.date_from, date_to=last or f.date_to)
+        # One end alone leaves the other open.
+        wanted = replace(f, date_from=first or date.min, date_to=last or date.max)
     elif bar.q:
         wanted = replace(f, date_from=date.min, date_to=date.max)
     pager = bar.paginate(svc.ids(wanted))

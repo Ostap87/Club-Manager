@@ -8,13 +8,17 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_context
+from app.core.context import Actor
 from app.core.db import get_db, utcnow
+from app.core.filters import back_to
 from app.core.models import ChangeRequest, Club, Role, User, UserClub
+from app.core.trash import TrashService
 from app.modules.athletes.models import Athlete
 from app.modules.medical.models import MedicalCertificate
 from app.modules.notifications.models import Delivery
@@ -284,10 +288,51 @@ def test_trash_by_title_person_and_page(
     nothing = admin_client.get(f"{kind}&q=лукяненк").text
     assert "видалених записів не знайдено" in nothing and not _trashed(nothing)
 
+    # What empties the whole trash is not offered beside a part of it.
+    assert "data-trash-purge-all" in first
+    for query in ("?q=жива", "?kind=athlete", f"?who={deputy_id}"):
+        assert "data-trash-purge-all" not in admin_client.get(f"/admin/trash{query}").text
+    # A button of a row leads back to the list as it was filtered, and nowhere else.
+    r = admin_client.post(
+        f"/admin/trash/athlete/{gone}/restore",
+        headers={"referer": "http://testserver/admin/trash?kind=athlete&q=x"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"] == "/admin/trash?kind=athlete&q=x"
+
     # The super-administrator stays a neutral word for the others, in the choice as well.
     page = _signed_in(app, "deputy").get("/admin/trash").text
     assert seed.admin.id not in page
     assert 'value="admin">адміністратор' in page
+
+
+def test_a_record_restored_while_the_trash_opens_is_left_out(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім")
+    ids = [athlete(admin_client, name, home) for name in ("Перша", "Друга")]
+    db.execute(update(Athlete).where(Athlete.id.in_(ids)).values(deleted_at=utcnow()))
+    db.commit()
+    svc = TrashService(
+        db, club_context(db, seed.club.id, Actor(seed.admin.id, "A", seed.club.id, Role.ADMIN))
+    )
+    found = svc.deleted("athlete")
+    db.execute(update(Athlete).where(Athlete.id == ids[0]).values(deleted_at=None))
+    db.commit()
+    assert [i.id for i in svc.load(found)] == [ids[1]]
+    assert [key[1] for key in svc.titles(found)] == [ids[1]]
+
+
+def test_the_way_back_to_a_list_is_that_list_only() -> None:
+    def back(referer: str) -> str:
+        headers = [(b"referer", referer.encode())]
+        request = Request({"type": "http", "headers": headers})
+        return back_to(request, "/lessons")
+
+    assert back("https://club.example/lessons?q=a&page=2") == "/lessons?q=a&page=2"
+    assert back("https://club.example/lessons/new?q=a") == "/lessons"
+    assert back("") == "/lessons"
+    assert back("https://other.example/x?/lessons") == "/lessons"
 
 
 def test_trash_asks_the_database_the_same_for_many(

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.clock import club_context
 from app.core.context import Actor
-from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
+from app.core.filters import QUICK, Field, FilterBar, Option, back_to, multi_params
 from app.core.i18n import Translator, get_translator
 from app.core.search import matches, words
 from app.core.tenancy import NotFound
@@ -250,29 +250,33 @@ def trash_purge_all(
 
 
 @web.post("/{kind}/{item_id}/restore")
-def trash_restore(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
+def trash_restore(
+    kind: str, item_id: str, request: Request, db: DbSession, actor: AdminActor
+) -> Response:
     try:
         _service(db, actor).restore(kind, item_id)
     except NotFound as e:
         raise HTTPException(404) from e
     except TrashError as e:
         db.rollback()
-        return redirect(PAGE, flash=("error", e.key))
+        return redirect(back_to(request, PAGE), flash=("error", e.key))
     db.commit()
-    return redirect(PAGE, flash=("success", "common.restored"))
+    return redirect(back_to(request, PAGE), flash=("success", "common.restored"))
 
 
 @web.post("/{kind}/{item_id}/purge")
-def trash_purge(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
+def trash_purge(
+    kind: str, item_id: str, request: Request, db: DbSession, actor: AdminActor
+) -> Response:
     try:
         _service(db, actor).purge(kind, item_id)
     except NotFound as e:
         raise HTTPException(404) from e
     except TrashError as e:
         db.rollback()
-        return redirect(PAGE, flash=("error", e.key))
+        return redirect(back_to(request, PAGE), flash=("error", e.key))
     db.commit()
-    return redirect(PAGE, flash=("success", "trash.purged"))
+    return redirect(back_to(request, PAGE), flash=("success", "trash.purged"))
 
 
 @api.get("", response_model=TrashOut)

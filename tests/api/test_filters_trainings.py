@@ -448,6 +448,9 @@ def test_private_trainings_by_name_status_coach_and_dates(
     long_ago = (TODAY - timedelta(days=600)).isoformat()
     ago = {"from": long_ago, "to": TODAY.isoformat()}
     assert _rows(_get(admin_client, PRIVATE, **ago)) == [past, held]  # not closed yet: first
+    # One end alone leaves the other open; its chip says so.
+    page = _get(admin_client, PRIVATE, to=TODAY.isoformat())
+    assert _rows(page) == [past, held] and "data-private-period" not in page
     assert _rows(_get(admin_client, PRIVATE, status="planned")) == [planned]
     assert _rows(_get(admin_client, PRIVATE, coach=seed.coach.id)) == [planned]
     until = (TODAY + timedelta(days=100)).isoformat()

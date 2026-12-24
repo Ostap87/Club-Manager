@@ -119,6 +119,7 @@
   "teams.roster.search": "Пошук спортсмена",
   "teams.roster.weight": "Вага",
   "teams.roster.age_group": "Вікова група",
+  "teams.roster.cut": "Показано перших {n}. Почніть вводити прізвище, щоб знайти решту.",
   "teams.roster.none_found": "Немає спортсменів, яких можна додати",
   "teams.roster.select_all": "Вибрати всіх",
   "teams.roster.selected": "Вибрано",

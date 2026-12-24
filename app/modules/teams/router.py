@@ -52,7 +52,7 @@ from app.modules.teams.schemas import (
     TeamOut,
     TeamProposalOut,
 )
-from app.modules.teams.service import TEAM, TEAM_FIELDS, Saved, TeamService
+from app.modules.teams.service import PICKER_ROWS, TEAM, TEAM_FIELDS, Saved, TeamService
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["teams"])
@@ -77,6 +77,7 @@ def _common(svc: TeamService) -> dict[str, Any]:
         "transports": [x.value for x in Transport],
         "member_clubs": svc.owner_clubs(),
         "disciplines": svc.disciplines(),
+        "picker_rows": PICKER_ROWS,
         "age_groups": AgeGroupService(svc.session, svc.ctx).groups(),
         "can_write": svc.can_write(),
         "can_edit": svc.can_edit(),
@@ -350,6 +351,7 @@ def team_page(
         return page.render(
             "teams/_picker_list.html",
             team=team,
+            picker_rows=PICKER_ROWS,
             candidates=[
                 (a, svc.display_name(a, access[a.id])) for a in found if a.id not in roster_ids
             ],

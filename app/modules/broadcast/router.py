@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -375,9 +376,17 @@ def detail(
         page.t.gettext("broadcast.filter.person"),
         keep=[("status", status)],
     )
+    counts = svc.counts([b])[b.id]
+    shown: Mapping[str, int] = counts.by_status  # beside the tabs: of those found
     if bar.q:
         terms = words(bar.q)
-        people = [r for r in people if terms and matches(terms, *(a.full_name for a in r.athletes))]
+        found = [
+            r
+            for r in (svc.recipients(b)[0] if status else people)
+            if terms and matches(terms, *(a.full_name for a in r.athletes))
+        ]
+        people = [r for r in found if status in ("", r.recipient.status)]
+        shown = Counter(r.recipient.status for r in found)
     pager = bar.paginate(people, size=PAGE_SIZE)
     who = b.sender_id or b.created_by
     kind = svc.types().get(b.message_type)
@@ -385,7 +394,8 @@ def detail(
     return page.render(
         "broadcast/detail.html",
         b=b,
-        counts=svc.counts([b])[b.id],
+        counts=counts,
+        shown=shown,
         rows=svc.with_attempts(pager.rows),
         bar=bar,
         pager=pager,

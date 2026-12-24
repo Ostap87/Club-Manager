@@ -17,7 +17,7 @@ from starlette.datastructures import FormData
 from app.core.auth.deps import AdminActor, Auth, ClubCtx, DbSession, Perms, SettingsDep, client_ip
 from app.core.context import Actor, ClubContext
 from app.core.errors import ValidationFailed
-from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
+from app.core.filters import QUICK, Field, FilterBar, Option, back_to, multi_params
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.web.templating import Page, PageDep, redirect
@@ -607,10 +607,13 @@ def admin_dest_test(dest_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActo
 
 
 @web.post("/admin/notifications/deliveries/{delivery_id}/retry")
-def admin_retry(delivery_id: str, db: DbSession, ctx: ClubCtx, _admin: AdminActor) -> Response:
+def admin_retry(
+    delivery_id: str, request: Request, db: DbSession, ctx: ClubCtx, _admin: AdminActor
+) -> Response:
     DeliveryLog(db, ctx).retry(delivery_id)
     db.commit()
-    return redirect("/admin/notifications", flash=("info", "notifications.flash.retry_queued"))
+    back = back_to(request, "/admin/notifications")
+    return redirect(back, flash=("info", "notifications.flash.retry_queued"))
 
 
 # ---- API ---------------------------------------------------------------------------------------

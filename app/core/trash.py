@@ -615,7 +615,8 @@ class TrashService:
         held: list[Any] = []
         for kind, ids in _by_kind(found):
             own = self._read(kind.model, ids)
-            rows.update({(kind.key, row.id): row for row in own})
+            # One may have been restored since it was found: it is no longer of the trash.
+            rows.update({(kind.key, r.id): r for r in own if r.deleted_at is not None})
             relatives = self._relatives(own)
             held += [*relatives, *self._relatives(relatives)]
         return rows, held

@@ -17,7 +17,7 @@
 {% if t.location %} · {{ t.location }}{% endif %}
 {% endblock %}
 {% block actions %}
-<a href="/tournaments" class="btn btn-ghost">{{ icon("arrow-left", "size-4") }}{{ _("nav.tournaments") }}</a>
+<a href="/tournaments" class="btn btn-ghost" data-back-list>{{ icon("arrow-left", "size-4") }}{{ _("nav.tournaments") }}</a>
 {% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">{{ icon("external", "size-4") }}{{ _("competitions.tournament.website") }}</a>{% endif %}
 {% endblock %}
 

@@ -109,8 +109,8 @@ def list_page(
     all_time = bool(bar.q) and not (first or last)
     if all_time:
         f = replace(f, date_from=date.min, date_to=date.max)
-    else:
-        f = replace(f, date_from=first or f.date_from, date_to=last or f.date_to)
+    elif first or last:  # one end alone leaves the other open
+        f = replace(f, date_from=first or date.min, date_to=last or date.max)
     pager = people.paginate(svc.ids(f))
     return page.render(
         "private_training/list.html",
@@ -119,6 +119,7 @@ def list_page(
         rows=svc.of_ids(pager.rows),
         f=f,
         all_time=all_time,
+        open_end=bool(first) != bool(last),
         can_create=perms.can(f"{PRIVATE}.create"),
         **_shared(svc),
     )

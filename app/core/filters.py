@@ -26,7 +26,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
+
+from fastapi import Request
 
 from app.core.i18n import Translator
 from app.core.numbers import fmt_number
@@ -381,6 +383,13 @@ class FilterBar:
                     )
                 )
         return out
+
+
+def back_to(request: Request, base: str) -> str:
+    """The list a button of a row was pressed on, as it was filtered: the query of the page
+    the form came from when that is ``base``, else the list itself."""
+    sent = urlsplit(request.headers.get("referer", ""))
+    return f"{base}?{sent.query}" if sent.path == base and sent.query else base
 
 
 def multi_params(items: Iterable[tuple[str, str]]) -> dict[str, list[str]]:

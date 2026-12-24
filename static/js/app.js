@@ -830,4 +830,31 @@ document.addEventListener("DOMContentLoaded", function () {
       detail: { level: "error", message: document.documentElement.dataset.offlineMessage || "Network error" },
     }));
   });
+
+  // ---- The list a page was opened from: its back link leads to it as it was filtered.
+  // Kept for this tab of the browser only, by the address of the list, and let go at the
+  // sign-in page: the next person starts with whole lists.
+  var LISTS_KEY = "scm-lists";
+  function keptLists() {
+    try { return JSON.parse(sessionStorage.getItem(LISTS_KEY)) || {}; } catch (err) { return {}; }
+  }
+  if (window.location.pathname === "/login") {
+    try { sessionStorage.removeItem(LISTS_KEY); } catch (err) { /* ignore */ }
+  }
+  window.addEventListener("pagehide", function () {
+    var form = document.querySelector("[data-filter-form]");
+    if (!form || form.getAttribute("action") !== window.location.pathname) return;
+    var lists = keptLists();
+    lists[window.location.pathname] = window.location.search;
+    try { sessionStorage.setItem(LISTS_KEY, JSON.stringify(lists)); } catch (err) { /* ignore */ }
+  });
+  function leadBack() {
+    var lists = keptLists();
+    document.querySelectorAll("a.breadcrumb[href], a[data-back-list]").forEach(function (a) {
+      var path = a.getAttribute("href").split("?")[0];
+      if (lists[path]) a.setAttribute("href", path + lists[path]);
+    });
+  }
+  leadBack();
+  window.addEventListener("pageshow", function (e) { if (e.persisted) leadBack(); });
 })();

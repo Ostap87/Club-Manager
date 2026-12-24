@@ -277,7 +277,11 @@ def test_recipients_of_a_broadcast_by_name_and_page(
     assert rows(coach_client.get(f"{url}?status=pending&page=2").text) == 2
     found = coach_client.get(url, params={"q": "демянюк"}).text
     assert rows(found) == 1 and ids[0] in found
-    assert rows(coach_client.get(f"{url}?q=дем&status=sent").text) == 0
+    nobody = coach_client.get(f"{url}?q=дем&status=sent").text
+    assert rows(nobody) == 0
+    # The numbers of the tabs are of those found, on every tab.
+    for page in (found, nobody):
+        assert re.search(r'status=pending"[^>]*>[^<]*<span class="tabular-nums">1</span>', page)
 
     # The athlete goes to another club: the name finds nothing, and the number of those
     # left out does not follow the search.

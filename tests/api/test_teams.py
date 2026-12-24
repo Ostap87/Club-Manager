@@ -524,6 +524,13 @@ def test_the_list_is_searched_and_filtered(
     assert names(admin_client, "when=past") == {"Юнаки 100%"}
     assert names(admin_client, "status=confirmed") == {"Збірна Кам&#39;янки"}
     assert names(admin_client, f"club={world['south']}") == {"Південна збірна"}
+    # A discipline is asked with its variants.
+    codes = {d["code"]: d["id"] for d in admin_client.get("/api/v1/disciplines").json()}
+    gi = {"name": "Кімоно", "discipline_id": codes["grappling_gi"]}
+    made = _team(admin_client, world["north"], **gi)
+    found = admin_client.get(f"/teams?discipline={codes['grappling']}").text
+    assert f"/teams/{made['id']}" in found
+    assert names(admin_client, f"discipline={codes['grappling']}") == set()
     # A coach does not find a team of another club.
     assert names(coach_client, "q=збірна") == {"Збірна Кам&#39;янки"}
     assert names(coach_client, f"club={world['south']}&q=південна") == set()

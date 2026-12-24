@@ -30,7 +30,8 @@
       <a href="{{ bar.address(kind=k.key) }}" class="pill shrink-0{% if current == k.key %} pill-active{% endif %}"{% if current == k.key %} aria-current="page"{% endif %}>{{ _(k.label_key) }} <span class="tabular-nums opacity-70">{{ counts[k.key] }}</span></a>
       {% endfor %}
     </nav>
-    {% if purge_total and can_purge %}
+    {# It empties the whole trash: not offered beside a part of it. #}
+    {% if purge_total and can_purge and not current and not bar.narrowed %}
     <form method="post" action="/admin/trash/purge-all" data-trash-purge-all data-confirm="{{ purge_all_confirm }}" data-confirm-title="{{ _('trash.purge_all.title') }}" data-confirm-label="{{ _('trash.purge_all.label') }}">
       {{ csrf() }}
       <input type="hidden" name="until" value="{{ purge_until }}">

@@ -66,6 +66,8 @@
 {% macro filter_field(bar, f) -%}
 {% set value = bar.values.get(f.key) %}
 {% set primary = f.place == "quick" %}
+{# On a phone the quick filters stand without their labels: "nothing chosen" names them. #}
+{% set nothing = f.everything or (_("filter.any_of", label=f.label) if primary else _("filter.any")) %}
 <div class="filter-group{% if primary %} filter-primary{% endif %}{% if f.folded %} filter-group-long{% endif %}{% if f.kind == "dates" %} filter-group-dates{% endif %}" role="group" aria-labelledby="filter-{{ f.key }}-label" data-filter-group="{{ f.key }}">
   <div class="filter-label"><span id="filter-{{ f.key }}-label" class="label">{{ f.label }}{% if f.unit %}, {{ f.unit }}{% endif %}</span>{% if f.about %}{{ filter_hint(f.about, about=f.label) }}{% endif %}</div>
   {% if f.kind == "multi" and f.folded %}
@@ -84,13 +86,13 @@
     {% for o in f.options %}{{ filter_pill(f.name, o.value, o.text, value and o.value in value, o.dot) }}{% endfor %}
     {% elif f.is_range %}{{ _ends(bar, f, value) }}
     {% elif f.segmented %}
-    {% set options = [("", f.everything or _("filter.any"))] %}
+    {% set options = [("", nothing)] %}
     {% if f.options %}{% for o in f.options %}{% set _x = options.append((o.value, o.text)) %}{% endfor %}
     {% else %}{% set _x = options.append(("yes", _("common.yes"))) %}{% set _x = options.append(("no", _("common.no"))) %}{% endif %}
     {{ _segment(f.name, options, value or "") }}
     {% else %}
     <select class="input filter-select" name="{{ f.name }}" aria-label="{{ f.label }}">
-      <option value=""{% if not value %} selected{% endif %}>{{ f.everything or _("filter.any") }}</option>
+      <option value=""{% if not value %} selected{% endif %}>{{ nothing }}</option>
       {% for o in f.options %}<option value="{{ o.value }}"{% if value == o.value %} selected{% endif %}>{{ o.text }}</option>{% endfor %}
     </select>
     {% endif %}

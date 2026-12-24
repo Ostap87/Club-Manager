@@ -1399,6 +1399,9 @@ def test_a_name_is_looked_for_among_all_the_trials(admin_client: TestClient) -> 
     assert _shown(admin_client, q="давній") == [old]
     since = (TODAY - timedelta(days=5)).isoformat()
     assert _shown(admin_client, q="давній", **{"from": since}) == []
+    # One end of the dates alone leaves the other open.
+    assert _shown(admin_client, to=since) == [old]
+    assert set(_shown(admin_client, **{"from": "2000-01-01"})) == {old, new}
     # The numbers above say that they are of the period and of everybody.
     assert "data-stats-whole" in admin_client.get("/trials?q=давній").text
     assert "data-stats-whole" not in admin_client.get("/trials").text

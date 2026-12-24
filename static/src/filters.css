@@ -55,6 +55,13 @@
     .filter-panel:not(.is-open) .filter-controls { @apply flex-nowrap; }
     .filter-panel:not(.is-open) .filter-controls .pill { @apply whitespace-nowrap; }
     .filter-panel:not(.is-open) :is(.filter-label, .filter-group-long) { @apply hidden; }
+    /* Two empty dates do not say what they are of. */
+    .filter-panel:not(.is-open) .filter-group-dates { @apply flex items-end gap-2; }
+    .filter-panel:not(.is-open) .filter-group-dates .filter-label { @apply block pb-2.5 whitespace-nowrap; }
+  }
+  /* Two of them side by side on a phone. */
+  @media (max-width: 639px) {
+    .filter-panel:not(.is-open) .filter-select { max-width: 10.125rem; text-overflow: ellipsis; }
   }
   /* The sheet is as large as the screen, never larger (dvh: without the browser's own
      bars), and covers the bottom bar. Its head (title, close) sticks to the top and its

@@ -38,6 +38,7 @@ from app.core.reports import ReportColumn, RunContext
 from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.watch import count_export
+from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete, Discipline, MemberClub
 from app.modules.athletes.queries import has_disciplines, in_clubs, scoped, search
@@ -261,7 +262,8 @@ class TeamService:
         if club:
             stmt = stmt.where(Team.member_club_id == club)
         if discipline:
-            stmt = stmt.where(Team.discipline_id == discipline)
+            ids = expand_ids(self.session, self.ctx, [discipline])
+            stmt = stmt.where(Team.discipline_id.in_(ids))
         stmt = stmt.order_by(Team.starts_on.is_(None), Team.starts_on.desc(), Team.name, Team.id)
         found = list(self.teams.list(stmt))
         if not q.strip():
@@ -519,7 +521,7 @@ class TeamService:
             conds.append(in_clubs([club]))
             needed.append(frozenset({"club"}))
         if discipline:
-            conds.append(has_disciplines([discipline]))
+            conds.append(has_disciplines(expand_ids(self.session, self.ctx, [discipline])))
             needed.append(frozenset({"disciplines"}))
         if age_group:
             groups = AgeGroupService(self.session, self.ctx).groups()

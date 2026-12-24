@@ -333,6 +333,7 @@
   "filter.title": "Фільтри",
   "filter.more": "Більше фільтрів",
   "filter.any": "Усі",
+  "filter.any_of": "{label}: усі",
   "filter.from": "від",
   "filter.to": "до",
   "filter.search": "Пошук у списку",

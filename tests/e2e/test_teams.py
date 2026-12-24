@@ -89,13 +89,23 @@ def test_the_number_of_chosen_follows_the_boxes(page: Page) -> None:
     expect(add).to_contain_text("(2)")
     expect(add).to_be_enabled()
 
-    # Another list of athletes comes with nobody ticked.
+    # The search keeps the ticked ones, found or not.
+    page.fill("#p-q", "Немає Такого")
+    expect(page.locator("#picker")).to_contain_text("Немає спортсменів")
+    expect(page.locator("[data-candidate]:checked")).to_have_count(2)
     page.fill("#p-q", "Лічений")
     expect(boxes).to_have_count(2)
-    expect(page.locator("[data-candidate]:checked")).to_have_count(0)
-    expect(add).to_contain_text("(0)")
-    expect(add).to_be_disabled()
+    expect(page.locator("[data-candidate]:checked")).to_have_count(2)
+    boxes.nth(0).uncheck()
+    expect(add).to_contain_text("(1)")
     page.locator("#picker input[type=checkbox]").first.check()  # all of them
     expect(add).to_contain_text("(2)")
     add.click()
     expect(page.locator("[data-member]")).to_have_count(2)
+
+    # The way back is the list as it was filtered.
+    page.goto("/teams?q=Лічильник&when=upcoming")
+    page.locator("#results").get_by_role("link", name="Лічильник").first.click()
+    page.wait_for_url(re.compile(r"/teams/\w+$"))
+    page.locator("a.breadcrumb").first.click()
+    expect(page.locator("#q")).to_have_value("Лічильник")

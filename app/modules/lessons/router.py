@@ -15,7 +15,7 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.filters import QUICK, Field, FilterBar, Option, Params, multi_params
+from app.core.filters import QUICK, Field, FilterBar, Option, Params, back_to, multi_params
 from app.core.i18n import Translator, get_translator
 from app.core.models import Role
 from app.core.names import finder
@@ -325,7 +325,10 @@ async def lesson_active(
     svc.set_active(lesson, on)
     db.commit()
     flash = "lessons.flash.restored" if on else "lessons.flash.taken_off"
-    return redirect("/lessons?show=all" if not on else "/lessons", flash=("success", flash))
+    back = back_to(request, "/lessons")
+    if not on and "show=all" not in back:  # the lesson taken off stays in sight
+        back += "&show=all" if "?" in back else "?show=all"
+    return redirect(back, flash=("success", flash))
 
 
 @web.post("/lessons/{lesson_id}/delete")

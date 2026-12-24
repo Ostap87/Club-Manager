@@ -334,7 +334,7 @@ def group_page(
     q: str = "",
     candidates: str = "",
 ) -> Response:
-    """The search of "add to the group" (static/js/group-candidates.js) asks for the names
+    """The search of "add to the group" (static/js/keep-ticks.js) asks for the names
     alone; ``candidates=all`` offers everybody at once, for a browser without scripts."""
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)

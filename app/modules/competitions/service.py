@@ -154,11 +154,13 @@ class TournamentService:
         stmt = self.repo.query()
         last_day = func.coalesce(Tournament.ends_on, Tournament.starts_on)
         if upcoming is True:
-            stmt = stmt.where(last_day >= today).order_by(Tournament.starts_on, Tournament.name)
+            stmt = stmt.where(last_day >= today).order_by(
+                Tournament.starts_on, Tournament.name, Tournament.id
+            )
         elif upcoming is False:
-            stmt = stmt.where(last_day < today).order_by(Tournament.starts_on.desc())
+            stmt = stmt.where(last_day < today).order_by(Tournament.starts_on.desc(), Tournament.id)
         else:
-            stmt = stmt.order_by(Tournament.starts_on.desc())
+            stmt = stmt.order_by(Tournament.starts_on.desc(), Tournament.id)
         return list(self.repo.list(stmt))
 
     def get(self, tournament_id: str) -> Tournament:
