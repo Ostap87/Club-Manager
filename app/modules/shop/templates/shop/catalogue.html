@@ -2,6 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% from "shop/_sizes.html" import state_text, size_names with context %}
 {% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.shop") }}{% endblock %}
 {% block heading %}{{ _("nav.shop") }}{% endblock %}
@@ -29,9 +30,11 @@
         <p class="font-semibold break-words max-sm:text-sm">{{ i.name }}</p>
         <p class="font-semibold tabular-nums max-sm:text-sm sm:text-lg">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-muted">{{ _("shop.price.ask") }}</span>{% endif %}</p>
         <div class="mt-auto flex flex-wrap items-center gap-2 text-xs">
-          <span class="badge {{ availability_badge[i.availability] }}">{{ _("shop.availability." ~ i.availability) }}</span>
+          <span class="badge {{ availability_badge[i.state] }}">{{ _("shop.availability." ~ i.state) }}</span>
+          {% if i.count_stock and i.state == "in_stock" %}<span class="tabular-nums text-muted" data-stock="{{ i.stock }}">{{ _("shop.orders.qty", n=i.stock) }}</span>{% endif %}
+          {% if can_manage and i.late(today) %}<span class="badge badge-warning" data-late>{{ _("shop.stock.late_badge") }}</span>{% endif %}
           {% if not i.is_active %}<span class="badge badge-muted">{{ _("shop.item.inactive") }}</span>{% endif %}
-          {% if i.size_list %}<span class="text-muted">{{ i.size_list|join(", ") }}</span>{% endif %}
+          {% if i.size_list %}{{ size_names(i) }}{% endif %}
         </div>
       </div>
     </a>

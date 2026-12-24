@@ -304,6 +304,8 @@ FILES: dict[tuple[str, str], tuple[str, str]] = {
     ("user_profile", "photo_thumb_key"): ("profiles", "jpg"),
     ("shop_item", "photo_key"): ("shop", "jpg"),
     ("shop_item", "photo_thumb_key"): ("shop", "jpg"),
+    ("shop_photo", "photo_key"): ("shop", "jpg"),
+    ("shop_photo", "photo_thumb_key"): ("shop", "jpg"),
     ("tg_message", "media_key"): ("telegram", "jpg"),
 }
 

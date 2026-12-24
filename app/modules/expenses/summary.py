@@ -9,12 +9,16 @@ Income is «Отримано за місяць» of «Оплати за міся
 is shown, with the difference, only to a viewer who sees the payments of the whole club:
 expenses belong to the club as a whole, while a coach reads only the payments of the
 coach's own member clubs, and a difference of the two would be a wrong number.
+
+What the club's shop took in is a line of its own, for the same viewers: orders by the day
+they were paid (``shop.payment``). Orders marked as paid before 1.5.0 have no day; the card
+says how many there are and counts them in no month.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -64,6 +68,34 @@ def _income(session: Session, ctx: ClubContext, first: date) -> _Pair | None:
     return _Pair(s.received, s.previous)
 
 
+@dataclass(frozen=True)
+class _Shop:
+    income: _Pair
+    foreign: int  # paid in the month in another currency
+    unpriced: int
+    undated: int
+
+
+def _shop(session: Session, ctx: ClubContext, first: date, currency: str) -> _Shop | None:
+    """The shop's income; None when the viewer does not see it or there is nothing."""
+    if not ctx.actor.is_admin or not module_on(session, ctx, "shop"):
+        return None
+    from app.modules.shop.payment import income, undated_count
+
+    before = (first - timedelta(days=1)).replace(day=1)
+    after = (first + timedelta(days=32)).replace(day=1)
+    now = income(session, ctx.club_id, first, after, currency)
+    then = income(session, ctx.club_id, before, first, currency)
+    found = _Shop(
+        _Pair(now.value, then.value),
+        now.foreign,
+        now.unpriced,
+        undated_count(session, ctx.club_id),
+    )
+    some = now.value or then.value or found.foreign or found.unpriced or found.undated
+    return found if some else None
+
+
 def _money(value: Decimal, currency: str) -> str:
     text = fmt_money(abs(value), currency)
     return MINUS + text if value < 0 else text
@@ -88,17 +120,28 @@ def build(session: Session, ctx: ClubContext, first: date) -> SectionData | None
     if not PermissionService(session, ctx.actor).can_read(EXPENSE):
         return None
     month = ExpenseService(session, ctx).month(first)
-    if not month.total and not month.previous:
-        return None  # the club does not record expenses
     currency = month.currency
+    shop = _shop(session, ctx, first, currency)
+    if not month.total and not month.previous and shop is None:
+        return None  # the club records no expenses and its shop took nothing in
     spent = _Pair(month.total, month.previous)
     income = _income(session, ctx, first)
+    came = [p for p in (income, shop.income if shop else None) if p is not None]
     balance = (
-        _Pair(income.value - spent.value, income.previous - spent.previous) if income else None
+        _Pair(
+            sum((p.value for p in came), Decimal(0)) - spent.value,
+            sum((p.previous for p in came), Decimal(0)) - spent.previous,
+        )
+        if came
+        else None
     )
     return {
         "currency": currency,
         "income": _figure(income, currency) if income else None,
+        "shop": _figure(shop.income, currency) if shop else None,
+        "shop_notes": {k: getattr(shop, k) for k in ("undated", "foreign", "unpriced")}
+        if shop
+        else {},
         "expenses": _figure(spent, currency),
         "balance": _figure(balance, currency) if balance else None,
         "by_category": [
@@ -124,7 +167,7 @@ def lines(data: SectionData, t: Translator) -> list[str]:
             value=data[key]["display"]["value"],
             previous=data[key]["display"]["previous"],
         )
-        for key in ("income", "expenses", "balance")
+        for key in ("income", "shop", "expenses", "balance")
         if data[key]
     ]
 

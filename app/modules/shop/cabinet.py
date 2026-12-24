@@ -7,18 +7,21 @@ account sees the active catalogue, asks for an item for an athlete it owns today
 one that is still new. Nothing else can be changed from the cabinet: no prices, no
 statuses, no payments.
 
+It also reads what the club recorded for its athletes, and a parent reads what the child's
+own account asked for; only its own requests can be cancelled.
+
 The limits count what the account can see: the requests it filed for the athletes it
 owns today. A request for an athlete it no longer owns is the club's to finish and does
-not hold the account back.
+not hold the account back. Things asked for together count as one request.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -26,13 +29,19 @@ from app.core.context import ClubContext
 from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
+from app.core.ids import new_id
+from app.core.models import Role, UserClub
 from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
+from app.modules.portal.minors import own_minor, parents_pay
+from app.modules.portal.models import PortalLink
 from app.modules.portal.service import Mine, PortalService
+from app.modules.shop.basket import LINES_MAX, Asked, Basket, clean_quantity, order_row, problems
 from app.modules.shop.events import OrderRequested
 from app.modules.shop.models import ShopItem, ShopOrder
 from app.modules.shop.service import CATEGORIES, NOTE_MAX, OPEN, can_be_ordered_for
+from app.modules.shop.stock import row_named
 
 QUANTITY_MAX = 5
 OPEN_MAX = 10  # open requests per account
@@ -68,6 +77,10 @@ class CabinetShop:
         """One of the account's athletes today; NotFound for any other."""
         return self.portal.my_athlete(athlete_id, self.today).athlete
 
+    def parents_pay(self) -> set[str]:
+        """The athletes whose payments this account is not shown: the parents see them."""
+        return {m.athlete.id for m in self.mine() if parents_pay(self.session, m, self.today)}
+
     def for_whom(self) -> list[Mine]:
         """The account's athletes a request can be made for: the staff's own rule (an
         athlete who trains now, not one who paused or left)."""
@@ -79,9 +92,9 @@ class CabinetShop:
         stmt = self.items_repo.query().where(ShopItem.is_active.is_(True))
         if category in CATEGORIES:
             stmt = stmt.where(ShopItem.category == category)
-        if availability:
-            stmt = stmt.where(ShopItem.availability == availability)
         rows = self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name, ShopItem.id))
+        if availability:  # of its sizes: what the card says
+            rows = [i for i in rows if i.state == availability]
         if not q:
             return list(rows)
         terms = words(q)
@@ -117,9 +130,50 @@ class CabinetShop:
             ShopOrder.created_by == self.ctx.actor.user_id, ShopOrder.athlete_id.in_(ids)
         )
 
+    def _shown(self) -> Any:
+        """What the account reads: its own requests and, as a parent or an adult athlete,
+        what the staff recorded for its athletes and what the athlete's own account asked
+        for. The requests of another parent stay that parent's."""
+        me = self.ctx.actor.user_id
+        mine = self.mine()
+        ids = [m.athlete.id for m in mine]
+        elder = [m.athlete.id for m in mine if not own_minor(m, self.today)]
+        staff = select(UserClub.user_id).where(
+            UserClub.club_id == self.ctx.club_id, UserClub.role != Role.ATHLETE.value
+        )
+        child = select(PortalLink.user_id).where(
+            PortalLink.club_id == self.ctx.club_id,
+            PortalLink.athlete_id == ShopOrder.athlete_id,
+            PortalLink.relation == "self",
+        )
+        return self.orders_repo.query().where(
+            ShopOrder.athlete_id.in_(ids),
+            or_(
+                ShopOrder.created_by == me,
+                and_(
+                    ShopOrder.athlete_id.in_(elder),
+                    or_(
+                        ShopOrder.created_by.is_(None),
+                        ShopOrder.created_by.in_(staff),
+                        ShopOrder.created_by.in_(child),
+                    ),
+                ),
+            ),
+        )
+
+    def is_own(self, order: ShopOrder) -> bool:
+        return order.created_by == self.ctx.actor.user_id
+
     def orders(self) -> list[ShopOrder]:
-        stmt = self._own().order_by(ShopOrder.created_at.desc()).limit(ORDERS_SHOWN)
-        return list(self.orders_repo.list(stmt))
+        stmt = self._shown().order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
+        return list(self.orders_repo.list(stmt.limit(ORDERS_SHOWN)))
+
+    def groups(self) -> list[list[ShopOrder]]:
+        """The same, with what was asked for together side by side."""
+        by_key: dict[str, list[ShopOrder]] = {}
+        for o in self.orders():
+            by_key.setdefault(o.basket_id or o.id, []).append(o)
+        return [sorted(rows, key=lambda o: o.id) for rows in by_key.values()]
 
     def order(self, order_id: str) -> ShopOrder:
         found = self.session.scalar(self._own().where(ShopOrder.id == order_id))
@@ -130,11 +184,13 @@ class CabinetShop:
     def open_count(self) -> int:
         """Open requests the account can see (and cancel while they are new)."""
         own = self._own().where(ShopOrder.status.in_(OPEN)).subquery()
-        return int(self.session.scalar(select(func.count()).select_from(own)) or 0)
+        together = func.count(func.distinct(func.coalesce(own.c.basket_id, own.c.id)))
+        return int(self.session.scalar(select(together)) or 0)
 
     def filed_lately(self) -> int:
         """Requests the account filed in the last 24 hours, whatever became of them."""
-        stmt = select(func.count(ShopOrder.id)).where(
+        together = func.count(func.distinct(func.coalesce(ShopOrder.basket_id, ShopOrder.id)))
+        stmt = select(together).where(
             ShopOrder.club_id == self.ctx.club_id,
             ShopOrder.created_by == self.ctx.actor.user_id,
             lately(ShopOrder.created_at, timedelta(days=1), utcnow()),
@@ -144,71 +200,107 @@ class CabinetShop:
     def request(self, item: ShopItem, raw: Mapping[str, Any]) -> ShopOrder:
         """A request to order ``item`` for one of the account's athletes. It becomes an
         ordinary order with the status "new", the item's name and price copied."""
+        size = " ".join(str(raw.get("size") or "").split())
+        quantity = clean_quantity(raw.get("quantity"), QUANTITY_MAX)
+        errors = problems(item, size, quantity, "shop.cabinet.error.quantity")
+        return self._make([Asked(item, size, quantity or 1)], raw, errors, "item_id")[0]
+
+    def place(self, asked: Sequence[Asked], raw: Mapping[str, Any]) -> list[ShopOrder]:
+        """Several things in one request: all of them or none."""
         errors: dict[str, str] = {}
+        if not 1 <= len(asked) <= LINES_MAX:
+            errors["lines"] = "shop.error.basket_size"
+        for n, a in enumerate(asked):
+            quantity = clean_quantity(a.quantity, QUANTITY_MAX)
+            found = problems(a.item, a.size, quantity, "shop.cabinet.error.quantity")
+            if not found and any(b.item is a.item and b.size == a.size for b in asked[:n]):
+                found = {"item_id": "shop.cabinet.error.twice"}  # else no limit of pieces
+            if found:
+                errors[f"lines.{n}"] = next(iter(found.values()))
+        return self._make(asked, raw, errors, "basket")
+
+    def _make(
+        self,
+        asked: Sequence[Asked],
+        raw: Mapping[str, Any],
+        errors: dict[str, str],
+        field: str,
+    ) -> list[ShopOrder]:
+        """``field``: where the limits are told."""
         mine = self.for_whom()
         athlete_id = str(raw.get("athlete_id") or "")
         if not athlete_id and len(mine) == 1:
             athlete_id = mine[0].athlete.id
         if athlete_id not in {m.athlete.id for m in mine}:
             errors["athlete_id"] = "shop.error.athlete"
-        if not item.is_active or item.availability == "out":
-            errors["item_id"] = "shop.error.unavailable"
-        size = " ".join(str(raw.get("size") or "").split())
-        options = item.size_list
-        if options and size not in options:
-            errors["size"] = "shop.error.size"
-        elif not options and size:
-            errors["size"] = "shop.error.no_sizes"
-        asked = raw.get("quantity")
-        try:
-            quantity = 1 if asked in (None, "") else int(str(asked))
-        except ValueError:
-            quantity = 0
-        if not 1 <= quantity <= QUANTITY_MAX:
-            errors["quantity"] = "shop.cabinet.error.quantity"
         note = str(raw.get("note") or "").strip()
         if len(note) > NOTE_MAX:
             errors["note"] = "shop.error.note_long"
         if not errors:
             if self.open_count() >= OPEN_MAX:
-                errors["item_id"] = "shop.cabinet.error.too_many"
+                errors[field] = "shop.cabinet.error.too_many"
             elif self.filed_lately() >= DAILY_MAX:
-                errors["item_id"] = "shop.cabinet.error.daily"
-            elif self.session.scalar(
-                self._own().where(
-                    ShopOrder.item_id == item.id,
-                    ShopOrder.athlete_id == athlete_id,
-                    ShopOrder.size == size if size else ShopOrder.size.is_(None),
-                    ShopOrder.status == "new",
+                errors[field] = "shop.cabinet.error.daily"
+            elif any(self._asked_already(a, athlete_id) for a in asked):
+                errors[field] = (
+                    "shop.cabinet.error.duplicate"
+                    if len(asked) == 1
+                    else "shop.cabinet.error.duplicate_one"
                 )
-            ):
-                errors["item_id"] = "shop.cabinet.error.duplicate"
         if errors:
             raise ValidationFailed(errors)
-        order = self.orders_repo.add(
-            ShopOrder(
-                item_id=item.id,
-                item_name=item.name,
-                athlete_id=athlete_id,
-                size=size or None,
-                quantity=quantity,
-                price=item.price,
-                currency=item.currency,
-                note=note or None,
+        basket_id = new_id() if len(asked) > 1 else None
+        orders = [
+            self.orders_repo.add(
+                order_row(a, athlete_id=athlete_id, note=note or None, basket_id=basket_id)
             )
-        )
+            for a in asked
+        ]
         self.session.flush()
         bus.publish(
             self.session,
             OrderRequested(
                 club_id=self.ctx.club_id,
                 actor_id=self.ctx.actor.user_id,
-                order_id=order.id,
-                item_id=item.id,
+                order_id=orders[0].id,
+                item_id=orders[0].item_id,
                 athlete_id=athlete_id,
             ),
         )
-        return order
+        return orders
+
+    def _asked_already(self, asked: Asked, athlete_id: str) -> bool:
+        return (
+            self.session.scalar(
+                self._own()
+                .where(
+                    ShopOrder.item_id == asked.item.id,
+                    ShopOrder.athlete_id == athlete_id,
+                    # Its name may be another one by now.
+                    or_(
+                        ShopOrder.size_id == getattr(row_named(asked.item, asked.size), "id", ""),
+                        ShopOrder.size == asked.size if asked.size else ShopOrder.size.is_(None),
+                    ),
+                    ShopOrder.status == "new",
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    def basket(self) -> Basket:
+        return Basket(self.session, self.ctx, QUANTITY_MAX, "shop.cabinet.error.quantity")
+
+    def cancel_together(self, order: ShopOrder) -> None:
+        """What is still new of everything the account asked for with ``order``."""
+        stmt = self._own().where(ShopOrder.basket_id == order.basket_id, ShopOrder.status == "new")
+        # In the order in which the staff locks them: nobody waits for the other.
+        stmt = stmt.order_by(ShopOrder.id)
+        rows = list(self.session.scalars(stmt)) if order.basket_id else [order]
+        if not rows:
+            raise ValidationFailed({"status": "shop.cabinet.error.not_new"})
+        for row in rows:
+            self.cancel(row)
 
     def cancel(self, order: ShopOrder) -> ShopOrder:
         """The account withdraws its own request while nobody has acted on it yet.
