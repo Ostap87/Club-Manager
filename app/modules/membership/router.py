@@ -245,12 +245,15 @@ def _visible_filters(hidden: frozenset[str], club: str, plan: str) -> tuple[str,
 ACTION_STATUSES = ("expiring", "expired", "used_up")  # the row offers the next membership
 
 
-def _list_fields(svc: MembershipService, hidden: frozenset[str], t: Translator) -> list[Field]:
+def _list_fields(
+    svc: MembershipService, hidden: frozenset[str], t: Translator, *, in_club: bool = False
+) -> list[Field]:
     """What the list itself is filtered by: the club, the plan, the last day. The rest
-    are the filters of people."""
+    are the filters of people. A single club is no choice, but an address that names it
+    (``in_club``) keeps its filter."""
     clubs, plans = svc.clubs(), svc.plans.all()
     fields = []
-    if len(clubs) > 1 and UI_FILTER_CLUB not in hidden:
+    if (len(clubs) > 1 or in_club) and UI_FILTER_CLUB not in hidden:
         options = tuple(Option(c.id, c.label, c.color) for c in clubs)
         label = t.gettext("membership.filter.club")
         fields.append(
@@ -304,7 +307,7 @@ def list_page(
     bar = FilterBar(
         "membership",
         "/membership",
-        [*_list_fields(svc, hidden, page.t), *people.fields],
+        [*_list_fields(svc, hidden, page.t, in_club=bool(q.get("club"))), *people.fields],
         params,
         page.t,
         placeholder=page.t.gettext(search_placeholder(perms)),
