@@ -118,7 +118,8 @@ def schedule_page(
     monday = week_or_today(asked or _day(week), today)
     groups = svc.groups()
     params = multi_params(request.query_params.multi_items())
-    fields = quick_fields(svc, groups, page.t, params)
+    others = svc.substitutes(monday, monday + timedelta(days=6))
+    fields = quick_fields(svc, groups, page.t, params, others)
     if svc.leads_any() or svc.substitutes_any(monday, monday + timedelta(days=6)):
         fields.append(mine_field(page.t))
     keep = [("week", monday.isoformat())]

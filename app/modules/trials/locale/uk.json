@@ -79,6 +79,7 @@
   "trials.field.consent": "Згода",
   "trials.field.consent_text": "Я погоджуюся на обробку моїх персональних даних (і даних дитини, якщо записую дитину) клубом для запису на пробне заняття.",
   "trials.stats.title": "Статистика з {date_from} по {date_to}",
+  "trials.stats.whole": "Числа рахують усі пробні заняття цього періоду. Пошук та інші фільтри діють лише для списку.",
   "trials.stats.requests": "Заявки",
   "trials.stats.newcomers": "Новачки",
   "trials.stats.short": "Статистика",

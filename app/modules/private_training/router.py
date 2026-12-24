@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -104,6 +105,12 @@ def list_page(
         "coach": bar.one("coach"),
     }
     f = replace(TrainingFilter.parse(asked, ctx.today()), athletes=people.ids)
+    # Whoever is looked for by name is looked for among all trainings, not in these weeks.
+    all_time = bool(bar.q) and not (first or last)
+    if all_time:
+        f = replace(f, date_from=date.min, date_to=date.max)
+    else:
+        f = replace(f, date_from=first or f.date_from, date_to=last or f.date_to)
     pager = people.paginate(svc.ids(f))
     return page.render(
         "private_training/list.html",
@@ -111,6 +118,7 @@ def list_page(
         pager=pager,
         rows=svc.of_ids(pager.rows),
         f=f,
+        all_time=all_time,
         can_create=perms.can(f"{PRIVATE}.create"),
         **_shared(svc),
     )

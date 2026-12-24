@@ -162,7 +162,7 @@
       <details class="mt-4 print:hidden">
         <summary class="btn btn-secondary btn-sm cursor-pointer list-none">{{ icon("plus", "size-4") }}{{ _("competitions.add_result") }}</summary>
         <form method="post" action="/tournaments/{{ t.id }}/results" class="mt-3 grid gap-3 rounded-xl bg-tint/40 p-4">
-          {{ csrf() }}
+          {{ csrf() }}{{ kept() }}
           <div>
             <label class="label" for="res-a">{{ _("competitions.athlete") }}</label>
             <select class="input" id="res-a" name="athlete_id" required>

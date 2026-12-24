@@ -12,7 +12,7 @@
   <a class="btn btn-ghost btn-sm" href="{{ p.url(1) }}{{ at }}" data-pager-split>{{ _("common.by_pages") }}</a>
   {% else %}
   {% if p.page > 1 %}<a class="btn btn-secondary btn-sm" href="{{ p.url(p.page - 1) }}{{ at }}" rel="prev" data-pager-prev>{{ pager_icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
-  <span class="pager-where">{{ _("common.page_of", page=p.page, pages=p.pages) }}<a class="text-link hit-area" href="{{ p.url('all') }}{{ at }}" data-pager-all>{{ _("common.show_all_n", n=p.total) }}</a></span>
+  <span class="pager-where">{{ _("common.page_of", page=p.page, pages=p.pages) }}{% if p.can_all %}<a class="text-link hit-area" href="{{ p.url('all') }}{{ at }}" data-pager-all>{{ _("common.show_all_n", n=p.total) }}</a>{% endif %}</span>
   {% if p.page < p.pages %}<a class="btn btn-secondary btn-sm" href="{{ p.url(p.page + 1) }}{{ at }}" rel="next" data-pager-next>{{ _("common.next") }}{{ pager_icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
   {% endif %}
 </nav>

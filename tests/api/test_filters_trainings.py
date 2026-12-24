@@ -10,8 +10,10 @@ from urllib.parse import quote
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.models import User
 from app.modules.athletes.models import Athlete
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.groups.service import CANDIDATES
@@ -19,6 +21,7 @@ from tests.api.conftest_b import athlete, club, disable_module, discipline, set_
 from tests.api.test_admin_rights import _signed_in, _staff
 from tests.api.test_filters_admin import queries
 from tests.api.test_groups import MONDAY, TODAY, _group, _members, _slot
+from tests.api.test_session_changes import _change, _slot_id
 from tests.conftest import Seed, page_csrf
 
 JOURNAL = "/attendance/sessions"
@@ -248,7 +251,7 @@ def test_a_coach_filters_only_the_groups_of_their_club(
 
 
 def test_the_schedule_and_the_plans_by_coach_and_discipline(
-    admin_client: TestClient, seed: Seed
+    admin_client: TestClient, seed: Seed, db: Session
 ) -> None:
     home = club(admin_client, "Дім")
     sport, other = discipline(admin_client), discipline(admin_client, 1)
@@ -271,6 +274,14 @@ def test_the_schedule_and_the_plans_by_coach_and_discipline(
         assert shown(discipline=sport) == [kids]
         assert shown(mine="1") == [kids]
         assert shown(coach=seed.coach.id, discipline=sport) == []
+    # Whoever only takes a training for a colleague is a choice of that week as well.
+    _staff(admin_client, db, "helper", "coach")
+    helper = db.scalar(select(User.id).where(User.username == "helper"))
+    assert helper and f'value="{helper}"' not in _get(admin_client, "/schedule")
+    slot = _slot_id(admin_client, kids)
+    _change(admin_client, kids, slot, kind="substitute", substitute_user_id=helper)
+    assert f'value="{helper}"' in _get(admin_client, "/schedule")
+    assert slots(coach=helper) == [kids]
     # The week and the filters stay together.
     later = (MONDAY + timedelta(days=7)).isoformat()
     page = _get(admin_client, "/schedule", coach=seed.coach.id)
@@ -424,7 +435,14 @@ def test_private_trainings_by_name_status_coach_and_dates(
     planned = _private(admin_client, [two], TODAY + timedelta(days=2), coach_user_id=seed.coach.id)
     far = _private(admin_client, [one], TODAY + timedelta(days=90))
     assert _rows(_get(admin_client, PRIVATE)) == [planned, held]
-    assert _rows(_get(admin_client, PRIVATE, q="мар\u2019ян")) == [held]
+    # By name among all trainings, by dates also far away.
+    page = _get(admin_client, PRIVATE, q="мар\u2019ян")
+    assert _rows(page) == [far, held] and "Пошук за весь час" in page
+    assert _rows(_get(admin_client, PRIVATE, q="мар'ян", to=TODAY.isoformat())) == [held]
+    past = _private(admin_client, [two], TODAY - timedelta(days=500))
+    long_ago = (TODAY - timedelta(days=600)).isoformat()
+    ago = {"from": long_ago, "to": TODAY.isoformat()}
+    assert _rows(_get(admin_client, PRIVATE, **ago)) == [held, past]
     assert _rows(_get(admin_client, PRIVATE, status="planned")) == [planned]
     assert _rows(_get(admin_client, PRIVATE, coach=seed.coach.id)) == [planned]
     until = (TODAY + timedelta(days=100)).isoformat()

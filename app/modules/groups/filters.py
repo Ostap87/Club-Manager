@@ -8,6 +8,7 @@ from collections.abc import Iterable, Sequence
 
 from app.core.filters import QUICK, Field, FilterBar, Option, Params
 from app.core.i18n import Translator
+from app.core.models import User
 from app.core.names import sort_key
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.filters import club_field
@@ -21,14 +22,20 @@ def only(key: str, label: str, text: str, place: str, value: str = "1") -> Field
 
 
 def quick_fields(
-    svc: GroupService, groups: Sequence[TrainingGroup], t: Translator, params: Params
+    svc: GroupService,
+    groups: Sequence[TrainingGroup],
+    t: Translator,
+    params: Params,
+    substitutes: Iterable[User] = (),
 ) -> list[Field]:
     """The member club, the coach and the discipline, each when there is something to choose
-    from."""
+    from. ``substitutes``: who takes a training for a colleague in the days shown."""
     fields = club_field(svc.clubs(), t, params)
     coaches = {g.coach_user_id for g in groups}
-    known = [u for k, u in svc.coach_names(groups).items() if k in coaches]
-    if known and len(coaches) > 1:
+    people = {k: u for k, u in svc.coach_names(groups).items() if k in coaches}
+    people.update((u.id, u) for u in substitutes)
+    known = list(people.values())
+    if known and len(coaches | people.keys()) > 1:
         known.sort(key=lambda u: (sort_key(u.display_name), u.id))
         options = tuple(Option(u.id, u.display_name) for u in known)
         label = t.gettext("groups.filter.coach")

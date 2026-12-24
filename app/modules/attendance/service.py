@@ -470,7 +470,7 @@ class AttendanceService:
             stmt = stmt.where(AttendanceSession.id.in_(marked))
         return stmt.order_by(
             AttendanceSession.held_on.desc(),
-            AttendanceSession.start_time.desc(),
+            AttendanceSession.start_time.desc().nulls_last(),
             AttendanceSession.id,  # the same order on every page of the journal
         )
 

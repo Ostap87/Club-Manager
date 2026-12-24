@@ -323,9 +323,23 @@ class FilterBar:
 
     @property
     def current_set(self) -> str:
-        """The name of the kept set that is on the page now."""
+        """The name of the kept set that is on the page now; also of one the page can no
+        longer open as it was kept (``set_changed``), so that it can be let go."""
         now = kept(self.query)
-        return next((s.name for s in self.saved if s.query == now), "")
+        found = next((s.name for s in self.saved if s.query == now), "")
+        return found or next((s.name for s in self.saved if s.query == self._asked), "")
+
+    @property
+    def _asked(self) -> str:
+        """What the address asked for, whether the page knows it or not."""
+        return kept(urlencode([(k, v) for k, values in self.params.items() for v in values]))
+
+    @property
+    def set_changed(self) -> bool:
+        """A kept set was opened, and something it asks for is no longer among the filters:
+        a deleted group, a right taken away."""
+        now = kept(self.query)
+        return bool(self.current_set) and all(s.query != now for s in self.saved)
 
     @property
     def can_save(self) -> bool:

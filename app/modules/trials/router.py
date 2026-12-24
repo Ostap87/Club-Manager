@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -163,7 +164,13 @@ def trials_page(
         source=bar.one("source"),
         q=bar.q,
     )
-    pager = bar.paginate(svc.ids(f))
+    # Whoever is looked for by name is looked for among all trials, not in the last month.
+    wanted = f
+    if first or last:
+        wanted = replace(f, date_from=first or f.date_from, date_to=last or f.date_to)
+    elif bar.q:
+        wanted = replace(f, date_from=date.min, date_to=date.max)
+    pager = bar.paginate(svc.ids(wanted))
     return page.render(
         "trials/list.html",
         bar=bar,

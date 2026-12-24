@@ -70,7 +70,7 @@
     {% else %}
     <div class="empty-state empty-state-inline mb-5">{{ icon("message") }}<p>{{ _("messages.thread_empty") }}</p></div>
     {% endif %}
-    {% if can_write %}{{ composer("/messages/" ~ current.id, draft, errors, body_max, _("messages.write_hint")) }}{% endif %}
+    {% if can_write %}{{ composer("/messages/" ~ current.id ~ ("?" ~ bar.query if bar.query else ""), draft, errors, body_max, _("messages.write_hint")) }}{% endif %}
     {% else %}
     <div class="empty-state">{{ icon("message") }}<p id="thread-h" class="font-medium">{{ _("messages.pick") }}</p><p class="text-sm">{{ _("messages.pick_hint") }}</p></div>
     {% endif %}

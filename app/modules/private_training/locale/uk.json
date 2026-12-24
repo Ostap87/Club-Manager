@@ -18,6 +18,7 @@
   "private_training.empty_read": "Змініть період у фільтрах.",
   "private_training.none_found": "За цими умовами приватних тренувань не знайдено",
   "private_training.period": "Період: {first} – {last}",
+  "private_training.period_all": "Пошук за весь час",
   "private_training.filter.dates": "Дати тренувань",
   "private_training.hidden.one": "ще {n} спортсмен, якого ви не бачите",
   "private_training.hidden.few": "ще {n} спортсмени, яких ви не бачите",

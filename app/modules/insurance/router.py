@@ -119,9 +119,9 @@ def _list_fields(
         if r["policy"] is not None:
             insurers.setdefault(fold_name(r["policy"].provider), r["policy"].provider)
     if insurers:
-        names = sorted(insurers.values(), key=sort_key)
+        names = sorted(insurers.items(), key=lambda i: sort_key(i[1]))
         label = t.gettext("insurance.field.provider")
-        options = tuple(Option(name, name) for name in names)
+        options = tuple(Option(folded, name) for folded, name in names)
         out.append(Field("insurer", label, "choice", options, place="papers"))
         label = t.gettext("insurance.field.valid_until")
         out.append(Field("until", label, "dates", place="papers"))
@@ -136,8 +136,7 @@ def _narrowed(db: Session, rows: list[dict[str, Any]], people: PeopleBar) -> lis
     if club := bar.one("club"):
         rows = [r for r in rows if r["a"].member_club_id == club]
     if insurer := bar.one("insurer"):
-        wanted = fold_name(insurer)
-        rows = [r for r in rows if r["policy"] and fold_name(r["policy"].provider) == wanted]
+        rows = [r for r in rows if r["policy"] and fold_name(r["policy"].provider) == insurer]
     first, last = bar.days("until")
     if first or last:
         rows = [

@@ -576,7 +576,8 @@ async def tournament_result(
 ) -> Response:
     t = TournamentService(db, ctx, perms).get(tournament_id)
     form = form_values(await request.form())
-    back = f"/tournaments/{t.id}#tournament-results"
+    back = _back(t.id, form, "tournament-results")
+    form = {k: v for k, v in form.items() if not k.startswith("back.")}
     svc = result_service(db, ctx)
     athlete_id = str(form.pop("athlete_id", "") or "")
     if not athlete_id:

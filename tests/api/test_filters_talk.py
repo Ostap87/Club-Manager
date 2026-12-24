@@ -32,7 +32,7 @@ def _athletes(db: Session, seed: Seed, names: list[str], home: str | None = None
             club_id=seed.club.id,
             last_name=last,
             first_name="Тест",
-            search_text=search_names(last, "Тест"),
+            search_text=search_names(last, "Тест", None, None),
             birth_date=club_day() - timedelta(days=9000),
             member_club_id=home,
         )
@@ -380,6 +380,9 @@ def test_attention_by_name(
     assert subjects(admin_client.get(f"{url}&q=строк&page=2").text) == 2
     nobody = admin_client.get("/attention?q=немає").text
     assert subjects(nobody) == 0 and "data-filter-reset" in nobody
+    # The tabs count what is found.
+    tab = r'data-attention-tab="open">[^<]*<span class="tabular-nums">(\d+)<'
+    assert re.findall(tab, found) == ["1"] and re.findall(tab, nobody) == ["0"]
 
     for resource in ("athlete.core", "medical"):
         assert set_level(admin_client, seed, resource, "read") < 300

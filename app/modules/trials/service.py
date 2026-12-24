@@ -442,7 +442,7 @@ class TrialService:
             stmt = stmt.where(Trial.source == f.source)
         stmt = stmt.order_by(
             func.coalesce(Trial.trial_date, Trial.first_contact_on).desc(),
-            Trial.trial_time.desc(),
+            Trial.trial_time.desc().nulls_last(),
             Trial.created_at.desc(),
             Trial.id,
         )

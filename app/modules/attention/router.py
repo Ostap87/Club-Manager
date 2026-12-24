@@ -3,6 +3,7 @@ of its own: every item needs the rights of the module it comes from."""
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, timedelta
 from functools import partial
 from typing import Annotated, Any
@@ -86,15 +87,18 @@ def attention_page(
         page.t.gettext("attention.search"),
         keep=[("state", state if state != OPEN else ""), ("source", chosen.key if chosen else "")],
     )
+    counts = overview.counts()
     if bar.q:
         terms = words(bar.q)
+
+        def found(e: Entry) -> bool:
+            return bool(terms) and matches(terms, e.item.subject, e.item.title, e.item.detail)
+
         for g in groups:
-            g.entries = [
-                e
-                for e in g.entries
-                if terms and matches(terms, e.item.subject, e.item.title, e.item.detail)
-            ]
+            g.entries = [e for e in g.entries if found(e)]
         groups = [g for g in groups if g.entries]
+        counts = dict(Counter(e.state for e in overview.entries if found(e)))
+        counts = {s: counts.get(s, 0) for s in STATES}
     total = sum(len(g.entries) for g in groups)
     kinds: list[Group] = []
     if chosen is None and total > ALL_AT_ONCE:
@@ -121,7 +125,7 @@ def attention_page(
         bar=bar,
         total=total,
         also=overview.also,
-        counts=overview.counts(),
+        counts=counts,
         failed=overview.failed,
         failed_names=overview.failed_names(page.t),
         has_sources=bool(overview.sources),

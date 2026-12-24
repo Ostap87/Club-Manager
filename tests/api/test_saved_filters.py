@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.models import UserPref
 from app.core.saved_filters import LISTS, MAX_SETS, kept
 from tests.api.conftest_b import athlete, club, set_level
-from tests.conftest import Seed, page_csrf
+from tests.conftest import ADMIN_PASSWORD, Seed, page_csrf, web_login
 
 
 def _send(client: TestClient, url: str, **data: str) -> str:
@@ -46,6 +49,42 @@ def test_a_set_is_kept_opened_and_let_go(
     _send(admin_client, "/filters/athletes/remove", name="діти клубу", query="status=paused")
     db.expire_all()
     assert db.scalar(select(UserPref.id).where(UserPref.key == "filters.athletes")) is None
+
+
+def test_a_set_of_what_is_gone_says_so_and_is_let_go(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    gone = "f.group=01ARZ3NDEKTSV4RRFFQ69G5FAV&status=active"
+    _send(admin_client, "/filters/athletes", name="Група А", query=gone)
+    page = admin_client.get(f"/athletes?{gone}").text
+    assert "data-set-changed" in page and 'action="/filters/athletes/remove"' in page
+    assert "data-set-changed" not in admin_client.get("/athletes?status=active").text
+    _send(admin_client, "/filters/athletes/remove", name="Група А", query=gone)
+    assert "Група А" not in admin_client.get("/athletes").text
+
+
+def test_two_sets_saved_at_once_are_both_kept(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    start = threading.Barrier(3, timeout=20)
+    answers: list[int] = []
+
+    def keep(name: str) -> None:
+        with TestClient(app) as c:
+            web_login(c, "admin", ADMIN_PASSWORD)
+            data = {"csrf_token": page_csrf(c, "/athletes"), "name": name, "query": "status=active"}
+            start.wait()
+            r = c.post("/filters/athletes", data=data, follow_redirects=False)
+            answers.append(r.status_code)
+
+    workers = [threading.Thread(target=keep, args=(n,)) for n in ("Один", "Два", "Три")]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(30)
+    assert answers == [303, 303, 303]
+    value = db.scalar(select(UserPref.value).where(UserPref.key == "filters.athletes"))
+    assert {v["name"] for v in value or []} == {"Один", "Два", "Три"}
 
 
 def test_only_a_few_and_only_of_a_list(admin_client: TestClient, db: Session, seed: Seed) -> None:

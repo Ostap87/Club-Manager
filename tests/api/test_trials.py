@@ -1391,3 +1391,15 @@ def test_a_coach_finds_only_the_trials_they_see(
     assert _shown(coach_client, q="0501234567") == []  # no right to the contacts
     set_level(admin_client, seed, "athlete.contacts", "read")
     assert _shown(coach_client, q="0501234567") == own
+
+
+def test_a_name_is_looked_for_among_all_the_trials(admin_client: TestClient) -> None:
+    old = _trial_on(admin_client, "Давній", TODAY - timedelta(days=200))["id"]
+    new = _trial_on(admin_client, "Новий", TODAY)["id"]
+    assert _shown(admin_client, q="давній") == [old]
+    since = (TODAY - timedelta(days=5)).isoformat()
+    assert _shown(admin_client, q="давній", **{"from": since}) == []
+    # The numbers above say that they are of the period and of everybody.
+    assert "data-stats-whole" in admin_client.get("/trials?q=давній").text
+    assert "data-stats-whole" not in admin_client.get("/trials").text
+    assert new in _shown(admin_client)

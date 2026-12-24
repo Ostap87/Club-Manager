@@ -360,7 +360,7 @@ class EquipmentService:
         return stmt.order_by(
             EquipmentIssue.returned_on.is_not(None),
             EquipmentIssue.returned_on.desc(),
-            EquipmentIssue.due_on,
+            EquipmentIssue.due_on.nulls_last(),
             EquipmentIssue.id,
         )
 

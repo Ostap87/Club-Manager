@@ -199,6 +199,17 @@ def test_requests_by_person_author_kind_and_page(
         assert "Чужинська" not in coach_client.get(f"/changes?status=all&{query}").text
 
 
+def test_a_request_of_an_unknown_kind_does_not_stop_the_list(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    known = athlete(admin_client, "Відома", None)
+    _request(db, seed, seed.coach, "athlete", known)
+    _request(db, seed, seed.coach, "gone_module_record", known)
+    for query in ("", "?q=відома", "?status=all"):
+        r = admin_client.get(f"/admin/changes{query}")
+        assert r.status_code == 200 and _requests(r.text) == ["Відома Тест"], query
+
+
 def test_a_line_of_a_request_says_that_the_record_changed(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
@@ -275,7 +286,8 @@ def test_trash_by_title_person_and_page(
 
     # The super-administrator stays a neutral word for the others, in the choice as well.
     page = _signed_in(app, "deputy").get("/admin/trash").text
-    assert seed.admin.id not in page and '<option value="admin">адміністратор' in page
+    assert seed.admin.id not in page
+    assert 'value="admin">адміністратор' in page
 
 
 def test_trash_asks_the_database_the_same_for_many(

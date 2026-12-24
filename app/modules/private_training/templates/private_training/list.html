@@ -16,7 +16,7 @@
 <div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
 {{ filter_chips(bar) }}
 {{ filter_found(pager.total) }}
-<p class="mb-3 text-sm text-muted" data-private-period>{{ _("private_training.period", first=fmt_date(f.date_from), last=fmt_date(f.date_to)) }}</p>
+<p class="mb-3 text-sm text-muted" data-private-period>{{ _("private_training.period_all") if all_time else _("private_training.period", first=fmt_date(f.date_from), last=fmt_date(f.date_to)) }}</p>
 {% if rows %}
 <section class="card p-5" aria-labelledby="private-list-h">
   <h2 id="private-list-h" class="sr-only">{{ _("nav.private_training") }}</h2>

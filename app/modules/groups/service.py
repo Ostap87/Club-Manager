@@ -1206,11 +1206,17 @@ class GroupService:
     def substitutes_any(self, first: date, last: date) -> bool:
         """Does the viewer take somebody's training in these days?"""
         me = self.ctx.actor.user_id
+        return bool(me) and me in self._substitute_ids(first, last)
+
+    def _substitute_ids(self, first: date, last: date) -> set[str]:
         ids = [g.id for g in self.groups()]
-        return bool(me) and any(
-            c.substitute_user_id == me
-            for c in sessions.changes_of(self.session, self.ctx.club_id, ids, first, last)
-        )
+        changes = sessions.changes_of(self.session, self.ctx.club_id, ids, first, last)
+        return {c.substitute_user_id for c in changes if c.substitute_user_id}
+
+    def substitutes(self, first: date, last: date) -> list[User]:
+        """Who takes somebody's training of the visible groups in these days."""
+        ids = self._substitute_ids(first, last)
+        return list(self.session.scalars(self._staff().where(User.id.in_(ids)))) if ids else []
 
     def today(self, today: date) -> list[Cell]:
         """Today's trainings: those the viewer leads (``led_by``) when the viewer has own

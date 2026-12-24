@@ -12,9 +12,12 @@ import re
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import Actor
+from app.core.db import begin_write
+from app.core.models import User
 from app.core.prefs import get_pref, set_pref
 
 MAX_SETS = 5
@@ -85,6 +88,12 @@ def sets(db: Session, actor: Actor, key: str) -> list[SavedSet]:
     return out[:MAX_SETS]
 
 
+def _lock(db: Session, actor: Actor) -> None:
+    """One change of a person's sets at a time: two saves at once keep both."""
+    begin_write(db)
+    db.execute(select(User.id).where(User.id == actor.user_id).with_for_update())
+
+
 def _write(db: Session, actor: Actor, key: str, found: list[SavedSet]) -> None:
     assert actor.user_id and actor.club_id is not None
     value = [{"name": s.name, "query": s.query} for s in found]
@@ -100,6 +109,7 @@ def save(db: Session, actor: Actor, key: str, name: str, query: str) -> bool:
     text = kept(query)
     if not name or not text or len(text) > MAX_QUERY:
         return False
+    _lock(db, actor)
     found = sets(db, actor, key)
     new = SavedSet(name, text, "")
     same = [i for i, s in enumerate(found) if s.name.casefold() == name.casefold()]
@@ -114,6 +124,9 @@ def save(db: Session, actor: Actor, key: str, name: str, query: str) -> bool:
 
 
 def remove(db: Session, actor: Actor, key: str, name: str) -> None:
+    if key not in LISTS or not actor.user_id or actor.club_id is None:
+        return
+    _lock(db, actor)
     found = sets(db, actor, key)
     left = [s for s in found if s.name != name]
     if len(left) != len(found):

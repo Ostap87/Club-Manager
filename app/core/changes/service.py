@@ -203,8 +203,15 @@ class ChangeRequestService:
             or_(*scopes),
         )
 
+    @staticmethod
+    def _known() -> ColumnElement[bool]:
+        return ChangeRequest.entity_type.in_([h.entity_type for h in handlers.all()])
+
     def _base(self) -> Any:
-        stmt = select(ChangeRequest).where(ChangeRequest.club_id == self.ctx.club_id)
+        # A request about something the program no longer knows cannot be shown or decided.
+        stmt = select(ChangeRequest).where(
+            ChangeRequest.club_id == self.ctx.club_id, self._known()
+        )
         if not self.ctx.actor.is_admin:
             stmt = stmt.where(
                 or_(ChangeRequest.requested_by == self.ctx.actor.user_id, self._decidable())
@@ -232,6 +239,7 @@ class ChangeRequestService:
         base = select(func.count(ChangeRequest.id)).where(
             ChangeRequest.club_id == self.ctx.club_id,
             ChangeRequest.status == ChangeStatus.PENDING.value,
+            self._known(),
         )
         if self.ctx.actor.is_admin:
             return int(self.session.scalar(base) or 0), 0

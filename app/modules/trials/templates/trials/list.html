@@ -21,6 +21,7 @@
 <summary class="fold-summary sm:hidden">{{ icon("chart", "size-5") }}<span class="min-w-0 flex-1">{{ _("trials.stats.short") }}<span class="fold-lead tabular-nums">{{ _("trials.stats.requests") }}: {{ stats.requests }} · {{ _("trials.stats.newcomers") }}: {{ stats.newcomers }}</span></span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
 <section class="p-5 max-sm:pt-2" aria-labelledby="trial-stats-h">
   <h2 id="trial-stats-h" class="card-title mb-3">{{ icon("chart", "size-5") }}{{ _("trials.stats.title", date_from=fmt_date(f.date_from), date_to=fmt_date(f.date_to)) }}</h2>
+  {% if bar.narrowed %}<p class="mb-3 text-sm text-muted" data-stats-whole>{{ _("trials.stats.whole") }}</p>{% endif %}
   <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
     <div class="stat"><dt class="stat-label">{{ _("trials.stats.requests") }}</dt><dd class="stat-value" data-stat="requests">{{ stats.requests }}</dd></div>
     <div class="stat"><dt class="stat-label">{{ _("trials.stats.newcomers") }}</dt><dd class="stat-value" data-stat="newcomers">{{ stats.newcomers }}</dd></div>

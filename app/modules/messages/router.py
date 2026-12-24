@@ -204,7 +204,9 @@ async def staff_send(
         db.rollback()
         return _staff_page(page, svc, athlete=athlete, errors=exc.errors, draft=body)
     db.commit()
-    return redirect(f"/messages/{athlete.id}")
+    # The search of the threads stays, as when they are opened one after another.
+    query = request.url.query
+    return redirect(f"/messages/{athlete.id}{'?' if query else ''}{query}")
 
 
 @web.post("/messages/{athlete_id}/{message_id}/delete")

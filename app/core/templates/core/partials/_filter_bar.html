@@ -179,6 +179,7 @@
   </ul>
   {% endif %}
   {% if now %}
+  {% if bar.set_changed %}<p class="w-full text-sm text-amber-700 dark:text-amber-300" role="status" data-set-changed>{{ _("filter.saved.changed") }}</p>{% endif %}
   <form method="post" action="/filters/{{ bar.key }}/remove">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="name" value="{{ now }}">
