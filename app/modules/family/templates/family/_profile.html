@@ -1,0 +1,14 @@
+{# The athlete's card of the staff. ctx: athlete, family (StaffRow), waiting, can_edit. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "family/_macros.html" import who with context %}
+<div data-family-section>
+  {% if ctx.family %}
+  <ul class="divide-y divide-tint">
+    {% for s in ctx.family %}<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0">{{ who(s.relative, "/athletes/" ~ s.relative.other.id if s.other_visible else None) }}</li>{% endfor %}
+  </ul>
+  {% else %}<p class="text-sm text-muted">{{ _("family.section.none") }}</p>{% endif %}
+  <div class="mt-3 flex flex-wrap items-center gap-3">
+    {% if ctx.waiting %}<span class="badge badge-warning" data-family-waiting>{{ ngettext("family.section.waiting", ctx.waiting) }}</span>{% endif %}
+    {% if ctx.can_edit or ctx.waiting %}<a class="btn btn-secondary btn-sm ml-auto" href="/athletes/{{ ctx.athlete.id }}/family">{{ icon("users", "size-4") }}{{ _("family.section.manage") }}</a>{% endif %}
+  </div>
+</div>

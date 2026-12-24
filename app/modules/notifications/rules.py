@@ -68,6 +68,7 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
     "absence_notice": ("attendance",),  # delivery.ABSENCE_KIND, the absence module
     "absence_withdrawn": ("attendance",),  # delivery.ABSENCE_BACK_KIND, the same
     "tournament_request": ("tournament",),  # delivery.REQUEST_KIND, competitions
+    "family_request": (_CORE,),  # delivery.FAMILY_KIND, the family module
     "summary_monthly": ("summary",),  # the monthly letter of the summary module
 }
 # Kinds only an administrator receives: a recipient who is no longer one gets nothing,

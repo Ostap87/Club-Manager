@@ -73,6 +73,7 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
     ("app/core/templates/core/account_2fa.html", "text-black"): _QR,
     ("app/modules/attendance/templates/attendance/code_card.html", "bg-white"): _QR,
     ("app/modules/portal/templates/portal/_entry_code.html", "bg-white"): _QR,
+    ("app/modules/family/templates/family/my.html", "bg-white"): _QR,
     ("app/modules/attendance/templates/attendance/_scanner.html", "bg-black"): (
         "letterbox behind the camera picture: black in every style and mode, as any video"
     ),

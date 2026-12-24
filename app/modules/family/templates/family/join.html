@@ -1,0 +1,50 @@
+{# The other side of a code: who asks and as whom; agree or refuse. Opening it changes nothing. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("family.join.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/family">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.family") }}</a>{% endblock %}
+{% block heading %}{{ _("family.join.title") }}{% endblock %}
+{% block content %}
+<section class="card grid max-w-xl gap-4 p-5" data-family-join>
+  {% if errors._ %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(errors._) }}</p></div>{% endif %}
+  <div>
+    <p class="text-lg font-semibold [overflow-wrap:anywhere]">{{ offer.asker.short_name }}</p>
+    <p class="text-sm text-muted">{{ _("family.join.lead") }}</p>
+  </div>
+  <dl class="grid gap-3 text-sm sm:grid-cols-2">
+    <div><dt class="stat-label normal-case [overflow-wrap:anywhere]">{{ offer.asker.short_name }}</dt><dd class="mt-1 text-base font-medium" data-family-asker-word>{{ _(word) }}</dd></div>
+    {% for a in offer.fits %}
+    <div><dt class="stat-label normal-case [overflow-wrap:anywhere]">{{ a.short_name }}</dt><dd class="mt-1 text-base font-medium">{{ _(offer.word_of(a)) }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% if offer.problem %}
+  <div class="alert alert-warning" role="alert" data-family-problem>{{ icon("alert") }}<p>{{ _(offer.problem) }}</p></div>
+  {% endif %}
+  {% if offer.problem == "family.error.same" %}
+  <div><a class="btn btn-secondary min-h-11" href="/my/family?a={{ offer.asker.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.family") }}</a></div>
+  {% else %}
+  <form method="post" action="/my/family/join/{{ token }}" class="grid gap-4">
+    {{ csrf() }}
+    {% if not offer.problem %}
+    {% if offer.fits|length == 1 %}
+    <input type="hidden" name="athlete_id" value="{{ offer.fits[0].id }}">
+    {{ field_error(errors, "athlete_id") }}
+    {% else %}
+    <fieldset>
+      <legend class="label">{{ _("family.join.which") }}</legend>
+      {% for a in offer.fits %}<label class="flex min-h-11 items-center gap-3 text-sm"><input type="radio" name="athlete_id" value="{{ a.id }}"{% if chosen == a.id %} checked{% endif %}><span>{{ a.short_name }}</span></label>{% endfor %}
+      {{ field_error(errors, "athlete_id") }}
+    </fieldset>
+    {% endif %}
+    {% if parental %}<p class="text-sm text-muted">{{ _("family.join.access") }}</p>{% endif %}
+    <p class="text-sm text-muted">{{ _("family.join.staff") }}</p>
+    {% endif %}
+    <div class="flex flex-wrap gap-3">
+      {% if not offer.problem %}<button class="btn btn-primary min-h-11" type="submit" name="answer" value="agree">{{ icon("check", "size-4") }}{{ _("family.join.agree") }}</button>{% endif %}
+      <button class="btn btn-secondary min-h-11" type="submit" name="answer" value="refuse">{{ icon("x", "size-4") }}{{ _("family.join.refuse") }}</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
