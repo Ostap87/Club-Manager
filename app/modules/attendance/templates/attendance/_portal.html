@@ -1,4 +1,4 @@
 {# The personal cabinet: the same picture the coach sees in the profile. #}
 <div data-portal-attendance>
-{% with picture = card.picture, base = card.base %}{% include "attendance/_picture.html" %}{% endwith %}
+{% with picture = card.picture, base = card.base %}<div data-attendance-box>{% include "attendance/_picture.html" %}</div>{% endwith %}
 </div>

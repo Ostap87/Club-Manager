@@ -77,6 +77,11 @@ def test_the_picture_changes_with_a_tap(page: Page, browser: Browser, base_url: 
         expect(shown.locator("[data-attendance-numbers]")).to_be_visible()
         _fits(phone, "numbers")
         assert phone.url == address
+        # Two taps before the first answer: the last one wins.
+        phone.evaluate(
+            "for (const v of ['calendar', 'chart']) document.getElementById('att-view-' + v).click()"
+        )
+        expect(shown).to_have_attribute("data-attendance-picture", "chart")
 
         # Without scripts the same switches lead to a whole page.
         phone.goto(str(phone.locator("#att-view-calendar").get_attribute("href")))

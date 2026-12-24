@@ -14,7 +14,9 @@ def summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary:
     p = ctx["picture"]
     f = p.figures
     if not f.counted and p.last_visit is None:
-        return BlockSummary(t.gettext("attendance.picture.never" if not p.ever else EMPTY))
+        return BlockSummary(
+            t.gettext("attendance.picture.never" if not p.ever and not f.private else EMPTY)
+        )
     return BlockSummary(
         t.gettext(
             "attendance.summary",
