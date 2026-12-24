@@ -358,6 +358,7 @@ def test_receipt_chosen_before_an_error_is_kept(admin_client: TestClient, db: Se
     assert e.receipt_key is None
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_receipt_is_in_the_backup_and_leaves_with_the_purge(
     admin_client: TestClient, db: Session, app: FastAPI
 ) -> None:

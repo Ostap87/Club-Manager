@@ -18,6 +18,8 @@ from app.core.models import AuditLog, LoginAttempt, UserSession
 from tests.api.test_backup_api import club_admin_client  # noqa: F401 - a fixture
 from tests.conftest import ADMIN_PASSWORD, page_csrf
 
+pytestmark = pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
+
 API = "/api/v1/admin/backups/encryption"
 PAGE = "/admin/backups/encryption"
 

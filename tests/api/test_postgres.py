@@ -11,13 +11,15 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, inspect
+from sqlalchemy import Engine, create_engine, inspect, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core import migrate
-from app.core.db import Base
+from app.core.db import Base, begin_write, savepoint
 from tests.conftest import make_settings
 from tests.support import postgres
+from tests.support.other_writer import OtherWriter, write_lock_is_free
 
 pytestmark = pytest.mark.skipif(
     "postgres.server is None", reason=f"no PostgreSQL server ({postgres.OPTION})"
@@ -81,3 +83,28 @@ def test_a_value_the_database_refuses_is_a_refusal_not_a_failure(
     assert "the database refused a value" in caplog.text and "Коваль" not in caplog.text
     # The next request finds the connection in order.
     assert admin_client.get("/api/v1/athletes").status_code == 200
+
+
+def test_one_writer_at_a_time(db: Session) -> None:
+    """``begin_write`` and ``savepoint`` hold the others back until the transaction ends, as
+    the write lock of SQLite does; whoever waits too long gets an error, not a hang."""
+    for ends in (db.commit, db.rollback):
+        begin_write(db)
+        begin_write(db)  # taken twice, given back once
+        assert not write_lock_is_free()
+        ends()
+        assert write_lock_is_free()
+    with savepoint(db):
+        pass
+    assert not write_lock_is_free()  # until the caller's transaction ends
+    db.rollback()
+
+    with OtherWriter() as other:
+        assert other.take()
+        db.execute(text("SET LOCAL lock_timeout = 50"))
+        with pytest.raises(OperationalError, match="lock timeout"):
+            begin_write(db)
+        db.rollback()
+        other.leave()
+        begin_write(db)
+        db.rollback()

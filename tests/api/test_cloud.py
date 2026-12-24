@@ -442,6 +442,7 @@ def test_mirror_deletions_off_by_default(
     assert o2.status == "deleted" and fake.files[o2.remote_id]["trashed"] is True
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_backups_uploaded_encrypted_with_retention(
     admin_client: TestClient, db: Session, fake: FakeGoogle
 ) -> None:
@@ -474,6 +475,7 @@ def test_backups_uploaded_encrypted_with_retention(
     assert (storage_settings().backups_dir / second.name).is_file()
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_encrypted_backup_goes_to_the_cloud_as_it_is(
     admin_client: TestClient, db: Session, fake: FakeGoogle
 ) -> None:
@@ -507,6 +509,7 @@ def test_encrypted_backup_goes_to_the_cloud_as_it_is(
     verify_backup(own.path, [key])
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_an_encrypted_backup_without_records_is_checked(
     admin_client: TestClient, db: Session, fake: FakeGoogle, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -666,6 +669,7 @@ def test_badge_rendering_does_not_write(
     assert db.scalar(select(CloudSettings)) is None
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_fetch_backup_on_a_fresh_installation_lists_the_cloud(
     admin_client: TestClient,
     db: Session,

@@ -1410,10 +1410,38 @@ Designed for, not built yet:
 | --- | --- |
 | Telegram surveys | reminders, conversations with the bot, posts, broadcasts the group commands `/events` and `/ask` and polls (the module `polls`: a kind of broadcast answered in Telegram or in the cabinet) already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A survey that fills in the card of an athlete can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles, club options and the time zone are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
-| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. Only SQLite is shipped and tested: the driver is not among the dependencies, and the built-in backups refuse another database (use `pg_dump`). |
+| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. The tests run on it too ([below](#tests-on-postgresql)), but only SQLite is shipped: the driver is not in the image, nothing copies the data of an installation, and the built-in backups refuse another database (use `pg_dump`). |
 | S3-compatible storage | implement the `Storage` interface (`app/core/storage`) and select it in `configure_storage`. |
 
 Built since this list was first written: athlete self-service is the personal cabinet
 (module `portal`, "Accounts of athletes and parents" above, with the messages, the edits
 through change requests and the reminders), and the phone UI is the same templates made
 responsive plus the PWA ("Installed on a phone" above), not a second set of templates.
+
+## Tests on PostgreSQL
+
+The suite uses SQLite, as an installation does. The same tests run on a PostgreSQL server
+when its address is given:
+
+```
+uv sync --group postgres
+SCM_TEST_DATABASE=$(bash scripts/postgres_for_tests.sh start) uv run --group postgres pytest --ignore=tests/e2e
+bash scripts/postgres_for_tests.sh stop
+```
+
+Each process migrates one database from nothing and every test gets a copy of it
+(`tests/support/postgres.py`). The workflow `postgres.yml` does this at night when `main`
+has changed, by hand for any branch, and, for a pull request that touches migrations or
+the handling of the database, as one short job. It is not a required check.
+
+What to keep in mind when writing code for both:
+
+- **The write lock.** `begin_write()` and `savepoint()` let one writer in at a time on both
+  databases: SQLite by its own lock, PostgreSQL by an advisory lock that goes with the
+  transaction. "Read, decide, write" is safe only after one of them.
+- **Empty values in an order.** SQLite puts them first, PostgreSQL last: say
+  `.nulls_first()` or `.nulls_last()` (`tests/unit/test_order_of_empty.py`).
+- **Lengths.** PostgreSQL refuses a text longer than its column; SQLite stores it.
+- **Plain SQL.** `true` and `false`, not `1` and `0`; a JSON column has no order.
+
+A test about SQLite alone is marked `@pytest.mark.sqlite_only("why")`.

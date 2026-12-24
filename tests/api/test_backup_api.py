@@ -36,12 +36,14 @@ def create(client: TestClient) -> str:
     return name
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_healthz_without_auth(client: TestClient) -> None:
     r = client.get("/healthz")
     assert r.status_code == 200
     assert r.json() == {"status": "ok"}
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_admin_lists_creates_and_downloads(admin_client: TestClient, db: Session) -> None:
     r = admin_client.get("/api/v1/admin/backups")
     assert r.status_code == 200
@@ -82,6 +84,7 @@ def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
     assert "/download" in page.text
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: TestClient) -> None:
     # The block itself: "no backup yet" on «Потребує уваги» leads to the same page.
     block = 'aria-labelledby="w-last_backup"'
@@ -149,6 +152,7 @@ def test_anonymous_is_rejected(client: TestClient) -> None:
     assert client.get("/api/v1/admin/backups").status_code == 401
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 @pytest.mark.parametrize(
     "name",
     [

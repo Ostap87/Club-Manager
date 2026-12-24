@@ -134,7 +134,9 @@ def test_sessions_end_only_after_the_change_and_two_step_stays(
 ) -> None:
     with TestClient(app) as phone:
         web_login(phone, "coach", COACH_PASSWORD)
-        db.execute(text('UPDATE "user" SET totp_enabled = 1 WHERE id = :i'), {"i": seed.coach.id})
+        db.execute(
+            text('UPDATE "user" SET totp_enabled = true WHERE id = :i'), {"i": seed.coach.id}
+        )
         db.commit()
         assert _send(deputy, seed.coach.id).status_code == 200
         assert phone.get("/api/v1/auth/me").status_code == 200
@@ -303,10 +305,10 @@ def test_reasons_are_named_and_the_temporary_password_stays(
     _set_email(db, seed.coach, None)
     assert temporary in _refused_for(admin_client, coach, "no_address")
     _set_email(db, seed.coach, ADDRESS)
-    db.execute(text('UPDATE "user" SET is_active = 0 WHERE id = :i'), {"i": coach})
+    db.execute(text('UPDATE "user" SET is_active = false WHERE id = :i'), {"i": coach})
     db.commit()
     _refused_for(admin_client, coach, "inactive")
-    db.execute(text('UPDATE "user" SET is_active = 1 WHERE id = :i'), {"i": coach})
+    db.execute(text('UPDATE "user" SET is_active = true WHERE id = :i'), {"i": coach})
     db.commit()
     assert admin_client.delete(f"/api/v1/admin/users/{coach}").status_code == 204
     _refused_for(admin_client, coach, "deleted")

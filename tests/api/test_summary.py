@@ -691,11 +691,12 @@ def test_a_restored_copy_may_repeat_the_letter_but_never_loses_it(
     _option(admin_client, "summary.send", True)
     _mail_on(admin_client)
     assert _job(app) == 1
-    guards = db.execute(
-        text("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='audit_log'")
-    ).all()
-    for name, _sql in guards:
-        db.execute(text(f"DROP TRIGGER {name}"))
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("ALTER TABLE audit_log DISABLE TRIGGER USER"))
+    else:
+        triggers = "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='audit_log'"
+        for name in db.scalars(text(triggers)).all():
+            db.execute(text(f"DROP TRIGGER {name}"))
     db.execute(delete(AuditLog).where(AuditLog.action == delivery.AUTO))
     db.commit()
     assert _job(app, datetime(2026, 3, 3, 10, 0, tzinfo=UTC)) == 1

@@ -1028,7 +1028,7 @@ def test_a_new_password_requeues_failed_letters_without_their_old_reason(
     _send(admin_client, mb["id"], "a@example.org")
     _send(admin_client, mb["id"], "b@example.org")
     jobs.clear()
-    failed, held = db.scalars(select(MailOutbox).order_by(MailOutbox.to_addrs)).all()
+    failed, held = db.scalars(select(MailOutbox).order_by(MailOutbox.id)).all()
     # Stopped by an older version, and held by a refused SMTP login.
     failed.status, failed.last_error, failed.attempts = "error", "auth_535", 3
     held.status, held.last_error = "queued", "smtp_auth_535"

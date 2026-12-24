@@ -19,6 +19,8 @@ from app.core.backup import mirror, service
 from app.core.config import Settings
 from app.core.version import APP_VERSION
 
+pytestmark = pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
+
 
 @pytest.fixture
 def data(settings: Settings) -> Settings:

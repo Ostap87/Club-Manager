@@ -9,8 +9,6 @@ on:
   schedule:
     - cron: "23 1 * * *"
   workflow_dispatch:
-  push:
-    branches: [feat/150-postgres]
   pull_request:
     paths:
       - "migrations/**"
