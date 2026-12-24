@@ -465,3 +465,32 @@ def test_a_cancelled_training_has_no_button(family: Family, coach_client: TestCl
     _cancel(coach_client, family.group, family.slot)
     rows = family.parent.get(f"{family.api}/summary").json()["trainings"]
     assert [(x["off"], x["action"] is None) for x in rows] == [(True, True), (False, False)]
+
+
+def test_the_absences_are_found_by_name_group_and_day(
+    family: Family, app: FastAPI, admin_client: TestClient, coach_client: TestClient
+) -> None:
+    other = _athlete(admin_client, "Мар'яненко", _born(9), family.club)
+    second = _group(admin_client, family.club, "Друга група")["id"]
+    slot = _slot(admin_client, second)["id"]
+    _members(admin_client, second, other)
+    parent = _join(app, _invite(admin_client, other, "parent")["url"], "tato", "Петро")
+    first = family.skip()["id"]
+    r = parent.post(
+        f"/api/v1/my/athletes/{other}/absences",
+        json={"training": f"{slot}:{(TODAY + WEEK).isoformat()}", "reason": "family"},
+    )
+    assert r.status_code == 201, r.text
+    later = r.json()["id"]
+
+    def shown(client: TestClient = coach_client, **params: str) -> list[str]:
+        page = client.get("/absences", params=params)
+        assert page.status_code == 200
+        return [i for i in (first, later) if f'href="/absences/{i}"' in page.text]
+
+    assert shown() == [first, later]
+    assert shown(q="мар\u2019ян") == shown(group=second) == [later]
+    assert shown(day=TODAY.isoformat()) == [first]
+    assert shown(day=(TODAY + WEEK).isoformat(), group=second) == [later]
+    nobody = coach_client.get("/absences", params={"q": "немає"}).text
+    assert 'href="/absences" data-filter-reset' in nobody

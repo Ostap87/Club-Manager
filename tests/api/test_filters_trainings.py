@@ -412,3 +412,39 @@ def test_a_coach_the_viewer_may_not_see_is_not_named(
     assert set(_rows(page)) == {hidden, shown}
     found = deputy.get(f"/api/v1{PRIVATE}", params={"coach_user_id": seed.admin.id}).json()
     assert found == []
+
+
+def test_private_trainings_by_name_status_coach_and_dates(
+    admin_client: TestClient, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім")
+    one = athlete(admin_client, "Мар'яненко", home)
+    two = athlete(admin_client, "Бойко", home)
+    held = _private(admin_client, [one, two], status="held")
+    planned = _private(admin_client, [two], TODAY + timedelta(days=2), coach_user_id=seed.coach.id)
+    far = _private(admin_client, [one], TODAY + timedelta(days=90))
+    assert _rows(_get(admin_client, PRIVATE)) == [planned, held]
+    assert _rows(_get(admin_client, PRIVATE, q="мар\u2019ян")) == [held]
+    assert _rows(_get(admin_client, PRIVATE, status="planned")) == [planned]
+    assert _rows(_get(admin_client, PRIVATE, coach=seed.coach.id)) == [planned]
+    until = (TODAY + timedelta(days=100)).isoformat()
+    assert _rows(_get(admin_client, PRIVATE, to=until, q="мар'ян", status="planned")) == [far]
+    nobody = _get(admin_client, PRIVATE, q="немає")
+    assert 'mt-2" href="/private-trainings" data-filter-reset' in nobody
+
+
+def test_private_trainings_have_pages_and_a_coach_sees_their_own(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    home = club(admin_client, "Дім", [seed.coach.id])
+    a = athlete(admin_client, "Учень", home)
+    for n in range(21):
+        _private(admin_client, [a], starts_at=f"{n:02}:00")
+    page = _get(admin_client, PRIVATE, q="учень", status="planned")
+    assert len(_rows(page)) == 20 and _found(page) == 21
+    assert "&amp;status=planned&amp;page=2" in page
+    assert len(_rows(_get(admin_client, PRIVATE, q="учень", page="2"))) == 1
+    own = _private(admin_client, [a], coach_user_id=seed.coach.id)
+    set_level(admin_client, seed, "private_training", "read")
+    page = _get(coach_client, PRIVATE, coach=seed.admin.id)
+    assert _rows(page) == [own] and not _offers(page, "coach")

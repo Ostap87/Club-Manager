@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import html
 from datetime import timedelta
 from typing import Any
 
@@ -17,7 +18,7 @@ from app.modules.athletes.models import MemberClub
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember
 from app.modules.lessons.links import parse_link
 from app.modules.lessons.models import Lesson, LessonSection, LessonView
-from tests.api.conftest_b import club, disable_module
+from tests.api.conftest_b import club, disable_module, discipline
 from tests.api.test_admin import set_level
 from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join
 from tests.conftest import Seed
@@ -112,7 +113,7 @@ def test_links_are_checked_and_kept_canonical(admin_client: TestClient, db: Sess
     # A search that found nothing offers to drop it (audit ST-5).
     none = admin_client.get("/lessons?q=немаєтакого&show=all").text
     assert '<a class="btn btn-secondary mt-2" href="/lessons?show=all" data-filter-reset>' in none
-    assert "data-filter-reset" not in library
+    assert "mt-2" not in library
     assert db.scalar(select(func.count(Lesson.id))) == 2
 
 
@@ -825,3 +826,32 @@ def test_another_club_s_lessons_and_sections_do_not_exist_here(
     theirs = db.get(Lesson, lesson.id), db.get(LessonSection, section.id)
     assert theirs[0] is not None and theirs[0].deleted_at is None
     assert theirs[1] is not None and theirs[1].name == "Чужий розділ"
+
+
+def test_the_library_is_filtered_by_section_discipline_and_level(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    sport, other = (discipline(admin_client, n) for n in (0, 1))
+    section = admin_client.post("/api/v1/lessons/sections", json={"name": "Розминка"}).json()["id"]
+    one = _lesson(
+        admin_client, "Об'єм плечей", section_id=section, discipline_id=sport, level="beginner"
+    )
+    two = _lesson(admin_client, "Захист 100%", discipline_id=other)
+
+    def shown(**params: str) -> list[str]:
+        page = admin_client.get("/lessons", params=params)
+        assert page.status_code == 200
+        return [x["title"] for x in (one, two) if html.escape(x["title"]) in page.text]
+
+    assert shown() == ["Об'єм плечей", "Захист 100%"]
+    assert shown(q="об\u2019єм") == shown(q="плечей обєм") == ["Об'єм плечей"]
+    assert shown(q="100%") == ["Захист 100%"]
+    assert shown(section=section) == shown(discipline=sport) == ["Об'єм плечей"]
+    assert shown(section="none") == ["Захист 100%"]
+    assert shown(level="beginner") == ["Об'єм плечей"]
+    found = admin_client.get("/api/v1/lessons", params={"q": "об\u2019єм"}).json()
+    assert [x["title"] for x in found] == ["Об'єм плечей"]
+    # Whoever only reads is offered no lessons taken off.
+    assert set_level(admin_client, seed, "lesson", "read") == 204
+    page = coach_client.get("/lessons?show=all").text
+    assert "Показати зняті" not in page and "Сховати зняті" not in page

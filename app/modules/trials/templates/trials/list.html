@@ -1,5 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script><script src="{{ static('js/trials-list.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.trials") }}{% endblock %}
 {% block heading %}{{ _("nav.trials") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-ink-500 dark:text-ink-400">{{ _("trials.lead") }}</p>{% endblock %}
@@ -9,43 +12,11 @@
 {% endblock %}
 {% block content %}
 {% set back = path_qs %}
-{# On a phone the filters and the numbers are one line each, and the list is seen at once. #}
-<details class="card fold mb-4 p-0" open data-fold-narrow="1">
-<summary class="fold-summary sm:hidden">{{ icon("filter", "size-5") }}<span class="min-w-0 flex-1">{{ _("trials.filter.title") }}</span>{% if filtered %}<span class="badge badge-accent" data-trial-filtered>{{ _("trials.filter.active") }}</span>{% endif %}<span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
-<form method="get" action="/trials" class="flex flex-wrap items-end gap-3 p-4" role="search" data-trial-filter>
-  <div>
-    <label class="label" for="f-from">{{ _("common.date_from") }}</label>
-    <input class="input" id="f-from" name="from" type="date" value="{{ f.date_from.isoformat() }}">
-  </div>
-  <div>
-    <label class="label" for="f-to">{{ _("common.date_to") }}</label>
-    <input class="input" id="f-to" name="to" type="date" value="{{ f.date_to.isoformat() }}">
-  </div>
-  {% if clubs|length > 1 %}
-  <div>
-    <label class="label" for="f-club">{{ _("trials.field.member_club") }}</label>
-    <select class="input" id="f-club" name="member_club">
-      <option value="">{{ _("common.all") }}</option>
-      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == f.member_club_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
-    </select>
-  </div>
-  {% endif %}
-  <div>
-    <label class="label" for="f-status">{{ _("trials.field.status") }}</label>
-    <select class="input" id="f-status" name="status">
-      <option value="">{{ _("common.all") }}</option>
-      {% for s in statuses %}<option value="{{ s }}"{% if s == f.status %} selected{% endif %}>{{ _("trials.status." ~ s) }}</option>{% endfor %}
-    </select>
-  </div>
-  <label class="flex items-center gap-2 py-2 text-sm" for="f-newcomers">
-    <input class="checkbox" type="checkbox" id="f-newcomers" name="newcomers" value="1"{% if f.newcomers %} checked{% endif %} data-trial-newcomers>
-    {{ _("trials.filter.newcomers") }}
-  </label>
-  <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
-  <a class="btn btn-ghost" href="/trials">{{ _("common.reset") }}</a>
-</form>
-</details>
-
+{{ filter_bar(bar, pager.total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{# On a phone the numbers are one line, and the list is seen at once (static/js/trials-list.js
+   keeps it so when the filters bring the results anew). #}
 <details class="card fold mb-4 p-0" open data-fold-narrow="1" data-trial-stats>
 <summary class="fold-summary sm:hidden">{{ icon("chart", "size-5") }}<span class="min-w-0 flex-1">{{ _("trials.stats.short") }}<span class="fold-lead tabular-nums">{{ _("trials.stats.requests") }}: {{ stats.requests }} · {{ _("trials.stats.newcomers") }}: {{ stats.newcomers }}</span></span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
 <section class="p-5 max-sm:pt-2" aria-labelledby="trial-stats-h">
@@ -67,6 +38,7 @@
 </section>
 </details>
 
+{{ filter_found(pager.total) }}
 {% if rows %}
 <section class="card p-5" aria-labelledby="trial-list-h">
   <h2 id="trial-list-h" class="sr-only">{{ _("nav.trials") }}</h2>
@@ -74,11 +46,18 @@
     {% for r in rows %}{% include "trials/_row.html" %}{% endfor %}
   </ul>
 </section>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state" data-trials-empty>
   {{ icon("user-plus") }}
+  {% if bar.narrowed %}
+  <p class="font-medium">{{ _("trials.none_found") }}</p>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
+  {% else %}
   <p class="font-medium">{{ _("trials.empty") }}</p>
   <p class="text-sm">{{ _("trials.empty_hint") }}</p>
+  {% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

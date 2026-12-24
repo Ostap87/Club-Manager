@@ -4,6 +4,7 @@ the quick change of a status, the public links (administrators) and ``/api/v1/tr
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -14,12 +15,14 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.rbac.service import PermissionService
 from app.core.watch import count_cards
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.duplicates import PossibleDuplicates
+from app.modules.athletes.filters import club_field, search_placeholder
 from app.modules.athletes.schemas import DuplicatesOut
-from app.modules.trials.models import SIMILAR_KEY, Trial, TrialLink
+from app.modules.trials.models import SIMILAR_KEY, Trial, TrialLink, TrialSource
 from app.modules.trials.public import PUBLIC_PATH, LinkService
 from app.modules.trials.schemas import (
     LinkIn,
@@ -108,6 +111,36 @@ def _params(request: Request) -> dict[str, str]:
     return {k: v for k, v in request.query_params.items()}
 
 
+def _bar(page: Page, svc: TrialService, params: dict[str, list[str]]) -> FilterBar:
+    text = page.t.gettext
+    if params.get("newcomers", [""])[0].strip().lower() in ("true", "on"):
+        params["newcomers"] = ["1"]  # as the API and older links write it
+    statuses = tuple(Option(s, text(f"trials.status.{s}")) for s in STATUSES)
+    sources = tuple(Option(s.value, text(f"trials.source.{s.value}")) for s in TrialSource)
+    fields = [Field("status", text("trials.field.status"), "choice", statuses, place=QUICK)]
+    # The address of this page names the member club in full.
+    clubs = club_field(
+        svc.member_clubs(),
+        page.t,
+        {"club": params.get("member_club", [])},
+        text("trials.field.member_club"),
+    )
+    fields += [replace(c, param="member_club") for c in clubs]
+    dates = text("trials.filter.dates")
+    fields.append(
+        Field("dates", dates, "dates", place="training", ends=("from", "to"), chip="{value}")
+    )
+    if groups := tuple(Option(i, name) for i, name in svc.filter_groups()):
+        label = text("trials.field.group")
+        fields.append(Field("group", label, "choice", groups, place="training"))
+    label, only = text("trials.filter.who"), (Option("1", text("trials.filter.newcomers")),)
+    fields.append(Field("newcomers", label, "choice", only, place="person", chip="{value}"))
+    label = text("trials.filter.source")
+    fields.append(Field("source", label, "choice", sources, place="other"))
+    placeholder = text(search_placeholder(svc.perms))
+    return FilterBar("trials", "/trials", fields, params, page.t, placeholder)
+
+
 @web.get("/trials")
 def trials_page(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
@@ -115,15 +148,29 @@ def trials_page(
     perms.require(f"{TRIAL}.read")
     _sync(db, ctx)
     svc = TrialService(db, ctx, perms)
-    f = TrialFilter.parse(_params(request), ctx.today())
+    bar = _bar(page, svc, multi_params(request.query_params.multi_items()))
+    first, last = bar.days("dates")
+    asked = {
+        "from": first.isoformat() if first else "",
+        "to": last.isoformat() if last else "",
+        "member_club": bar.one("club"),
+        "status": bar.one("status"),
+        "newcomers": bar.one("newcomers"),
+    }
+    f = replace(
+        TrialFilter.parse(asked, ctx.today()),
+        group_id=bar.one("group"),
+        source=bar.one("source"),
+        q=bar.q,
+    )
+    pager = bar.paginate(svc.ids(f))
     return page.render(
         "trials/list.html",
-        rows=svc.rows(f),
+        bar=bar,
+        pager=pager,
+        rows=svc.of_ids(pager.rows),
         stats=svc.stats(f),
         f=f,
-        filtered=f != TrialFilter.parse({}, ctx.today()),
-        clubs=svc.member_clubs(),
-        statuses=STATUSES,
         manual=MANUAL_STATUSES,
         tones=STATUS_TONE,
         can_create=perms.can(f"{TRIAL}.create"),

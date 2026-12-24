@@ -1,7 +1,10 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "athletes/_status.html" import status_badge %}
-{% from "private_training/_macros.html" import when, charge, marks with context %}
+{% from "private_training/_macros.html" import when, charge, marks, coach_name with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.private_training") }}{% endblock %}
 {% block heading %}{{ _("nav.private_training") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("private_training.lead") }}{% if memberships_on %} {{ _("private_training.lead_charge") }}{% endif %}{% if not is_admin %} {{ _("private_training.lead_own") }}{% endif %}</p>{% endblock %}
@@ -9,38 +12,14 @@
 {% if can_create %}<a href="/private-trainings/new" class="btn btn-primary" data-private-add>{{ icon("plus", "size-4") }}{{ _("private_training.new") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
-<form method="get" action="/private-trainings" class="card mb-4 flex flex-wrap items-end gap-3 p-4" role="search" data-private-filter>
-  <div>
-    <label class="label" for="f-from">{{ _("common.date_from") }}</label>
-    <input class="input" id="f-from" name="from" type="date" value="{{ f.date_from.isoformat() }}">
-  </div>
-  <div>
-    <label class="label" for="f-to">{{ _("common.date_to") }}</label>
-    <input class="input" id="f-to" name="to" type="date" value="{{ f.date_to.isoformat() }}">
-  </div>
-  {% if coaches|length > 1 %}
-  <div>
-    <label class="label" for="f-coach">{{ _("private_training.field.coach") }}</label>
-    <select class="input" id="f-coach" name="coach">
-      <option value="">{{ _("common.all") }}</option>
-      {% for u in coaches %}<option value="{{ u.id }}"{% if u.id == f.coach_user_id %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
-    </select>
-  </div>
-  {% endif %}
-  <div>
-    <label class="label" for="f-status">{{ _("private_training.field.status") }}</label>
-    <select class="input" id="f-status" name="status">
-      <option value="">{{ _("common.all") }}</option>
-      {% for s in statuses %}<option value="{{ s }}"{% if s == f.status %} selected{% endif %}>{{ _("private_training.status." ~ s) }}</option>{% endfor %}
-    </select>
-  </div>
-  <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
-  <a class="btn btn-ghost" href="/private-trainings">{{ _("common.reset") }}</a>
-</form>
-
+{{ filter_bar(bar, pager.total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{{ filter_found(pager.total) }}
+<p class="mb-3 text-sm text-muted" data-private-period>{{ _("private_training.period", first=fmt_date(f.date_from), last=fmt_date(f.date_to)) }}</p>
 {% if rows %}
 <section class="card p-5" aria-labelledby="private-list-h">
-  <h2 id="private-list-h" class="card-title mb-2">{{ ngettext("private_training.count", rows|length) }}</h2>
+  <h2 id="private-list-h" class="sr-only">{{ _("nav.private_training") }}</h2>
   <ul class="divide-y divide-line-soft" data-private-list>
     {% for r in rows %}{% set t = r.training %}
     <li class="flex flex-wrap items-start gap-x-4 gap-y-2 py-3" data-private-row="{{ t.id }}" data-private-status="{{ t.status }}">
@@ -50,7 +29,7 @@
           {{ status_badge(tones.get(t.status, "muted"), _("private_training.status." ~ t.status)) }}
         </p>
         <p class="mt-0.5 text-sm [overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">
-          {%- if is_admin %}{{ r.coach.display_name if r.coach else _("private_training.no_coach") }} · {% endif %}
+          {%- if is_admin %}{{ coach_name(r) }} · {% endif %}
           {%- if r.discipline %}{{ r.discipline }} · {% endif %}
           {%- if t.place %}{{ t.place }} · {% endif %}{{ _("private_training.minutes", n=t.duration_min) }}</p>
         {% if r.late %}<p class="mt-1 text-sm text-amber-700 dark:text-amber-300" data-private-late>{{ _("private_training.late") }}</p>{% endif %}
@@ -67,12 +46,19 @@
     {% endfor %}
   </ul>
 </section>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state" data-private-empty>
   {{ icon("user") }}
+  {% if bar.narrowed %}
+  <p class="font-medium">{{ _("private_training.none_found") }}</p>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
+  {% else %}
   <p class="font-medium">{{ _("private_training.empty") }}</p>
   <p class="text-sm">{{ _("private_training.empty_hint") if can_create else _("private_training.empty_read") }}</p>
   {% if can_create %}<a href="/private-trainings/new" class="btn btn-primary mt-2">{{ icon("plus", "size-4") }}{{ _("private_training.new") }}</a>{% endif %}
+  {% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

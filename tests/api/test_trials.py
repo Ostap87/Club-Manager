@@ -896,10 +896,10 @@ def test_the_list_filtered_to_the_newcomers_of_a_period(
         "/trials", params={"from": f"{year}-10-01", "to": f"{year}-10-31", "newcomers": "1"}
     ).text
     assert re.findall(r'data-trial-row="([^"]+)"', page) == [first["id"]]
-    assert re.search(r'id="f-newcomers"[^>]*checked', page)
+    assert re.search(r'name="newcomers" value="1" checked', page)
     plain = admin_client.get("/trials", params={"from": f"{year}-10-01", "to": f"{year}-10-31"})
     assert len(re.findall(r"data-trial-row=", plain.text)) == 4
-    assert not re.search(r'id="f-newcomers"[^>]*checked', plain.text)
+    assert not re.search(r'name="newcomers" value="1" checked', plain.text)
 
 
 def test_two_trials_on_the_first_day_give_one_newcomer_row(admin_client: TestClient) -> None:
@@ -1333,3 +1333,61 @@ def test_a_bought_membership_is_not_undone_by_a_tap_on_the_button(
     trial.status = "converted"
     db.commit()
     assert chosen in admin_client.get("/trials").text
+
+
+def _shown(client: TestClient, **params: str) -> list[str]:
+    page = client.get("/trials", params=params)
+    assert page.status_code == 200, page.text
+    return re.findall(r'data-trial-row="([^"]+)"', page.text)
+
+
+def test_the_trials_are_found_and_filtered(app: FastAPI, admin_client: TestClient) -> None:
+    home = club(admin_client, "Клуб Схід")
+    with _anon(app) as c:
+        _send(c, _link(admin_client, home), _person(last_name="Мар'яненко"))
+    asked = _shown(admin_client)
+    ours = _trial_on(admin_client, "Записаний", TODAY)["id"]
+    assert _shown(admin_client, q="мар\u2019ян марко") == asked
+    assert _shown(admin_client, q="0501234567") == asked  # by the phone
+    assert _shown(admin_client, source="public_form") == asked
+    assert _shown(admin_client, source="staff") == [ours]
+    assert _shown(admin_client, status="scheduled") == [ours]
+    assert _shown(admin_client, q="100%") == []
+    nothing = admin_client.get("/trials?q=немає").text
+    assert 'mt-2" href="/trials" data-filter-reset' in nothing
+    assert "data-trial-stats" in nothing  # the numbers are of the period
+    # Older links wrote it in another way.
+    assert set(_shown(admin_client, newcomers="true")) == {ours, *asked}
+
+
+def test_the_trials_have_pages_that_keep_the_filter(admin_client: TestClient) -> None:
+    for n in range(22):
+        _trial_on(admin_client, f"Сторінка{n:02}", TODAY)
+    _trial_on(admin_client, "Інший", TODAY)
+    page = admin_client.get("/trials", params={"q": "сторінка", "status": "scheduled"}).text
+    assert page.count("data-trial-row=") == 20
+    assert "&amp;status=scheduled&amp;page=2" in page
+    assert len(_shown(admin_client, q="сторінка", status="scheduled", page="2")) == 2
+    assert len(_shown(admin_client, page="all")) == 23
+
+
+def test_a_coach_finds_only_the_trials_they_see(
+    app: FastAPI, admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    east, west = club(admin_client, "Схід", [seed.coach.id]), club(admin_client, "Захід")
+    with _anon(app) as c:
+        _send(c, _link(admin_client, east), _person(last_name="Східний"))
+        _send(
+            c,
+            _link(admin_client, west),
+            _person(last_name="Західний", phone="+380671112233", email="w@example.com"),
+        )
+    set_level(admin_client, seed, "trial", "read")
+    set_level(admin_client, seed, "athlete.contacts", "none")
+    own = _shown(coach_client)
+    assert len(own) == 1 and _shown(coach_client, q="східний") == own
+    assert _shown(coach_client, q="західний") == []
+    assert _shown(coach_client, member_club=west) == own  # not offered, so no filter
+    assert _shown(coach_client, q="0501234567") == []  # no right to the contacts
+    set_level(admin_client, seed, "athlete.contacts", "read")
+    assert _shown(coach_client, q="0501234567") == own

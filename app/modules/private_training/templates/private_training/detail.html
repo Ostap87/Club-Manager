@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "athletes/_status.html" import status_badge %}
-{% from "private_training/_macros.html" import when, charge, marks with context %}
+{% from "private_training/_macros.html" import when, charge, marks, coach_name with context %}
 {% set t = r.training %}
 {% block title %}{{ _("entity.private_training") }} {{ fmt_date(t.held_on) }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/private-trainings">{{ icon("chevron-left", "size-4") }}{{ _("nav.private_training") }}</a>{% endblock %}
@@ -44,7 +44,7 @@
 
   <section class="card p-5">
     <dl class="grid gap-4 sm:grid-cols-2">
-      <div><dt class="stat-label">{{ _("private_training.field.coach") }}</dt><dd>{{ r.coach.display_name if r.coach else _("private_training.no_coach") }}</dd></div>
+      <div><dt class="stat-label">{{ _("private_training.field.coach") }}</dt><dd>{{ coach_name(r) }}</dd></div>
       <div><dt class="stat-label">{{ _("private_training.field.duration_min") }}</dt><dd class="tabular-nums">{{ t.duration_min }}</dd></div>
       <div><dt class="stat-label">{{ _("private_training.field.discipline_id") }}</dt><dd>{{ r.discipline or "—" }}</dd></div>
       <div><dt class="stat-label">{{ _("private_training.field.place") }}</dt><dd class="[overflow-wrap:anywhere]">{{ t.place or "—" }}</dd></div>

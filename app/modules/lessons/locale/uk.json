@@ -13,6 +13,7 @@
   "lessons.search": "Пошук за назвою",
   "lessons.search_none": "Нічого не знайдено.",
   "lessons.show_inactive": "Показати зняті",
+  "lessons.hide_inactive": "Сховати зняті",
   "lessons.inactive": "знято",
   "lessons.take_off": "Зняти",
   "lessons.put_back": "Повернути",
@@ -119,6 +120,5 @@
   "lessons.tour.bulk.text": "Список уроків рядками «Назва | посилання | розділ»: спершу перегляд, потім створення.",
   "lessons.tour.sections.title": "Розділи",
   "lessons.tour.sections.text": "Створюйте, перейменовуйте й знімайте розділи. Знятий розділ зникає з кабінетів.",
-  "lessons.search_reset": "Скинути пошук",
   "lessons.portal.brief": "Новий відеоурок: {title}"
 }

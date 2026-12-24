@@ -30,3 +30,8 @@
   {% endif %}
 </form>
 {%- endmacro %}
+
+{# The coach of a training; an account the viewer may not see is not named. #}
+{% macro coach_name(r) -%}
+{{ r.coach.display_name if r.coach else _("private_training.coach_hidden") if r.coach_hidden else _("private_training.no_coach") }}
+{%- endmacro %}
