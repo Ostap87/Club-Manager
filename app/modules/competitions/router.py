@@ -189,7 +189,7 @@ def timeline(session: Session, ctx: ClubContext, athlete: Athlete, t: Any) -> li
 def _tournaments_bar(page: Any, every: Sequence[Tournament]) -> FilterBar:
     t = page.t
     years = sorted({x.starts_on.year for x in every}, reverse=True)
-    names = {x.federation_id: x.federation.name for x in every if x.federation is not None}
+    names = {x.federation.id: x.federation.name for x in every if x.federation is not None}
     fields = []
     if years:
         options = tuple(Option(str(y), str(y)) for y in years)
@@ -858,11 +858,13 @@ def api_tournament_registrations(
     perms.require(f"{RESULTS}.read")
     svc = TournamentService(db, ctx, perms)
     t = svc.get(tournament_id)
+    regs = svc.registrations(t)
+    warned = registration_warnings(db, ctx, perms, [(r.athlete, t) for r in regs])
     out = []
-    for r in svc.registrations(t):
+    for r in regs:
         data = _registration_out(r)
         if r.status != RegistrationStatus.WITHDRAWN.value:
-            data["warnings"] = registration_warnings(db, ctx, perms, r.athlete, t)
+            data["warnings"] = warned.get((r.athlete_id, t.id), [])
         out.append(RegistrationOut(**data))
     return out
 
