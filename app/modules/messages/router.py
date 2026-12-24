@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, Option
 from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.extensions import PortalBrief
+from app.modules.athletes.filters import people_bar
 from app.modules.athletes.models import Athlete
 from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
 from app.modules.messages.schemas import (
@@ -61,15 +63,31 @@ def _staff_page(
     svc: MessageService,
     *,
     athlete: Athlete | None = None,
-    q: str = "",
     errors: dict[str, str] | None = None,
     draft: str = "",
 ) -> Response:
     today = svc.ctx.today()
+    t = page.t
+    unread = (Option("yes", t.gettext("messages.filter.unread")),)
+    # The filters stay while the threads are opened one after another.
+    people = people_bar(
+        svc.session,
+        svc.ctx,
+        svc.perms,
+        t,
+        page.request,
+        "threads",
+        f"/messages/{athlete.id}" if athlete is not None else "/messages",
+        [Field("unread", t.gettext("messages.threads"), "choice", unread, QUICK)],
+        filters_of_people=False,
+    )
+    who = people.ids
+    pager = people.paginate(svc.found(who, unread=bool(people.bar.one("unread"))))
     context: dict[str, Any] = {
-        "threads": svc.threads(),
-        "q": q,
-        "found": svc.find_athletes(q),
+        "bar": people.bar,
+        "pager": pager,
+        "threads": svc.threads(pager.rows),
+        "found": svc.without_thread(who) if who is not None else [],
         "can_write": svc.can_write(),
         "body_max": BODY_MAX,
         "errors": errors or {},
@@ -93,11 +111,9 @@ def _staff_page(
 
 
 @web.get("/messages")
-def staff_threads(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, q: str = ""
-) -> Response:
+def staff_threads(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     perms.require(f"{MESSAGE}.read")
-    return _staff_page(page, MessageService(db, ctx), q=q)
+    return _staff_page(page, MessageService(db, ctx))
 
 
 def _news_page(
