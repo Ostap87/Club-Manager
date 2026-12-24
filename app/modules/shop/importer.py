@@ -8,7 +8,9 @@ missing from the file stays, ``active=no`` takes it off the catalogue).
 
 ``stock`` is the number left of each size, "S=3, M=0" (or "5" for an item with no sizes):
 the item begins to count, a number that differs is corrected with the import as the
-reason. A file without the column, or an empty cell, changes no number.
+reason. A file without the column, or an empty cell, changes no number. The preview tells
+which numbers it was made with (``ImportReport.seen``); a row whose numbers are others by
+the time the file is applied (somebody was given an item) is not written: "changed".
 
 Photos come from a zip (the page) or a folder (the command line), matched by file name.
 A zip that is not a plain set of images is refused whole; a single bad photo refuses its
@@ -22,6 +24,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import logging
 import re
 from dataclasses import dataclass, field, replace
@@ -212,6 +215,22 @@ class _PhotoFiles:
         return _File(digest, prepared=PreparedPhoto(image, digest) if self.keep else None)
 
 
+Seen = dict[str, dict[str, int]]
+
+
+def parse_seen(text: str) -> Seen:
+    """``ImportReport.seen`` as the page or the caller of the API sends it back. What is
+    not understood says nothing was seen, so no number is replaced by it."""
+    try:
+        found = json.loads(text or "{}")
+        return {
+            str(code): {str(size): int(n) for size, n in numbers.items()}
+            for code, numbers in found.items()
+        }
+    except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+        return {}
+
+
 @dataclass
 class Change:
     field: str
@@ -224,7 +243,7 @@ class ImportRow:
     line: int
     code: str
     name: str
-    outcome: str = "create"  # create | update | same | error
+    outcome: str = "create"  # create | update | same | error | changed
     errors: dict[str, str] = field(default_factory=dict)
     changes: list[Change] = field(default_factory=list)
     photo: str = ""  # the file named in the row
@@ -239,13 +258,16 @@ class ImportReport:
     photos: int | None  # files in the archive; None: no archive
     applied: int = 0  # rows written by this run (still to be committed by the caller)
     committed: bool = False
+    # The numbers left that the rows would replace, by code and size, as they were read:
+    # sent back with "apply".
+    seen: Seen = field(default_factory=dict)
 
     def count(self, outcome: str) -> int:
         return sum(1 for r in self.rows if r.outcome == outcome)
 
     @property
     def summary(self) -> dict[str, int]:
-        return {k: self.count(k) for k in ("create", "update", "same", "error")}
+        return {k: self.count(k) for k in ("create", "update", "same", "error", "changed")}
 
 
 def _text(raw: bytes) -> tuple[str, bool]:
@@ -450,6 +472,15 @@ class CatalogueImporter:
                 label = f"{name}: " if name else ""
                 row.changes.append(Change("stock", f"{label}{old}", f"{label}{number}"))
 
+    @staticmethod
+    def _numbers_now(numbers: dict[str, int], existing: ShopItem | None) -> dict[str, int]:
+        """What is left now of the sizes the row names, when the row would change any."""
+        if existing is None:
+            return {}
+        now = {s.name: s.stock for s in existing.size_rows if s.name in numbers}
+        differs = any(now.get(name, 0) != n for name, n in numbers.items())
+        return now if differs else {}
+
     def _write_stock(self, item: ShopItem, numbers: dict[str, int]) -> None:
         for size in list(item.size_rows):
             if size.name in numbers:
@@ -560,20 +591,40 @@ class CatalogueImporter:
         return row, raw, existing, prepared, numbers
 
     def run(
-        self, data: bytes, photos: Photos | None = None, *, write: bool = False
+        self,
+        data: bytes,
+        photos: Photos | None = None,
+        *,
+        write: bool = False,
+        seen_stock: Seen | None = None,
     ) -> ImportReport:
         """Check the file row by row and report what each row does. With ``write`` a row
         that is to be created or updated is saved as soon as it was checked (so one
         photo is in memory at a time); the caller commits, or rolls back when anything
-        fails. Without it nothing is written."""
+        fails. Without it nothing is written.
+
+        ``seen_stock``: the numbers the preview showed; None: there was no preview (the
+        command line, a program), the file replaces what is there."""
         photos = photos if photos is not None else NoPhotos()
         records, ignored = self._records(data)
         known = self.svc.by_code()
+        if write:
+            # Nobody gives out a thing of these items between the check and the write.
+            codes = {self._code(rec) or "" for _, rec in records}
+            self.svc.stock.lock_many(item.id for code, item in known.items() if code in codes)
         files = _PhotoFiles(photos, self._uses(records, known), self.svc.max_upload_mb, write)
         seen: set[str] = set()
         report = ImportReport([], ignored, len(photos) if photos.supplied else None)
         for line, rec in records:
             row, raw, existing, prepared, numbers = self._row(line, rec, known, seen, files)
+            if row.outcome in ("create", "update"):
+                now = self._numbers_now(numbers, existing)
+                was = seen_stock.get(row.code, {}) if seen_stock is not None else now
+                # Also when the item of the preview is gone, or the code was new then.
+                if was != now and (now or existing is None):
+                    row.outcome = "changed"
+                elif now:
+                    report.seen[row.code] = now
             if write and row.outcome in ("create", "update"):
                 item = self.svc.save_item(raw, existing, prepared=prepared)
                 self._write_stock(item, numbers)

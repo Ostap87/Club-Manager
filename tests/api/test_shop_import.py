@@ -82,7 +82,7 @@ def test_preview_writes_nothing_then_apply(admin_client: TestClient, db: Session
     photos = _zip({"kim.png": _png()})
     report = _api(admin_client, data, photos)
     assert report["dry_run"] is True and report["committed"] is False
-    assert report["summary"] == {"create": 2, "update": 0, "same": 0, "error": 4}
+    assert report["summary"] == {"create": 2, "update": 0, "same": 0, "error": 4, "changed": 0}
     rows = {r["line"]: r for r in report["rows"]}
     assert rows[2]["outcome"] == "create" and rows[2]["photo_state"] == "new"
     assert rows[3]["outcome"] == "create"  # labels instead of keys, empty price and currency
@@ -128,7 +128,7 @@ def test_second_import_changes_nothing_and_prices_update(
 
     # The same file again (with the same photo): nothing to do.
     again = _api(admin_client, _csv(*rows), photos, dry_run=False)
-    assert again["summary"] == {"create": 0, "update": 0, "same": 2, "error": 0}
+    assert again["summary"] == {"create": 0, "update": 0, "same": 2, "error": 0, "changed": 0}
     assert again["committed"] is False
     assert again["rows"][0]["photo_state"] == "same"
     assert _items(db)["KIM-A-WHITE"].photo_key == photo_key
@@ -268,7 +268,7 @@ def test_page_preview_photos_step_and_apply(
     assert template.text.lstrip("\ufeff").splitlines()[0] == COLUMNS
     # The sample can be imported as it is (its photo is a note without an archive).
     sample = _api(admin_client, template.content)
-    assert sample["summary"] == {"create": 2, "update": 0, "same": 0, "error": 0}
+    assert sample["summary"] == {"create": 2, "update": 0, "same": 0, "error": 0, "changed": 0}
 
     token = page_csrf(admin_client, "/shop/import")
     r = admin_client.post(
