@@ -292,10 +292,14 @@ async def verify_csrf(request: Request, auth: OptionalAuth, settings: SettingsDe
 
 
 def safe_next(value: str | None) -> str:
-    """A local path to return to after signing in; anything else becomes ``/``."""
-    if value and value.startswith("/") and not value.startswith("//") and "\\" not in value:
-        return value
-    return "/"
+    """A local path to return to after signing in; anything else becomes ``/``. Not one
+    with a backslash or a control character (a tab, a line break, DEL): browsers drop or
+    rewrite them, so the address could lead elsewhere, and none belongs in a header."""
+    if not value or not value.startswith("/") or value.startswith("//"):
+        return "/"
+    if "\\" in value or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return "/"
+    return value
 
 
 def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
