@@ -125,6 +125,25 @@ def _set_up(c: TestClient) -> tuple[str, list[str]]:
     return secret, r.json()["recovery_codes"]
 
 
+def _back_in(c: TestClient, db: Session, seed: Seed, secret: str) -> None:
+    """Switching two-step sign-in on ended the other sessions: the same browser signs in
+    again, now with a code."""
+    for _ in range(2):  # a code works once: the one of this moment is free before and after
+        db.rollback()
+        coach = db.get(User, seed.coach.id)
+        assert coach is not None
+        coach.totp_last_step = None
+        db.commit()
+        me = c.get("/api/v1/auth/me")
+        if me.status_code == 200:
+            c.headers["X-CSRF-Token"] = me.json()["csrf_token"]
+            return
+        body = {"username": "coach", "password": COACH_PASSWORD}
+        assert c.post("/api/v1/auth/login", json=body).json()["two_factor_required"]
+        r = c.post("/api/v1/auth/2fa/verify", json={"code": _code(secret)})
+        assert r.status_code == 204, r.text
+
+
 def _password_step(c: TestClient, username: str, password: str) -> str:
     data = {"username": username, "password": password, "csrf_token": page_csrf(c), "next": "/"}
     r = c.post("/login", data=data, follow_redirects=False)
@@ -765,7 +784,7 @@ def test_an_answer_in_the_program_takes_the_second_step_of_a_stranger_away(
     page = coach_client.get(f"/account/devices/{device}/not-mine").text
     assert "резервні коди перестануть діяти" in page and "data-second-step-stays" not in page
     r = _answer(coach_client, device)
-    assert r.json() == {"channels_lost": [], "second_step_kept": False}
+    assert r.json() == {"channels_lost": [], "second_step_kept": False, "still_waiting": []}
     coach = _coach(db, seed)
     assert (coach.totp_enabled, coach.totp_secret, coach.totp_next_secret) == (False, None, None)
     assert db.scalar(select(func.count()).where(RecoveryCode.user_id == coach.id)) == 0
@@ -816,7 +835,10 @@ def test_a_device_nobody_answered_about_may_never_answer_itself(
     _age(db, 31)
     with TestClient(app) as phone:
         web_login(phone, "coach", COACH_PASSWORD)
-        _set_up(phone)
+        secret, _codes = _set_up(phone)
+        # The other new device was signed out by that; it signs in again.
+        assert stranger.get("/api/v1/auth/me").status_code == 401
+        _back_in(stranger, db, seed, secret)
         assert _devices(stranger) == []
         device = db.scalars(
             select(KnownDevice.id)
@@ -1476,8 +1498,9 @@ def test_codes_of_a_second_device_go_with_the_key_of_the_first(
     settings: Settings,
     order: str,
 ) -> None:
-    _secret, codes = _set_up(coach_client)
+    secret, codes = _set_up(coach_client)
     key = _coach(db, seed).totp_secret
+    _back_in(stranger, db, seed, secret)
     stranger.headers["X-CSRF-Token"] = stranger.get("/api/v1/auth/me").json()["csrf_token"]
     _move_second_step(stranger, codes[0])
     r = stranger.post(
@@ -1678,6 +1701,8 @@ def test_a_link_that_works_is_never_crowded_out(
                 kind="x",
                 noticed_at=utcnow(),
                 last_seen_at=utcnow(),
+                # Not of today: a day takes no more new browsers than its limit.
+                created_at=utcnow() - timedelta(days=2),
             )
         )
     db.commit()

@@ -32,6 +32,7 @@
       <h2 class="text-lg font-semibold">{{ _("auth.2fa.codes_title") }}</h2>
     </div>
     <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("auth.2fa.codes_hint") }}</p>
+    {% if sessions_ended %}<p class="text-sm" role="status" data-sessions-ended>{{ _("auth.sessions.ended_others") }}</p>{% endif %}
     <ul class="grid grid-cols-2 gap-2 rounded-xl bg-tint/70 p-4 font-mono text-sm tracking-wider sm:grid-cols-2" data-recovery-codes>
       {% for c in codes %}<li class="copy-value">{{ c }}</li>{% endfor %}
     </ul>

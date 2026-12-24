@@ -1,0 +1,33 @@
+{% extends "core/auth_shell.html" %}
+{% set auth_brand_name = true %}
+{% from "core/partials/_form.html" import csrf with context %}
+{# A new browser over the day's limit of new devices (app/core/auth/device_pass.py).
+   ``state``: sent, limit (the browser asked for the letter); ask (the link of the letter:
+   the button that acts), allowed, gone. #}
+{% block title %}{{ _("auth.device.pass.title") }} · {{ _("app.name") }}{% endblock %}
+{% block width %}max-w-md{% endblock %}
+{% block heading %}{{ _("auth.device.pass.title") }}{% endblock %}
+{% block content %}
+<div class="card space-y-4 p-7" data-new-device="{{ state }}">
+  {% if state == "ask" %}
+  <p>{{ _("auth.device.pass.ask", device=device.kind or _("auth.sessions.unknown_device"), at=fmt_dt(device.created_at)) }}</p>
+  <p class="text-sm text-muted">{{ _("auth.device.pass.ask_what") }}</p>
+  <form method="post" action="/login/new-device/{{ token }}">
+    {{ csrf() }}
+    <button type="submit" class="btn btn-primary w-full" data-new-device-allow>{{ _("auth.device.pass.allow") }}</button>
+  </form>
+  <p class="text-sm" data-new-device-not-you>{{ _("auth.device.pass.not_you") }}</p>
+  {% elif state == "allowed" %}
+  <p role="status" data-new-device-allowed>{{ _("auth.device.pass.allowed") }}</p>
+  {% elif state == "sent" %}
+  <p role="status" data-new-device-sent>{{ _("auth.device.pass.sent", minutes=minutes) }}</p>
+  <a href="/login" class="btn btn-secondary w-full">{{ _("auth.reset.back_to_login") }}</a>
+  {% elif state == "limit" %}
+  <div class="alert alert-warning" role="status" data-new-device-limit>{{ _("auth.device.pass.limit") }}</div>
+  <a href="/login" class="btn btn-secondary w-full">{{ _("auth.reset.back_to_login") }}</a>
+  {% else %}
+  <p role="status" data-new-device-gone>{{ _("auth.device.pass.gone") }}</p>
+  <a href="/login" class="btn btn-secondary w-full">{{ _("auth.reset.back_to_login") }}</a>
+  {% endif %}
+</div>
+{% endblock %}

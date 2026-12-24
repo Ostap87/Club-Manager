@@ -280,6 +280,8 @@ def user_update(
         return _user_page(page, svc, user_id, e.errors, role, typed)
     if svc.renewed:
         return redirect(f"/admin/users/{user_id}", flash=_granted(svc, user_id))
+    if svc.sessions_ended:
+        return redirect("/admin/users", flash=("success", "admin.users.address_sessions_ended"))
     return redirect("/admin/users", flash=("success", "common.saved"))
 
 
@@ -301,6 +303,17 @@ def _tell_addresses(
         tasks.add_task(send_letters, letters, settings)
 
 
+def _tell_restored(
+    db: Session, settings: Settings, tasks: BackgroundTasks, svc: UserAdminService, user_id: str
+) -> None:
+    """A temporary password put the account's address back: both addresses are told."""
+    from app.core.auth.reset import restored_letters, send_letters
+
+    letters = restored_letters(db, settings, svc.get(user_id).user, svc.restored)
+    if letters:
+        tasks.add_task(send_letters, letters, settings)
+
+
 @web.post("/users/{user_id}/password")
 def user_reset_password(
     user_id: str,
@@ -308,6 +321,7 @@ def user_reset_password(
     db: DbSession,
     settings: SettingsDep,
     actor: AdminActor,
+    tasks: BackgroundTasks,
     _confirmed: Confirmed,
     password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
@@ -319,6 +333,11 @@ def user_reset_password(
     except ValidationFailed as e:
         db.rollback()
         return _user_page(page, svc, user_id, e.errors)
+    _tell_restored(db, settings, tasks, svc, user_id)
+    if svc.restored is not None and svc.restored.any:
+        # The page shows the address the account has now: the password goes to its owner.
+        key = "admin.users.password_reset_ways_back"
+        return redirect(f"/admin/users/{user_id}", flash=("warning", key))
     return redirect(f"/admin/users/{user_id}", flash=("success", "admin.users.password_reset"))
 
 
@@ -558,15 +577,18 @@ def api_user_password(
     db: DbSession,
     settings: SettingsDep,
     actor: AdminActor,
+    tasks: BackgroundTasks,
     _confirmed: Confirmed,
 ) -> Response:
+    svc = UserAdminService(db, actor, settings)
     try:
-        UserAdminService(db, actor, settings).reset_password(user_id, body.password)
+        svc.reset_password(user_id, body.password)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
         db.rollback()
         raise _unprocessable(e) from e
+    _tell_restored(db, settings, tasks, svc, user_id)
     return Response(status_code=204)
 
 

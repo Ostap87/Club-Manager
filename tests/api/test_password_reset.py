@@ -357,7 +357,7 @@ def test_parent_sets_own_address_and_resets(
             "/api/v1/auth/email",
             json={"email": "Mama@Example.com", "current_password": "Mama-Pass-2026xx"},
         )
-        assert r.status_code == 200 and r.json() == {"email": "mama@example.com"}
+        assert r.status_code == 200 and r.json()["email"] == "mama@example.com"
         assert mama.get("/api/v1/auth/me").json()["email"] == "mama@example.com"
         bad = mama.put(
             "/api/v1/auth/email",

@@ -61,6 +61,9 @@ def live_server(e2e_data: Path) -> Iterator[str]:
         # Tours would cover the pages the other tests click through; they are started
         # from the help button in their own test.
         "SCM_TOURS_AUTO": "false",
+        # Every test signs in from a browser the server has not seen: far more new
+        # browsers in a day than one account of a real club ever has.
+        "SCM_NEW_DEVICES_PER_DAY": "100000",
         "PYTHONIOENCODING": "utf-8",
     }
 

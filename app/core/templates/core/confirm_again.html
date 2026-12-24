@@ -12,7 +12,7 @@
   {% for name, value in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <p class="text-sm text-muted">{{ _("auth.confirm.text", minutes=10) }}{% if request.method == "POST" and action != "/account/confirm" %} {{ _("auth.confirm.kept") }}{% endif %}</p>
   {% if files %}<div class="alert alert-info" role="status" data-confirm-files>{{ _("auth.confirm.files") }}</div>{% endif %}
-  {% if error %}<div class="alert alert-error" role="alert" id="confirm-error">{{ _(error) }}</div>{% endif %}
+  {% if error %}<div class="alert alert-error" role="alert" id="confirm-error">{{ error_text or _(error) }}</div>{% endif %}
   <div>
     <label class="label" for="f-secret">{{ _("auth.confirm.secret_or_code") if user and user.totp_enabled else _("auth.confirm.secret") }}</label>
     <input class="input{% if error %} input-invalid{% endif %}" id="f-secret" name="{{ secret_name }}" type="password" autocomplete="current-password" maxlength="1024" required autofocus{% if error %} aria-invalid="true" aria-describedby="confirm-error"{% endif %}>

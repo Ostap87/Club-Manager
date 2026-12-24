@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -26,10 +26,12 @@ from app.core.auth.deps import (
     SettingsDep,
     client_ip,
     get_actor,
+    get_settings_dep,
     safe_next,
     set_session_cookie,
 )
-from app.core.auth.devices import signed_in
+from app.core.auth.devices import DEVICE_COOKIE, signed_in
+from app.core.auth.reset import restored_letters, send_letters
 from app.core.auth.service import AuthError, AuthService, ResolvedSession
 from app.core.auth.twofactor import TwoFactorError, TwoFactorService
 from app.core.config import Settings
@@ -95,6 +97,13 @@ def _account_actor(request: Request, auth: ResolvedSession, db: Session) -> Acto
     )
 
 
+def _device(request: Request, db: Session, auth: ResolvedSession) -> str | None:
+    """The known device of the browser that finishes a sign-in: it is judged by its own
+    wrong tries (``AuthService.trusted_device``)."""
+    service = AuthService(db, get_settings_dep(request))
+    return service.trusted_device(auth.user, request.cookies.get(DEVICE_COOKIE))
+
+
 def _own_auth(auth: AnyAuth) -> ResolvedSession:
     """Full session or forced-setup session; anything else is not signed in."""
     if auth is None or _pending_code(auth) is not None:
@@ -145,11 +154,15 @@ def login_2fa_submit(
         return redirect("/login", flash=("info", "auth.2fa.expired"))
     try:
         token = TwoFactorService(db, settings).complete_login(
-            pending.session, pending.user, code, client_ip(request)
+            pending.session, pending.user, code, client_ip(request), _device(request, db, pending)
         )
     except AuthError as e:
         return page.render(
-            "core/login_2fa.html", status_code=400, next=safe_next(next), error=e.key
+            "core/login_2fa.html",
+            status_code=400,
+            next=safe_next(next),
+            error=e.key,
+            error_text=e.text(page.t.gettext),
         )
     response = redirect(safe_next(next), htmx=page.is_htmx)
     set_session_cookie(response, token, settings)
@@ -259,7 +272,9 @@ def account_2fa_confirm(
             setup=svc.waiting(auth.user),
         )
     if forced:
-        token = svc.finish_forced_setup(auth.session, auth.user, client_ip(request))
+        token = svc.finish_forced_setup(
+            auth.session, auth.user, client_ip(request), _device(request, db, auth)
+        )
         response = page.render(
             "core/account_2fa.html",
             status=svc.status(auth.user, club_id),
@@ -268,11 +283,14 @@ def account_2fa_confirm(
             account=auth.user,
             codes=codes,
             continue_url="/",
+            sessions_ended=svc.sessions_ended,
         )
         set_session_cookie(response, token, settings)
         signed_in(request, response, db, settings, token, just_set_up=True)
         return response
-    return _render_account(page, db, settings, auth, codes=codes, forced=led)
+    return _render_account(
+        page, db, settings, auth, codes=codes, forced=led, sessions_ended=svc.sessions_ended
+    )
 
 
 @web.post("/account/2fa/recovery-codes")
@@ -385,14 +403,34 @@ def admin_2fa(page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminA
 
 @web.post("/admin/2fa/{user_id}/reset", dependencies=[AdminArea])
 def admin_2fa_reset(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
+    user_id: str,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    tasks: BackgroundTasks,
+    _confirmed: Confirmed,
 ) -> Response:
     target = _reset_target(db, actor, user_id)
+    svc = TwoFactorService(db, settings)
     try:
-        TwoFactorService(db, settings).reset(actor, target)
+        svc.reset(actor, target)
     except TwoFactorError as e:
         return redirect("/admin/2fa", flash=("error", e.key))
+    if _told_restored(db, settings, tasks, svc, target):
+        # The page of the person shows the address the account has now.
+        return redirect(f"/admin/users/{user_id}", flash=("warning", "auth.2fa.reset_ways_back"))
     return redirect("/admin/2fa", flash=("success", "auth.2fa.reset_done"))
+
+
+def _told_restored(
+    db: Session, settings: Settings, tasks: BackgroundTasks, svc: TwoFactorService, target: User
+) -> bool:
+    """The reset put back an address or a chat that a new device had set: both addresses
+    are told. True when something went back."""
+    letters = restored_letters(db, settings, target, svc.restored)
+    if letters:
+        tasks.add_task(send_letters, letters, settings)
+    return svc.restored is not None and svc.restored.any
 
 
 # ---- JSON API -------------------------------------------------------------------------------
@@ -424,6 +462,10 @@ class SetupOut(BaseModel):
 
 class CodesOut(BaseModel):
     recovery_codes: list[str]
+    sessions_ended: int = Field(
+        default=0,
+        description="Other sessions of the account that ended when two-step sign-in went on",
+    )
 
 
 class UserStatusOut(BaseModel):
@@ -475,9 +517,12 @@ def api_confirm(
             codes = svc.confirm(auth.user, body.code, client_ip(request), auth.session)
     except TwoFactorError as e:
         return _error(settings, e.key, **e.params)
-    response = JSONResponse(CodesOut(recovery_codes=codes).model_dump())
+    out = CodesOut(recovery_codes=codes, sessions_ended=svc.sessions_ended)
+    response = JSONResponse(out.model_dump())
     if forced:
-        token = svc.finish_forced_setup(auth.session, auth.user, client_ip(request))
+        token = svc.finish_forced_setup(
+            auth.session, auth.user, client_ip(request), _device(request, db, auth)
+        )
         set_session_cookie(response, token, settings)
         signed_in(request, response, db, settings, token, just_set_up=True)
     return response
@@ -533,10 +578,16 @@ def api_verify(
         return _error(settings, "auth.2fa.expired", 401)
     try:
         token = TwoFactorService(db, settings).complete_login(
-            pending.session, pending.user, body.code, client_ip(request)
+            pending.session,
+            pending.user,
+            body.code,
+            client_ip(request),
+            _device(request, db, pending),
         )
     except AuthError as e:
-        return _error(settings, e.key)
+        t = get_translator(settings.default_locale)
+        refusal = {"detail": e.text(t.gettext), "code": e.key, **e.params}
+        return JSONResponse(refusal, status_code=400)
     response = Response(status_code=204)
     set_session_cookie(response, token, settings)
     signed_in(request, response, db, settings, token)
@@ -564,11 +615,18 @@ def api_users(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[U
     dependencies=[AdminArea],
 )
 def api_reset(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
+    user_id: str,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    tasks: BackgroundTasks,
+    _confirmed: Confirmed,
 ) -> Response:
     target = _reset_target(db, actor, user_id)
+    svc = TwoFactorService(db, settings)
     try:
-        TwoFactorService(db, settings).reset(actor, target)
+        svc.reset(actor, target)
     except TwoFactorError as e:
         return JSONResponse({"detail": "forbidden", "message": e.key}, status_code=403)
+    _told_restored(db, settings, tasks, svc, target)
     return Response(status_code=204)

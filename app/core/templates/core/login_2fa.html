@@ -13,7 +13,7 @@
 <form method="post" action="/login/2fa" class="card animate-rise space-y-4 p-7" novalidate>
   {{ csrf() }}
   <input type="hidden" name="next" value="{{ next }}">
-  {% if error %}<div class="alert alert-error" role="alert" id="code-error" data-login-error>{{ _(error) }}</div>{% endif %}
+  {% if error %}<div class="alert alert-error" role="alert" id="code-error" data-login-error>{{ error_text or _(error) }}</div>{% endif %}
   <div>
     <label class="label" for="f-code"><span x-show="!recovery">{{ _("auth.2fa.code") }}</span><span x-show="recovery" x-cloak>{{ _("auth.2fa.recovery_code") }}</span></label>
     <input class="input{% if error %} input-invalid{% endif %} text-center font-mono text-lg tracking-[0.3em]" id="f-code" name="code" type="text" required autofocus
