@@ -201,7 +201,10 @@ def newcomers(session: Session, club_id: str, athlete_ids: Iterable[str], today:
     """A newcomer: the first trial is within the last N days (club option) and the
     athlete has no membership yet."""
     days = int(ClubOptions(session, club_id).get(NEWCOMER_DAYS))
-    since = today - timedelta(days=days)
+    try:
+        since = today - timedelta(days=days)
+    except OverflowError:  # a day at the very start of the calendar: everybody is later
+        since = date.min
     firsts = {a: d for a, d in first_contacts(session, club_id, athlete_ids).items() if d >= since}
     if not firsts:
         return set()

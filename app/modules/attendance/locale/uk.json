@@ -263,5 +263,14 @@
   "attendance.scanner.notice": "Попросіть підійти до тренера",
   "attendance.report.kind.absent": "Хто давно не приходив",
   "attendance.report.kind.absent.about": "Спортсмени без тренувань за 14 днів чи інший строк, з телефонами.",
-  "attendance.sessions.reset": "Скинути фільтри"
+  "attendance.sessions.reset": "Скинути фільтри",
+  "attendance.elsewhere": "Уже є відмітка «Присутній» цього дня: {where}",
+  "attendance.elsewhere.other": "інше тренування",
+  "attendance.rest.twice": "Відмітити також тих, хто цього дня вже присутній на іншому тренуванні. Їм зарахується ще одне тренування.",
+  "attendance.error.early": "Дата тренування не може бути раніше ніж 01.01.2000.",
+  "attendance.error.same_training": "Це тренування щойно записав хтось інший. Оновіть сторінку і спробуйте ще раз.",
+  "attendance.attention.title": "Відвідуваність",
+  "attendance.attention.twins": "Одне тренування записано двічі",
+  "attendance.attention.twins.detail": "Записів цього тренування: {count}. Присутнім зараховано кожен із них. Перегляньте записи, залиште один, а зайві видаліть.",
+  "attendance.attention.twins.open": "Відкрити журнал"
 }

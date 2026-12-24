@@ -738,10 +738,16 @@ access rules.
   `APIRoute`s only. `tests/api/test_attendance_qr.py` checks that they are the only plain
   routes of the application besides the core's own; a module that needs another public
   page must be added there on purpose.
-* **Two scans at once** must not each start a session of the same training. A scan takes
-  the write lock before it reads (`savepoint`: `BEGIN IMMEDIATE` on SQLite; the member
-  club's row `FOR UPDATE` on PostgreSQL), so scans of several server processes queue up.
-  The rate limit is counted in each process.
+* **Two writers at once** must not each start a session of the same training. Whatever
+  writes a sheet (a scan, a coach's tap, a sheet sent as a whole, an approved proposal)
+  and whatever cancels or moves a training takes one lock before it reads
+  (`attendance.service.lock_marks` inside `savepoint`: `BEGIN IMMEDIATE` on SQLite; the
+  member club's row `FOR NO KEY UPDATE` on PostgreSQL, which holds up nothing but the
+  other writers of marks), so several server processes queue up. Behind the lock a
+  partial unique index allows one live sheet per training of a group (member club,
+  group, day, hour); sheets doubled before the index came keep `twin` and stay outside
+  it until an administrator has left one (`attendance_0005`). The rate limit of the
+  scans is counted in each process.
 
 ## Scheduled jobs
 

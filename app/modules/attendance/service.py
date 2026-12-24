@@ -19,18 +19,20 @@ from sqlalchemy import (
     select,
     union_all,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
+from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import ChangeRequest
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.tenancy import TenantRepository
+from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import module_hidden
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.models import Athlete, AthleteStatus, Discipline, MemberClub
@@ -51,6 +53,36 @@ from app.modules.attendance.models import AttendanceMark, AttendanceSession, Mar
 ATTENDANCE = "attendance"
 ENTITY = "attendance_session"
 STATUSES = tuple(s.value for s in MarkStatus)
+# No training is recorded for a day before this one. A day far in the past is a slip of
+# the finger (the year 0026), and arithmetic on the first days there are overflows.
+MIN_DAY = date(2000, 1, 1)
+EARLY = "attendance.error.early"
+# Two requests wrote the sheet of one training at the same moment: the second one is told.
+SAME_TRAINING = "attendance.error.same_training"
+
+
+def marks_lock(member_club_id: str) -> Select[tuple[str]]:
+    """The statement that puts whoever writes marks at a member club in a queue. On
+    PostgreSQL it locks the row of the member club ``FOR NO KEY UPDATE``: the writers of
+    marks wait for each other, and nothing else does (a plain ``FOR UPDATE`` would also
+    hold up every insert of a row that refers to the member club: a new athlete, a new
+    group). SQLite has no row locks and leaves the clause out: there ``savepoint`` holds
+    the write lock of the whole database."""
+    return (
+        select(MemberClub.id).where(MemberClub.id == member_club_id).with_for_update(key_share=True)
+    )
+
+
+def lock_marks(session: Session, member_club_id: str) -> None:
+    """Wait for the others who write marks at this member club, inside ``savepoint``
+    and before anything the decision depends on is read: the coach's tap, a sheet sent as
+    a whole, an approved proposal, a scan, and the cancelling of a training. They all
+    take this one lock and no other, or two of them would wait for each other."""
+    session.scalar(marks_lock(member_club_id))
+
+
+def too_early(day: date) -> bool:
+    return day < MIN_DAY
 
 
 def club_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
@@ -73,14 +105,11 @@ def took_place() -> ColumnElement[bool]:
     return or_(AttendanceSession.marks.any(), func.coalesce(AttendanceSession.note, "") != "")
 
 
-def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) -> None:
-    """Restore a deleted training (administrators only). Refused when the same training
-    was marked again after the delete: two sheets of one training would count every
-    athlete twice."""
+def same_training(s: AttendanceSession) -> list[ColumnElement[bool]]:
+    """The other live sheets of the training ``s`` is the sheet of."""
     same = [
-        AttendanceSession.club_id == ctx.club_id,
+        AttendanceSession.club_id == s.club_id,
         AttendanceSession.deleted_at.is_(None),
-        took_place(),
         AttendanceSession.id != s.id,
         AttendanceSession.member_club_id == s.member_club_id,
         AttendanceSession.held_on == s.held_on,
@@ -97,14 +126,49 @@ def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) ->
             if not s.discipline_id
             else AttendanceSession.discipline_id == s.discipline_id
         )
-    if session.scalar(select(AttendanceSession.id).where(*same).limit(1)) is not None:
+    return same
+
+
+def settle_twins(session: Session, s: AttendanceSession) -> None:
+    """After a sheet of a group's training was deleted or restored: when every live
+    sheet of that training is one the unique index leaves out (``twin``: there were two
+    when the index came), the one that says most is the sheet of the training again and
+    the index guards it."""
+    if not s.source:
+        return
+    live = list(session.scalars(select(AttendanceSession).where(*same_training(s))))
+    if s.deleted_at is None:
+        live.append(s)
+    if live and all(x.twin for x in live):
+        min(live, key=lambda x: (not (x.marks or x.note), x.id)).twin = False
+        session.flush()
+
+
+def restore_session(session: Session, ctx: ClubContext, s: AttendanceSession) -> None:
+    """Restore a deleted training (administrators only). Refused when the same training
+    was marked again after the delete: two sheets of one training would count every
+    athlete twice. A sheet of the same training that says nothing (every mark taken
+    back, no note) goes to the trash instead: one training has one live sheet."""
+    same = same_training(s)
+    if session.scalar(select(AttendanceSession.id).where(*same, took_place()).limit(1)):
         raise ValidationFailed({"_": "attendance.error.restore_twin"})
     closed = training_closed(session, ctx, s.source, s.held_on, s.start_time)
     if closed is not None:
         # The training was cancelled or moved after its sheet was deleted: the marks
         # would come back and use up trainings of the memberships.
         raise ValidationFailed({"_": closed_key(closed)})
-    SessionRepository(session, ctx).restore(s)
+    repo = SessionRepository(session, ctx)
+    try:
+        with savepoint(session):
+            if s.source:
+                for empty in session.scalars(select(AttendanceSession).where(*same)):
+                    repo.soft_delete(empty)
+                session.flush()
+            repo.restore(s)
+            session.flush()
+            settle_twins(session, s)
+    except IntegrityError:  # marked again at this very moment
+        raise ValidationFailed({"_": "attendance.error.restore_twin"}) from None
 
 
 def training_closed(
@@ -518,12 +582,21 @@ class AttendanceService:
     ) -> dict[str, Any]:
         """Validate a JSON-safe payload. Returns the normalised payload."""
         errors: dict[str, str] = {}
-        club_id = str(raw.get("member_club_id") or (existing.member_club_id if existing else ""))
-        held_on = parse_date(raw.get("held_on")) or (existing.held_on if existing else None)
-        if held_on is None:
-            errors["held_on"] = "attendance.error.date"
-        elif held_on > today:
-            errors["held_on"] = "attendance.error.future"
+        held_on: date | None
+        if existing is not None:
+            # A recorded sheet says whose it is and of which day: what the request names
+            # cannot move it to another member club, nor make a past day today's (the
+            # marks of a past day may need an approval).
+            club_id, held_on = existing.member_club_id, existing.held_on
+        else:
+            club_id = str(raw.get("member_club_id") or "")
+            held_on = parse_date(raw.get("held_on"))
+            if held_on is None:
+                errors["held_on"] = "attendance.error.date"
+            elif too_early(held_on):
+                raise ValidationFailed({"held_on": EARLY})
+            elif held_on > today:
+                errors["held_on"] = "attendance.error.future"
         source: str | None
         if existing is not None:
             discipline_id = existing.discipline_id
@@ -602,17 +675,43 @@ class AttendanceService:
         *,
         today: date,
         mark_source: str | None = None,
+        locked: bool = False,
     ) -> SaveResult:
         """Write level: applied directly. Propose level: today's session is applied
         directly (routine marking); anything dated in the past becomes a change request
-        for the admin. Read or none: denied."""
-        action = "update" if existing else "create"
+        for the admin. Read or none: denied.
+
+        Two requests must not each find "no sheet of this training yet" and each start
+        one (the training would be counted twice), so the sheet is looked for under the
+        lock of the marks, and a sheet given by the caller is read again under it.
+        ``locked``: the caller holds that lock already and read ``existing`` under it
+        (``MarkingService.write``). Should a second sheet be written all the same, the
+        unique index of the database refuses it, and the person is told."""
+        if self.decision(existing) == Decision.DENY:  # before any lock is asked for
+            raise PermissionDenied(f"{ATTENDANCE}.{'update' if existing else 'create'}")
+        try:
+            with savepoint(self.session):
+                return self._save(raw, existing, today, mark_source, locked)
+        except IntegrityError:
+            raise ValidationFailed({"_": SAME_TRAINING}) from None
+
+    def _save(
+        self,
+        raw: Mapping[str, Any],
+        existing: AttendanceSession | None,
+        today: date,
+        mark_source: str | None,
+        locked: bool,
+    ) -> SaveResult:
         decision = self.decision(existing)
-        if decision == Decision.DENY:
-            raise PermissionDenied(f"{ATTENDANCE}.{action}")
+        if existing is not None and not locked:
+            lock_marks(self.session, existing.member_club_id)
+            self.reread(existing)
         if existing is None:
             # Marking the same club/date/discipline/time again re-opens that session.
             probe = self.clean({**raw, "marks": {}}, None, today)
+            if not locked:
+                lock_marks(self.session, probe["member_club_id"])
             existing = self.find(
                 probe["member_club_id"],
                 date.fromisoformat(probe["held_on"]),
@@ -642,6 +741,15 @@ class AttendanceService:
         created = existing is None
         saved = self.apply(data, existing, mark_source=mark_source)
         return SaveResult(session=saved, created=created)
+
+    def reread(self, s: AttendanceSession) -> None:
+        """Forget what was read of the sheet before the lock was taken: somebody may
+        have marked or deleted it while this request waited."""
+        for mark in list(s.marks):
+            self.session.expire(mark)
+        self.session.expire(s)
+        if s.deleted_at is not None:
+            raise NotFound(f"AttendanceSession {s.id}")
 
     def apply(
         self,
@@ -724,6 +832,8 @@ class AttendanceService:
 
     def delete(self, s: AttendanceSession) -> None:
         self.repo.soft_delete(s)
+        self.session.flush()
+        settle_twins(self.session, s)
 
     def restore(self, s: AttendanceSession) -> None:
         restore_session(self.session, self.ctx, s)

@@ -6,17 +6,27 @@ from datetime import date
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import ChangeHandler
 from app.core.context import ClubContext
+from app.core.db import savepoint
+from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, MemberClub
 from app.modules.attendance.models import AttendanceSession
-from app.modules.attendance.service import ENTITY, AttendanceService, parse_time, snapshot
+from app.modules.attendance.service import (
+    ENTITY,
+    SAME_TRAINING,
+    AttendanceService,
+    lock_marks,
+    parse_time,
+    snapshot,
+)
 
 
 def _service(session: Session, ctx: ClubContext) -> AttendanceService:
@@ -84,25 +94,33 @@ class AttendanceChangeHandler(ChangeHandler):
         return super().format_value(session, ctx, field, value, t)
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
+        """Under the lock of the marks, like every other way to write a sheet: a coach
+        may be marking the same training while the administrator approves."""
         svc = _service(session, ctx)
         today = ctx.today()
-        if cr.action == "create":
-            raw: dict[str, Any] = dict(cr.payload)
-            # Someone may have recorded the same session meanwhile: merge into it.
-            existing = svc.find(
-                str(raw.get("member_club_id")),
-                date.fromisoformat(str(raw.get("held_on"))),
-                raw.get("discipline_id"),
-                parse_time(raw.get("start_time")),
-                raw.get("source"),
-            )
-        else:
-            existing = self._session(session, ctx, cr)
-            if existing is None or existing.deleted_at is not None:
-                raise NotFound(f"AttendanceSession {cr.entity_id}")
-            raw = dict(cr.payload)
-        data = svc.clean(raw, existing, today)
-        return svc.apply(data, existing).id
+        raw: dict[str, Any] = dict(cr.payload)
+        try:
+            with savepoint(session):
+                if cr.action == "create":
+                    lock_marks(session, str(raw.get("member_club_id")))
+                    # Someone may have recorded the same session meanwhile: merge into it.
+                    existing = svc.find(
+                        str(raw.get("member_club_id")),
+                        date.fromisoformat(str(raw.get("held_on"))),
+                        raw.get("discipline_id"),
+                        parse_time(raw.get("start_time")),
+                        raw.get("source"),
+                    )
+                else:
+                    existing = self._session(session, ctx, cr)
+                    if existing is None or existing.deleted_at is not None:
+                        raise NotFound(f"AttendanceSession {cr.entity_id}")
+                    lock_marks(session, existing.member_club_id)
+                    svc.reread(existing)
+                data = svc.clean(raw, existing, today)
+                return svc.apply(data, existing).id
+        except IntegrityError:
+            raise ValidationFailed({"_": SAME_TRAINING}) from None
 
     def url(self, cr: ChangeRequest) -> str | None:
         return f"/attendance/sessions/{cr.entity_id}" if cr.entity_id else None

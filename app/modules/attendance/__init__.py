@@ -3,6 +3,7 @@ QR attendance: the athletes' personal codes and the entrance devices that scan t
 
 from pathlib import Path
 
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import (
     HOME_PAGE_EXTENSION_POINT,
@@ -28,6 +29,7 @@ from app.modules.athletes.extensions import (
     VisitSource,
 )
 from app.modules.attendance import widgets
+from app.modules.attendance.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.attendance.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
@@ -135,6 +137,7 @@ module = ModuleSpec(
     models="app.modules.attendance.models",
     seed=seed,
     extensions={
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],

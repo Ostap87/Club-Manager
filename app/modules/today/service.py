@@ -268,10 +268,16 @@ class TodayService:
             check=self._check(source, time, day),
         )
 
-    def mark_rest(self, source: str, time: str, status: str, day: date | None, t: Any) -> Rest:
+    def mark_rest(
+        self, source: str, time: str, status: str, day: date | None, t: Any, twice: bool = False
+    ) -> Rest:
         """Everybody who has no mark yet gets this one; see ``MarkingService.mark_rest``."""
         return self.marking.mark_rest(
-            sheet_key(self.ctx, source, time), status, t, check=self._check(source, time, day)
+            sheet_key(self.ctx, source, time),
+            status,
+            t,
+            twice=twice,
+            check=self._check(source, time, day),
         )
 
     def write_note(self, source: str, time: str, note: str, day: date | None) -> None:
