@@ -187,6 +187,27 @@ def _on_tournament_request(evt: object) -> None:
         )
 
 
+def _on_family_asked(evt: object) -> None:
+    """Two athletes agreed that they are a family -> tell those who may confirm it."""
+    with get_db().session() as session:
+        delivery.on_family_request(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.relation_id,  # type: ignore[attr-defined]
+        )
+
+
+def _on_family_decided(evt: object) -> None:
+    """A family relation was confirmed, declined or ended -> tell the cabinets of both."""
+    with get_db().session() as session:
+        delivery.on_family_decided(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.relation_id,  # type: ignore[attr-defined]
+            evt.status,  # type: ignore[attr-defined]
+        )
+
+
 def _on_absence(evt: object) -> None:
     """ "I will not come" from a cabinet -> tell whoever leads the training."""
     with get_db().session() as session:
@@ -248,6 +269,18 @@ def _on_session_notice(evt: object) -> None:
         )
 
 
+def _on_orders_ready(evt: object) -> None:
+    """Things from the shop can be picked up -> tell the family."""
+    with get_db().session() as session:
+        delivery.on_orders_ready(
+            session,
+            evt.club_id,  # type: ignore[attr-defined]
+            evt.order_ids,  # type: ignore[attr-defined]
+            evt.athlete_id,  # type: ignore[attr-defined]
+            evt.occurred_at,  # type: ignore[attr-defined]
+        )
+
+
 def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_change_proposed)
     bus.subscribe(ChangeDecided, _on_change_decided)
@@ -258,8 +291,9 @@ def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_minor("change", "change_id", _athlete_of_change))
     bus.subscribe(UploadSent, _on_minor(None, "upload_id"))
     if "shop" in registry:
-        from app.modules.shop.events import OrderRequested
+        from app.modules.shop.events import OrderRequested, OrdersReady
 
+        bus.subscribe(OrdersReady, _on_orders_ready)
         bus.subscribe(OrderRequested, _on_minor("order", "order_id"))
     if "messages" in registry:
         from app.modules.messages.events import AnnouncementPublished, MessageSent
@@ -286,6 +320,13 @@ def on_startup() -> None:
         bus.subscribe(AbsenceReported, _on_absence)
         bus.subscribe(AbsenceReported, _on_minor("absence", "notice_id"))
         bus.subscribe(AbsenceWithdrawn, _on_absence_withdrawn)
+    if "family" in registry:
+        from app.modules.family.events import FamilyAsked, FamilyDecided, FamilyInvited
+
+        bus.subscribe(FamilyInvited, _on_minor("family", "invite_id"))
+        bus.subscribe(FamilyAsked, _on_minor("family", "relation_id"))
+        bus.subscribe(FamilyAsked, _on_family_asked)
+        bus.subscribe(FamilyDecided, _on_family_decided)
     if "competitions" in registry:
         from app.modules.competitions.service import (
             ResultAdded,

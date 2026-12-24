@@ -1,0 +1,111 @@
+{# «Моя родина»: the confirmed relatives, those that wait for the staff, and a QR code for a
+   new one. The code comes back from a cookie, so it is not in the address of the page. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_label, field_error, invalid_attrs with context %}
+{% from "family/_macros.html" import who with context %}
+{% macro end_form(r, label, confirm) %}
+<form method="post" action="/my/family/relations/{{ r.relation.id }}/end?a={{ athlete.id }}" data-confirm="{{ confirm }}">{{ csrf() }}
+  <button class="btn btn-ghost min-h-11" type="submit" aria-label="{{ label }}: {{ r.other.short_name }}">{{ icon("x", "size-4") }}{{ label }}</button>
+</form>
+{% endmacro %}
+{% block title %}{{ _("nav.my.family") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
+{% block heading %}{{ _("nav.my.family") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("family.my.lead") }}</p>{% endblock %}
+{% block content %}
+{% set here = "/my/family" %}{% include "portal/_switch.html" %}
+<div class="grid max-w-3xl gap-6">
+  {% if errors._ %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(errors._) }}</p></div>{% endif %}
+
+  {% if refused %}<div class="alert alert-warning" role="status" data-family-refused>{{ icon("alert") }}<p>{{ _("family.code.refused") }}</p></div>{% endif %}
+
+  {% if code %}
+  <section class="card p-5 text-center" id="code" aria-labelledby="code-h" data-family-code>
+    <h2 id="code-h" class="card-title justify-center">{{ icon("qr", "size-5") }}{{ _("family.code.title") }}</h2>
+    <p class="mt-1 text-sm">{{ _("family.code.who", name=athlete.short_name, choice=_("family.choice." ~ code.invite.choice)) }}</p>
+    <div class="mx-auto mt-4 w-64 max-w-full rounded-xl bg-white p-2 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full" role="img" aria-label="{{ _('family.code.title') }}" data-family-qr>{{ code.svg }}</div>
+    <p class="mt-4 text-sm">{{ _("family.code.how") }}</p>
+    <p class="mt-1 text-sm text-muted">{{ _("family.code.lives", until=fmt_dt(code.invite.expires_at)) }}</p>
+    <a class="btn btn-secondary min-h-11 mt-4" href="/my/family?a={{ athlete.id }}">{{ icon("refresh", "size-4") }}{{ _("family.code.refresh") }}</a>
+  </section>
+  {% endif %}
+
+  <section class="card p-5" aria-labelledby="family-h">
+    <h2 id="family-h" class="card-title mb-3">{{ icon("users", "size-5") }}{{ _("family.my.confirmed") }}</h2>
+    {% if family %}
+    <ul class="divide-y divide-tint" data-family-list>
+      {% for r, may_end in family %}
+      <li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0" data-family-relation="{{ r.relation.id }}">
+        {{ who(r, "/my?a=" ~ r.other.id if r.other.id in open_cabinets else None) }}
+        {% if may_end %}{{ end_form(r, _("family.end"), _("family.end_confirm", name=r.other.short_name)) }}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="text-sm text-muted">{{ _("family.my.empty") }}</p>{% endif %}
+  </section>
+
+  {% if waiting %}
+  <section class="card p-5" aria-labelledby="waiting-h">
+    <h2 id="waiting-h" class="card-title mb-1">{{ icon("clock", "size-5") }}{{ _("family.my.waiting") }}</h2>
+    <p class="mb-3 text-sm text-muted">{{ _("family.my.waiting_hint") }}</p>
+    <ul class="divide-y divide-tint" data-family-waiting>
+      {% for r, may_end in waiting %}
+      <li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0" data-family-relation="{{ r.relation.id }}">
+        {{ who(r) }}
+        {% if may_end %}{{ end_form(r, _("family.withdraw"), _("family.withdraw_confirm", name=r.other.short_name)) }}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="card p-5" aria-labelledby="add-h">
+    <h2 id="add-h" class="card-title mb-1">{{ icon("user-plus", "size-5") }}{{ _("family.add.title") }}</h2>
+    <p class="mb-4 text-sm text-muted">{{ _("family.add.lead", minutes=lives) }}</p>
+    <form method="post" action="/my/family/code?a={{ athlete.id }}" class="grid gap-4" data-family-form>
+      {{ csrf() }}
+      <fieldset>
+        <legend class="label">{{ _("family.add.who", name=athlete.short_name) }}</legend>
+        <div class="grid gap-1 sm:grid-cols-2">
+          {% for c in choices %}
+          <label class="flex min-h-11 items-center gap-3 text-sm"><input type="radio" name="choice" value="{{ c }}" required{% if v.get("choice") == c %} checked{% endif %}><span>{{ _("family.choice." ~ c) }}</span></label>
+          {% endfor %}
+        </div>
+        {{ field_error(errors, "choice") }}
+      </fieldset>
+      <div class="flex flex-wrap gap-3">
+        <button class="btn btn-primary min-h-11" type="submit">{{ icon("qr", "size-4") }}{{ _("family.add.show") }}</button>
+        <a class="btn btn-secondary min-h-11" href="/my/family/scan">{{ icon("scan", "size-4") }}{{ _("family.scan.title") }}</a>
+      </div>
+    </form>
+  </section>
+
+  {% if others %}
+  <section class="card p-5" aria-labelledby="own-h">
+    <h2 id="own-h" class="card-title mb-1">{{ icon("users", "size-5") }}{{ _("family.own.title") }}</h2>
+    <p class="mb-4 text-sm text-muted">{{ _("family.own.lead") }}</p>
+    {% if errors.own %}<div class="alert alert-error mb-4" role="alert">{{ icon("alert") }}<p>{{ _(errors.own) }}</p></div>{% endif %}
+    <form method="post" action="/my/family/own?a={{ athlete.id }}" class="grid gap-4 sm:grid-cols-2" data-family-own>
+      {{ csrf() }}
+      <div>
+        {{ field_label("own-other", _("family.field.other"), True) }}
+        <select class="input" id="own-other" name="other_id" required>
+          <option value="">{{ _("family.choose") }}</option>
+          {% for m in others %}<option value="{{ m.athlete.id }}"{% if v.get("other_id") == m.athlete.id %} selected{% endif %}>{{ m.athlete.short_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        {{ field_label("own-choice", _("family.add.who", name=athlete.short_name), True) }}
+        <select class="input{% if errors.own_choice %} input-invalid{% endif %}" id="own-choice" name="own_choice" required{{ invalid_attrs(errors, "own_choice") }}>
+          <option value="">{{ _("family.choose") }}</option>
+          {% for c in choices %}<option value="{{ c }}"{% if v.get("own_choice") == c %} selected{% endif %}>{{ _("family.choice." ~ c) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "own_choice") }}
+      </div>
+      <div class="sm:col-span-2"><button class="btn btn-secondary min-h-11" type="submit">{{ icon("send", "size-4") }}{{ _("family.own.send") }}</button></div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

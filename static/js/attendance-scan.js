@@ -156,6 +156,11 @@
         }
         show(answer);
         remember(answer);
+        // A code that leads to a question (app/modules/family/templates/family/scan.html).
+        if (answer.href && /^\/[a-z]/.test(answer.href)) {
+          window.location.assign(answer.href);
+          return; // nothing more is read while the page goes there
+        }
         focusInput();
         if (typed) bringIntoView();
         if (!queue.length) {
@@ -365,7 +370,12 @@
     cameraOn.addEventListener("click", startCamera);
     if (cameraOff) cameraOff.addEventListener("click", function () { wanted = false; stopCamera(); });
     window.addEventListener("pagehide", stopCamera);
-    window.addEventListener("pageshow", function (e) { if (e.persisted && wanted) startCamera(); });
+    window.addEventListener("pageshow", function (e) {
+      if (!e.persisted) return;
+      busy = false; // the page went away with an answer that led to another page
+      queue = [];
+      if (wanted) startCamera();
+    });
     // A phone that was put away gives the camera back; it starts again with the page.
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) stopCamera();

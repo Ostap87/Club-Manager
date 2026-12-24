@@ -1,6 +1,11 @@
 """Club shop: a catalogue of gear and merchandise (kimonos, belts, rashguards, gloves,
 club T-shirts), how many of each size are left, and the requests to order them. It is not
-a till: what is on offer, who asked for what and how far the order got.
+a till: what is on offer, who asked for what, how far the order got, when and how it was
+paid.
+
+A row of ``ShopOrder`` is one item of one size. Several things ordered together are several
+rows with the same ``basket_id``: each keeps its own way (one may be ready weeks before the
+other), the pages show them as one order.
 
 The number left is kept per size (``ShopSize``) and only for an item that counts
 (``ShopItem.count_stock``); an item with no sizes has one row with an empty name. What can
@@ -77,6 +82,20 @@ class ShopItem(BusinessModel, Base):
         lazy="selectin",
     )
 
+    # The photos besides the main one, in their order.
+    more_photos: Mapped[list[ShopPhoto]] = relationship(
+        primaryjoin="and_(ShopItem.id == ShopPhoto.item_id, ShopPhoto.deleted_at.is_(None))",
+        order_by="ShopPhoto.position, ShopPhoto.id",
+        viewonly=True,
+        lazy="selectin",
+    )
+
+    @property
+    def photo_marks(self) -> set[str]:
+        """The marks of all its photos: the same file is told by them."""
+        main = {self.photo_sha256} if self.photo_key and self.photo_sha256 else set()
+        return main | {p.photo_sha256 for p in self.more_photos}
+
     @property
     def size_list(self) -> list[str]:
         """The names to choose from; empty: one size."""
@@ -110,6 +129,42 @@ class ShopItem(BusinessModel, Base):
         """The nearest day still ahead when something awaited should arrive."""
         days = [s.expected(self) for s in self.size_rows if s.state(self) == TO_ORDER]
         return min((d for d in days if d is not None and d >= today), default=None)
+
+
+class ShopPhoto(BusinessModel, Base):
+    """One more photo of an item; the main one, shown in the catalogue, is on the item."""
+
+    __tablename__ = "shop_photo"
+    __audit_exclude__ = frozenset({"photo_thumb_key", "photo_sha256"})
+
+    item_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("shop_item.id", ondelete="CASCADE"), index=True
+    )
+    photo_key: Mapped[str] = mapped_column(String(255))
+    photo_thumb_key: Mapped[str] = mapped_column(String(255))
+    photo_sha256: Mapped[str] = mapped_column(String(64))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ShopBasketLine(BusinessModel, Base):
+    """What an account has chosen and not asked for yet. Nothing is reserved by it, and
+    nobody else sees it; the line goes when the order is made."""
+
+    __tablename__ = "shop_basket_line"
+    __audited__ = False
+    __table_args__ = (
+        CheckConstraint("quantity >= 1", name="quantity_positive"),
+        Index("uq_shop_basket_line_user_size", "user_id", "size_id", unique=True),
+    )
+
+    user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
+    item_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("shop_item.id", ondelete="CASCADE"), index=True
+    )
+    size_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("shop_size.id", ondelete="CASCADE"), index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
 
 
 class ShopSize(BusinessModel, Base):
@@ -189,7 +244,10 @@ class ShopOrder(BusinessModel, Base):
     The name and the price are copied from the item: the order says what was agreed."""
 
     __tablename__ = "shop_order"
-    __table_args__ = (Index("ix_shop_order_club_status", "club_id", "status"),)
+    __table_args__ = (
+        Index("ix_shop_order_club_status", "club_id", "status"),
+        Index("ix_shop_order_club_paid_on", "club_id", "paid_on"),
+    )
 
     item_id: Mapped[str | None] = mapped_column(
         String(26), ForeignKey("shop_item.id", ondelete="SET NULL"), nullable=True
@@ -212,7 +270,13 @@ class ShopOrder(BusinessModel, Base):
     currency: Mapped[str] = mapped_column(String(3), default="UAH")
     # new | ordered | ready | issued | cancelled
     status: Mapped[str] = mapped_column(String(16), default="new")
+    # The same in the rows ordered together; None: ordered alone.
+    basket_id: Mapped[str | None] = mapped_column(String(26), nullable=True, index=True)
     paid: Mapped[bool] = mapped_column(Boolean, default=False)
+    # None on a paid order: it was marked before 1.5.0, or nobody said.
+    paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # cash | card | transfer | other
+    paid_method: Mapped[str | None] = mapped_column(String(16), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     @property

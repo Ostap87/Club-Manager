@@ -1,5 +1,6 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "membership/_macros.html" import sessions_line with context %}
+{% if ctx.family_percent %}<p class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-family-percent>{{ icon("users", "size-4") }}{{ _("membership.family.title") }}: <span class="font-semibold tabular-nums">{{ ctx.family_percent }}</span></p>{% endif %}
 {% if ctx.m %}
 {% set m = ctx.m %}
 <div class="grid gap-5">
