@@ -19,10 +19,12 @@ from sqlalchemy import (
     String,
     create_engine,
     event,
+    make_url,
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
+    ORMExecuteState,
     Session,
     SessionTransaction,
     mapped_column,
@@ -105,6 +107,26 @@ def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cur.close()
 
 
+# How many connections stay open between requests: as many as there are threads that answer
+# requests (AnyIO's default). A new one reads the whole schema first.
+KEPT_CONNECTIONS = 40
+
+
+def _pool(url: str) -> dict[str, Any]:
+    """How many connections there may be. A request keeps its connection from the first query
+    to the end of the answer, but not its thread: each dependency and the page itself wait
+    for a free thread again. With fewer connections than requests, every thread can come to
+    wait for a connection while those who hold one wait for a thread, and the whole program
+    stands still until the wait times out. (So can requests that open a second session.)
+
+    SQLite: nobody ever waits for a connection; it is an open file, and writers queue for
+    the lock of the database in any case. A server database has a limit of its own: there
+    are fewer, and whoever gets none is told soon."""
+    if url.startswith("sqlite"):
+        return {"pool_size": KEPT_CONNECTIONS, "max_overflow": -1}
+    return {"pool_size": 20, "max_overflow": 60, "pool_timeout": 5}
+
+
 class Database:
     def __init__(self, url: str) -> None:
         self.url = url
@@ -120,6 +142,8 @@ class Database:
                     f"SQLite {sqlite3.sqlite_version}"
                 )
             kwargs["connect_args"] = {"check_same_thread": False}
+        if make_url(url).database not in (None, "", ":memory:"):  # in memory: one connection
+            kwargs.update(_pool(url))
         self.engine: Engine = create_engine(url, **kwargs)
         if url.startswith("sqlite"):
             event.listen(self.engine, "connect", _sqlite_pragmas)
@@ -287,6 +311,51 @@ def _transaction_ended(session: Session, transaction: SessionTransaction) -> Non
         _run(session.info.pop(_HOOKS, [])[::-1], _ROLLBACK)
 
 
+# ---- what one request reads again and again ----------------------------------------------
+
+_READ = "scm.read_once"  # session.info: {key: what was read}; only in the session of a request
+
+
+def read_once[T](session: Session, key: tuple[object, ...], read: Callable[[], T]) -> T:
+    """``read()``, asked once a request for one ``key``: the switches of the functions, the
+    athletes of an account, a preference are needed by the page, its menu and each of its
+    cards. Only in the session of a request (``one_request``), which is short; elsewhere,
+    and while the session holds changes that are not written yet, it is read every time.
+    Whatever is written, committed or rolled back in the session forgets all of it.
+
+    Not for a decision that must see what another request wrote meanwhile: that one is read
+    under its lock."""
+    kept: dict[tuple[object, ...], Any] | None = session.info.get(_READ)
+    if kept is None or session.new or session.dirty or session.deleted:
+        return read()
+    if key not in kept:
+        found = read()
+        kept[key] = found
+        return found
+    value: T = kept[key]
+    return value
+
+
+def one_request(session: Session) -> Session:
+    """Say that ``session`` serves one request and is closed after it (``read_once``)."""
+    session.info[_READ] = {}
+    return session
+
+
+def _forget_read(session: Session, *_: object) -> None:
+    kept = session.info.get(_READ)
+    if kept:
+        kept.clear()
+
+
+def _statement(state: ORMExecuteState) -> None:
+    if state.is_update or state.is_delete or state.is_insert:
+        _forget_read(state.session)
+
+
+event.listen(Session, "after_flush", _forget_read)
+event.listen(Session, "do_orm_execute", _statement)
+event.listen(Session, "after_transaction_end", _forget_read)
 event.listen(Session, "after_transaction_create", _savepoint_begun)
 event.listen(Session, "after_commit", _session_committed)
 event.listen(Session, "after_transaction_end", _transaction_ended)
@@ -294,7 +363,7 @@ event.listen(Session, "after_transaction_end", _transaction_ended)
 
 def get_session() -> Iterator[Session]:
     """FastAPI dependency: one session per request, committed by services explicitly."""
-    session = get_db().session()
+    session = one_request(get_db().session())
     try:
         yield session
     finally:

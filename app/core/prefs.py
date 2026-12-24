@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db import read_once
 from app.core.models import UserPref
 
 
@@ -20,7 +21,9 @@ def _row(db: Session, user_id: str, club_id: str, key: str) -> UserPref | None:
 
 
 def get_pref(db: Session, user_id: str, club_id: str, key: str, default: Any = None) -> Any:
-    row = _row(db, user_id, club_id, key)
+    row = read_once(
+        db, ("user_pref", user_id, club_id, key), lambda: _row(db, user_id, club_id, key)
+    )
     return default if row is None else row.value
 
 

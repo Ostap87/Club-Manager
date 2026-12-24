@@ -718,7 +718,7 @@ access rules.
   and application-level dependencies to its own path operations only. They do the checks
   themselves: the token, the module switch of the device's club (404 while attendance is
   off), JSON-only scans (no CSRF token: there is no session to ride on, and another site
-  cannot send JSON without a preflight), a limit of 30 scans a minute per device (per
+  cannot send JSON without a preflight), a limit of 120 scans a minute per device (per
   process), their own `Permissions-Policy` (the camera for the page itself) and a filter
   that masks the token in the access log. The page shows no person until a scan, and after
   it only a first name with the first letter of the surname, the training and the result.
@@ -777,6 +777,21 @@ access rules.
   group, day, hour); sheets doubled before the index came keep `twin` and stay outside
   it until an administrator has left one (`attendance_0005`). The rate limit of the
   scans is counted in each process.
+
+## Many requests at once
+
+* **Connections.** A request keeps its database connection from the first query to the end
+  of the answer, but goes back for a thread at every step (each dependency, the page).
+  With fewer connections than requests all the threads can wait for a connection while
+  those who have one wait for a thread. So on SQLite a connection is never waited for
+  (`app.core.db._pool`); writers queue for the lock of the database, five seconds at most.
+* **Read once a request.** `app.core.db.read_once(session, key, read)` keeps what a page,
+  its menu and its cards all ask for (the switches of the functions, the athletes of the
+  account, a preference) until the session writes, commits or rolls back. It works only in
+  the session of a request (`get_session`, `one_request`). A decision that must see what
+  another request has just written reads under its lock instead.
+* `tests/api/test_at_once.py` asks a real server side by side; `scripts/load_test.py`
+  measures it on a full club (`docs/release-checklist.md`).
 
 ## Scheduled jobs
 
