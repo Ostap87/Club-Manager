@@ -660,7 +660,7 @@ def table(steps: list[Step]) -> str:
         errors = ", ".join(f"{k}: {v}" for k, v in sorted(s.errors.items())) or "0"
         lines.append(
             f"| {s.name} | {s.requests} | {s.median_ms} | {s.p95_ms} | {s.slowest_ms} "
-            f"| {errors} | {"" if s.standstill_ms is None else s.standstill_ms} |"
+            f"| {errors} | {'' if s.standstill_ms is None else s.standstill_ms} |"
         )
     return "\n".join(lines)
 
