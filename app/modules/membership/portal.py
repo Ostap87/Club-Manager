@@ -65,7 +65,7 @@ def brief(
 ) -> list[PortalBrief]:
     """What is to be paid, and a membership that has run out or soon will."""
     lines = []
-    if card["debt"]:
+    if card["debt"] and not card.get("parents_pay"):  # a minor's own cabinet: the parents see it
         lines.append(
             PortalBrief(t.gettext("membership.portal.brief.debt", sum=card["debt"]), "danger")
         )
@@ -99,7 +99,7 @@ def out(card: dict[str, Any]) -> dict[str, Any]:
         "ends_on": card["fz"].end.isoformat(),
         "trainings_left": usage.left if usage and usage.counted else None,
         "trainings_total": usage.total if usage else None,
-        "to_pay": card["debt_plain"] or "0.00",
+        "to_pay": None if card.get("parents_pay") else card["debt_plain"] or "0.00",
         "currency": m.currency,
     }
 
@@ -131,6 +131,8 @@ def details_card(
 
 
 def details_out(card: dict[str, Any]) -> dict[str, Any]:
+    if card.get("parents_pay"):  # a minor's own cabinet: the parents see how to pay
+        return {"parents_pay": True}
     details = card["d"]
     names = ("recipient", "iban", "tax_code", "bank", "card_number", "pay_url", "note")
     return {**{n: getattr(details, n) for n in names}, "purpose": card["purpose"]}

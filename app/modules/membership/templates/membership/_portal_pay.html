@@ -8,6 +8,7 @@
   <button type="button" class="btn btn-secondary btn-sm min-h-11 shrink-0 print:hidden" data-copy="{{ plain }}" aria-label="{{ _('common.copy') }}: {{ label }}">{{ icon("copy", "size-4") }}<span class="max-[359px]:sr-only">{{ _("common.copy") }}</span></button>
 </div>{% endif %}
 {%- endmacro %}
+{% if card.parents_pay %}<p class="text-sm" data-parents-pay>{{ _("membership.portal.parents_pay") }}</p>{% else %}
 {% set d = card.d %}
 {% if d.pay_url %}
 <a class="btn btn-primary w-full" href="{{ d.pay_url }}" target="_blank" rel="noopener noreferrer" data-pay-link>{{ icon("external", "size-4") }}{{ _("membership.pay.open_link") }}</a>
@@ -23,3 +24,4 @@
 </dl>
 {% if d.note %}<p class="mt-3 text-sm whitespace-pre-line [overflow-wrap:anywhere]" data-pay-note>{{ d.note }}</p>{% endif %}
 <p class="mt-3 text-xs text-muted">{{ _("membership.pay.after") }}</p>
+{% endif %}
