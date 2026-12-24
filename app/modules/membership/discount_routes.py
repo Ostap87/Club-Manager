@@ -20,6 +20,7 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.membership import discounts, domain
 from app.modules.membership.discounts import DiscountService, GroupService, Offer, RuleService
+from app.modules.membership.family_discount import FamilyDiscountService, shown_in_settings
 from app.modules.membership.models import DiscountBasis, DiscountGroup, DiscountKind, DiscountRule
 from app.modules.membership.schemas import (
     DiscountGroupIn,
@@ -28,6 +29,8 @@ from app.modules.membership.schemas import (
     DiscountPerson,
     DiscountRuleIn,
     DiscountRuleOut,
+    FamilyDiscountIn,
+    FamilyDiscountOut,
 )
 from app.modules.membership.service import MEMBERSHIP, MembershipService, PlanService, parse_date
 
@@ -94,6 +97,35 @@ def offer_fragment(
     return page.render("membership/_discount.html", **offer_context(offer, values))
 
 
+# ---- the discount of one family (its block is on the page «Родина» of the athlete) ----------
+
+FAMILY = "/membership/family-discount/{athlete_id}"
+
+
+@web.post(FAMILY)
+async def family_give(
+    athlete_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
+    form = await request.form()
+    flash = ("success", "membership.flash.family_given")
+    try:
+        FamilyDiscountService(db, ctx, perms).give(athlete_id, form.get("percent"))
+        db.commit()
+    except ValidationFailed as exc:
+        db.rollback()
+        flash = ("error", exc.errors["percent"])
+    return redirect(f"/athletes/{athlete_id}/family", flash=flash)
+
+
+@web.post(FAMILY + "/delete")
+def family_take(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    FamilyDiscountService(db, ctx, perms).take(athlete_id)
+    db.commit()
+    return redirect(
+        f"/athletes/{athlete_id}/family", flash=("success", "membership.flash.family_taken")
+    )
+
+
 # ---- settings page --------------------------------------------------------------------------
 
 
@@ -119,8 +151,13 @@ def _settings(
     """``at``: the form that was refused (a rule's id, ``new-rule`` or ``new-group``);
     it is shown again with what was typed and its errors."""
     groups = GroupService(db, ctx)
-    joined = groups.all()
+    joined, given = groups.all(), groups.all(given=True)
+    found = DiscountService(db, ctx, perms).found_families()
+    families = [frozenset(a.id for a in f) for f in found]
     plans = PlanService(db, ctx).all()
+    given, works = shown_in_settings(given, families)
+    people = groups.people([*joined, *given])
+    given = [g for g in given if people[g.id]]  # not of those whose cards are gone
     return page.render(
         "membership/discounts.html",
         status_code=422 if errors else 200,
@@ -128,8 +165,10 @@ def _settings(
         plans=plans,
         plan_currencies=sorted({p.currency for p in plans}),
         groups=joined,
-        people=groups.people(joined),
-        families=DiscountService(db, ctx, perms).found_families(),
+        given=given,
+        works=works,
+        people=people,
+        families=found,
         athletes=_choosable(db, ctx),
         bases=[b.value for b in DiscountBasis],
         money=domain.fmt_money,
@@ -269,7 +308,10 @@ def _group_page(
 def group_page(
     group_id: str, page: PageDep, _admin: AdminActor, db: DbSession, ctx: ClubCtx
 ) -> Response:
-    return _group_page(page, db, ctx, GroupService(db, ctx).get(group_id))
+    group = GroupService(db, ctx).get(group_id)
+    if group.percent is not None:  # the change log leads here too
+        return redirect(f"{PAGE}#given-h")
+    return _group_page(page, db, ctx, group)
 
 
 @web.post(PAGE + "/groups/{group_id}")
@@ -296,9 +338,11 @@ async def group_update(
 @web.post(PAGE + "/groups/{group_id}/delete")
 def group_delete(group_id: str, _admin: AdminActor, db: DbSession, ctx: ClubCtx) -> Response:
     svc = GroupService(db, ctx)
-    svc.delete(svc.get(group_id))
+    group = svc.get(group_id)
+    said = "group_deleted" if group.percent is None else "family_taken"
+    svc.delete(group)
     db.commit()
-    return redirect(PAGE, flash=("success", "membership.flash.group_deleted"))
+    return redirect(PAGE, flash=("success", f"membership.flash.{said}"))
 
 
 # ---- JSON API -------------------------------------------------------------------------------
@@ -373,6 +417,41 @@ def api_offer(
         price=offer.money.total,
         currency=offer.currency,
     )
+
+
+def _family_out(svc: FamilyDiscountService, athlete_id: str) -> FamilyDiscountOut:
+    panel = svc.panel(svc.athlete(athlete_id))
+    if panel is None:
+        return FamilyDiscountOut(percent=None, people=None, others=[])
+    return FamilyDiscountOut(
+        percent=panel.percent, people=panel.people, others=_people_out(panel.others)
+    )
+
+
+@api.get("/family/{athlete_id}", response_model=FamilyDiscountOut)
+def api_family(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> FamilyDiscountOut:
+    """The discount given to the family of the athlete. All null: no family of two in the
+    club, or no discount and no right to give one."""
+    perms.require(f"{MEMBERSHIP}.read")
+    return _family_out(FamilyDiscountService(db, ctx, perms), athlete_id)
+
+
+@api.put("/family/{athlete_id}", response_model=FamilyDiscountOut)
+def api_family_give(
+    athlete_id: str, body: FamilyDiscountIn, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> FamilyDiscountOut:
+    """Give the family a discount or change its percent, for the memberships issued later."""
+    svc = FamilyDiscountService(db, ctx, perms)
+    svc.give(athlete_id, body.percent)
+    db.commit()
+    return _family_out(svc, athlete_id)
+
+
+@api.delete("/family/{athlete_id}", status_code=204)
+def api_family_take(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+    FamilyDiscountService(db, ctx, perms).take(athlete_id)
+    db.commit()
+    return Response(status_code=204)
 
 
 @api.get("/rules", response_model=list[DiscountRuleOut])

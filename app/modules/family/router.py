@@ -25,10 +25,12 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import aware
 from app.core.models import Role
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.domain import age_on
+from app.modules.athletes.extensions import FAMILY_PANEL, ProfileSection
 from app.modules.athletes.models import Athlete
 from app.modules.attendance.qr import qr_svg
 from app.modules.family import rules
@@ -294,6 +296,21 @@ def _staff_path(athlete_id: str) -> str:
     return f"/athletes/{athlete_id}/family"
 
 
+def _panels(
+    db: Session, ctx: ClubContext, perms: PermissionService, athlete: Athlete
+) -> list[tuple[ProfileSection, dict[str, Any]]]:
+    """What other modules say about the family to this person (``athlete.family_panel``)."""
+    access = ModuleAccess(db, ctx.club_id)
+    found = [
+        (item, item.context(db, ctx, athlete))
+        for module, item in registry.extensions(FAMILY_PANEL)
+        if isinstance(item, ProfileSection)
+        and access.is_enabled(module)
+        and perms.can_read(item.resource)
+    ]
+    return [(item, shown) for item, shown in found if shown]
+
+
 def _staff_page(
     page: Page,
     db: Session,
@@ -311,6 +328,7 @@ def _staff_page(
         status_code=422 if errors else 200,
         athlete=athlete,
         rows=rows,
+        panels=_panels(db, ctx, perms, athlete),
         ages={r.relative.other.id: age_on(r.relative.other.birth_date, today) for r in rows},
         guardian_gap=rules.GUARDIAN_GAP,
         can_edit=svc.can_edit(),
@@ -384,15 +402,18 @@ async def staff_family_answer(
 
 def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any] | None:
     """The block «Родина» of the athlete's card; none for a reader with nothing to read."""
-    svc = StaffFamily(session, ctx, PermissionService(session, ctx.actor))
+    perms = PermissionService(session, ctx.actor)
+    svc = StaffFamily(session, ctx, perms)
     rows = svc.of(athlete)
-    if not rows and not svc.can_edit():
+    manage = svc.can_edit() or bool(_panels(session, ctx, perms, athlete))
+    if not rows and not manage:
         return None
+    waiting = sum(1 for r in rows if r.relative.relation.status == WAITING)
     return {
         "athlete": athlete,
         "family": [r for r in rows if r.relative.relation.status == CONFIRMED],
-        "waiting": sum(1 for r in rows if r.relative.relation.status == WAITING),
-        "can_edit": svc.can_edit(),
+        "waiting": waiting,
+        "manage": manage or waiting,
     }
 
 
