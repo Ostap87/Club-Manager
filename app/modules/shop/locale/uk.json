@@ -220,6 +220,7 @@
   "shop.retention.keep": "Є незавершене або неоплачене замовлення: картка лишається.",
   "entity.shop_size": "Розмір товару",
   "shop.field.stock": "Залишок",
+  "shop.field.stock_taken": "Взято із залишку",
   "shop.field.size_position": "Порядок розміру",
   "shop.field.count_stock": "Рахувати залишок",
   "shop.field.expected_on": "Орієнтовна дата надходження",

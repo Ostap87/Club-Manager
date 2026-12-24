@@ -641,7 +641,7 @@ def test_import_keeps_what_was_given_out_after_the_preview(
     r = admin_client.post("/shop/import", data=form, files={"file": ("c.csv", data, "text/csv")})
     payload, seen = _hidden(r.text, "payload"), _hidden(r.text, "seen")
     assert json.loads(seen) == {"GLV": {"S": 5, "M": 5}, "BAG": {"S": 2}}
-    order = _order(admin_client, glv["id"], size="S", quantity=1)
+    order = _order(admin_client, glv["id"], customer="Гість", size="S", quantity=1)
     _move(admin_client, order["id"], "issued")
     apply = form | {"payload": payload, "commit": "1"}
     r = admin_client.post("/shop/import", data=apply | {"seen": seen})
@@ -692,7 +692,8 @@ def test_import_knows_a_size_in_other_letters(admin_client: TestClient) -> None:
     data = _csv("GLV;Рукавиці;gloves;s, m;in_stock;s=9, m=5;", header=HEAD)
     report = _api(admin_client, data)
     assert report["stock_seen"] == {"GLV": {"S": 5, "M": 5}}
-    _move(admin_client, _order(admin_client, glv["id"], size="S")["id"], "issued")
+    order = _order(admin_client, glv["id"], customer="Гість", size="S")
+    _move(admin_client, order["id"], "issued")
     r = admin_client.post(
         "/api/v1/shop/import",
         params={"dry_run": "false"},
@@ -739,7 +740,8 @@ def test_the_day_is_over_when_the_goods_are_here(admin_client: TestClient) -> No
         json={"availability": "out"},
     )
     assert r.status_code == 200
-    _move(admin_client, _order(admin_client, item["id"], size="L")["id"], "issued")
+    order = _order(admin_client, item["id"], customer="Гість", size="L")
+    _move(admin_client, order["id"], "issued")
     _receive(admin_client, item["id"], {"M": 2})
     url = f"/api/v1/shop/items/{item['id']}"
     assert admin_client.get(url).json()["expected_on"] is None
@@ -757,11 +759,11 @@ def test_the_day_is_over_when_the_goods_are_here(admin_client: TestClient) -> No
 
 def test_a_return_when_the_sizes_are_others_now(admin_client: TestClient) -> None:
     one = _counted(admin_client, {"": 2})
-    order = _order(admin_client, one["id"])
+    order = _order(admin_client, one["id"], customer="Гість")
     _move(admin_client, order["id"], "ready")
     ids = _ids(admin_client, one["id"])
     url = f"/api/v1/shop/items/{one['id']}"
-    r = admin_client.put(f"{url}/sizes/{ids['']}/stock", json={"number": 0, "note": "x"})
+    r = admin_client.put(f"{url}/sizes/{ids['']}/stock", json={"stock": 0, "reason": "x"})
     assert r.status_code == 200, r.text
     assert admin_client.patch(url, json={"sizes": ["S", "M"]}).status_code == 200
     _move(admin_client, order["id"], "cancelled")
@@ -770,7 +772,7 @@ def test_a_return_when_the_sizes_are_others_now(admin_client: TestClient) -> Non
     assert "Додайте вручну" in admin_client.get(f"/shop/items/{one['id']}/stock").text
     # The other way round the goods are the only size there is.
     two = _counted(admin_client, {"S": 1})
-    order = _order(admin_client, two["id"], size="S")
+    order = _order(admin_client, two["id"], customer="Гість", size="S")
     _move(admin_client, order["id"], "ready")
     admin_client.patch(f"/api/v1/shop/items/{two['id']}", json={"sizes": []})
     _move(admin_client, order["id"], "cancelled")
@@ -800,7 +802,7 @@ def test_an_old_form_does_not_undo_the_counting(admin_client: TestClient) -> Non
     admin_client.post(f"{url}/stock/count", data={"csrf_token": form["csrf_token"]})
     _receive(admin_client, item["id"], {"S": 4})
     r = admin_client.post(f"{url}/edit", data=form | {"price": "777"})
-    assert r.status_code == 422 and "вже нинішні значення" in r.text and "777" in r.text
+    assert r.status_code == 422 and "уже нинішні значення" in r.text and "777" in r.text
     assert _left(admin_client, item["id"]) == {"S": 4, "M": 0}
     # The form that came back is the one of now.
     again = form | {"price": "777", "seen": _hidden(r.text, "seen")}
@@ -824,7 +826,7 @@ def test_a_size_with_something_recorded_goes_only_when_said(admin_client: TestCl
 
 
 def test_receiving_for_a_size_just_taken_off(admin_client: TestClient) -> None:
-    item = _counted(admin_client, {"S": 0, "M": 0})
+    item = _counted(admin_client, {"S": 1}, sizes=["S", "M"])
     ids = _ids(admin_client, item["id"])
     admin_client.patch(f"/api/v1/shop/items/{item['id']}", json={"sizes": ["S"]})
     url = f"/shop/items/{item['id']}/stock"
@@ -832,7 +834,7 @@ def test_receiving_for_a_size_just_taken_off(admin_client: TestClient) -> None:
     data |= {f"number_{ids['S']}": "7", f"number_{ids['M']}": "2"}
     r = admin_client.post(f"{url}/receive", data=data)
     assert r.status_code == 422 and 'value="7"' in r.text
-    assert _left(admin_client, item["id"]) == {"S": 0}
+    assert _left(admin_client, item["id"]) == {"S": 1}
 
 
 def test_a_renamed_size_is_not_asked_for_twice(
