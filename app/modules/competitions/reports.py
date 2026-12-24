@@ -131,7 +131,7 @@ EXTENSION = DatasetExtension(
             _registered,
             _tournament_options,
             GROUP,
-            10,
+            order=10,
         ),
         ReportFilter(
             "medals",
@@ -141,7 +141,7 @@ EXTENSION = DatasetExtension(
             _medalists,
             _medal_options,
             GROUP,
-            20,
+            order=20,
         ),
     ],
     columns=[

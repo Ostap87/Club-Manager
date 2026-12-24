@@ -269,7 +269,7 @@ def test_contacts_are_matched_only_with_the_right(
     for q in (*queries, "irina.k@exam"):
         assert _found(admin_client, "athletes", q) == me, q
         assert f"/athletes/{aid}" in admin_client.get("/athletes", params={"q": q}).text, q
-    assert "Прізвище, ім&#39;я, нік або телефон" in admin_client.get("/").text
+    assert "Прізвище, ім&#39;я, телефон або дата народження" in admin_client.get("/").text
     assert set_level(admin_client, seed, "athlete.core", "read") == 204
     assert set_level(admin_client, seed, "athlete.contacts", "none") == 204
     for q in (*queries, "irina.k@exam"):
@@ -277,7 +277,7 @@ def test_contacts_are_matched_only_with_the_right(
         assert f"/athletes/{aid}" not in coach_client.get("/athletes", params={"q": q}).text, q
     assert _found(coach_client, "athletes", "ковальчук") == me
     html = coach_client.get("/").text
-    assert "Прізвище, ім&#39;я або нік" in html and "нік або телефон" not in html
+    assert "Прізвище, ім&#39;я, нік або дата" in html and "ім&#39;я, телефон" not in html
 
 
 def test_phone_digits() -> None:

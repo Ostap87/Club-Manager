@@ -7,7 +7,7 @@
   <a href="/membership/{{ m.id }}" class="card-hover block rounded-2xl border border-tint p-4">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <span class="min-w-0 font-semibold">{{ m.plan.name }}</span>
-      <span class="badge shrink-0 {{ ctx.badge[ctx.status] }}">{{ _("membership.status." ~ ctx.status) }}</span>
+      <span class="badge shrink-0 {{ ctx.badge[ctx.status] }}">{{ _("membership.status." ~ ctx.status, date=fmt_date(m.start_date)) }}</span>
     </div>
     <dl class="grid grid-cols-2 gap-3 text-sm">
       <div class="col-span-2"><dt class="stat-label">{{ _("membership.field.valid") }}</dt><dd class="tabular-nums">{{ fmt_date(m.start_date) }} – {{ fmt_date(ctx.fz.end) }}{% if ctx.fz.extended %}<span class="block text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.freeze.extended", ctx.fz.days) }}</span>{% endif %}</dd></div>
@@ -20,9 +20,12 @@
       {% endif %}
     </dl>
   </a>
+  {% if ctx.ahead %}
+  <ul class="text-sm" data-next>{% for x in ctx.ahead %}<li><a class="underline" href="/membership/{{ x.id }}">{{ _("membership.portal.next", plan=x.plan.name, date=fmt_date(x.start_date)) }}</a></li>{% endfor %}</ul>
+  {% endif %}
   {% if ctx.earlier %}
   <div class="text-sm" data-debt-earlier>
-    <p class="font-semibold text-rose-600 dark:text-rose-400">{{ _("membership.debt.earlier") }}</p>
+    <p class="font-semibold text-rose-600 dark:text-rose-400">{{ _("membership.debt.earlier" if ctx.only_earlier else "membership.debt.others") }}</p>
     <ul>{% for dm, owed in ctx.earlier %}<li><a class="underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=owed) }}</a></li>{% endfor %}</ul>
   </div>
   {% endif %}
@@ -43,7 +46,7 @@
 </div>
 {% if ctx.can_create %}
 <div class="mt-4 flex gap-2">
-  <a class="btn btn-secondary btn-sm" href="/membership/new?renew={{ m.id }}">{{ icon("restore", "size-4") }}{{ _("membership.renew") }}</a>
+  <a class="btn btn-secondary btn-sm" href="/membership/new?renew={{ ctx.last.id }}">{{ icon("restore", "size-4") }}{{ _("membership.renew") }}</a>
 </div>
 {% endif %}
 {% else %}

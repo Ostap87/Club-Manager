@@ -17,6 +17,7 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import multi_params
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess
 from app.core.money import CURRENCIES
@@ -34,7 +35,9 @@ from app.modules.membership import (
     discounts,
     domain,
     freezes,
+    listing,
     payment_routes,
+    renewal_routes,
     summary,
     trainings,
 )
@@ -62,12 +65,13 @@ from app.modules.membership.service import (
     MEMBERSHIP,
     METHODS,
     PAYMENT,
-    SESSIONS_TAB,
+    RENEWABLE,
     TABS,
     Debt,
     MembershipService,
     PlanService,
     Question,
+    Row,
     SaveResult,
     debts_by_athlete,
     money_text,
@@ -200,46 +204,7 @@ def _with_pay_state(request: Request, response: Response) -> Response:
     return response
 
 
-# ---- interface elements the administrator can hide (Settings -> Interface) -----
-
-DEBTORS_TAB = "debtors"
-UI_TAB = "ui:membership.tab."  # + tab name; "active" always stays
-UI_FILTER_CLUB = "ui:membership.filter.club"
-UI_FILTER_PLAN = "ui:membership.filter.plan"
-
-
-def visible_tabs(
-    hidden: frozenset[str], sessions: bool = True, *, payments: bool
-) -> tuple[str, ...]:
-    """The tabs offered to the viewer. ``sessions``: the club counts trainings (without
-    it there is nothing to be used up, so that tab is not offered). ``payments``: the
-    viewer may read payments; who owes is itself about money."""
-    return tuple(
-        t
-        for t in TABS
-        if (t == "active" or UI_TAB + t not in hidden)
-        and (sessions or t != SESSIONS_TAB)
-        and (payments or t != DEBTORS_TAB)
-    )
-
-
-def _require_tab(perms: PermissionService, tab: str | None) -> None:
-    """The list of those who owe, asked for by its address, needs the right to payments."""
-    if tab == DEBTORS_TAB:
-        perms.require(f"{PAYMENT}.read")
-
-
-def _visible_filters(hidden: frozenset[str], club: str, plan: str) -> tuple[str, str]:
-    """A hidden filter filters nothing, also when its parameter is passed by hand."""
-    return (
-        "" if UI_FILTER_CLUB in hidden else club,
-        "" if UI_FILTER_PLAN in hidden else plan,
-    )
-
-
 # ---- web: list --------------------------------------------------------------------------
-
-ACTION_STATUSES = ("expiring", "expired", "used_up")  # the row offers the next membership
 
 
 @web.get("/membership")
@@ -254,24 +219,20 @@ def list_page(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     q = request.query_params
-    hidden = hidden_ui(db, ctx.actor)
-    has_sessions = svc.has_sessions()
-    _require_tab(perms, q.get("tab"))
-    tabs = visible_tabs(hidden, has_sessions, payments=perms.can_read(PAYMENT))
-    tab = str(q.get("tab")) if q.get("tab") in tabs else "active"
-    club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
+    asked = listing.opened(db, ctx, perms, svc, page.t, multi_params(q.multi_items()))
     today = page.today()
-    rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
+    rows = asked.rows(svc, today)
     caps = _caps(perms)
     # What needs an action stands first; inside, by the last day as before.
-    rows.sort(key=lambda r: not (r.status in ACTION_STATUSES or (caps["can_pay_read"] and r.owes)))
+    rows.sort(key=lambda r: not (r.renewable or (caps["can_pay_read"] and r.owes)))
     state = _pay_state(request)
     pager = paginate(
         rows,
         q.get("page"),
         "/membership",
-        {"tab": tab, "club": club_id, "plan": plan_id},
+        asked.params,
     )
+    renewable = sum(r.renewable for r in rows)
     rows = list(pager.rows)
     shown = bool(state and caps["can_pay"]) and any(
         r.membership.id == state["id"] and r.debt > 0 for r in rows
@@ -280,13 +241,14 @@ def list_page(
         "membership/list.html",
         rows=rows,
         pager=pager,
-        has_sessions=has_sessions,
-        tab=tab,
-        tabs=tabs,
-        club_id=club_id,
-        plan_id=plan_id,
-        clubs=svc.clubs(),
-        plans=svc.plans.all(),
+        bar=asked.bar,
+        total=pager.total,
+        has_sessions=asked.has_sessions,
+        tab=asked.tab,
+        tabs=asked.tabs,
+        # Those of the whole list who need the next one: all at once.
+        renew_all=renewable if asked.tab in RENEWABLE else 0,
+        asked=asked,
         badge=domain.STATUS_BADGE,
         money=domain.fmt_money,
         methods=METHODS,
@@ -523,7 +485,7 @@ def _summary(
         summary.parse_month(month, today),
         today,
         page.t,
-        show_debtors=UI_TAB + "debtors" not in hidden_ui(db, ctx.actor),
+        show_debtors=listing.UI_TAB + "debtors" not in hidden_ui(db, ctx.actor),
     )
 
 
@@ -943,10 +905,13 @@ def _out(
     details: bool = False,
     today: date | None = None,
     earlier: list[Debt] | None = None,
+    row: Row | None = None,
 ) -> MembershipOut:
     """``usage``: the membership's trainings (``svc.usage``), None for one by time only.
     ``today``: the club's day, asked here when the caller has not got it. ``earlier``:
-    what the athlete owes for the other memberships (the list gives it)."""
+    what the athlete owes for the other memberships (the list gives it). ``row``: the row
+    of the list, whose state is the person's (``service.standings``)."""
+    after = row.next if row is not None else None
     a = svc.athlete(m.athlete_id)
     money = perms.can_read(PAYMENT)
     counted = usage is not None and usage.counted
@@ -972,7 +937,9 @@ def _out(
         frozen=fz.current is not None,
         frozen_until=fz.current.freeze.end_date if fz.current is not None else None,
         note=m.note,
-        status=trainings.state(m, today, usage),
+        status=row.status if row is not None else trainings.state(m, today, usage),
+        next_membership_id=after.id if after is not None else None,
+        next_start_date=after.start_date if after is not None else None,
         sessions_total=m.sessions_total,
         sessions_before=m.sessions_before if m.sessions_total is not None else None,
         sessions_used=usage.used if usage is not None and counted else None,
@@ -1113,15 +1080,12 @@ def api_list(
 ) -> list[MembershipOut]:
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
-    hidden = hidden_ui(db, ctx.actor)
-    _require_tab(perms, tab)
-    tabs = visible_tabs(hidden, svc.has_sessions(), payments=perms.can_read(PAYMENT))
     tab = tab if tab in TABS else "all"
-    tab = tab if tab in tabs else "active"
-    club, plan = _visible_filters(hidden, club, plan)
     today = ctx.today()
-    rows = svc.rows(today, tab=tab, member_club_id=club, plan_id=plan)
-    return [_out(svc, perms, r.membership, r.usage, today=today, earlier=r.earlier) for r in rows]
+    rows = listing.asked(db, ctx, perms, svc, tab, club, plan).rows(svc, today)
+    return [
+        _out(svc, perms, r.membership, r.usage, today=today, earlier=r.earlier, row=r) for r in rows
+    ]
 
 
 @api.get("/athletes/{athlete_id}", response_model=list[MembershipOut])
@@ -1352,12 +1316,14 @@ def api_freeze_delete(freeze_id: str, db: DbSession, ctx: ClubCtx, perms: Perms)
     return Response(status_code=204)
 
 
-# The discounts first: /membership/{id} would take their addresses.
+# The fixed addresses first: /membership/{id} would take their addresses.
 web_router = APIRouter()
 web_router.include_router(discount_routes.web)
 web_router.include_router(payment_routes.web)
+web_router.include_router(renewal_routes.web)
 web_router.include_router(web)
 api_router = APIRouter()
 api_router.include_router(discount_routes.api)
 api_router.include_router(payment_routes.api)
+api_router.include_router(renewal_routes.api)
 api_router.include_router(api)

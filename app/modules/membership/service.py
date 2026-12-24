@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
+from app.core.db import savepoint
 from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
@@ -36,8 +38,10 @@ from app.modules.membership.trainings import Usage
 MEMBERSHIP = "membership"
 PAYMENT = "membership.payment"
 ENTITY = "membership"
-TABS = ("active", "expiring", "expired", "used_up", "debtors", "all")
+TABS = ("active", "expiring", "expired", "used_up", "upcoming", "debtors", "all")
 UI_DEBTORS = "ui:membership.tab.debtors"  # the list of debtors, hideable from a coach
+# The states (and the lists) of those who need the next membership.
+RENEWABLE = (Status.EXPIRING.value, Status.EXPIRED.value, Status.USED_UP.value)
 SESSIONS_TAB = "used_up"  # offered only in a club that counts trainings
 METHODS = tuple(m.value for m in PaymentMethod)
 
@@ -80,6 +84,18 @@ def visible_athletes(ctx: ClubContext, *, in_trash: bool = False) -> Select[Any]
     if not in_trash:
         stmt = stmt.where(Athlete.deleted_at.is_(None))
     return scoped(stmt, ctx)
+
+
+def lock_athletes(session: Session, club_id: str, athlete_ids: Iterable[str]) -> None:
+    """In one order for everybody: two people who issue memberships to the same athletes wait
+    for each other (PostgreSQL; on SQLite the write lock of ``savepoint`` does it)."""
+    ids = sorted(set(athlete_ids))
+    session.execute(
+        select(Athlete.id)
+        .where(Athlete.club_id == club_id, Athlete.id.in_(ids))
+        .order_by(Athlete.id)
+        .with_for_update()
+    ).all()
 
 
 class PlanRepository(TenantRepository[MembershipPlan]):
@@ -165,9 +181,13 @@ class Row:
     # and how many frozen days make the difference.
     ends: date = date.min
     frozen_days: int = 0
-    # What is still owed for the person's other memberships (the earlier ones).
+    # What is still owed for the person's other memberships: the earlier ones, and the
+    # next one when it is issued already.
     earlier: list[Debt] = field(default_factory=list)
     left: bool = False  # the athlete left the club; listed only while they owe
+    # The membership that follows the current one and has not begun: the person is
+    # renewed already.
+    next: Membership | None = None
 
     @property
     def debts(self) -> list[Debt]:
@@ -178,6 +198,17 @@ class Row:
     @property
     def owes(self) -> bool:
         return self.debt > 0 or bool(self.earlier)
+
+    @property
+    def renewable(self) -> bool:
+        """The person needs the next membership, and it is not issued yet."""
+        return self.status in RENEWABLE and self.next is None and not self.left
+
+    @property
+    def only_earlier(self) -> bool:
+        """The other debts are all for memberships from before the current one (not for
+        the next one, issued in advance)."""
+        return all(m.start_date <= self.membership.start_date for m, _ in self.earlier)
 
     @property
     def owed(self) -> dict[str, Decimal]:
@@ -232,22 +263,136 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
     }
 
 
-def current_by_athlete(memberships: Iterable[Membership]) -> dict[str, Membership]:
-    """Latest non-deleted membership of each athlete: by its last day, then by its
-    first day. The last day is the one that does not depend on today
-    (``domain.last_day``: the entered end date plus the freeze periods that have an
-    end), as in the trainings count. A freeze nobody has ended moves the real last day
-    every day; ranked by that, a forgotten one on an old membership would one day
+def _latest(found: Iterable[Membership]) -> Membership | None:
+    """The one that ends last, then began last. The last day is the one that does not
+    depend on today (``domain.last_day``: the entered end date plus the freeze periods
+    that have an end), as in the trainings count. A freeze nobody has ended moves the real
+    last day every day; ranked by that, a forgotten one on an old membership would one day
     overtake the membership issued after it, with nobody doing anything."""
-    out: dict[str, Membership] = {}
-    best: dict[str, tuple[date, date]] = {}
+    return max(found, key=lambda m: (domain.last_day(m), m.start_date), default=None)
+
+
+@dataclass(frozen=True)
+class Standing:
+    """Where a person stands with their memberships today: the ``current`` one, the
+    ``ahead`` ones that have not begun (the soonest first), the trainings and the state
+    of the current one."""
+
+    current: Membership
+    ahead: tuple[Membership, ...] = ()
+    usage: Usage | None = None
+    status: Status = Status.ACTIVE
+
+    @property
+    def next(self) -> Membership | None:
+        return self.ahead[0] if self.ahead else None
+
+    @property
+    def last(self) -> Membership:
+        """The one a further membership would follow."""
+        return self.ahead[-1] if self.ahead else self.current
+
+
+def pick_current(
+    memberships: Iterable[Membership], today: date, plan_id: str = ""
+) -> dict[str, tuple[Membership, tuple[Membership, ...]]]:
+    """By athlete: the current membership and those that have not begun yet, the soonest
+    first (deleted ones do not count).
+
+    The current one is the latest (``_latest``) of those that have begun, also when a
+    later one is issued already. Only when that one is over does the next one take its
+    place, although it has not begun: the person has renewed, and what matters is when
+    they start. ``plan_id``: the current one is looked for among the memberships of this
+    plan; those ahead are of any plan."""
+    begun: dict[str, list[Membership]] = {}
+    ahead: dict[str, list[Membership]] = {}
     for m in memberships:
         if m.deleted_at is not None:
             continue
-        rank = (domain.last_day(m), m.start_date)
-        if m.athlete_id not in best or rank > best[m.athlete_id]:
-            out[m.athlete_id], best[m.athlete_id] = m, rank
+        if m.start_date > today:
+            ahead.setdefault(m.athlete_id, []).append(m)
+        elif not plan_id or m.plan_id == plan_id:
+            begun.setdefault(m.athlete_id, []).append(m)
+    out: dict[str, tuple[Membership, tuple[Membership, ...]]] = {}
+    for athlete_id in {**begun, **ahead}:
+        coming = sorted(ahead.get(athlete_id, ()), key=lambda m: (m.start_date, m.id))
+        now = _latest(begun.get(athlete_id, ()))
+        if now is None or domain.ends_on(now, today) < today:
+            now = _next_of(coming, plan_id) or now
+        if now is not None:
+            out[athlete_id] = (now, tuple(m for m in coming if m is not now))
     return out
+
+
+def _next_of(coming: Sequence[Membership], plan_id: str) -> Membership | None:
+    return next((m for m in coming[:1] if not plan_id or m.plan_id == plan_id), None)
+
+
+def current_by_athlete(memberships: Iterable[Membership], today: date) -> dict[str, Membership]:
+    """The current membership of each athlete by its dates (``pick_current``)."""
+    return {a: now for a, (now, _) in pick_current(memberships, today).items()}
+
+
+def standings(
+    session: Session,
+    club_id: str,
+    memberships: Iterable[Membership],
+    today: date,
+    plan_id: str = "",
+) -> dict[str, Standing]:
+    """Where every athlete stands, for the lists, the reports, the cabinet and whatever
+    else shows a person's membership: one rule for all of them. On top of the dates
+    (``pick_current``): a membership whose trainings are used up is over as well, so another
+    one that is valid today, or else the next one, takes its place (a valid one does not
+    while there are trainings beyond the number: they are to be seen); and one that is running
+    out, or low on trainings, is simply active once the next one is issued: there is nothing
+    left to do about it."""
+    memberships = list(memberships)
+    picked = pick_current(memberships, today, plan_id)
+    asked = [m for now, ahead in picked.values() for m in (now, *ahead[:1])]
+    usage = trainings.usage_of(session, club_id, asked)
+    # Who has used theirs up may have another one that runs today and ends earlier.
+    spent = {
+        a: now
+        for a, (now, _) in picked.items()
+        if trainings.state(now, today, usage.get(now.id)) == Status.USED_UP
+    }
+    beside = [
+        m
+        for m in memberships
+        if m.athlete_id in spent
+        and not usage[spent[m.athlete_id].id].over
+        and m is not spent[m.athlete_id]
+        and m.deleted_at is None
+        and m.start_date <= today <= domain.ends_on(m, today)
+        and (not plan_id or m.plan_id == plan_id)
+    ]
+    if beside:
+        usage = {**usage, **trainings.usage_of(session, club_id, beside)}
+    out: dict[str, Standing] = {}
+    for athlete_id, (now, ahead) in picked.items():
+        if athlete_id in spent:
+            valid = _latest(
+                m
+                for m in beside
+                if m.athlete_id == athlete_id
+                and trainings.state(m, today, usage.get(m.id)) != Status.USED_UP
+            )
+            now = valid or now
+        used = usage.get(now.id)
+        state = trainings.state(now, today, used)
+        if state == Status.USED_UP and (after := _next_of(ahead, plan_id)) is not None:
+            now, ahead, used = after, ahead[1:], usage.get(after.id)
+            state = trainings.state(now, today, used)
+        elif state == Status.EXPIRING and ahead:
+            state = Status.ACTIVE
+        out[athlete_id] = Standing(now, ahead, used, state)
+    return out
+
+
+def status_text(t: Translator, status: str, start: date) -> str:
+    """The state in words; of a membership that has not begun, with its first day."""
+    return t.gettext(f"membership.status.{status}", date=f"{start:%d.%m.%Y}")
 
 
 class PlanService:
@@ -255,8 +400,20 @@ class PlanService:
         self.session = session
         self.ctx = ctx
         self.repo = PlanRepository(session, ctx)
+        self._memo: Sequence[MembershipPlan] | None = None
+
+    @contextmanager
+    def remembered(self) -> Iterator[None]:
+        """Inside, the plans are read once: for many memberships in one go."""
+        self._memo = self.all()
+        try:
+            yield
+        finally:
+            self._memo = None
 
     def all(self, *, active_only: bool = False) -> Sequence[MembershipPlan]:
+        if self._memo is not None:
+            return [p for p in self._memo if p.is_active or not active_only]
         stmt = self.repo.query()
         if active_only:
             stmt = stmt.where(MembershipPlan.is_active.is_(True))
@@ -389,20 +546,24 @@ class MembershipService:
         member_club_id: str = "",
         plan_id: str = "",
         with_left: bool = False,
+        narrow: Select[tuple[str]] | None = None,
     ) -> list[Row]:
         """Current membership per visible athlete, with what the person still owes for
         the earlier ones (``Row.earlier``). Athletes who left are skipped, except those
         who owe: they are among the debtors (``tab="debtors"``, or ``with_left`` for a
-        caller that counts the debts itself) and marked ``left``. Everything comes from
+        caller that counts the debts itself) and marked ``left``. ``narrow``: the ids of
+        the athletes asked for (the filters of people). Everything comes from
         one read of the memberships: no query per athlete."""
         live = list(self.repo.list(self.repo.query()))
-        current = current_by_athlete(m for m in live if not plan_id or m.plan_id == plan_id)
-        if not current:
+        found = standings(self.session, self.ctx.club_id, live, today, plan_id)
+        if not found:
             return []
         debts = debts_by_athlete(live)
-        astmt = select(Athlete).where(Athlete.id.in_(list(current)))
+        astmt = select(Athlete).where(Athlete.id.in_(list(found)))
         if member_club_id:
             astmt = astmt.where(Athlete.member_club_id == member_club_id)
+        if narrow is not None:
+            astmt = astmt.where(Athlete.id.in_(narrow))
         gone = AthleteStatus.LEFT.value
         keep_left = with_left or tab == "debtors"
         athletes = [
@@ -410,24 +571,24 @@ class MembershipService:
             for a in self.session.scalars(astmt)
             if a.status != gone or (keep_left and a.id in debts)
         ]
-        usage = self.usage(current[a.id] for a in athletes)
         rows = []
         for a in athletes:
-            m = current[a.id]
-            u = usage.get(m.id)
+            now = found[a.id]
+            m = now.current
             ends = domain.ends_on(m, today)
             rows.append(
                 Row(
                     a,
                     m,
-                    trainings.state(m, today, u),
+                    now.status,
                     domain.paid(m),
                     domain.debt(m),
-                    u,
+                    now.usage,
                     ends,
                     (ends - m.end_date).days,
                     [d for d in debts.get(a.id, []) if d[0].id != m.id],
                     a.status == gone,
+                    now.next,
                 )
             )
         rows = [r for r in rows if _in_tab(r, tab)]
@@ -444,7 +605,9 @@ class MembershipService:
 
     # ---- memberships --------------------------------------------------------------------
 
-    def renew_defaults(self, m: Membership, today: date | None = None) -> dict[str, Any]:
+    def renew_defaults(
+        self, m: Membership, today: date | None = None, usage: Usage | None = None
+    ) -> dict[str, Any]:
         """What the form of the next membership starts with: the plan's price and, the
         field being left empty, the plan's number of trainings with nothing used. It
         follows the old one (its last day with the freeze periods), and it carries no
@@ -453,11 +616,12 @@ class MembershipService:
         off the next one: starting there, the new membership is charged with it), or
         from today when there was none. ``used_up`` in the answer tells the form to say
         so; ``open_freeze`` (the old membership's id, or "") that the old one has a
-        freeze nobody has ended, so the start proposed here moves by a day every day."""
+        freeze nobody has ended, so the start proposed here moves by a day every day.
+        ``usage``: the trainings of ``m``, when the caller has counted them."""
         plan = m.plan
         today = today or self.ctx.today()
         start = domain.shift(domain.ends_on(m, today), 1)
-        usage = self.usage([m]).get(m.id)
+        usage = usage or self.usage([m]).get(m.id)
         early = False
         if usage is not None and usage.spent:
             over = [x.visit.on for x in usage.taken if x.over]
@@ -628,20 +792,30 @@ class MembershipService:
                 errors["sessions_total"] = "membership.error.sessions_below_used"
         return total, before
 
-    def overlapping(self, data: Mapping[str, Any], existing: Membership | None) -> list[Membership]:
+    def overlapping(
+        self,
+        data: Mapping[str, Any],
+        existing: Membership | None,
+        history: Iterable[Membership] | None = None,
+    ) -> list[Membership]:
         """The athlete's other live memberships that share a day with this term, the
         latest first. One whose trainings are all used is over whatever its dates say
-        (the next one is issued from that day on), so it is not in the way."""
+        (the next one is issued from that day on), so it is not in the way.
+        ``history``: the live memberships of the athlete, when the caller has read them."""
+        if history is None:
+            history = self.history(data["athlete_id"])
+        else:
+            history = sorted(history, key=lambda m: m.end_date, reverse=True)
         start = date.fromisoformat(data["start_date"])
         end = date.fromisoformat(data["end_date"])
         found = [
             m
-            for m in self.history(data["athlete_id"])
+            for m in history
             if (existing is None or m.id != existing.id)
             and m.start_date <= end
             and domain.last_day(m) >= start
         ]
-        usage = self.usage(found)
+        usage = self.usage(found) if found else {}
         return [m for m in found if not (m.id in usage and usage[m.id].spent)]
 
     def _ask_overlap(
@@ -686,6 +860,18 @@ class MembershipService:
     ) -> SaveResult:
         """``confirm``: the answer to a ``Question`` (True, or the token a form was
         shown): a second membership for days the athlete already has one for."""
+        if existing is not None:
+            return self._save(raw, existing, confirm)
+        with savepoint(self.session):
+            # What the question below asks about is read after the others have written:
+            # of two people who issue a membership at once the second one is asked.
+            lock_athletes(self.session, self.ctx.club_id, [str(raw.get("athlete_id") or "")])
+            self.session.expire_all()
+            return self._save(raw, None, confirm)
+
+    def _save(
+        self, raw: Mapping[str, Any], existing: Membership | None, confirm: bool | str
+    ) -> SaveResult:
         action = "update" if existing else "create"
         decision = self.perms.decision(f"{MEMBERSHIP}.{action}")
         if decision == Decision.DENY:
@@ -825,12 +1011,11 @@ class MembershipService:
 def _in_tab(r: Row, tab: str) -> bool:
     if tab == "active":
         return r.status in (Status.ACTIVE, Status.EXPIRING, Status.FROZEN)
-    if tab == "expiring":
-        return r.status == Status.EXPIRING
-    if tab == "expired":
-        return r.status == Status.EXPIRED
-    if tab == "used_up":
-        return r.status == Status.USED_UP
+    if tab in RENEWABLE:
+        # Not somebody whose next membership is issued already.
+        return r.status == tab and r.next is None
+    if tab == "upcoming":
+        return r.status == Status.UPCOMING or r.next is not None
     if tab == "debtors":
         return r.owes
     return True

@@ -2,9 +2,13 @@
 ``audit.entity``, settings specification 4.5): the labels of the forms, the words of
 the stored values and which record an entry is about."""
 
+from typing import Any
+
 from sqlalchemy.orm import Session
 
+from app.core.audit.describe import Summary
 from app.core.audit.labels import AuditEntity, choice, money, named, number, owned, path
+from app.core.i18n import Translator
 from app.modules.membership.payment_details import grouped, shown_purpose
 
 _joined_person = owned("membership_discount_member", "athlete_id", "athlete")
@@ -17,7 +21,38 @@ def _member(session: Session, entity_id: str) -> str | None:
     return " · ".join(p for p in parts if p) or None
 
 
+def _renewed(t: Translator, entry: Any) -> Any:
+    """«Продовжено абонементів: 20»; the entry of a request leads to it."""
+    changes = entry.changes or {}
+
+    def value(column: str) -> Any:
+        change = changes.get(column)
+        return change[1] if isinstance(change, list | tuple) and len(change) == 2 else None
+
+    kind, _, request_id = (entry.summary or "").partition(":")
+    if kind == "change_request" and request_id:
+        n = len(value("athletes") or [])
+        return Summary(
+            t.gettext("membership.renewals.audit.request", n=n), url=f"/changes/{request_id}"
+        )
+    if value("batch_count") is None:
+        return None
+    return Summary(t.gettext("membership.renewals.audit.made", n=value("batch_count")))
+
+
 ENTITIES: list[AuditEntity] = [
+    AuditEntity(
+        "membership_batch",
+        "entity.membership_batch",
+        important=True,
+        fields={
+            f: f"membership.renewals.field.{f}"
+            for f in ("batch_count", "batch_skipped", "athletes")
+        },
+        refs={"athletes": "athlete"},
+        lists=frozenset({"athletes"}),
+        summary=_renewed,
+    ),
     AuditEntity(
         "membership",
         "entity.membership",

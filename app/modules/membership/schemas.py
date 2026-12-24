@@ -72,6 +72,87 @@ class MembershipIn(BaseModel):
     confirm: bool = False
 
 
+class RenewalChange(BaseModel):
+    """One row of a renewal; what is not sent is as the program proposes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    membership_id: str = Field(max_length=26)  # the one that is followed
+    plan_id: str | None = Field(default=None, max_length=26)
+    start_date: date | None = None
+    end_date: date | None = None
+    base_price: Decimal | None = None  # before the discount
+
+
+class RenewalChosen(RenewalChange):
+    # Of the preview: what the row promised. Another price or date now: 409.
+    token: str = Field(max_length=64)
+
+
+class RenewalsPreviewIn(BaseModel):
+    """Whom: the memberships, the current ones of the athletes, or a tab of the list
+    (``expiring``, ``expired``, ``used_up``). The first one that is sent counts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    membership_ids: list[str] | None = Field(default=None, max_length=500)
+    athlete_ids: list[str] | None = Field(default=None, max_length=500)
+    tab: str = "expiring"
+    club: str = ""
+    plan: str = ""
+    changes: list[RenewalChange] = Field(default_factory=list, max_length=500)
+
+
+class RenewalsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rows: list[RenewalChosen] = Field(default_factory=list, max_length=500)
+
+
+class RenewalOut(BaseModel):
+    membership_id: str
+    athlete_id: str
+    athlete_name: str
+    status: str
+    ends: date
+    plan_id: str | None
+    plan_name: str | None
+    start_date: date | None
+    end_date: date | None
+    base_price: Decimal | None
+    price: Decimal | None
+    currency: str
+    discount_name: str | None
+    debt: dict[str, Decimal]  # what is owed already by currency; empty: nothing, or no right
+    overlaps: list[str]  # the memberships for the same days
+    notes: list[str]  # why it is worth a look before it is renewed
+    errors: dict[str, str]
+    proposed: bool  # nothing to think about: ticked on the page
+    token: str
+
+
+class RenewalSkipOut(BaseModel):
+    athlete_id: str
+    athlete_name: str
+    membership_id: str | None
+    reason: str
+
+
+class RenewalsPreviewOut(BaseModel):
+    rows: list[RenewalOut]
+    skipped: list[RenewalSkipOut]
+    unavailable: int
+    more: int  # of the list, beyond the 500 of one time
+    needs_approval: bool
+
+
+class RenewalsOut(BaseModel):
+    status: str  # done | pending
+    created: list[str]  # the new memberships
+    skipped: int
+    change_id: str | None
+
+
 class FreezeIn(BaseModel):
     """A freeze period. ``end_date`` is the last frozen day; null: frozen until it is
     ended (``POST .../freezes/{id}/end``)."""
@@ -153,7 +234,12 @@ class MembershipOut(BaseModel):
     frozen: bool
     frozen_until: date | None = None
     note: str | None
+    # Of one membership: its own state. In the list: the person's, so one that runs out is
+    # "active" once the next one is issued. "upcoming": it has not begun.
     status: Status
+    # The next membership of the athlete, when it is issued already (in the list only).
+    next_membership_id: str | None = None
+    next_start_date: date | None = None
     # Trainings: all null for a membership by time only. ``sessions_used`` (within the
     # number, with ``sessions_before``), ``sessions_left`` and ``sessions_over`` (present
     # marks beyond the number) are counted from the attendance marks on every request

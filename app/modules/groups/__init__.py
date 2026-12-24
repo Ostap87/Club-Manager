@@ -33,6 +33,7 @@ from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
 from app.modules.groups.portal import CARD as PORTAL
 from app.modules.groups.portal import coming, family_coaches
+from app.modules.groups.reports import EXTENSION
 from app.modules.groups.router import api, home_today, profile_context, web
 from app.modules.groups.search import SEARCH
 from app.modules.groups.seed import seed
@@ -114,6 +115,7 @@ module = ModuleSpec(
             )
         ],
         SEARCH_EXTENSION_POINT: SEARCH,
+        "report.extension": [EXTENSION],
         PROFILE_SECTION: [
             ProfileSection(
                 key="groups",

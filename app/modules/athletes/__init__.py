@@ -38,7 +38,12 @@ from app.modules.athletes.import_router import web as web_import
 from app.modules.athletes.invite import MEMBER_CLUBS
 from app.modules.athletes.list_routes import web as web_list
 from app.modules.athletes.profile_routes import web as web_profile
-from app.modules.athletes.queries import UI_CLUB_TABS, UI_FILTER_FIELDS, UI_FILTERS
+from app.modules.athletes.queries import (
+    UI_CLUB_TABS,
+    UI_FILTER_FIELDS,
+    UI_FILTERS,
+    UI_LIST_FILTERS,
+)
 from app.modules.athletes.quick_routes import web as web_quick
 from app.modules.athletes.reports import DATASET
 from app.modules.athletes.reports import KINDS as REPORT_KINDS
@@ -203,6 +208,15 @@ module = ModuleSpec(
                 ("statuses", "athletes.field.status"),
                 ("weight", "athletes.filter.weight"),
                 ("consent_missing", "athletes.consent_missing"),
+            )
+        ),
+        *(
+            UiElement(UI_LIST_FILTERS[key], label, parent=UI_FILTERS)
+            for key, label in (
+                ("years", "athletes.filter.years"),
+                ("born", "athletes.field.birth_date"),
+                ("birthday", "athletes.filter.birthday"),
+                ("sex", "athletes.field.sex"),
             )
         ),
     ],

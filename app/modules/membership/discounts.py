@@ -19,7 +19,8 @@ offer made when a membership is issued and the snapshot kept in the membership.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -289,14 +290,47 @@ class DiscountService:
         self.perms = perms
         self.rules = RuleRepository(session, ctx)
         self.groups = GroupRepository(session, ctx)
+        self._memo: dict[str, Any] | None = None
+
+    @contextmanager
+    def remembered(self) -> Iterator[None]:
+        """Inside, what is read about the whole club (the rules, the families) is read
+        once: for offers to many people in one go. Nothing that an offer depends on may
+        change inside."""
+        self._memo = {}
+        try:
+            yield
+        finally:
+            self._memo = None
+
+    def _once[T](self, key: str, read: Callable[[], T]) -> T:
+        if self._memo is None:
+            return read()
+        if key not in self._memo:
+            self._memo[key] = read()
+        found: T = self._memo[key]
+        return found
 
     def offer(
+        self,
+        athlete_id: str,
+        plan: MembershipPlan,
+        start: date,
+        base: Decimal,
+    ) -> Offer | None:
+        """The largest discount that applies, or None. In one go for many people
+        (``remembered``) the other people counted are not named (``Offer.others``)."""
+        key = f"offer:{athlete_id}:{plan.id}:{start}:{base}"
+        return self._once(key, lambda: self._offer(athlete_id, plan, start, base))
+
+    def _offer(
         self, athlete_id: str, plan: MembershipPlan, start: date, base: Decimal
     ) -> Offer | None:
-        """The largest discount that applies, or None."""
         rules = [
             r
-            for r in self.rules.list(self.rules.query(include_deleted=False))
+            for r in self._once(
+                "rules", lambda: self.rules.list(self.rules.query(include_deleted=False))
+            )
             # Whoever is counted: spares the families of a club without a rule for this.
             if applies(r, people=MAX_PEOPLE, plan_id=plan.id, currency=plan.currency, start=start)
         ]
@@ -321,34 +355,51 @@ class DiscountService:
             Money(base, amount, rule.name, percent, count),
             plan.currency,
             count,
-            self._named(rule.basis, people[rule.basis] - {athlete_id}),
+            self._named(rule.basis, people[rule.basis] - {athlete_id})
+            if self._memo is None
+            else [],
         )
 
     def _given(self, athlete_id: str) -> list[DiscountRule]:
         """The discount given to the athlete's own family, as a rule for it alone (never
         stored; its id is the id of the group that holds the percent)."""
-        found = family_discount.discount_for(self.session, self.ctx.club_id, athlete_id)
-        if found is None or found.group is None:
-            return []
+        if all(g.percent is None for g in self._groups()):
+            return []  # the families are not looked for in a club that gave no such discount
+        family = next((f for f in self._known_families() if athlete_id in f), frozenset())
         return [
             DiscountRule(
-                id=found.group.id,
-                name=found.group.name,
+                id=g.id,
+                name=g.name,
                 basis=DiscountBasis.FAMILY.value,
                 min_people=2,
                 kind=DiscountKind.PERCENT.value,
-                value=found.percent,
+                value=g.percent,
             )
+            for g in family_discount.held(self._groups(), family)[:1]
         ]
+
+    def _present(self) -> set[str]:
+        return self._once("present", lambda: present_athletes(self.session, self.ctx.club_id))
+
+    def _groups(self) -> list[DiscountGroup]:
+        return self._once(
+            "groups", lambda: list(self.groups.list(self.groups.query(include_deleted=False)))
+        )
+
+    def _known_families(self) -> list[frozenset[str]]:
+        return self._once("families", lambda: self._families(self._present(), self._groups()))
 
     def _people(self, athlete_id: str, bases: set[str]) -> dict[str, frozenset[str]]:
         """By basis: the people counted with the athlete, the athlete included."""
-        present = present_athletes(self.session, self.ctx.club_id) | {athlete_id}
-        groups = self.groups.list(self.groups.query(include_deleted=False))
+        known, groups = self._present(), self._groups()
+        present = known | {athlete_id}
         alone = frozenset({athlete_id})
         out: dict[str, frozenset[str]] = {}
         if DiscountBasis.FAMILY.value in bases:
-            found = self._families(present, groups)
+            if athlete_id in known:
+                found = self._known_families()
+            else:
+                found = self._families(present, groups)
             out[DiscountBasis.FAMILY.value] = next((f for f in found if athlete_id in f), alone)
         if DiscountBasis.GROUP.value in bases:
             own = [

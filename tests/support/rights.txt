@@ -527,6 +527,8 @@ GET /api/v1/membership/plans login no no yes yes
 POST /api/v1/membership/plans login no no no no
 DELETE /api/v1/membership/plans/{plan_id} login no no no no
 PATCH /api/v1/membership/plans/{plan_id} login no no no no
+POST /api/v1/membership/renewals login no no form no
+POST /api/v1/membership/renewals/preview login no no yes no
 GET /api/v1/membership/summary login no no yes yes
 DELETE /api/v1/membership/{membership_id} login no no no no
 GET /api/v1/membership/{membership_id} login no no none none
@@ -656,6 +658,10 @@ GET /api/v1/shop/items/{item_id} login no no none none
 PATCH /api/v1/shop/items/{item_id} login no no none no
 DELETE /api/v1/shop/items/{item_id}/photo login no no none no
 PUT /api/v1/shop/items/{item_id}/photo login no no none no
+PATCH /api/v1/shop/items/{item_id}/sizes/{size_id} login no no none no
+PUT /api/v1/shop/items/{item_id}/sizes/{size_id}/stock login no no none no
+GET /api/v1/shop/items/{item_id}/stock login no no none no
+POST /api/v1/shop/items/{item_id}/stock/receive login no no none no
 GET /api/v1/shop/orders login no no yes yes
 POST /api/v1/shop/orders login no no none no
 PATCH /api/v1/shop/orders/{order_id} login no no none no
@@ -998,6 +1004,11 @@ POST /membership/new login no no form no
 GET /membership/payment-details login no no yes no
 POST /membership/payment-details login no no yes no
 POST /membership/payments/{payment_id}/delete login no no no no
+GET /membership/renewals login no no yes no
+POST /membership/renewals login no no form no
+POST /membership/renewals/preview login no no yes no
+POST /membership/renewals/row login no no yes no
+POST /membership/renewals/selected login no no yes no
 GET /membership/summary login no no yes yes
 GET /membership/summary.csv login no no no no
 GET /membership/{membership_id} login no no none none
@@ -1150,6 +1161,12 @@ GET /shop/items/{item_id}/edit login no no none no
 POST /shop/items/{item_id}/edit login no no none no
 POST /shop/items/{item_id}/order login no no none no
 GET /shop/items/{item_id}/photo login no no none none
+GET /shop/items/{item_id}/stock login no no none no
+POST /shop/items/{item_id}/stock/chart login no no none no
+POST /shop/items/{item_id}/stock/count login no no none no
+POST /shop/items/{item_id}/stock/receive login no no none no
+POST /shop/items/{item_id}/stock/sizes/{size_id} login no no none no
+POST /shop/items/{item_id}/stock/sizes/{size_id}/correct login no no none no
 GET /shop/orders login no no yes yes
 POST /shop/orders/{order_id} login no no none no
 GET /sign-in/not-me/{token} none none none none none

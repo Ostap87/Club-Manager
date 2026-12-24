@@ -1,8 +1,9 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
-{% set outcome_colors = {"create": "text-emerald-600 dark:text-emerald-400", "update": "text-sky-600 dark:text-sky-400", "same": "text-muted", "error": "text-rose-600 dark:text-rose-400"} %}
-{% set outcome_badges = {"create": "success", "update": "accent", "same": "muted", "error": "danger"} %}
+{% set outcome_colors = {"create": "text-emerald-600 dark:text-emerald-400", "update": "text-sky-600 dark:text-sky-400", "same": "text-muted", "error": "text-rose-600 dark:text-rose-400", "changed": "text-amber-700 dark:text-amber-400"} %}
+{% set outcome_badges = {"create": "success", "update": "accent", "same": "muted", "error": "danger", "changed": "warning"} %}
+{% set changed = report.rows|selectattr("outcome", "equalto", "changed")|list if report else [] %}
 {% block title %}{{ _("shop.import.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
 {% block heading %}{{ _("shop.import.title") }}{% endblock %}
@@ -14,7 +15,7 @@
 {% if report and report.committed %}
 <div class="card mb-6 p-5" role="status" id="import-done">
   <p class="flex items-center gap-2 font-medium">{{ icon("check", "size-5 text-emerald-600") }}{{ _("shop.import.done") }}</p>
-  <p class="mt-1 text-sm text-muted">{{ _("shop.import.done_summary", created=report.summary.create, updated=report.summary["update"], skipped=report.summary.same + report.summary.error) }}</p>
+  <p class="mt-1 text-sm text-muted">{{ _("shop.import.done_summary", created=report.summary.create, updated=report.summary["update"], skipped=report.summary.same + report.summary.error + report.summary.changed) }}</p>
   <div class="mt-4 flex flex-wrap gap-2">
     <a class="btn btn-primary" href="/shop?show=all">{{ _("shop.import.to_catalogue") }}</a>
     <a class="btn btn-secondary" href="/shop/import">{{ _("shop.import.again") }}</a>
@@ -22,7 +23,19 @@
 </div>
 {% endif %}
 
-{% if not report or report.committed %}
+{% if changed %}
+{# Somebody was given an item, or its number was corrected, after the preview. #}
+<form class="card mb-6 grid gap-3 p-5" method="post" action="/shop/import" enctype="multipart/form-data" id="import-changed">
+  {{ csrf() }}
+  <input type="hidden" name="payload" value="{{ payload }}"><input type="hidden" name="token" value="{{ token }}">
+  <p class="font-medium">{{ _("shop.import.changed_title", n=changed|length) }}</p>
+  <p class="text-sm text-muted">{{ _("shop.import.changed_lead") }}</p>
+  <ul class="list-disc pl-5 text-sm">{% for r in changed %}<li class="break-words">{{ r.name }} <span class="font-mono text-xs text-muted">{{ r.code }}</span></li>{% endfor %}</ul>
+  <div><button class="btn btn-primary" type="submit" id="import-look-again">{{ icon("search", "size-4") }}{{ _("shop.import.look_again") }}</button></div>
+</form>
+{% endif %}
+
+{% if (not report or report.committed) and not changed %}
 <form class="card mb-6 grid gap-4 p-5" method="post" action="/shop/import" enctype="multipart/form-data">
   {{ csrf() }}
   <div class="grid gap-4 md:grid-cols-2">
@@ -53,7 +66,7 @@
 </form>
 {% endif %}
 
-{% if report and not report.committed %}
+{% if report and not report.committed and not changed %}
 {% set s = report.summary %}
 <div class="mb-4 grid gap-3 grid-cols-2 sm:grid-cols-4" id="import-summary">
   {% for k in ["create", "update", "same", "error"] %}
@@ -120,6 +133,7 @@
     <input type="hidden" name="commit" value="1">
     <input type="hidden" name="payload" value="{{ payload }}">
     <input type="hidden" name="token" value="{{ token }}">
+    <input type="hidden" name="seen" value="{{ seen }}">
     <button class="btn btn-primary" type="submit" id="import-commit"{% if not (s.create or s["update"]) %} disabled{% endif %}>{{ icon("check", "size-4") }}{{ _("shop.import.commit", n=s.create + s["update"]) }}</button>
   </form>
   <form method="post" action="/shop/import/cancel">

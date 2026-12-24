@@ -46,6 +46,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, new_key, put_for_row
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
+from app.modules.athletes.queries import search
 from app.modules.athletes.service import CONTACTS, AthleteRepository
 from app.modules.notifications.models import Channel, NotificationPref
 from app.modules.telegram_hub.bot import clean_html, esc, plain, storage_ext
@@ -551,7 +552,7 @@ class HubService:
         repo = AthleteRepository(self.session, self.ctx)
         stmt = repo.query().where(Athlete.consent_given.is_(True), Athlete.photo_key.is_not(None))
         if q:
-            stmt = stmt.where(Athlete.search_text.contains(q.strip().casefold()))
+            stmt = stmt.where(search(q))
         rows = self.session.scalars(stmt.order_by(Athlete.sort_name).limit(100))
         return cast(list[Athlete], list(rows))
 
@@ -1090,7 +1091,7 @@ class HubService:
             stmt = (
                 AthleteRepository(self.session, self.ctx)
                 .query()
-                .where(Athlete.search_text.contains(needle))
+                .where(search(q))
                 .order_by(Athlete.sort_name)
                 .limit(10)
             )
