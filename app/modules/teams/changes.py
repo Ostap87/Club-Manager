@@ -7,7 +7,6 @@ contract (``change.handler``) directly on :class:`TeamService`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -19,8 +18,8 @@ from app.core.i18n import Translator, get_translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
-from app.modules.athletes.handlers import found_by_id, names_of
 from app.modules.athletes.records import fmt_date
+from app.modules.athletes.service import AthleteRepository
 from app.modules.teams.models import Team, TeamMember
 from app.modules.teams.service import MEMBER_FIELDS, TEAM_FIELDS, TeamService
 
@@ -93,24 +92,15 @@ class TeamMemberChangeHandler(_Base):
             return None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        return self.titles(session, ctx, [cr])[cr.id]
-
-    def titles(
-        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
-    ) -> dict[str, str]:
-        repo = _service(session, ctx).members
-        members = {m.id: m for m in found_by_id(repo, (cr.entity_id for cr in crs))}
-        names = names_of(session, ctx, (m.athlete_id for m in members.values()))
-        ids = {m.team_id for m in members.values()}
-        teams = {i: team.name for i in ids if (team := session.get(Team, i)) is not None}
-
-        def title(m: TeamMember | None) -> str:
-            name = names.get(m.athlete_id) if m is not None else None
-            if m is None or name is None:
-                return "—"
-            return f"{name} · {teams[m.team_id]}" if m.team_id in teams else name
-
-        return {cr.id: title(members.get(cr.entity_id or "")) for cr in crs}
+        m = self._member(session, ctx, cr)
+        if m is None:
+            return "—"
+        try:
+            athlete = AthleteRepository(session, ctx).get(m.athlete_id, include_deleted=True)
+        except NotFound:
+            return "—"
+        team = session.get(Team, m.team_id)
+        return f"{athlete.full_name} · {team.name}" if team else athlete.full_name
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         m = self._member(session, ctx, cr)
