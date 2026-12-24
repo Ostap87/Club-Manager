@@ -39,6 +39,8 @@
   "portal.flash.same": "Цей запит уже чекає підтвердження.",
   "portal.flash.dropped": "Запит скасовано: дані лишаються такими, як записано в клубі.",
   "portal.requests.access_ended": "Доступ до кабінету закрито.",
+  "portal.requests.access_lost_age": "Запит не застосовано: спортсменові виповнилося {adult_age} років, і доступ батьків до кабінету припинився.",
+  "portal.requests.access_lost": "Запит не застосовано: людина, яка його надіслала, вже не має доступу до кабінету цього спортсмена.",
   "portal.requests.title": "Ваші запити на зміну даних",
   "portal.requests.pending": "Очікує підтвердження",
   "portal.requests.approved": "Підтверджено",

@@ -458,6 +458,37 @@ def _fit_error(held: set[str], relation: str, minor: bool) -> str | None:
     return None
 
 
+def author_lost_access(session: Session, ctx: ClubContext, cr: ChangeRequest) -> str | None:
+    """``change.author_check``: a cabinet account asked to change an athlete's data and
+    has no valid link to that athlete any more (the child came of age, the link was
+    ended or removed). The reason in words: the request is closed with it instead of
+    being applied. None: not a cabinet's request, or the link is in force."""
+    if cr.entity_type != selfedit.ENTITY or not cr.entity_id or not cr.requested_by:
+        return None
+    membership = session.get(UserClub, (cr.requested_by, cr.club_id))
+    if membership is None or membership.role != Role.ATHLETE.value:
+        return None  # the staff's own proposal
+    athlete = session.scalar(
+        select(Athlete).where(Athlete.club_id == cr.club_id, Athlete.id == cr.entity_id)
+    )
+    if athlete is None:
+        return None  # nothing to apply it to: the handler says so
+    links = session.scalars(
+        select(PortalLink).where(
+            *_live(cr.club_id),
+            PortalLink.user_id == cr.requested_by,
+            PortalLink.athlete_id == athlete.id,
+        )
+    ).all()
+    today = club_today(session, cr.club_id)
+    if any(link_valid(link, athlete, today) for link in links):
+        return None
+    t = get_translator("uk")
+    if any(link.relation == "parent" for link in links):
+        return t.gettext("portal.requests.access_lost_age", adult_age=ADULT_AGE)
+    return t.gettext("portal.requests.access_lost")
+
+
 def _option(inv: Invitation) -> dict[str, Any]:
     value = (inv.options or {}).get(OPTION_KEY)
     return value if isinstance(value, dict) else {}
