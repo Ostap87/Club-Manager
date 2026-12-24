@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 from app.core.i18n import Translator
 from app.core.numbers import fmt_number
 from app.core.saved_filters import LISTS, MAX_SETS, SavedSet, kept
+from app.core.web.paging import PAGE_ROWS, Pager, paginate
 
 Kind = Literal["multi", "choice", "bool", "range", "dates"]
 Params = Mapping[str, Sequence[str]]
@@ -227,6 +228,12 @@ class FilterBar:
     def days(self, key: str) -> tuple[date | None, date | None]:
         lo, hi = ends_of(self.values.get(key))
         return (day(lo) if lo else None, day(hi) if hi else None)
+
+    def paginate[T](self, rows: Sequence[T], *, size: int = PAGE_ROWS) -> Pager[T]:
+        """The page of the address, with the filters in the links to the others. ``rows``
+        may be ids: read the records of ``pager.rows`` only."""
+        params = [*self.keep, *self.filter_params()]
+        return paginate(rows, _one(self.params, "page"), self.base, params, size=size)
 
     # ---- what the templates ask ------------------------------------------------------
 

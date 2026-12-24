@@ -3,6 +3,9 @@
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, input, field_error with context %}
 {% from "core/admin/_role_hints.html" import role_hints with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block actions %}
 {% if admin_can("admin.users", "write") %}
 <button type="button" class="btn btn-secondary" @click="$dispatch('open-create-user')">{{ icon("plus", "size-4") }}{{ _("admin.users.create") }}</button>
@@ -25,13 +28,17 @@
 </section>
 {% endif %}
 
-<div class="mb-4 flex items-center justify-between gap-4">
-  <p class="text-sm text-muted">{{ ngettext("admin.users.count", rows|length) }}</p>
-  <a class="btn btn-ghost btn-sm" href="/admin/users{{ '' if show_deleted else '?deleted=true' }}">
+{{ filter_bar(bar, total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+<div class="flex flex-wrap items-start justify-between gap-x-4">
+  {{ filter_found(total) }}
+  <a class="btn btn-ghost btn-sm mb-3" href="{{ bar.address(deleted=none if show_deleted else 'true') }}">
     {{ _("admin.users.hide_deleted") if show_deleted else _("admin.users.show_deleted") }}
   </a>
 </div>
 
+{% if not only_invitations %}
 {# One compact card per person: name and position; a tap opens the details. #}
 <ul class="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3" data-guide="users-list" data-users-list>
   {% for row in rows %}
@@ -84,9 +91,21 @@
     </details>
   </li>
   {% else %}
-  <li class="card"><div class="empty-state">{{ _("admin.users.empty") }}</div></li>
+  <li class="card md:col-span-2 xl:col-span-3"><div class="empty-state">
+    {% if bar.narrowed %}
+    <p>{{ _("admin.users.nobody") }}</p>
+    <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
+    {% else %}{{ _("admin.users.empty") }}{% endif %}
+  </div></li>
   {% endfor %}
 </ul>
+{{ pager_nav(pager) }}
+{% elif not invitations %}
+<div class="card empty-state">
+  <p>{{ _("admin.users.nobody") }}</p>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
+</div>
+{% endif %}
 
 {# Waiting invitations #}
 {% if invitations %}
@@ -136,6 +155,7 @@
   </div>
 </section>
 {% endif %}
+</div>
 
 {% if admin_can("admin.users", "write") %}
 {# Invite modal #}

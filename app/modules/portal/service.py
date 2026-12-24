@@ -58,27 +58,30 @@ def cabinets_on(session: Session, club_id: str) -> bool:
     return ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
-def role_label(session: Session, actor: Actor) -> str | None:
+def role_label(session: Session, actors: Sequence[Actor]) -> dict[str, str]:
     """``core.actor_role_label``: an athlete-role account is named by its live links: the
     athlete's own account, a parent's, or both at once (an athlete who is also a parent
     of another one). No live link: the plain role name."""
-    if actor.role != Role.ATHLETE or not actor.user_id or not actor.club_id:
-        return None
-    kinds = set(
-        session.scalars(
-            select(PortalLink.relation).where(
-                PortalLink.club_id == actor.club_id,
-                PortalLink.user_id == actor.user_id,
+    ask = {a.user_id: a.club_id for a in actors if a.role == Role.ATHLETE and a.user_id}
+    kinds: dict[str, set[str]] = {}
+    if ask:
+        rows = session.execute(
+            select(PortalLink.user_id, PortalLink.club_id, PortalLink.relation).where(
+                PortalLink.club_id.in_({c for c in ask.values() if c}),
+                PortalLink.user_id.in_(ask),
                 PortalLink.deleted_at.is_(None),
                 PortalLink.ended_at.is_(None),
             )
         )
-    )
-    if kinds == {"self", "parent"}:
-        return "portal.role.self_parent"
-    if kinds == {"parent"}:
-        return "portal.role.parent"
-    return "portal.role.self" if kinds == {"self"} else None
+        for user_id, club_id, relation in rows:
+            if ask[user_id] == club_id:
+                kinds.setdefault(user_id, set()).add(relation)
+    names = {
+        frozenset({"self", "parent"}): "portal.role.self_parent",
+        frozenset({"parent"}): "portal.role.parent",
+        frozenset({"self"}): "portal.role.self",
+    }
+    return {u: names[key] for u, k in kinds.items() if (key := frozenset(k)) in names}
 
 
 def sync_cabinet_role(session: Session, club_id: str, user_id: str) -> None:

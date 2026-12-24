@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -56,6 +57,7 @@ from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionDenied, SuperadminRequired
 
 MANAGEABLE_ROLES = (Role.ADMIN, Role.COACH)
+CHUNK = 500  # accounts read by one query
 USERNAME_ALLOWED = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
 __all__ = ["ValidationFailed"]
@@ -130,21 +132,37 @@ class UserAdminService:
         if not self.actor.is_superadmin:
             raise SuperadminRequired()
 
-    def list(self, *, include_deleted: bool = False) -> list[UserRow]:
+    def visible(self, *, include_deleted: bool = False) -> Select[Any]:
+        """The accounts of the club this administrator is shown (``UserRow`` columns)."""
         stmt = (
             select(User, UserClub.role, UserClub.club_role, UserClub.admin_rights)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id)
-            .order_by(User.display_name)
         )
         if not include_deleted:
             stmt = stmt.where(User.deleted_at.is_(None))
         if not self.actor.is_superadmin:
             # The super-administrator is never shown to anyone else (owner's decision Q8).
             stmt = stmt.where(User.is_superadmin.is_(False))
+        return stmt
+
+    def list(
+        self, *, include_deleted: bool = False, ids: Sequence[str] | None = None
+    ) -> list[UserRow]:
+        """``ids``: only these accounts, in this order (a page of the list)."""
+        stmt = self.visible(include_deleted=include_deleted).order_by(User.display_name)
+        if ids is None:
+            parts = [stmt]
+        else:
+            parts = [stmt.where(User.id.in_(ids[i : i + CHUNK])) for i in range(0, len(ids), CHUNK)]
         rows = [
-            UserRow(u, Role(r), ClubRole(c), bool(a)) for u, r, c, a in self.db.execute(stmt).all()
+            UserRow(u, Role(r), ClubRole(c), bool(a))
+            for part in parts
+            for u, r, c, a in self.db.execute(part).all()
         ]
+        if ids is not None:
+            place = {user_id: n for n, user_id in enumerate(ids)}
+            rows.sort(key=lambda row: place[row.user.id])
         self._appointers(rows)
         return rows
 

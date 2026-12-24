@@ -337,7 +337,7 @@ module = ModuleSpec(
   [architecture.md](architecture.md)), `attention.source` (what
   in your records waits for somebody to act, see "An item on «Потребує уваги»" below),
   `core.actor_role_label`
-  (a callable `(session, actor) -> locale key | None` that names the signed-in person's
+  (a callable `(session, actors) -> {user id: locale key}` that names the people's
   role in the user menu, on «Мій профіль» and in the administrator's list of users better than
   `role.<value>`: the portal names an athlete-role account «Спортсмен», «Батьки
   спортсмена»; with both kinds of link it is «Спортсмен»; read it with
