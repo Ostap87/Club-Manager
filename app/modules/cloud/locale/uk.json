@@ -2,6 +2,8 @@
   "module.cloud": "Хмарні копії",
   "entity.cloud": "Хмарна копія",
   "module.cloud.about": "Додаткова копія файлів і резервних копій на Google Диску.",
+  "job.cloud.sync": "Копіювання файлів у хмару",
+  "job.cloud.verify": "Перевірка копій у хмарі",
   "perm.cloud": "Хмарні копії файлів",
   "cloud.level.read": "Бачити статус",
   "cloud.level.write": "Надсилати файли в хмару",
@@ -136,7 +138,5 @@
   "audit.action.cloud_retry": "Повтор надсилання в хмару",
   "audit.action.cloud_restore_requested": "Запит на відновлення з хмари",
   "audit.action.cloud_restored": "Файл відновлено з хмари",
-  "audit.action.cloud_restore_missing": "Відновлення відсутніх файлів з хмари",
-  "job.cloud.sync": "Копіювання файлів у хмару",
-  "job.cloud.verify": "Перевірка копій у хмарі"
+  "audit.action.cloud_restore_missing": "Відновлення відсутніх файлів з хмари"
 }

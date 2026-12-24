@@ -1,6 +1,7 @@
 {
   "module.polls": "Опитування",
   "module.polls.about": "Запитання з варіантами відповіді, які надсилають розсилкою, а відповідають у Telegram або в особистому кабінеті.",
+  "job.polls.tick": "Надсилання й закриття опитувань",
   "nav.my_polls": "Опитування",
   "entity.poll": "Опитування",
   "entity.poll_answer": "Відповідь на опитування",
@@ -123,6 +124,5 @@
   "polls.my.empty": "Опитувань поки немає",
   "polls.my.empty_hint": "Коли клуб про щось запитає, питання з'явиться тут.",
   "polls.portal.title": "Опитування",
-  "polls.portal.brief": "Дайте відповідь: {question}",
-  "job.polls.tick": "Надсилання й закриття опитувань"
+  "polls.portal.brief": "Дайте відповідь: {question}"
 }

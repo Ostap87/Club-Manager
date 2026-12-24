@@ -1,6 +1,8 @@
 {
   "module.attention": "Потребує уваги",
   "module.attention.about": "Один список справ, що чекають на дію: борги, строки абонементів, довідок і страховок, звернення без відповіді, збої пошти, Telegram, хмари й резервних копій.",
+  "job.attention.sweep": "Оновлення сторінки «Потребує уваги»",
+  "job.attention.tell": "Сповіщення про збої",
   "nav.attention": "Потребує уваги",
   "entity.attention_mark": "Рішення щодо пункту «Потребує уваги»",
   "attention.title": "Потребує уваги",
@@ -73,8 +75,6 @@
   "attention.watch.cards": "Відкрито незвично багато карток",
   "attention.watch.records": "Вивантажено незвично багато даних",
   "attention.widget.all": "Усі пункти: {n}",
-  "job.attention.sweep": "Оновлення сторінки «Потребує уваги»",
-  "job.attention.tell": "Сповіщення про збої",
   "attention.jobs.title": "Регулярна робота програми",
   "attention.jobs.failing": "Не виконується через помилку",
   "attention.jobs.other": "Службове завдання",

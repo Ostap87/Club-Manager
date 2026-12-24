@@ -22,6 +22,7 @@
   "audit.action.telegram_link_code_created": "Telegram: створено код для зв'язку",
   "audit.action.telegram_broadcast_cancelled": "Telegram: розсилку скасовано",
   "module.telegram_hub.about": "Розмови, канали й групи клубу, публікації та розсилки в Telegram.",
+  "job.telegram_hub.send": "Надсилання публікацій у Telegram",
   "nav.telegram": "Telegram",
   "perm.telegram": "Telegram (канали, розмови, розсилки)",
   "telegram_hub.level_perm.read": "Перегляд",
@@ -383,6 +384,5 @@
   "telegram_hub.unread_sr.few": "{n} непрочитані",
   "telegram_hub.unread_sr.many": "{n} непрочитаних",
   "telegram_hub.reset_filters": "Скинути фільтри",
-  "telegram_hub.conversations.none_found": "Розмов за цими умовами немає.",
-  "job.telegram_hub.send": "Надсилання публікацій у Telegram"
+  "telegram_hub.conversations.none_found": "Розмов за цими умовами немає."
 }

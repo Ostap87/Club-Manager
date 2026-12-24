@@ -1,6 +1,7 @@
 {
   "module.medical": "Медичні довідки",
   "module.medical.about": "Строки дії медичних довідок і нагадування про їх закінчення.",
+  "job.medical.daily_check": "Перевірка строків медичних довідок",
   "nav.medical": "Медицина",
   "perm.medical": "Медичні довідки",
   "entity.medical_certificate": "Медична довідка",
@@ -140,6 +141,5 @@
   "medical.portal.brief.expired": "Медична довідка закінчилася {date}",
   "medical.portal.brief.expiring": "Медична довідка діє до {date}",
   "medical.portal.brief.photo_waiting": "Фото довідки чекає на перевірку клубом",
-  "medical.portal.brief.photo_declined": "Фото довідки не підійшло: надішліть інше",
-  "job.medical.daily_check": "Перевірка строків медичних довідок"
+  "medical.portal.brief.photo_declined": "Фото довідки не підійшло: надішліть інше"
 }

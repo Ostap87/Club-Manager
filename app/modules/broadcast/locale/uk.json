@@ -2,6 +2,7 @@
   "module.broadcast": "Розсилки",
   "broadcast.action.group": "Написати групі",
   "module.broadcast.about": "Одне повідомлення багатьом: група, вибрані спортсмени чи боржники, зараз або за розкладом.",
+  "job.broadcast.run": "Надсилання розсилок",
   "nav.broadcasts": "Розсилки",
   "nav.broadcasts.short": "Розсилки",
   "perm.broadcast": "Розсилки: повідомлення спортсменам і батькам",
@@ -232,6 +233,5 @@
   "broadcast.hidden.many": "Ще {n} одержувачів стосуються спортсменів, яких ви не бачите.",
   "broadcast.retry_unconfirmed.one": "Також {n} непідтверджене",
   "broadcast.retry_unconfirmed.few": "Також {n} непідтверджені",
-  "broadcast.retry_unconfirmed.many": "Також {n} непідтверджених",
-  "job.broadcast.run": "Надсилання розсилок"
+  "broadcast.retry_unconfirmed.many": "Також {n} непідтверджених"
 }
