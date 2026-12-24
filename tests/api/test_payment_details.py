@@ -591,7 +591,10 @@ def test_the_set_goes_for_good_with_its_member_club(admin_client: TestClient, db
         select(AuditLog).where(AuditLog.entity_type == "membership_payment_details")
     ).all()
     gone = [e for e in entries if e.action == "purge"]
-    assert len(gone) == 1 and CARD in str(gone[0].changes)  # the change log keeps it
+    # The entry of the removal names the field; the number is in the entry that set it.
+    assert len(gone) == 1 and "card_number" in (gone[0].changes or {})["_private"]
+    assert CARD not in str(gone[0].changes)
+    assert any(CARD in str(e.changes) for e in entries if e.action == "create")
 
 
 def test_the_administrators_are_told_when_the_club_goes_or_comes_back(

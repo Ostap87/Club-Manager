@@ -33,7 +33,7 @@ from typing import Any
 
 ADMIN = "rehearsal.admin"
 # Made-up accounts of a made-up club that lives for the length of one run.
-ADMIN_PASSWORD = "Rehearsal-Admin-2026"  # noqa: S105
+ADMIN_PASSWORD = "Quiet-Lantern-Harbour-74"  # noqa: S105
 MAIL_PASSWORD = "rehearsal-mail-password"  # noqa: S105
 LETTER_TO = "letters@example.org"
 SENT_TITLE = "rehearsal letter sent by the old version"
@@ -297,6 +297,8 @@ FILES: dict[tuple[str, str], tuple[str, str]] = {
     ("athlete", "consent_doc_key"): ("consents", "pdf"),
     ("medical_certificate", "file_key"): ("medical", "pdf"),
     ("insurance_policy", "scan_key"): ("insurance", "pdf"),
+    ("medical_certificate_upload", "file_key"): ("medical", "pdf"),
+    ("insurance_policy_upload", "file_key"): ("insurance", "pdf"),
     ("mail_attachment", "storage_key"): ("mail", "pdf"),
     ("user_profile", "photo_key"): ("profiles", "jpg"),
     ("user_profile", "photo_thumb_key"): ("profiles", "jpg"),
@@ -446,7 +448,9 @@ def _attach_files(session: Any, club_id: str) -> int:
 
     n = 0
     for (table_name, column_name), (area, kind) in FILES.items():
-        table = Base.metadata.tables[table_name]
+        table = Base.metadata.tables.get(table_name)
+        if table is None:  # a table that the old version does not have yet
+            continue
         for row_id in session.scalars(select(table.c.id).order_by(table.c.id).limit(3)).all():
             n += 1
             key = new_key(club_id, area, kind)
