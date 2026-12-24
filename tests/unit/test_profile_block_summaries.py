@@ -73,7 +73,7 @@ def test_the_parts_of_a_head_line_are_joined_by_a_middle_dot() -> None:
         "uk", load_catalog("uk", [MODULES / m / "locale" for m in ("membership", "competitions")])
     )
     ctx = {
-        "m": NS(plan=NS(name="8 тренувань")),
+        "m": NS(plan=NS(name="8 тренувань"), start_date=date(2026, 3, 1)),
         "fz": NS(end=date(2026, 3, 31)),
         "usage": NS(counted=True, left=3, total=8),
         "status": "active",

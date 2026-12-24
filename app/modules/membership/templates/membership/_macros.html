@@ -14,6 +14,16 @@
 {% endif %}
 {%- endmacro %}
 
+{# The state of a membership; one that has not begun says when it does. #}
+{% macro state_badge(status, start, cls="") -%}
+<span class="badge {{ badge[status] }}{% if cls %} {{ cls }}{% endif %}">{{ _("membership.status." ~ status, date=fmt_date(start)) }}</span>
+{%- endmacro %}
+
+{# The next membership, issued in advance: said by the current one. #}
+{% macro next_line(after) -%}
+{% if after %}<span class="block text-xs tabular-nums text-muted" data-next>{{ _("membership.next.line", date=fmt_date(after.start_date)) }}</span>{% endif %}
+{%- endmacro %}
+
 {# Payment dialog: a native <dialog> opened with showModal(), so the page behind is inert,
    Escape closes it and the focus goes back to the button that opened it. A click on the
    backdrop closes it too (the form fills the dialog, so a click on the dialog itself is

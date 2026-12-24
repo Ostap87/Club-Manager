@@ -519,6 +519,8 @@ GET /api/v1/membership/plans login no no yes yes
 POST /api/v1/membership/plans login no no no no
 DELETE /api/v1/membership/plans/{plan_id} login no no no no
 PATCH /api/v1/membership/plans/{plan_id} login no no no no
+POST /api/v1/membership/renewals login no no form no
+POST /api/v1/membership/renewals/preview login no no yes no
 GET /api/v1/membership/summary login no no yes yes
 DELETE /api/v1/membership/{membership_id} login no no no no
 GET /api/v1/membership/{membership_id} login no no none none
@@ -985,6 +987,11 @@ POST /membership/new login no no form no
 GET /membership/payment-details login no no yes no
 POST /membership/payment-details login no no yes no
 POST /membership/payments/{payment_id}/delete login no no no no
+GET /membership/renewals login no no yes no
+POST /membership/renewals login no no form no
+POST /membership/renewals/preview login no no yes no
+POST /membership/renewals/row login no no yes no
+POST /membership/renewals/selected login no no yes no
 GET /membership/summary login no no yes yes
 GET /membership/summary.csv login no no no no
 GET /membership/{membership_id} login no no none none

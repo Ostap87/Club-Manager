@@ -12,15 +12,15 @@ from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.core.ui import shown
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain, freezes, trainings
+from app.modules.membership import domain, freezes
 from app.modules.membership.domain import Status
 from app.modules.membership.service import (
     PAYMENT,
     UI_DEBTORS,
     MembershipService,
-    current_by_athlete,
     debts_by_athlete,
     money_text,
+    standings,
     totals,
 )
 
@@ -54,8 +54,8 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     svc = MembershipService(db, ctx, perms)
     today = ctx.today()
     history = svc.history(athlete.id)
-    current = current_by_athlete(history).get(athlete.id)
-    usage = svc.usage([current]).get(current.id) if current else None
+    found = standings(db, ctx.club_id, history, today).get(athlete.id)
+    current = found.current if found else None
     money = perms.can_read(PAYMENT)
     owed = debts_by_athlete(history).get(athlete.id, []) if money else []
     earlier = [d for d in owed if current is None or d[0].id != current.id]
@@ -72,15 +72,21 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     return {
         "athlete": athlete,
         "m": current,
-        "status": trainings.state(current, today, usage) if current else None,
+        "status": found.status if found else None,
+        # The memberships issued in advance, and the one a further one would follow.
+        "ahead": found.ahead if found else (),
+        "last": found.last if found else None,
         "fz": freezes.overview(current, today) if current else None,
-        "usage": usage,
+        "usage": found.usage if found else None,
         "badge": domain.STATUS_BADGE,
         "paid": domain.fmt_money(domain.paid(current), current.currency) if current else "",
         "debt": domain.debt(current) if current else Decimal("0"),
         "debt_text": domain.fmt_money(domain.debt(current), current.currency) if current else "",
         "price": domain.fmt_money(current.price, current.currency) if current else "",
-        # What is still owed for the earlier memberships, each with its own page.
+        # What is still owed for the other memberships, each with its own page.
+        "only_earlier": all(m.start_date <= current.start_date for m, _ in earlier)
+        if current
+        else True,
         "earlier": [(m, domain.fmt_money(sum_, m.currency)) for m, sum_ in earlier],
         "payments": [
             (p, domain.fmt_money(p.amount, currency[p.membership_id])) for p in payments[:10]

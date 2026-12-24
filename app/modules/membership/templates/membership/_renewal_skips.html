@@ -1,0 +1,17 @@
+{# Who gets no next membership, by the reason. Needs: skips (renewals.Skip), gone (a
+   number), left_out (rows the person did not tick). #}
+{% from "core/partials/_fold.html" import fold with context %}
+{% set total = skips|length + gone + left_out|length %}
+{% if total %}
+{% call fold(_("membership.renewals.skipped", n=total), lead=_("membership.renewals.skipped_lead"), card=True, open=total <= 5, key="renewal-skips", attrs='data-renewal-skips') %}
+<div class="grid gap-3 text-sm">
+  {% if left_out %}<div data-skip="left_out"><p class="font-medium">{{ _("membership.renewals.left_out") }}</p>
+    <p class="text-muted">{% for r in left_out %}<a class="hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p></div>{% endif %}
+  {% for reason, people in skips|groupby("reason") %}
+  <div data-skip="{{ reason.rsplit('.', 1)[-1] }}"><p class="font-medium">{{ _(reason) }}</p>
+    <p class="text-muted">{% for s in people %}<a class="hover:underline" href="{{ '/membership/' ~ s.membership_id if s.membership_id else '/athletes/' ~ s.athlete.id }}">{{ s.athlete.full_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p></div>
+  {% endfor %}
+  {% if gone %}<p data-skip="gone">{{ _("membership.renewals.gone", n=gone) }}</p>{% endif %}
+</div>
+{% endcall %}
+{% endif %}

@@ -425,6 +425,7 @@ IMPORTANT = {
     "cloud",
     # Money.
     "membership",
+    "membership_batch",
     "membership_freeze",
     "membership_payment",
     "membership_plan",

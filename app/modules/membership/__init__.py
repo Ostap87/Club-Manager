@@ -24,9 +24,11 @@ from app.modules.athletes.extensions import (
     PAUSES,
     PORTAL_CARD,
     PROFILE_SECTION,
+    SELECTION_LINKS,
     FlagProvider,
     PauseSource,
     ProfileSection,
+    SelectionLink,
 )
 from app.modules.membership import widgets
 from app.modules.membership.attention import SOURCES as ATTENTION_SOURCES
@@ -41,6 +43,7 @@ from app.modules.membership.handlers import (
     MembershipFreezeChangeHandler,
 )
 from app.modules.membership.jobs import daily_check
+from app.modules.membership.listing import UI_FILTER_CLUB, UI_FILTER_PLAN, UI_TAB
 from app.modules.membership.options import OPTIONS
 from app.modules.membership.pauses import pause_days
 from app.modules.membership.payment_details import CLUB_DETAILS, DETAILS, RIGHT
@@ -48,16 +51,11 @@ from app.modules.membership.payment_routes import STAFF_PAGE
 from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
 from app.modules.membership.profile_summary import summary as block_summary
+from app.modules.membership.renewals import CREATE, RenewalsChangeHandler
 from app.modules.membership.reports import EXTENSION
 from app.modules.membership.reports import KINDS as REPORT_KINDS
 from app.modules.membership.retention import KEEP as RETENTION_KEEP
-from app.modules.membership.router import (
-    UI_FILTER_CLUB,
-    UI_FILTER_PLAN,
-    UI_TAB,
-    api_router,
-    web_router,
-)
+from app.modules.membership.router import api_router, web_router
 from app.modules.membership.seed import seed
 from app.modules.membership.service import MEMBERSHIP, PAYMENT, debt_flags
 from app.modules.membership.trainings import sheet_flags
@@ -167,7 +165,7 @@ module = ModuleSpec(
     ui_elements=[
         *(
             UiElement(UI_TAB + t, f"membership.tab.{t}")
-            for t in ("expiring", "expired", "used_up", "debtors", "all")
+            for t in ("expiring", "expired", "used_up", "upcoming", "debtors", "all")
         ),
         UiElement(UI_FILTER_CLUB, "membership.filter.club"),
         UiElement(UI_FILTER_PLAN, "membership.ui.plan_filter"),
@@ -193,7 +191,22 @@ module = ModuleSpec(
                 min_interval_seconds=3600,
             )
         ],
-        "change.handler": [MembershipChangeHandler(), MembershipFreezeChangeHandler()],
+        "change.handler": [
+            MembershipChangeHandler(),
+            MembershipFreezeChangeHandler(),
+            RenewalsChangeHandler(),
+        ],
+        SELECTION_LINKS: [
+            SelectionLink(
+                "renew",
+                "membership.renewals.selected",
+                "/membership/renewals/selected",
+                CREATE,
+                icon="restore",
+                order=70,
+                proposes=True,
+            )
+        ],
         CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         "report.extension": [EXTENSION],
         "report.kind": REPORT_KINDS,

@@ -16,7 +16,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator, get_translator
 from app.modules.athletes.extensions import PORTAL_PAYMENT, PortalBrief, PortalCard
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain, freezes, trainings
+from app.modules.membership import domain, freezes
 from app.modules.membership.domain import Status
 from app.modules.membership.models import Membership
 from app.modules.membership.payment_details import (
@@ -27,16 +27,20 @@ from app.modules.membership.payment_details import (
 )
 from app.modules.membership.service import (
     Debt,
-    current_by_athlete,
+    Standing,
     debts_by_athlete,
     money_text,
+    standings,
     totals,
 )
 
 
-def _own(session: Session, club_id: str, athlete: Athlete) -> tuple[Membership | None, list[Debt]]:
-    """The athlete's current membership and everything still to pay: for it and for the
-    earlier ones (a debt does not go away when the next membership is issued)."""
+def _own(
+    session: Session, club_id: str, athlete: Athlete, today: date
+) -> tuple[Standing | None, list[Debt]]:
+    """The athlete's current membership with the next one, and everything still to pay:
+    for them and for the earlier ones (a debt does not go away when the next membership is
+    issued)."""
     own = session.scalars(
         select(Membership).where(
             Membership.club_id == club_id,
@@ -44,35 +48,38 @@ def _own(session: Session, club_id: str, athlete: Athlete) -> tuple[Membership |
             Membership.deleted_at.is_(None),
         )
     ).all()
-    return current_by_athlete(own).get(athlete.id), debts_by_athlete(own).get(athlete.id, [])
+    found = standings(session, club_id, own, today).get(athlete.id)
+    return found, debts_by_athlete(own).get(athlete.id, [])
 
 
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
     # The last day and "frozen now" depend on what day it is in the club: ``today`` is
     # the club's day, handed in by the cabinet.
-    current, debts = _own(session, club_id, athlete)
-    if current is None:
+    found, debts = _own(session, club_id, athlete, today)
+    if found is None:
         return None
     # Only this athlete's own membership and its own numbers: no list of trainings.
-    usage = trainings.usage_of(session, club_id, [current]).get(current.id)
-    status = trainings.state(current, today, usage)
-    # "To pay" is everything: this membership and the earlier ones. In the membership's
+    current, status = found.current, found.status
+    # "To pay" is everything: this membership and the others. In the membership's
     # currency it is one number (to copy into the bank's form); money owed in another
     # currency is named beside it.
     owed = totals(debts)
     debt = owed.pop(current.currency, Decimal("0"))
-    earlier = totals(d for d in debts if d[0].id != current.id)
+    earlier = totals(d for d in debts if d[0].id != current.id and d[0].start_date <= today)
+    ahead = totals(d for d in debts if d[0].id != current.id and d[0].start_date > today)
     return {
         "m": current,
         # The freeze: whether it is frozen now and until when, and the last day with it.
         "fz": freezes.overview(current, today),
-        "usage": usage,
+        "usage": found.usage,
+        "next": found.next,  # the one that begins after it, issued in advance
         "status": status.value,
         "badge": domain.STATUS_BADGE[status],
         "debt": domain.fmt_money(debt, current.currency) if debt > 0 else "",
         "debt_plain": f"{debt:.2f}" if debt > 0 else "",
         "debt_other": money_text(owed),  # in other currencies
         "debt_earlier": money_text(earlier, current.currency),  # of it: the earlier ones
+        "debt_next": money_text(ahead, current.currency),  # and those issued in advance
     }
 
 
@@ -100,18 +107,24 @@ def brief(
             else t.ngettext("membership.portal.brief.left", usage.left)
         )
         lines.append(PortalBrief(text, "warning"))
+    elif status == Status.UPCOMING:
+        starts = f"{card['m'].start_date:%d.%m.%Y}"
+        lines.append(PortalBrief(t.gettext("membership.portal.brief.upcoming", date=starts)))
     elif status == Status.FROZEN:
         lines.append(PortalBrief(t.gettext("membership.portal.brief.frozen")))
     return lines
 
 
 def out(card: dict[str, Any]) -> dict[str, Any]:
-    m, usage = card["m"], card["usage"]
+    m, usage, after = card["m"], card["usage"], card["next"]
     return {
         "plan": m.plan.name,
         "status": card["status"],
         "starts_on": m.start_date.isoformat(),
         "ends_on": card["fz"].end.isoformat(),
+        "next": {"plan": after.plan.name, "starts_on": after.start_date.isoformat()}
+        if after
+        else None,
         "trainings_left": usage.left if usage and usage.counted else None,
         "trainings_total": usage.total if usage else None,
         # Everything owed in ``currency``: this membership and the earlier ones.
@@ -128,12 +141,19 @@ def details_card(
     details = details_for(session, club_id, athlete)
     if details is None:
         return None
-    current, debts = _own(session, club_id, athlete)
+    found, debts = _own(session, club_id, athlete, today)
+    current = found.current if found else None
+    # With the current one paid and the next one not, the money is for the next one.
+    owing = {m.id for m, _ in debts}
+    after = found.next if found else None
+    paid_for = current
+    if current is not None and after is not None and current.id not in owing and after.id in owing:
+        paid_for = after
     month = paid_month(
         today,
-        current.start_date if current else None,
+        paid_for.start_date if paid_for else None,
         freezes.overview(current, today).end if current else None,
-        current is not None and bool(debts),
+        paid_for is not None and bool(debts),
     )
     by_bank = details.iban or details.card_number
     t = get_translator(get_settings().default_locale)
