@@ -9,7 +9,7 @@
 {% endblock %}
 {% block heading %}{{ v.title }}{% endblock %}
 {% block subheading %}
-<p class="mt-1 text-sm text-fg-faint">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ _("changes.requested_by", name=v.cr.requested_by_name or "—", when=fmt_dt(v.cr.requested_at)) }}</p>
+<p class="mt-1 text-sm text-fg-faint">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ _("changes.requested_by", name=v.cr.requested_by_name or "—", when=fmt_dt(v.cr.requested_at)) }}{% if v.author_note %} <span class="badge badge-warning" data-change-author-note>{{ _(v.author_note) }}</span>{% endif %}</p>
 {% endblock %}
 {% block actions %}
 <span class="badge change-{{ v.cr.status }}">{{ _("changes.status." ~ v.cr.status) }}</span>
@@ -25,7 +25,10 @@
 {% if v.cr.status == "pending" and v.has_conflict %}
 <div class="alert alert-warning mb-4">{{ icon("alert") }}<p>{{ _("changes.conflict_hint") }}</p></div>
 {% endif %}
-{% if needs %}{% include needs.template %}{% endif %}
+{% if v.lapsed %}
+<div class="alert alert-warning mb-4" role="status" data-change-lapsed>{{ icon("alert") }}<div><p class="font-medium">{{ _("changes.lapsed") }}</p><p class="mt-1">{{ v.lapsed }}</p></div></div>
+{% endif %}
+{% if needs and not v.lapsed %}{% include needs.template %}{% endif %}
 
 <div class="card overflow-x-auto p-0">
   <table class="table">
@@ -58,6 +61,12 @@
   <p>{{ _("changes.withdrawn_by" if v.cr.status == "withdrawn" else "changes.decided_by", name=v.cr.decided_by_name or "—", when=fmt_dt(v.cr.decided_at)) }}</p>
   {% if v.cr.decision_note %}<p class="mt-2 whitespace-pre-line text-ink-600 dark:text-ink-300">{{ v.cr.decision_note }}</p>{% endif %}
 </div>
+{% elif can_decide and v.lapsed %}
+{# Nothing to decide: approving would close it anyway, so closing is all that is offered. #}
+<form method="post" action="/changes/{{ v.cr.id }}/close" class="mt-4 flex justify-end" data-change-close>
+  {{ csrf() }}
+  <button class="btn btn-primary" type="submit">{{ icon("x") }}{{ _("common.close") }}</button>
+</form>
 {% elif can_decide %}
 <form method="post" class="card mt-4 grid gap-3" x-data data-change-decide>
   {{ csrf() }}
