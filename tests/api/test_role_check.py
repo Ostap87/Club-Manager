@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -139,3 +140,97 @@ def test_the_delivery_log_names_the_notices_of_the_cabinet(
     db.commit()
     page = admin_client.get("/admin/notifications").text
     assert "notifications.kind.my" not in page and "<p>Клуб відповів у повідомленнях</p>" in page
+
+
+def _row(html: str, row_id: str) -> tuple[bool, bool]:
+    """A row of the athlete form: is it open, does its line say that it holds something."""
+    head = re.search(rf'<details id="{row_id}"([^>]*)>(.*?)</summary>', html, re.DOTALL)
+    assert head, row_id
+    mark = re.search(r"<span[^>]*data-fold-filled([^>]*)>", head[2])
+    assert mark, row_id
+    return head[1].endswith(" open") or " open " in head[1], "hidden" not in mark[1]
+
+
+ROWS = ("g-emergency", "parents", "g-more", "g-docs", "g-identity", "g-notes")
+
+
+def test_the_athlete_form_is_short_and_its_rows_say_what_they_hold(
+    admin_client: TestClient,
+) -> None:
+    home = club(admin_client, "Дім")
+    new = admin_client.get("/athletes/new").text
+    assert {r: _row(new, r) for r in (*ROWS, "g-weight")} == dict.fromkeys(
+        (*ROWS, "g-weight"), (False, False)
+    )
+    # The name, the birth date, the club and the contacts are not in a row.
+    first = new.split("data-form-parts", 1)[0]
+    for field in ("last_name", "first_name", "birth_date", "member_club", "phone", "email"):
+        assert f'id="f-{field}"' in first, field
+    kid = athlete(admin_client, "Заповнений", home)
+    body = {"notes": "Лівша", "id_doc_number": "000111222", "status": "paused"}
+    assert admin_client.patch(f"/api/v1/athletes/{kid}", json=body).status_code == 200
+    edit = admin_client.get(f"/athletes/{kid}/edit").text
+    assert {r for r in ROWS if _row(edit, r)[1]} == {"g-more", "g-identity", "g-notes"}
+    assert not any(_row(edit, r)[0] for r in ROWS)
+
+
+def test_a_row_of_the_athlete_form_with_an_error_or_a_required_field_is_open(
+    admin_client: TestClient,
+) -> None:
+    body = {"last_name": "Рядковий", "first_name": "Тест", "birth_date": "1995-05-05"}
+    r = admin_client.post(
+        "/athletes/new", data=body | {"id_doc_number": "1" * 40, "notes": "Лівша"}
+    )
+    assert r.status_code == 422
+    assert [row for row in ROWS if _row(r.text, row)[0]] == ["g-identity"]
+    assert _row(r.text, "g-notes") == (False, True) and ">Лівша</textarea>" in r.text
+    # A minor: whom to call and the parents are required, so both stand open.
+    minor = body | {"birth_date": (club_day() - timedelta(days=3650)).isoformat()}
+    r = admin_client.post("/athletes/new", data=minor)
+    assert r.status_code == 422
+    assert [row for row in ROWS if _row(r.text, row)[0]] == ["g-emergency", "parents"]
+
+
+def test_the_form_of_a_new_tournament_waits_folded_and_opens_with_its_errors(
+    admin_client: TestClient,
+) -> None:
+    row = re.compile(r'<details id="new-t"[^>]*>')
+    # Nothing is listed yet: the form is what the page is for.
+    assert row.findall(admin_client.get("/tournaments").text)[0].count(" open") == 1
+    day = (club_day() + timedelta(days=9)).isoformat()
+    made = admin_client.post("/api/v1/tournaments", json={"name": "Кубок", "starts_on": day})
+    assert made.status_code == 201, made.text
+    page = admin_client.get("/tournaments").text
+    assert " open" not in row.findall(page)[0] and 'href="#new-t"' in page
+    r = admin_client.post("/tournaments", data={"name": "Без дати", "starts_on": ""})
+    assert r.status_code == 422 and " open" in row.findall(r.text)[0]
+    assert 'value="Без дати"' in r.text and 'href="#new-start"' in r.text
+
+
+def test_one_state_has_one_word(admin_client: TestClient) -> None:
+    """The insurance said «Спливає» where the certificates and memberships say «Закінчується»."""
+    app_dir = Path(__file__).parents[2] / "app"
+    texts = [*app_dir.rglob("locale/uk.json"), *app_dir.rglob("help/**/*.md")]
+    assert len(texts) > 30
+    assert [p.name for p in texts if "сплива" in p.read_text(encoding="utf-8").lower()] == []
+    assert "Закінчуються" in admin_client.get("/insurance").text
+
+
+def test_a_row_of_the_team_stays_open_after_a_change_and_its_boxes_fill_the_cell(
+    admin_client: TestClient,
+) -> None:
+    kid = athlete(admin_client, "Командний", club(admin_client, "Дім"))
+    day = (club_day() + timedelta(days=9)).isoformat()
+    team = admin_client.post("/api/v1/teams", json={"name": "Виїзд", "starts_on": day}).json()["id"]
+    added = admin_client.post(f"/api/v1/teams/{team}/members", json={"athlete_ids": [kid]}).json()
+    member = added["roster"]["members"][0]["id"]
+    toggle = re.compile(r'<details class="row-toggle"[^>]*>')
+    page = admin_client.get(f"/teams/{team}").text
+    assert toggle.findall(page) == ['<details class="row-toggle">']
+    assert page.count("data-cell-box") == 2
+    r = admin_client.post(
+        f"/teams/{team}/members/{member}",
+        data={"flags": "1", "travels": "1"},
+        headers={"HX-Request": "true"},
+    )
+    assert r.status_code == 200 and toggle.findall(r.text) == ['<details class="row-toggle" open>']
