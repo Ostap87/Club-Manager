@@ -127,7 +127,7 @@ def test_present_documents_and_their_facts() -> None:
     assert [f.key for f in t["consent"].facts] == ["athletes.doc.issued", "athletes.doc.no_expiry"]
     assert _acts(t["identity"]) == ["details", "change"]
     assert _acts(t["consent"]) == ["scan", "change"]
-    assert t["consent"].actions[0].new_tab
+    assert not t["consent"].actions[0].new_tab  # a download
     assert not any(x.notes for x in t.values())
 
 

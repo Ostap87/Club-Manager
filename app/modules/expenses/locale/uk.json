@@ -87,5 +87,6 @@
   "expenses.summary.shop_note.unpriced": "Оплачених замовлень без ціни: {n}. До суми їх не додано.",
   "expenses.summary.income_line": "Абонементи: {value} (місяцем раніше: {previous})",
   "expenses.summary.expenses_line": "Витрати: {value} (місяцем раніше: {previous})",
-  "expenses.summary.balance_line": "Різниця: {value} (місяцем раніше: {previous})"
+  "expenses.summary.balance_line": "Різниця: {value} (місяцем раніше: {previous})",
+  "expenses.file.receipt": "Чек"
 }

@@ -17,6 +17,7 @@ from datetime import date, datetime
 from typing import Any
 
 from app.core.contact_ways import FIELD as WAYS_FIELD
+from app.core.csvfile import BROKEN, csv_rows, refuse_not_csv
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionDenied
@@ -154,6 +155,7 @@ class AthleteImporter:
     def decode(data: bytes) -> str:
         if len(data) > MAX_CSV_BYTES:
             raise ValidationFailed({"file": "athletes.import.error.too_big"})
+        refuse_not_csv(data)
         for enc in ("utf-8-sig", "cp1251"):
             try:
                 return data.decode(enc)
@@ -163,14 +165,14 @@ class AthleteImporter:
 
     def read(self, data: bytes) -> tuple[list[Column], list[tuple[int, dict[str, str]]]]:
         text = self.decode(data)
-        lines = text.splitlines()
-        if not lines:
+        if not text.strip():
             raise ValidationFailed({"file": "athletes.import.error.empty"})
         try:
-            dialect: Any = csv.Sniffer().sniff(lines[0], ";,\t")
+            return self._read(csv_rows(text))
         except csv.Error:
-            dialect = csv.excel
-        reader = csv.reader(io.StringIO(text), dialect=dialect)
+            raise ValidationFailed({"file": BROKEN}) from None
+
+    def _read(self, reader: Any) -> tuple[list[Column], list[tuple[int, dict[str, str]]]]:
         headers = [h.strip() for h in next(reader, [])]
         cols = self.map_columns(headers)
         mapped = {c.field for c in cols if c.field}

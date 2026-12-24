@@ -27,6 +27,7 @@ from app.core.rbac.admin_rights import DENIED_MESSAGE, has_admin_right
 from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep, file_response
+from app.core.storage.names import document_name
 from app.core.watch import count_card
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import documents, history
@@ -456,7 +457,12 @@ def athlete_consent_doc(
     perms.require(f"{DOCUMENTS}.read")
     a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id, include_deleted=True)
     ext = (a.consent_doc_key or "").rsplit(".", 1)[-1]
-    response = file_response(storage, a.consent_doc_key, download_name=f"consent-{a.id}.{ext}")
+    response = file_response(
+        storage,
+        a.consent_doc_key,
+        download_name=document_name(a.consent_doc_key, "athletes.file.consent", a.full_name),
+        plain_name=f"consent-{a.id}.{ext}",
+    )
     return record_download(db, request, response, "athlete", a.id)
 
 

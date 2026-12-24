@@ -99,7 +99,9 @@ async def _file(form: FormData, name: str) -> bytes | None:
     f = form.get(name)
     if isinstance(f, StarletteUpload) and f.filename:
         data = await f.read()
-        return data or None
+        if not data:
+            raise ValidationFailed({name: "error.upload.empty"})
+        return data
     return None
 
 
@@ -184,8 +186,8 @@ async def me_save(
         values["contact_ways"] = ways_from_form(form.get)
     if form.get("families_asked") == "1":  # an unticked box sends nothing
         values["shown_to_families"] = form.get("shown_to_families") == "1"
-    data = await _file(form, "photo")
     try:
+        data = await _file(form, "photo")
         svc.save(
             values,
             photo=PhotoUpload(data, _crop(form)) if data else None,

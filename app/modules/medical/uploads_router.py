@@ -17,6 +17,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import Role
 from app.core.storage import StorageDep, file_response
+from app.core.storage.names import document_name
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.medical.models import CertificateUpload
@@ -157,9 +158,14 @@ def upload_file(
     perms: Perms,
     storage: StorageDep,
 ) -> Response:
-    key = StaffUploads(db, ctx, perms, storage).get(upload_id).upload.file_key
-    name = None if is_image(key) else f"medical-{upload_id}.pdf"
-    response = file_response(storage, key, download_name=name)
+    found = StaffUploads(db, ctx, perms, storage).get(upload_id)
+    key = found.upload.file_key
+    name = None
+    if not is_image(key):
+        name = document_name(key, "medical.file.scan", found.athlete.full_name)
+    response = file_response(
+        storage, key, download_name=name, plain_name=f"medical-{upload_id}.pdf"
+    )
     return record_download(
         db, request, response, "medical_certificate_upload", upload_id, drawn=True
     )

@@ -248,9 +248,8 @@ def _consent(a: Athlete, view: AthleteView, pending: Sequence[Any]) -> DocTile:
     change_id = _pending_id(a, pending, CONSENT_FIELDS)
     present = bool(a.consent_given)
     edit_href = f"/athletes/{a.id}/edit#g-docs"
-    scan = DocAction(
-        "scan", "athletes.doc.scan_open", f"/athletes/{a.id}/consent-doc", "document", new_tab=True
-    )
+    # Always saved, never shown: a tab of its own would stay empty.
+    scan = DocAction("scan", "athletes.doc.scan_open", f"/athletes/{a.id}/consent-doc", "download")
     form = DocAction(
         "form",
         "athletes.consent.form",

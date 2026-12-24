@@ -20,6 +20,7 @@ from app.core.i18n import Translator
 from app.core.names import fold_name, sort_key
 from app.core.rbac.permissions import Decision
 from app.core.storage import StorageDep, file_response
+from app.core.storage.names import document_name
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
@@ -235,7 +236,10 @@ def expiry_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
 async def _upload(request: Request, name: str = "scan") -> bytes | None:
     up = (await request.form()).get(name)
     if isinstance(up, StarletteUpload) and up.filename:
-        return (await up.read()) or None
+        data = await up.read()
+        if not data:
+            raise ValidationFailed({name: "error.upload.empty"})
+        return data
     return None
 
 
@@ -256,8 +260,8 @@ async def insurance_web_create(
     svc = _svc(db, ctx)
     a = svc.athlete(athlete_id)
     form = await request.form()
-    data = await _upload(request)
     try:
+        data = await _upload(request)
         saved: Saved[InsurancePolicy] = svc.create(a, form_values(form))
         if data and saved.record is not None:
             svc.attach_scan(saved.record, data, storage, max_mb=settings.max_upload_mb)
@@ -283,10 +287,10 @@ async def insurance_web_scan(
     svc = _svc(db, ctx)
     a = svc.athlete(athlete_id)
     obj = svc.get(record_id, a)
-    data = await _upload(request)
-    if not data:
-        return _back(a.id, "error", "insurance.error.no_file")
     try:
+        data = await _upload(request)
+        if data is None:
+            return _back(a.id, "error", "insurance.error.no_file")
         svc.attach_scan(obj, data, storage, max_mb=settings.max_upload_mb)
     except ValidationFailed as exc:
         db.rollback()
@@ -308,7 +312,12 @@ def insurance_scan_download(
     svc.perms.require(f"{INSURANCE}.read")
     obj = svc.get(record_id, svc.athlete(athlete_id))
     ext = (obj.scan_key or "").rsplit(".", 1)[-1]
-    response = file_response(storage, obj.scan_key, download_name=f"insurance-{obj.id}.{ext}")
+    response = file_response(
+        storage,
+        obj.scan_key,
+        download_name=document_name(obj.scan_key, "insurance.file.scan", obj.athlete.full_name),
+        plain_name=f"insurance-{obj.id}.{ext}",
+    )
     return record_download(db, request, response, "insurance_policy", obj.id)
 
 

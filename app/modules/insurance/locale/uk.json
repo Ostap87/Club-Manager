@@ -139,6 +139,7 @@
   "insurance.portal.brief.none": "Немає страхування",
   "insurance.portal.brief.expired": "Страхування закінчилося {date}",
   "insurance.portal.brief.expiring": "Страхування діє до {date}",
+  "insurance.file.scan": "Страховий поліс",
   "insurance.history.added": "Додано страховий поліс, діє до {date}",
   "insurance.history.ended": "Закінчився термін дії страхового поліса"
 }

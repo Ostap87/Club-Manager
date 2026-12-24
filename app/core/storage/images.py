@@ -16,6 +16,7 @@ over the limit is refused with a message of its own.
 from __future__ import annotations
 
 import io
+import re
 import warnings
 from dataclasses import dataclass
 
@@ -100,9 +101,12 @@ def _decode(data: bytes, field: str) -> tuple[Image.Image, float]:
         src.load()
     except Image.DecompressionBombError as e:
         raise ValidationFailed({field: "error.upload.too_many_pixels"}) from e
-    except (UnidentifiedImageError, OSError, ValueError) as e:
-        # ValueError: Pillow's own limits on the text and colour-profile chunks of a PNG.
+    except ValueError as e:
+        # Pillow's own limits on the text and colour-profile chunks of a PNG.
         raise ValidationFailed({field: "error.upload.not_image"}) from e
+    except (UnidentifiedImageError, OSError, SyntaxError) as e:
+        # It began as a picture. SyntaxError: a PNG with a broken chunk in the middle.
+        raise ValidationFailed({field: "error.upload.damaged"}) from e
     img: Image.Image = ImageOps.exif_transpose(src) or src
     return img, scale
 
@@ -154,6 +158,19 @@ def square_photo(
     return ProcessedImage(full=_encode(full), thumb=_encode(small, 82))
 
 
+def _whole_pdf(data: bytes) -> bool:
+    """A PDF ends with ``%%EOF``: one cut short on its way (a download that stopped, a
+    message that lost its end) has none and opens as an empty page or not at all. One made
+    for the web has a mark at its start too, but also says how long it is. Some programs
+    add something after the mark; what is inside is not judged."""
+    head = data[:1024]
+    if b"/Linearized" in head:
+        length = re.search(rb"/L\s+(\d{1,12})\b", head)
+        if length and len(data) < int(length.group(1)):
+            return False
+    return b"%%EOF" in data
+
+
 def document(data: bytes, *, max_mb: int = 15, field: str = "file") -> tuple[bytes, str]:
     """Validate a scanned document. Images are re-encoded (EXIF stripped); PDFs are kept.
 
@@ -164,6 +181,8 @@ def document(data: bytes, *, max_mb: int = 15, field: str = "file") -> tuple[byt
     if mime not in DOCUMENT_TYPES:
         raise ValidationFailed({field: "error.upload.bad_type"})
     if mime == "application/pdf":
+        if not _whole_pdf(data):
+            raise ValidationFailed({field: "error.upload.damaged"})
         return data, "pdf"
     img, _scale = _open(data, field)
     img.thumbnail((2400, 2400), Image.Resampling.LANCZOS)

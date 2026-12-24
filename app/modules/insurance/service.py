@@ -18,7 +18,12 @@ from app.core.storage.images import document
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.records import Cleaner, RecordService
 from app.modules.competitions.models import Tournament
-from app.modules.competitions.service import Entry, TournamentService, Warnings
+from app.modules.competitions.service import (
+    Entry,
+    TournamentService,
+    Warnings,
+    kept_tournament,
+)
 from app.modules.insurance.models import InsurancePolicy
 
 INSURANCE = "athlete.insurance"
@@ -116,6 +121,9 @@ class InsuranceService(RecordService[InsurancePolicy]):
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "insurance")
         tournaments = {t.id: t for t in self.tournaments()}
+        kept = kept_tournament(self.session, InsurancePolicy, athlete, raw)
+        if kept is not None:
+            tournaments[kept.id] = kept
         tid = c.choice("tournament_id", set(tournaments))
         t = tournaments.get(tid) if tid else None
         values = {

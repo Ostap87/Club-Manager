@@ -45,6 +45,7 @@ from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.search import matches, words
 from app.core.storage import Storage, new_key, put_for_row
+from app.core.storage.names import clean_name
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
 from app.modules.athletes.queries import search
@@ -821,7 +822,7 @@ class HubService:
         if len(upload.data) > max_bytes:
             errors["file"] = "telegram_hub.error.file_large"
             return
-        name = re.sub(r"[\\/\x00-\x1f<>:\"|?*]+", "_", upload.filename or "file")[-120:] or "file"
+        name = clean_name(upload.filename)
         is_photo = upload.content_type in PHOTO_TYPES and len(upload.data) <= 10 * 1024 * 1024
         ext = PHOTO_TYPES.get(upload.content_type) or storage_ext(name)
         post.media_kind = "photo" if is_photo else "document"

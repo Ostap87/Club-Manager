@@ -27,6 +27,7 @@ KINDS = [
         restore=restore_session,
         # Its marks go with it.
         purge=purge_kind("attendance_mark"),
+        purge_note=lambda _s, _ctx, _row, t: str(t.gettext("attendance.trash.session_note")),
         order=30,
     ),
 ]

@@ -14,6 +14,7 @@ from email.parser import BytesHeaderParser, BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 from typing import Any
 
+from app.core.storage.names import clean_name
 from app.modules.mail.sanitize import has_remote_images, sanitize
 
 SNIPPET = 200
@@ -184,12 +185,8 @@ def attachment_parts(msg: Message) -> list[Message]:
     return [p for p in msg.walk() if _is_attachment(p)]
 
 
-_UNSAFE_NAME = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
-
-
 def safe_filename(name: str, index: int) -> str:
-    name = _UNSAFE_NAME.sub("_", name).strip(" .")
-    return (name or f"attachment-{index + 1}")[:255]
+    return clean_name(name, f"attachment-{index + 1}")
 
 
 _TAG = re.compile(r"<[^>]+>")

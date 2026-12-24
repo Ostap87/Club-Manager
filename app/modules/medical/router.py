@@ -20,9 +20,11 @@ from app.core.models import ChangeRequest
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, StorageDep, file_response
+from app.core.storage.names import document_name
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.filters import club_field, people_bar
+from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import CORE
 from app.modules.medical import domain
 from app.modules.medical.models import MedicalCertificate
@@ -53,7 +55,10 @@ def _values(form: FormData) -> dict[str, Any]:
 async def _file(form: FormData, name: str = "file") -> bytes | None:
     up = form.get(name)
     if isinstance(up, UploadFile) and up.filename:
-        return (await up.read()) or None
+        data = await up.read()
+        if not data:
+            raise ValidationFailed({name: "error.upload.empty"})
+        return data
     return None
 
 
@@ -253,9 +258,14 @@ def cert_file(
     perms.require(f"{MEDICAL}.read")
     c = _svc(db, ctx, perms, storage).get(cert_id, include_deleted=ctx.actor.is_admin)
     download = None
-    if not is_image(c.file_key) and c.file_key:
-        download = f"medical-{c.id}.{c.file_key.rsplit('.', 1)[-1]}"
-    response = file_response(storage, c.file_key, download_name=download)
+    if not is_image(c.file_key):
+        athlete = db.get(Athlete, c.athlete_id)
+        download = document_name(
+            c.file_key, "medical.file.scan", athlete.full_name if athlete is not None else ""
+        )
+    response = file_response(
+        storage, c.file_key, download_name=download, plain_name=f"medical-{c.id}.pdf"
+    )
     return record_download(db, request, response, "medical_certificate", c.id, drawn=True)
 
 
@@ -276,8 +286,12 @@ def proposal_file(
             ChangeRequest.entity_type == ENTITY,
         )
     )
-    key = cr.payload.get("file_key") if cr is not None else None
-    response = file_response(storage, str(key) if key else None)
+    key = str(cr.payload.get("file_key") or "") if cr is not None else None
+    # A PDF is saved, as everywhere: under the policy of the pages a browser may show it empty.
+    download = None if is_image(key) else document_name(key, "medical.file.scan")
+    response = file_response(
+        storage, key, download_name=download, plain_name=f"medical-{change_id}.pdf"
+    )
     return record_download(db, request, response, "change_request", change_id, drawn=True)
 
 
