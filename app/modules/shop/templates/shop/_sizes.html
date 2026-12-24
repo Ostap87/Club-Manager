@@ -17,7 +17,7 @@
 {# Whom a size fits stands in one column, line by line, and the state then under the size:
    nothing hides behind the edge of a phone. The names are as they were typed (a `th` of
    the shared table has capitals). #}
-{% set own = not (chart and numbers) %}
+{% set own = not chart %}
 <div class="mt-4 overflow-x-auto" data-size-table>
   <table class="table w-full text-sm">
     <thead><tr>
@@ -29,7 +29,7 @@
     <tbody>
       {% for v in sizes %}
       <tr data-size="{{ v.name }}" data-state="{{ v.state }}">
-        <td role="rowheader" class="break-words font-semibold max-sm:max-w-28">{{ v.name }}{% if not own %}<span class="mt-1 block text-xs font-normal">{{ state_of(v) }}</span>{% endif %}</td>
+        <td role="rowheader" class="break-words font-semibold max-sm:max-w-36">{{ v.name }}{% if not own %}<span class="mt-1 block text-xs font-normal">{{ state_of(v) }}</span>{% endif %}</td>
         {% if chart %}<td>{% for c in chart if v.row[c] %}<span class="block"><span class="text-muted">{{ _("shop.field." ~ c) }}:</span> <span class="whitespace-nowrap tabular-nums">{{ v.row[c] }}</span></span>{% else %}—{% endfor %}</td>{% endif %}
         {% if numbers %}<td class="text-right tabular-nums">{{ v.row.stock }}</td>{% endif %}
         {% if own %}<td>{{ state_of(v) }}</td>{% endif %}
