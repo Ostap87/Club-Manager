@@ -43,6 +43,7 @@
         <td class="row-head">
           {% if r.item_open %}<a class="font-medium hover:underline" href="/shop/items/{{ o.item_id }}">{{ o.item_name }}</a>{% else %}<span class="font-medium">{{ o.item_name }}</span>{% endif %}
           <span class="block text-xs text-muted">{{ [o.size, _("shop.orders.qty", n=o.quantity) if o.quantity > 1 else none]|select|join(" · ") }}</span>
+          {% if r.left is not none %}<span class="block text-xs {{ "text-muted" if r.left >= o.quantity else "text-rose-600 dark:text-rose-400" }}" data-order-left="{{ r.left }}">{{ _("shop.orders.left", n=r.left) }}</span>{% endif %}
           {% if o.note %}<span class="block text-xs">{{ o.note }}</span>{% endif %}
           {# On a phone: for whom and the state; the date, the sum and the form open by a tap. #}
           <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:hidden" data-phone-fold>
@@ -59,6 +60,7 @@
           <form method="post" action="/shop/orders/{{ o.id }}" class="flex flex-wrap items-center gap-2">
             {{ csrf() }}
             <input type="hidden" name="tab" value="{{ status }}">
+            <input type="hidden" name="was" value="{{ o.status }}">
             {% if pager.everything or pager.page > 1 %}<input type="hidden" name="page" value="{{ "all" if pager.everything else pager.page }}">{% endif %}
             <label class="sr-only" for="st-{{ o.id }}">{{ _("shop.orders.col.status") }}</label>
             <select class="input input-sm w-auto" id="st-{{ o.id }}" name="status">
