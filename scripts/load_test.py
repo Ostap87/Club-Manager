@@ -329,8 +329,9 @@ def _fill(others: int, families: int) -> World:
             count_stock=True,
             availability="in_stock",
         )
-        item.size_rows = [ShopSize(club_id=club.id, name="", stock=1)]
         db.add(item)
+        db.flush()
+        db.add(ShopSize(club_id=club.id, item_id=item.id, name="", stock=1))
         db.commit()
         world.item = item.id
 
@@ -374,6 +375,7 @@ def server(env: dict[str, str], log: Path, workers: int = 1) -> Iterator[str]:
                 if proc.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("the server did not start")
                 time.sleep(0.1)
+            _settle(Path(env["SCM_DATA_DIR"]))
             yield url
         finally:
             proc.terminate()
@@ -381,6 +383,16 @@ def server(env: dict[str, str], log: Path, workers: int = 1) -> Iterator[str]:
                 proc.wait(timeout=30)
             except subprocess.TimeoutExpired:  # it stands still: the numbers say so
                 proc.kill()
+
+
+def _settle(data: Path) -> None:
+    """The program begins with the files the demo data has just made (the queue of the copy
+    in the cloud). A club has no such pile: let it be done before anything is measured."""
+    spool = data / "cloud" / "spool"
+    deadline = time.monotonic() + 120
+    while spool.is_dir() and any(spool.iterdir()) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    time.sleep(3)  # the other jobs that run once at the start
 
 
 # ---- asking -------------------------------------------------------------------------------

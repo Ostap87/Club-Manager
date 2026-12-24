@@ -105,6 +105,13 @@ class Settings(BaseSettings):
     # When true, an admin without 2FA must set it up right after the password step.
     require_2fa_for_admins: bool = False
 
+    # How many requests are worked on at the same moment; the others wait their turn. Python
+    # runs one thread at a time, so more of them only get in each other's way: with 40 (the
+    # default of the web framework) fifty pages at once took up to half as long again. Fewer
+    # than 16 are a little faster still, but a page that waits for a mail server holds its
+    # thread meanwhile, and the door must not wait for it.
+    request_threads: int = Field(default=16, ge=2, le=100)
+
     # Uploads
     max_upload_mb: int = 15
 

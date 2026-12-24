@@ -107,8 +107,8 @@ def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cur.close()
 
 
-# How many connections stay open between requests: as many as there are threads that answer
-# requests (AnyIO's default). A new one reads the whole schema first.
+# How many connections stay open between requests, for the next busy moment. A new one reads
+# the whole schema first.
 KEPT_CONNECTIONS = 40
 
 

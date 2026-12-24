@@ -785,6 +785,9 @@ access rules.
   With fewer connections than requests all the threads can wait for a connection while
   those who have one wait for a thread. So on SQLite a connection is never waited for
   (`app.core.db._pool`); writers queue for the lock of the database, five seconds at most.
+* **Threads.** `SCM_REQUEST_THREADS` (16) requests are worked on at the same moment. The
+  work is Python's, one thread at a time, so more threads make everybody slower; fewer
+  leave no reserve when some of them wait for a mail server.
 * **Read once a request.** `app.core.db.read_once(session, key, read)` keeps what a page,
   its menu and its cards all ask for (the switches of the functions, the athletes of the
   account, a preference) until the session writes, commits or rolls back. It works only in

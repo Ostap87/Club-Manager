@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 import pytest
 import uvicorn
+from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -100,6 +101,13 @@ def test_a_connection_is_never_waited_for(app: FastAPI) -> None:
     finally:
         for s in sessions:
             s.close()
+
+
+def test_the_threads_of_the_requests_are_set(app: FastAPI, admin_client: TestClient) -> None:
+    portal = admin_client.portal
+    assert portal is not None
+    limiter = portal.call(to_thread.current_default_thread_limiter)
+    assert limiter.total_tokens == app.state.settings.request_threads == 16
 
 
 def test_one_code_scanned_many_times_at_once(
