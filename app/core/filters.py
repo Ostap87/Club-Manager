@@ -66,7 +66,7 @@ class Field:
     step: str = "0.1"
     hint: str = ""  # a message key, shown under the control
     about: str = ""  # the key of a hint() by the label
-    everything: str = ""  # the text of "no choice"; empty: «Усі»
+    everything: str = ""  # the text of "no choice" (``filter.any``)
 
     @property
     def name(self) -> str:
