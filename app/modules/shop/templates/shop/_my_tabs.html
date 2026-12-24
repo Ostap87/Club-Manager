@@ -1,5 +1,8 @@
-{# The cabinet's shop: catalogue / own requests. Needs: path. #}
+{# The cabinet's shop: catalogue / basket / own requests. Needs: path,
+   basket_count. #}
+{% set at = "orders" if path.startswith("/my/shop/orders") else ("basket" if path.startswith("/my/shop/basket") else "catalogue") %}
 <nav class="tabs mb-4" aria-label="{{ _('shop.tabs') }}">
-  <a class="tab{% if not path.startswith('/my/shop/orders') %} tab-active{% endif %}" href="/my/shop"{% if not path.startswith('/my/shop/orders') %} aria-current="page"{% endif %}>{{ _("shop.tab.catalogue") }}</a>
-  <a class="tab{% if path.startswith('/my/shop/orders') %} tab-active{% endif %}" href="/my/shop/orders"{% if path.startswith('/my/shop/orders') %} aria-current="page"{% endif %}>{{ _("shop.cabinet.my_orders") }}</a>
+  <a class="tab{% if at == 'catalogue' %} tab-active{% endif %}" href="/my/shop"{% if at == 'catalogue' %} aria-current="page"{% endif %}>{{ _("shop.tab.catalogue") }}</a>
+  {% if basket_count or at == "basket" %}<a class="tab{% if at == 'basket' %} tab-active{% endif %}" href="/my/shop/basket"{% if at == 'basket' %} aria-current="page"{% endif %} data-basket-tab>{{ _("shop.tab.basket") }}{% if basket_count %} <span class="tabular-nums opacity-70">{{ basket_count }}</span>{% endif %}</a>{% endif %}
+  <a class="tab{% if at == 'orders' %} tab-active{% endif %}" href="/my/shop/orders"{% if at == 'orders' %} aria-current="page"{% endif %}>{{ _("shop.cabinet.my_orders") }}</a>
 </nav>
