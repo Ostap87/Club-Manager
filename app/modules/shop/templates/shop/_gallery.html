@@ -1,0 +1,21 @@
+{# The photos of an item. Several: a strip that is moved with a finger, and small pictures
+   that lead to each. Import WITH CONTEXT. No scripts. #}
+{% from "core/partials/_icons.html" import icon as gallery_icon %}
+{% macro gallery(item, photo_url, more_photo_url, classes="") -%}
+{% set many = item.photo_key and item.more_photos %}
+<div class="min-w-0 {{ classes }}" data-gallery>
+  <div class="card aspect-square w-full overflow-hidden p-0 text-ink-300 dark:text-ink-600{% if many %} flex snap-x snap-mandatory overflow-x-auto{% else %} grid place-items-center{% endif %}"{% if many %} tabindex="0" role="group" aria-label="{{ _('shop.photos.count', n=item.more_photos|length + 1) }}"{% endif %}>
+    {% if not item.photo_key %}{{ gallery_icon("package", "size-24") }}
+    {% else %}<img class="size-full shrink-0 snap-center object-cover" id="photo-main" src="{{ photo_url(item) }}" alt="{{ item.name }}">
+    {% for p in item.more_photos %}<img class="size-full shrink-0 snap-center object-cover" id="photo-{{ p.id }}" src="{{ more_photo_url(p) }}" alt="{{ item.name }}, {{ loop.index + 1 }}" loading="lazy">
+    {% endfor %}{% endif %}
+  </div>
+  {% if many %}
+  <ul class="mt-2 flex flex-wrap gap-2">
+    <li><a class="block size-14 overflow-hidden rounded-lg" href="#photo-main"><img class="size-full object-cover" src="{{ photo_url(item, 'thumb') }}" alt="{{ _('shop.photos.one', n=1) }}"></a></li>
+    {% for p in item.more_photos %}<li><a class="block size-14 overflow-hidden rounded-lg" href="#photo-{{ p.id }}"><img class="size-full object-cover" src="{{ more_photo_url(p, 'thumb') }}" alt="{{ _('shop.photos.one', n=loop.index + 1) }}"></a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{%- endmacro %}
