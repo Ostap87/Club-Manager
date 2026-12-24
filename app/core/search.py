@@ -29,6 +29,7 @@ from app.core.help import chapters
 from app.core.i18n import Translator, get_translator
 from app.core.models import STAFF_ROLES, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.names import fold_name
 from app.core.rbac.service import PermissionService
 from app.core.ui import hidden_ui, module_hidden
 
@@ -113,13 +114,14 @@ def translator() -> Translator:
 
 def words(query: str) -> list[str]:
     """The words of a query, folded the way ``matches`` compares them."""
-    return query.casefold().split()
+    return fold_name(query).split()
 
 
 def matches(terms: Iterable[str], *texts: str | None) -> bool:
-    """Every word is part of one of the texts, in any case. Compared in Python: SQLite
-    lowers ASCII letters only, so ``ilike`` misses Cyrillic."""
-    hay = " ".join(t for t in texts if t).casefold()
+    """Every word is part of one of the texts, in any case and with any apostrophe
+    (``fold_name``). Compared in Python: SQLite lowers ASCII letters only, so ``ilike``
+    misses Cyrillic."""
+    hay = fold_name(" ".join(t for t in texts if t))
     return all(t in hay for t in terms)
 
 

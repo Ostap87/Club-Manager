@@ -144,6 +144,7 @@ def test_style_sheets_are_merged_in_the_agreed_order() -> None:
         "search",
         "brand",
         "home",
+        "filters",
         "athletes-list",
         "profile",
         "behaviour",
