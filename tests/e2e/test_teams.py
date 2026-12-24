@@ -76,14 +76,15 @@ def test_the_number_of_chosen_follows_the_boxes(page: Page) -> None:
     expect(page.locator("#roster-add")).to_have_attribute("open", "")
     boxes, add = page.locator("[data-candidate]"), page.locator("[data-add-selected]")
     expect(add).to_be_disabled()
-    boxes.nth(0).check()
-    boxes.nth(1).check()
+    ours = page.locator("#picker li").filter(has_text="Лічений").get_by_role("checkbox")
+    ours.nth(0).check()
+    ours.nth(1).check()
     expect(add).to_contain_text("(2)")
 
     # Back: the browser ticks the boxes again, the number and the button follow them.
     page.goto("/insurance")
     page.go_back()
-    expect(boxes.nth(1)).to_be_checked()
+    expect(ours.nth(1)).to_be_checked()
     count = page.locator("[data-candidate]:checked").count()
     assert count == 2
     expect(add).to_contain_text("(2)")

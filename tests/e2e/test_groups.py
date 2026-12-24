@@ -96,7 +96,7 @@ def test_the_search_of_whom_to_add_keeps_the_ticked_ones(page: Page) -> None:
     login(page)
     group = _led_group(page, "Пошукова група")
     for last in ("Шукана", "Інша", "Третя"):
-        person = {"last_name": last, "first_name": "Анна", "birth_date": "2012-03-04"}
+        person = {"last_name": last, "first_name": "Анна", "birth_date": "1995-03-04"}
         _api(page, "athletes", {**person, "member_club": group["member_club_id"]})
     page.goto(f"/schedule/groups/{group['id']}")
     names = page.locator("#candidates li")
