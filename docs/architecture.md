@@ -101,12 +101,23 @@ All in `app/core/auth/`; the tables come with `core_0023`.
   more tries than the limit and nobody waits for the hashing. In a test sign in first, or set `confirmed_at`.
 - `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
   remembers the browser by a hash of a random cookie and tells the person about a new
-  one. The link «Це не я» acts by POST only, once, and never shows the link for the new
+  one. A new route that takes a password calls `admit(...)` before it makes the session
+  (the day's limit of new browsers) and passes the cookie's device to
+  `AuthService.authenticate` / `create_session`: a browser the account knows
+  (`KnownDevice.trusted`) is judged by its own wrong tries. A change of the account's own
+  sign-in data calls `AuthService.end_other_sessions`; a reset by somebody else calls
+  `AuthService.forget_answers`, which first puts back the address and the channels a new
+  device set and returns what went back, for whoever resets to be told.
+- `device_pass.py`: the link that lets one new browser in over the day's limit of new
+  devices. Its token is in `/login/new-device/<token>`, kept as a hash and masked in the
+  access log by the module's own filter; `AuthService.cancel_resets` ends it. The link «Це не я» acts by POST only, once, and never shows the link for the new
   password. In the program it takes the new password in the same step.
 - `sign_in_changes.py`: whatever changes a way into the account (address, two-step
   sign-in, recovery codes, a linked chat) calls `note(...)`, which keeps the value before
-  and after with the device of the session. «Це не я» puts back what was changed from that
-  device; a later change from a known device stays. A new way into the account needs a kind
+  and after with the device of the session. «Це не я» puts back the address and the linked
+  chat changed from any new device nobody vouched for, whichever device the answer is about,
+  and two-step sign-in changed from the device itself; a later change from a known device
+  stays. A new way into the account needs a kind
   of its own there. A reset channel does it with `LinkedChannel` (`reset_channels.py`): the
   earlier chat is linked again unless the bot is known to be blocked there, and then the page
   says so. The link of a letter never touches the second step or the recovery codes: only an
@@ -538,10 +549,13 @@ has two halves. Their numbers are in `Club.settings["personal_data"]`.
   `count_cards` (an answer of the API with the contacts of many; the web list does not count) and
   `count_export(session, people)` (next to every `record(session, "export", ...)` that
   lets people's data out; `tests/unit/test_watch.py`) add to `access_tally`: numbers per
-  account and hour, never whose cards, for 14 days. Over the club's limit: an item of
-  "Needs attention" and one letter a day (`core.watch`). It warns and never blocks, and a
+  account and hour, never whose cards, for 14 days. Cards are compared with
+  the limit over the hour and the one before it, so a burst over the turn of an hour adds
+  up. Over the club's limit: an item of "Needs attention" and one letter a day
+  (`core.watch`); another on the same day only when the number grew `GROWTH` = 3 times,
+  and a letter that did not go is tried again for `RETRY` = 3 days. It warns and never blocks, and a
   number that cannot be written never breaks the page or the export. Which cards were opened
-  within the hour is known to the memory of one process only: after a restart, or with
+  within these two hours is known to the memory of one process only: after a restart, or with
   several workers, a card opened again may count once more. The numbers are common.
 
 ### Deleted records: retention and removal for good
@@ -577,10 +591,23 @@ also removes for good, but never by a path of its own.
   changed, the job holds its hand for 7 days (`TrashService.hold_until`) and
   announces the backlog first; so it does when it finds records nobody was told about
   in time and a notice can go out. A hold and its notices count anew after a gap of more
-  than 7 days in the job's runs (`trash_retention_run`), a restore of the database or a run
+  than 3 days in the job's runs (`trash_retention_run`), a restore of the database or a run
   dated in the future: the rule is the one of the audit log (`trusted`, see "Audit log").
   The marks are audit entries of the entity `trash`:
   `retention` (a hold began) and `notice` (said that day, by event or by mail).
+- **What became removable is announced first.** The hold mark remembers the kinds the
+  job could purge for the club (`_kinds`) and the records it kept on purpose (`_kept`).
+  A kind that was not there (its module was switched off for the club, or it had no
+  purge) and a kept record that is kept no longer begin a new hold, with a notice about
+  the whole backlog.
+- **A record that must stay.** `TrashKind.purge_kept(session, ctx, ids)` gives the
+  records that are not removed for good and the reason (a locale key). The athlete's
+  answers with the `retention.keep` providers that also hold «Особисті дані» (those with
+  `RetentionKeep.for_good`: money and things of the club; not the trials), and
+  `AthleteService.purge` refuses the same way (`PurgeKept`), so the job, «Видалити
+  назавжди», «Очистити все» and the profile have one rule. The page shows the reason
+  in place of the day, the notice and the dialog of «Очистити все» do not count the
+  record, the job reports it as kept.
 - **The page promises only what happens:** `TrashService.automatic` is true when the
   option is on, some kind has a purge, the scheduler has the job and the
   administrators can be told (`can_notify`); otherwise no row shows a day of removal.
@@ -738,10 +765,16 @@ access rules.
   `APIRoute`s only. `tests/api/test_attendance_qr.py` checks that they are the only plain
   routes of the application besides the core's own; a module that needs another public
   page must be added there on purpose.
-* **Two scans at once** must not each start a session of the same training. A scan takes
-  the write lock before it reads (`savepoint`: `BEGIN IMMEDIATE` on SQLite; the member
-  club's row `FOR UPDATE` on PostgreSQL), so scans of several server processes queue up.
-  The rate limit is counted in each process.
+* **Two writers at once** must not each start a session of the same training. Whatever
+  writes a sheet (a scan, a coach's tap, a sheet sent as a whole, an approved proposal)
+  and whatever cancels or moves a training takes one lock before it reads
+  (`attendance.service.lock_marks` inside `savepoint`: `BEGIN IMMEDIATE` on SQLite; the
+  member club's row `FOR NO KEY UPDATE` on PostgreSQL, which holds up nothing but the
+  other writers of marks), so several server processes queue up. Behind the lock a
+  partial unique index allows one live sheet per training of a group (member club,
+  group, day, hour); sheets doubled before the index came keep `twin` and stay outside
+  it until an administrator has left one (`attendance_0005`). The rate limit of the
+  scans is counted in each process.
 
 ## Scheduled jobs
 
@@ -753,7 +786,9 @@ installed modules (extension point `scheduler.job`) in one APScheduler backgroun
 fields in `SCM_TIMEZONE` (the installation's zone; what "today" is inside a job is each
 club's own, see "Time: the club's today"). A job does not run twice at once:
 `max_instances=1` inside a
-process and a file lock in `data/jobs/` across workers. Errors are logged and do not stop
+process and a file lock in `data/jobs/` across workers. A lock or a start marker dated
+ahead of the clock (the clock was wrong when it was written) counts as absent, with one
+warning in the log. Errors are logged and do not stop
 the scheduler. The scheduler is not started when `SCM_ENV=test`. Jobs can also be run
 by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
 
@@ -1203,9 +1238,10 @@ entry is written, so a later change of the rule does not touch old entries.
   Meanwhile `pending_text` tells the count and the day on «Журнал змін», in the row of the
   option (`ClubOption.note`, also in the API) and in «Потребує уваги».
 - *When a hold counts anew.* `audit_retention_run` keeps the day of the job's last run for
-  each club. No run yet, a run more than `MAX_GAP_DAYS` = 7 days ago or in the future, or a
+  each club. No run yet, a run more than `MAX_GAP_DAYS` = 3 days ago or in the future, or a
   restore of the database newer than the mark: nobody could read the notice, so a new hold
-  begins. Marks dated after today are not looked at. The terms and the hold are read again
+  begins (three days and not seven: a server that was off for the whole week of the notice
+  must not remove on its first morning). Marks dated after today are not looked at. The terms and the hold are read again
   under the write lock before each chunk.
 - *One way out.* The delete guard of the table lets an entry go only while its id is in
   `audit_removal` and the entry is older than 88 days (`core_0018`). Only the retention
@@ -1229,6 +1265,11 @@ home block, the profile history) builds its entries with
 `app/core/audit/privacy.py::visible_entry`, which also masks the values an old row may
 still hold; never assign to an `AuditLog` row (a flush would try an UPDATE on the
 append-only table).
+
+The entry of a removal for good (`purge`) is no copy of the record, whatever the model:
+`_title` (what the record was called, since nothing is left to read it from),
+`_private` (the names of the fields that were filled) and `_files`; no value. The readers
+show the title and mask the values of the entries written before this rule the same way.
 
 The super-administrator's role is never shown to anyone else (owner's decision Q8-9):
 every query of the change log adds `app/core/audit/visibility.py::visible_to`, which,

@@ -13,7 +13,7 @@ from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.attention import AttentionItem, AttentionQuery, AttentionSource
@@ -127,6 +127,17 @@ def asked(session: Session, ctx: ClubContext, profile: UserProfile) -> bool:
         or _club_role(session, ctx) in (ClubRole.COACH, ClubRole.HEAD_COACH)
         or leads(session, ctx)
     )
+
+
+def in_several_clubs(session: Session, ctx: ClubContext) -> bool:
+    """The person works in more than one club of this installation. The agreement is kept
+    with the profile, one for the person, so it holds in each of them: the profile says so."""
+    count = session.scalar(
+        select(func.count(UserClub.club_id.distinct())).where(
+            UserClub.user_id == ctx.actor.user_id, UserClub.role.in_(STAFF_ROLES)
+        )
+    )
+    return int(count or 0) > 1
 
 
 def first_step(session: Session, club_id: str, user: User) -> str:

@@ -15,7 +15,12 @@ from tests.e2e.test_smoke import create_athlete, login
 pytestmark = pytest.mark.e2e
 
 
+_people = iter("АБВГДЕЖЗИК")
+
+
 def _membership(page: Page) -> None:
+    """A membership of a new athlete, opened. Each call has an athlete of its own: a
+    second membership for the same days of the same person is asked about."""
     page.goto("/admin/membership-plans#new-plan")
     plan = page.locator("form[action='/admin/membership-plans']")
     plan.locator("input[name=name]").fill("Платіжний діалог")
@@ -23,7 +28,7 @@ def _membership(page: Page) -> None:
     plan.locator("input[name=duration_months]").fill("1")
     plan.locator("button[type=submit]").click()
     page.wait_for_load_state("networkidle")
-    profile = create_athlete(page, "Діалогова", "Олена", "1990-03-04")
+    profile = create_athlete(page, "Діалогова" + next(_people), "Олена", "1990-03-04")
     page.goto("/membership/new?athlete=" + profile.rsplit("/", 1)[1])
     option = page.locator("#ms-plan option", has_text="Платіжний діалог").first
     page.select_option("#ms-plan", option.get_attribute("value"))
@@ -84,6 +89,39 @@ def test_a_refused_payment_reopens_the_dialog_with_the_values(page: Page) -> Non
     page.wait_for_load_state("networkidle")
     expect(dialog).to_be_hidden()
     expect(page.locator("main")).to_contain_text("Готівкою на тренуванні")
+
+
+def test_a_payment_above_the_debt_is_asked_about_in_the_dialog(page: Page) -> None:
+    login(page)
+    _membership(page)
+    mid = page.url.rsplit("/", 1)[1]
+    dialog = page.locator("[data-pay-dialog]")
+    dialog.locator("xpath=preceding-sibling::button").click()
+    page.fill("#pay-amount-" + mid, "8000")  # the membership costs 800: a zero too many
+    dialog.locator("button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    # Asked, with the sum kept; nothing is saved yet.
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("[data-error-summary]")).to_contain_text("Сума більша")
+    expect(page.locator("#pay-amount-" + mid)).to_have_value("8000")
+    expect(dialog.locator("button[type=submit]")).to_have_text("Усе одно зберегти")
+    # A corrected sum is another payment: it is saved without a second question.
+    page.fill("#pay-amount-" + mid, "300")
+    dialog.locator("button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("main")).to_contain_text("Усього сплачено")
+    # The same payment once more: asked, and saving again is the answer.
+    dialog.locator("xpath=preceding-sibling::button").click()
+    page.fill("#pay-amount-" + mid, "300")
+    dialog.locator("button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("[data-error-summary]")).to_contain_text("Таку саму оплату")
+    dialog.locator("button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("main")).to_contain_text("Усього сплачено: 600")
 
 
 def test_the_payment_dialog_opens_without_show_modal(page: Page) -> None:

@@ -757,7 +757,23 @@ when moving (see [backup-restore.md](docs/backup-restore.md#what-is-in-a-backup)
 `/api/v1/auth/2fa` (status, setup, confirm, verify, recovery-codes, replace, disable, users).
 
 A sign-in from a new device is told to the person in the program, by mail and in
-Telegram, with the button «Це не я» (`app/core/auth/devices.py`). Changes of rights and
+Telegram, with the button «Це не я» (`app/core/auth/devices.py`). «Це не я» about any new
+device puts back the address and the Telegram chat set from every new device nobody
+vouched for, and the link for a new password never goes to such an address or chat; the
+other new devices keep their notices and are named on the page and in the message. One
+account without two-step sign-in takes `SCM_NEW_DEVICES_PER_DAY` (10) new browsers a day; a
+browser it knows always works and is never pushed out of the list, a sign-in that passes
+the second step is neither refused nor counted, and «Це не я» from a known device frees the
+day. The refusal (after the right password only) offers a letter to the account's address
+with a link that lets that one browser in: once, within 30 minutes, at most three letters a
+day (`app/core/auth/device_pass.py`). A temporary password, `reset-password` and a reset of
+two-step sign-in first put back an address or a Telegram chat that a new device nobody
+vouched for had set, and say which address the account has. An administrator who changes
+somebody's address ends that person's sessions and earlier links. Wrong sign-in tries lock the login name for
+`SCM_LOGIN_LOCKOUT_MINUTES`; a browser the account knows is judged by its own tries, so
+guessing elsewhere does not keep its owner out, and the message says how long to wait.
+Switching two-step sign-in on and changing the account's address end its other sessions.
+Changes of rights and
 accounts, bulk downloads of personal data and backups ask for the password or a code once
 more when the session has not confirmed it for 10 minutes; an API client gets 403
 `{"detail": "confirmation_required"}`, sends `{"secret": "..."}` to

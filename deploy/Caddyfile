@@ -5,8 +5,17 @@
 {$SCM_DOMAIN} {
 	encode zstd gzip
 
-	# Uploads are limited by the app (SCM_MAX_UPLOAD_MB); keep a sane cap here too.
-	request_body {
+	# The app limits what it reads (SCM_MAX_UPLOAD_MB and the larger limits of a few
+	# routes); this is the cap in front of it. An exchange package is the one large
+	# upload: its two routes take SCM_EXCHANGE_MAX_PACKAGE_MB, the very variable the app
+	# reads (compose passes it on), everything else 25 MB. The proxy counts the whole
+	# request, so a package within a few kilobytes of its limit is refused here.
+	@package path /exchange/import /api/v1/exchange/import/preview
+	request_body @package {
+		max_size {$SCM_EXCHANGE_MAX_PACKAGE_MB:200}MiB
+	}
+	@other not path /exchange/import /api/v1/exchange/import/preview
+	request_body @other {
 		max_size 25MB
 	}
 

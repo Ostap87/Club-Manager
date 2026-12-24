@@ -4,6 +4,7 @@ club."""
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -24,10 +25,18 @@ from app.modules.membership.payment_details import (
     paid_month,
     purpose_for,
 )
-from app.modules.membership.service import current_by_athlete
+from app.modules.membership.service import (
+    Debt,
+    current_by_athlete,
+    debts_by_athlete,
+    money_text,
+    totals,
+)
 
 
-def _current(session: Session, club_id: str, athlete: Athlete) -> Membership | None:
+def _own(session: Session, club_id: str, athlete: Athlete) -> tuple[Membership | None, list[Debt]]:
+    """The athlete's current membership and everything still to pay: for it and for the
+    earlier ones (a debt does not go away when the next membership is issued)."""
     own = session.scalars(
         select(Membership).where(
             Membership.club_id == club_id,
@@ -35,19 +44,24 @@ def _current(session: Session, club_id: str, athlete: Athlete) -> Membership | N
             Membership.deleted_at.is_(None),
         )
     ).all()
-    return current_by_athlete(own).get(athlete.id)
+    return current_by_athlete(own).get(athlete.id), debts_by_athlete(own).get(athlete.id, [])
 
 
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
     # The last day and "frozen now" depend on what day it is in the club: ``today`` is
     # the club's day, handed in by the cabinet.
-    current = _current(session, club_id, athlete)
+    current, debts = _own(session, club_id, athlete)
     if current is None:
         return None
     # Only this athlete's own membership and its own numbers: no list of trainings.
     usage = trainings.usage_of(session, club_id, [current]).get(current.id)
     status = trainings.state(current, today, usage)
-    debt = domain.debt(current)
+    # "To pay" is everything: this membership and the earlier ones. In the membership's
+    # currency it is one number (to copy into the bank's form); money owed in another
+    # currency is named beside it.
+    owed = totals(debts)
+    debt = owed.pop(current.currency, Decimal("0"))
+    earlier = totals(d for d in debts if d[0].id != current.id)
     return {
         "m": current,
         # The freeze: whether it is frozen now and until when, and the last day with it.
@@ -57,6 +71,8 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         "badge": domain.STATUS_BADGE[status],
         "debt": domain.fmt_money(debt, current.currency) if debt > 0 else "",
         "debt_plain": f"{debt:.2f}" if debt > 0 else "",
+        "debt_other": money_text(owed),  # in other currencies
+        "debt_earlier": money_text(earlier, current.currency),  # of it: the earlier ones
     }
 
 
@@ -65,10 +81,9 @@ def brief(
 ) -> list[PortalBrief]:
     """What is to be paid, and a membership that has run out or soon will."""
     lines = []
-    if card["debt"]:
-        lines.append(
-            PortalBrief(t.gettext("membership.portal.brief.debt", sum=card["debt"]), "danger")
-        )
+    to_pay = " + ".join(x for x in (card["debt"], card["debt_other"]) if x)
+    if to_pay and not card.get("parents_pay"):  # a minor's own cabinet: the parents see it
+        lines.append(PortalBrief(t.gettext("membership.portal.brief.debt", sum=to_pay), "danger"))
     status, usage, fz = card["status"], card["usage"], card["fz"]
     until = f"{fz.end:%d.%m.%Y}"
     if status == Status.EXPIRED:
@@ -99,7 +114,8 @@ def out(card: dict[str, Any]) -> dict[str, Any]:
         "ends_on": card["fz"].end.isoformat(),
         "trainings_left": usage.left if usage and usage.counted else None,
         "trainings_total": usage.total if usage else None,
-        "to_pay": card["debt_plain"] or "0.00",
+        # Everything owed in ``currency``: this membership and the earlier ones.
+        "to_pay": None if card.get("parents_pay") else card["debt_plain"] or "0.00",
         "currency": m.currency,
     }
 
@@ -112,12 +128,12 @@ def details_card(
     details = details_for(session, club_id, athlete)
     if details is None:
         return None
-    current = _current(session, club_id, athlete)
+    current, debts = _own(session, club_id, athlete)
     month = paid_month(
         today,
         current.start_date if current else None,
         freezes.overview(current, today).end if current else None,
-        current is not None and domain.debt(current) > 0,
+        current is not None and bool(debts),
     )
     by_bank = details.iban or details.card_number
     t = get_translator(get_settings().default_locale)
@@ -131,6 +147,8 @@ def details_card(
 
 
 def details_out(card: dict[str, Any]) -> dict[str, Any]:
+    if card.get("parents_pay"):  # a minor's own cabinet: the parents see how to pay
+        return {"parents_pay": True}
     details = card["d"]
     names = ("recipient", "iban", "tax_code", "bank", "card_number", "pay_url", "note")
     return {**{n: getattr(details, n) for n in names}, "purpose": card["purpose"]}

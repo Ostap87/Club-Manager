@@ -35,6 +35,7 @@ from app.modules.athletes.family import families, family_links, present_athletes
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import CONTACTS
+from app.modules.membership import domain
 from app.modules.membership.models import (
     DiscountBasis,
     DiscountGroup,
@@ -460,10 +461,14 @@ def _day(raw: Mapping[str, Any], name: str, errors: dict[str, str]) -> date | No
     if not _sent(raw, name):
         return None
     try:
-        return date.fromisoformat(str(raw[name]).strip())
+        day = date.fromisoformat(str(raw[name]).strip())
     except ValueError:
         errors[name] = "membership.error.day"
         return None
+    if not domain.in_range(day):
+        errors[name] = domain.OUT_OF_RANGE
+        return None
+    return day
 
 
 class RuleService:

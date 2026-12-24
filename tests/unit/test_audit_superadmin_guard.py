@@ -26,6 +26,10 @@ RAW_READ = re.compile(r"\b(from|join)\s+audit_log\b", re.IGNORECASE)
 
 # (file under app/, function) -> why it never shows a row about an account.
 ALLOWED: dict[tuple[str, str], str] = {
+    ("core/auth/devices.py", "admit"): (
+        "only a count of the refusals for too many new devices of the account that signs "
+        "in; nothing of an entry is shown"
+    ),
     ("core/trash.py", "TrashService.hold_until"): "entity_type == 'trash' only",
     ("core/trash.py", "TrashService._last_notice"): "entity_type == 'trash' only",
     ("core/trash.py", "_audit_marks"): "entity_type == 'trash' only, only the ids",

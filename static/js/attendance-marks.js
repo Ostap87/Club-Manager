@@ -18,6 +18,16 @@
     return rows.querySelectorAll('[data-row][data-status="' + status + '"]').length;
   }
 
+  // "Mark also those who are present on another sheet of the day": the coach's yes.
+  function twice() {
+    var box = restBox && restBox.querySelector("[data-rest-twice]");
+    return !!(box && box.checked);
+  }
+  // Does "the rest present" leave this unmarked row alone?
+  function kept(row) {
+    return !!row.dataset.held && !(row.dataset.held === "elsewhere" && twice());
+  }
+
   function recount() {
     var unmarked = count("");
     sheet.querySelector("[data-count-present]").textContent = count("present");
@@ -28,8 +38,11 @@
     if (restBox) {
       restBox.hidden = unmarked === 0;
       // Nobody left whom "the rest present" would mark: only those it does not decide about.
-      var rest = rows.querySelectorAll('[data-row][data-status=""]:not([data-held])').length;
+      var rest = 0;
+      each('[data-row][data-status=""]', function (row) { if (!kept(row)) rest += 1; });
       restBox.querySelector('[data-rest="present"]').hidden = rest === 0;
+      var ask = restBox.querySelector("[data-rest-ask]");
+      if (ask) ask.hidden = !rows.querySelector('[data-row][data-status=""][data-held="elsewhere"]');
       // The names left for the coach go one by one as they are marked, and come back.
       var left = restBox.querySelector("[data-marks-left]");
       if (left) {
@@ -37,7 +50,7 @@
         var resting = false;
         Array.prototype.forEach.call(left.querySelectorAll("[data-left]"), function (li) {
           var row = document.getElementById("a-" + li.dataset.left);
-          li.hidden = !row || row.dataset.status !== "";
+          li.hidden = !row || row.dataset.status !== "" || !kept(row);
           some = some || !li.hidden;
           resting = resting || (!li.hidden && li.hasAttribute("data-left-training"));
         });
@@ -50,6 +63,10 @@
     var note = document.querySelector("[data-sheet-note]");
     if (note && unmarked < rows.children.length) note.hidden = false;
   }
+
+  if (restBox) restBox.addEventListener("change", function (e) {
+    if (e.target.matches("[data-rest-twice]")) recount();
+  });
 
   // ---- the search box of a long list ----------------------------------------------------
   var box = document.getElementById("att-q");
@@ -102,6 +119,7 @@
           if (status === "present") return;
           status = "excused";
         }
+        if (status === "present" && kept(row)) return;  // present elsewhere, not confirmed
         set(row, status);
       });
     });

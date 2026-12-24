@@ -28,7 +28,7 @@ from app.core.rbac.admin_rights import kept_hidden
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.attendance.models import AttendanceSession
-from app.modules.attendance.service import took_place
+from app.modules.attendance.service import lock_marks, took_place
 from app.modules.groups import sessions
 from app.modules.groups.extensions import NoticeReach, notice_reach
 from app.modules.groups.models import TrainingGroup, TrainingSessionChange, TrainingSlot
@@ -184,27 +184,34 @@ class ChangeService:
     # ---- writing ------------------------------------------------------------------------
 
     def save(self, target: Target, raw: Mapping[str, Any]) -> TrainingSessionChange:
-        """Make the change of this training, or edit the one it has."""
+        """Make the change of this training, or edit the one it has.
+
+        A training that is marked is not cancelled or moved, and one that is cancelled
+        is not marked: the two look at each other's records. So the change waits for
+        whoever writes marks at the member club (``lock_marks``) before it looks for a
+        sheet, and a mark that comes next finds the change."""
         self.perms.require(f"{GROUP}.update")
-        data = self._clean(target, raw)
-        change = target.change
-        if change is None:
-            change = TrainingSessionChange(
-                group_id=target.group.id, slot_id=target.slot.id, held_on=target.day, **data
-            )
-            try:
-                with savepoint(self.session):
-                    self.repo.add(change)
-                    self.session.flush()
-            except IntegrityError:
-                # Somebody changed the same training at the same moment.
-                raise ValidationFailed({"kind": "groups.error.change_exists"}) from None
-        else:
-            if all(getattr(change, k) == v for k, v in data.items()):
-                return change
-            self.repo.update(change, {**data, "version": change.version + 1})
-            self.session.flush()
-        self._publish(change)
+        with savepoint(self.session):
+            lock_marks(self.session, target.group.member_club_id)
+            data = self._clean(target, raw)
+            change = target.change
+            if change is None:
+                change = TrainingSessionChange(
+                    group_id=target.group.id, slot_id=target.slot.id, held_on=target.day, **data
+                )
+                try:
+                    with savepoint(self.session):
+                        self.repo.add(change)
+                        self.session.flush()
+                except IntegrityError:
+                    # Somebody changed the same training at the same moment.
+                    raise ValidationFailed({"kind": "groups.error.change_exists"}) from None
+            else:
+                if all(getattr(change, k) == v for k, v in data.items()):
+                    return change
+                self.repo.update(change, {**data, "version": change.version + 1})
+                self.session.flush()
+            self._publish(change)
         return change
 
     def withdraw(self, target: Target) -> TrainingSessionChange:
@@ -214,14 +221,16 @@ class ChangeService:
         if change is None:
             raise NotFound(f"TrainingSessionChange {target.slot.id} {target.day}")
         planned = (target.day, target.slot.starts_at)
-        if self._key(target) != planned:
-            # Also after a cancellation: another training may have been moved to the hour.
-            self._refuse_marked(target, "_")
-            if self._taken(target, *planned):
-                raise ValidationFailed({"_": "groups.error.change_time_taken"})
-        self.repo.update(change, {"withdrawn_at": utcnow(), "version": change.version + 1})
-        self.session.flush()
-        self._publish(change)
+        with savepoint(self.session):
+            lock_marks(self.session, target.group.member_club_id)  # as ``save`` does
+            if self._key(target) != planned:
+                # Also after a cancellation: another training may have been moved to the hour.
+                self._refuse_marked(target, "_")
+                if self._taken(target, *planned):
+                    raise ValidationFailed({"_": "groups.error.change_time_taken"})
+            self.repo.update(change, {"withdrawn_at": utcnow(), "version": change.version + 1})
+            self.session.flush()
+            self._publish(change)
         return change
 
     def _publish(self, change: TrainingSessionChange) -> None:

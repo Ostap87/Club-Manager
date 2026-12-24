@@ -49,11 +49,22 @@ Not included, on purpose:
   (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup
   newer than 12 hours already exists, so you get one backup per day.
 - Retention applies to every backup, manual ones included. Only files named
-  `scm-backup-YYYYMMDD-HHMMSS.zip` or `.scmenc` are ever deleted.
+  `scm-backup-YYYYMMDD-HHMMSS.zip` or `.scmenc` are ever deleted. The newest ones by
+  name are kept, and always the backup that was just made, whatever its name says.
 - The result of the last attempt is written to `data/backups/status.json`
   (time, ok or error, file, size, duration, a short error text). The Backups page and
   the dashboard widget read this file: green = ok, amber = last success older than
-  48 hours, red = error or no backup yet.
+  48 hours, red = error or no backup yet. "ok" is written only after the new file was
+  found in its place.
+- **A wrong clock.** A backup is named by the computer's clock (UTC). If the clock is
+  behind (an empty battery, no network yet), the new backup is dated before older ones.
+  It is kept all the same, in `data/backups/` and in the second place, one more than
+  the retention count, and the page, the dashboard and "Потребує уваги" turn amber with
+  "Перевірте годинник" until a backup is made with the right time (`clock_suspect` in
+  `status.json`; `backup create` prints a warning). Set the date and time of the
+  computer and make a backup. The same warning appears when the clock is right now and
+  an older backup is dated in the future, made while the clock was ahead: it ends when
+  that date has passed, or when that file is moved out of `data/backups/`.
 
 ### Keep a copy somewhere else
 
@@ -164,6 +175,11 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
 2. **Stop the server.** The database must not be in use.
    - No Docker: stop uvicorn (Ctrl+C or your service manager).
    - Docker: `docker compose stop app`.
+
+   The command checks it: when the program is still running, or another tool has the
+   database open, it answers "The database is in use ... Stop the program first" and
+   changes nothing. It asks SQLite for the database file for itself alone, which works
+   the same on Windows, on Linux and between containers that share the data folder.
 3. **Restore.**
 
    ```bash
@@ -176,8 +192,9 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
 
    Without `--yes` the command refuses and reminds you to stop the server. Before
    touching anything it checks the zip: `manifest.json` present, supported format,
-   archive CRC, `PRAGMA integrity_check` on the database, no unsafe paths. If any check
-   fails, nothing is changed.
+   made by this version of the program or an older one, archive CRC,
+   `PRAGMA integrity_check` on the database, no unsafe paths. If any check fails,
+   nothing is changed and no `restore-previous-*` folder is left.
 4. **Migrate and start.** A backup from an older version is brought up to date by the
    normal migration step.
    - No Docker: `uv run python -m app.cli db upgrade`, then start uvicorn.
@@ -188,8 +205,12 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
 To undo a restore, stop the server, move the files from `restore-previous-<timestamp>/`
 back into `data/` and start again.
 
-Restoring a backup made by a **newer** app version into an older one is not supported:
-update the app first.
+Restoring a backup made by a **newer** app version into an older one is not supported
+and is refused: `backup restore` and `backup check` compare the database revisions of
+the backup (in `manifest.json` and in the database itself) with the migrations of the
+installed program and answer "This backup was made by version X ... Update the program
+first". Update the app, then restore. A backup of an **older** version is restored as
+before and brought up to date by `db upgrade`.
 
 ## Moving between Docker and non-Docker installs
 
@@ -207,15 +228,31 @@ Alternatively stop the app and copy the whole `data/` directory; see
 
 A backup you have never restored is a hope, not a backup. Every few months:
 
-1. Take a recent zip to a scratch location (another PC or a temporary folder).
-2. Open it as a zip: `manifest.json`, `scm.db` and `uploads/` must be present.
-3. Check the database:
+1. Let the program check it. This works for plain and encrypted backups (for an
+   encrypted one the server's key is used, or the recovery key is asked), changes
+   nothing and may run while the server is working:
+
+   ```bash
+   uv run python -m app.cli backup check scm-backup-20261212-030000.zip
+   # Docker:
+   docker compose exec app python -m app.cli backup check scm-backup-20261212-030000.zip
+   ```
+
+   It reads the whole archive (every file's checksum), runs `PRAGMA integrity_check`
+   on the database inside, makes sure the backup is not of a newer version than the
+   program, and prints when and by which version it was made. `FILE` is a name from
+   `backup list` or a path, for example to a copy on the second disk.
+2. By hand, where the program is not installed: take a recent zip to a scratch
+   location (another PC or a temporary folder). An encrypted backup has to be turned
+   into a zip first, with `backup decrypt` on a computer that has the program.
+3. Open it as a zip: `manifest.json`, `scm.db` and `uploads/` must be present.
+4. Check the database:
 
    ```bash
    sqlite3 scm.db "PRAGMA integrity_check;"   # prints: ok
    ```
 
-4. Best: do a full test restore into a throw-away install
+5. Best: do a full test restore into a throw-away install
    (`SCM_DATA_DIR=/tmp/scm-test`), run `db upgrade`, start it on another port and
    look at a few athlete profiles. Delete the test copy afterwards.
 
@@ -242,7 +279,9 @@ place:
    a USB drive, a network share (`\\nas\club`, `/mnt/backup`) or a folder that Google
    Drive / OneDrive for desktop keeps in sync.
 2. The application creates `<club> — Sport Club Manager/backups` in it, copies the
-   backups it already has and, from then on, every new backup right after it is made.
+   backups it already has and, from then on, after every new backup, that backup and
+   any other local one that is missing there: a night when the disk was away is made
+   up for by the next copy that succeeds.
    It keeps as many copies there as locally (`SCM_BACKUP_RETENTION_COUNT`) and does not
    touch other files in the folder. Copying runs in the background (in line for
    `python -m app.cli backup create`), after the backup is finished, so a slow share
@@ -252,6 +291,10 @@ place:
    itself still succeeds and the page reports the failed copy; the folder is never made
    again in another place by itself. "Скопіювати зараз" brings the folder up to date;
    saving the path again creates the folder anew.
+4. "Потребує уваги" has an item for a failed copy, and another one when no failure is
+   on record and still the newest local backup is not in the second place while what
+   is there is more than a day older (or nothing is there). The second item is looked
+   up each time the page is opened and goes away by itself once the copies are there.
 
 Notes:
 

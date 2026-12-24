@@ -7,6 +7,13 @@ where health details end up). The writer (``redact``) keeps only their names in
 ``visible_changes`` / ``visible_entry``, which also masks the values an old row may still
 hold, so the rule lives in one place. The core finds a model by its table name in the
 mapper registry and never imports a module.
+
+The entry of a removal for good (``purge``) holds no value of any field, private or not:
+the writer (``service._removed``) stores the record's title in ``changes["_title"]`` and
+the names of the fields that were filled in ``_private``. An entry an older version stored
+with the whole record is masked here the same way when it is read. The exception is a right
+or a setting of the club (``__audit_keep_values__`` of its model): its row is deleted when
+the default comes back, and the log must say which right or setting it was.
 """
 
 from __future__ import annotations
@@ -23,6 +30,8 @@ from app.core.i18n import get_translator
 
 PRIVATE = "_private"
 FILES = "_files"
+TITLE = "_title"  # of a purge entry: which record it was, in words
+PURGE = "purge"
 REDACT = "redact"  # the entry of a one-time redaction (migration core_0011)
 HIDDEN = "audit.private.hidden"
 FILE_TEXTS = {
@@ -49,6 +58,16 @@ def private_fields(entity_type: str | None) -> frozenset[str]:
         if getattr(mapper.local_table, "name", None) == entity_type:
             found.update(getattr(mapper.class_, "__audit_private__", frozenset()))
     return frozenset(found)
+
+
+def keeps_values(entity_type: str | None) -> bool:
+    """Whether the table is one of rights or settings (``__audit_keep_values__``), whose
+    removal is recorded with its values."""
+    return bool(entity_type) and any(
+        getattr(mapper.local_table, "name", None) == entity_type
+        and getattr(mapper.class_, "__audit_keep_values__", False)
+        for mapper in Base.registry.mappers
+    )
 
 
 def _pair(value: Any) -> tuple[Any, Any]:
@@ -132,8 +151,21 @@ def _visible(
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     """``visible_changes`` and the private fields without a file among them."""
     changes = without_flag(entity_type, changes, superadmin)
-    red = redact(changes, private_fields(entity_type)) or {}
-    out = {k: v for k, v in red.items() if k not in (PRIVATE, FILES)}
+    fields = private_fields(entity_type)
+    if action == PURGE and not keeps_values(entity_type):
+        # Every field a removed record had is private, whatever its table says: what an
+        # older version stored as ``[value, None]``. Counts of a job are ``[None, n]``.
+        fields = fields | {
+            k
+            for k, v in changes.items()
+            if not k.startswith("_")
+            and isinstance(v, list | tuple)
+            and len(v) == 2
+            and v[1] is None
+        }
+    red = redact(changes, fields) or {}
+    # The title of a removed record is read where the entry is named (``labels``).
+    out = {k: v for k, v in red.items() if k not in (PRIVATE, FILES, TITLE)}
     files = red.get(FILES) or {}
     hidden = gettext(HIDDEN)
     private: list[str] = []
@@ -143,7 +175,7 @@ def _visible(
         private.append(field)
         if action == "create":
             out[field] = [None, hidden]
-        elif action == "purge":
+        elif action == PURGE:
             out[field] = [hidden, None]
         else:
             out[field] = [hidden, hidden]

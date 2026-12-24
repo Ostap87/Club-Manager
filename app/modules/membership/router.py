@@ -19,6 +19,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess
+from app.core.money import CURRENCIES
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
@@ -26,6 +27,7 @@ from app.core.ui import hidden_ui
 from app.core.web.paging import paginate
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import TrainingVisit
+from app.modules.athletes.models import AthleteStatus
 from app.modules.athletes.training import may_read_visits
 from app.modules.membership import (
     discount_routes,
@@ -62,9 +64,14 @@ from app.modules.membership.service import (
     PAYMENT,
     SESSIONS_TAB,
     TABS,
+    Debt,
     MembershipService,
     PlanService,
+    Question,
     SaveResult,
+    debts_by_athlete,
+    money_text,
+    totals,
 )
 from app.modules.membership.trainings import Usage
 
@@ -105,7 +112,9 @@ def _caps(perms: PermissionService) -> dict[str, Any]:
 PAY_COOKIE = "scm_pay"
 PAY_COOKIE_PATH = "/membership"
 PAY_COOKIE_MAX = 3800  # bytes of the encoded state; a browser keeps about 4096 per cookie
-_PAY_FIELDS = {"amount": 32, "paid_on": 10, "method": 32, "note": 300}
+# ``confirm``: the token of a question the dialog asks (a sum above the debt, a payment
+# that is already there); saving the dialog again sends it back as the answer.
+_PAY_FIELDS = {"amount": 32, "paid_on": 10, "method": 32, "note": 300, "confirm": 32}
 _PAY_ERROR = re.compile(r"membership\.error\.[a-z_]+")
 
 
@@ -255,9 +264,7 @@ def list_page(
     rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
     caps = _caps(perms)
     # What needs an action stands first; inside, by the last day as before.
-    rows.sort(
-        key=lambda r: not (r.status in ACTION_STATUSES or (caps["can_pay_read"] and r.debt > 0))
-    )
+    rows.sort(key=lambda r: not (r.status in ACTION_STATUSES or (caps["can_pay_read"] and r.owes)))
     state = _pay_state(request)
     pager = paginate(
         rows,
@@ -301,6 +308,21 @@ def list_page(
 # ---- web: create / renew ----------------------------------------------------------------
 
 
+def _person_debts(
+    svc: MembershipService, perms: PermissionService, athlete_id: str, but: str = ""
+) -> list[Debt]:
+    """What the athlete owes for the live memberships (``but``: except this one), for a
+    viewer who may read payments."""
+    if not perms.can_read(PAYMENT):
+        return []
+    found = debts_by_athlete(svc.history(athlete_id)).get(athlete_id, [])
+    return [d for d in found if d[0].id != but]
+
+
+def _question(exc: ValidationFailed) -> Question | None:
+    return exc if isinstance(exc, Question) else None
+
+
 def _form_page(
     page: Page,
     svc: MembershipService,
@@ -309,7 +331,11 @@ def _form_page(
     errors: dict[str, str] | None = None,
     m: Membership | None = None,
     status: int = 200,
+    question: Question | None = None,
 ) -> Response:
+    """``question``: the form was valid but asks first (the athlete has a membership
+    for these days): it is shown with the other membership named, and saving again
+    answers it."""
     athlete = None
     aid = m.athlete_id if m else values.get("athlete_id")
     if aid:
@@ -317,6 +343,7 @@ def _form_page(
             athlete = svc.athlete(str(aid))
         except NotFound:
             athlete = None
+    owed = _person_debts(svc, perms, athlete.id) if athlete is not None else []
     return page.render(
         "membership/form.html",
         status_code=status,
@@ -324,6 +351,11 @@ def _form_page(
         errors=errors or {},
         m=m,
         athlete=athlete,
+        # What the person still owes for the memberships there are: seen before the
+        # next one is issued.
+        old_debts=owed,
+        old_debt_text=money_text(totals(owed), svc.currency),
+        question=question,
         athletes=svc.choosable_athletes() if athlete is None else [],
         plans=svc.plans.all(active_only=True),
         **discount_routes.offer_context(discount_routes.form_offer(svc, values), values),
@@ -366,11 +398,11 @@ async def new_save(
     if raw.get("discount_rule_id") and "price" in raw:
         raw["base_price"] = raw.pop("price")  # the form asks for the price before it
     try:
-        result = svc.save(raw, None)
+        result = svc.save(raw, None, confirm=str(raw.pop("confirm", "")))
     except ValidationFailed as exc:
         db.rollback()
         errors = {("price" if k == "base_price" else k): v for k, v in exc.errors.items()}
-        return _form_page(page, svc, perms, values, errors, status=422)
+        return _form_page(page, svc, perms, values, errors, status=422, question=_question(exc))
     db.commit()
     if result.change:
         return redirect(
@@ -430,6 +462,7 @@ def _detail(
     values: dict[str, Any] | None = None,
     freeze_form: dict[str, Any] | None = None,
     pay_state: dict[str, Any] | None = None,
+    question: Question | None = None,
 ) -> Response:
     """``freeze_form``: a freeze form or action that was refused, to show again with
     what was typed (``_refused``)."""
@@ -458,6 +491,10 @@ def _detail(
         badge=domain.STATUS_BADGE,
         paid=domain.paid(m),
         debt=domain.debt(m),
+        # What the athlete owes for the other memberships: a debt is not lost from
+        # sight on the page of the newer one.
+        other_debts=_person_debts(svc, perms, m.athlete_id, m.id),
+        question=question,
         money=domain.fmt_money,
         percent=discounts.fmt_percent,
         payments=[p for p in m.payments if p.deleted_at is None],
@@ -569,10 +606,11 @@ async def detail_save(
     if values.pop("discount_remove", "") == "true":
         values["discount_rule_id"] = ""
     try:
-        result = svc.save(values, m)
+        result = svc.save(values, m, confirm=str(values.pop("confirm", "")))
     except ValidationFailed as exc:
         db.rollback()
-        return _detail(page, svc, perms, svc.get(membership_id), exc.errors, 422, values)
+        again = svc.get(membership_id)
+        return _detail(page, svc, perms, again, exc.errors, 422, values, question=_question(exc))
     db.commit()
     if result.change:
         return redirect(f"/membership/{m.id}", flash=("info", "membership.flash.proposed"))
@@ -723,10 +761,12 @@ async def payment_save(
     raw = str(form.get("next") or "")
     back = raw if safe_next(raw) == raw else f"/membership/{m.id}"
     try:
-        svc.record_payment(m, form, ctx.today())
+        svc.record_payment(m, form, ctx.today(), confirm=str(form.get("confirm") or ""))
     except ValidationFailed as exc:
         db.rollback()
-        return _refused_payment(back, m.id, form, exc.errors, settings)
+        # A question: the dialog opens again with it, and saving once more answers it.
+        asked = exc.token if isinstance(exc, Question) else ""
+        return _refused_payment(back, m.id, {**form, "confirm": asked}, exc.errors, settings)
     db.commit()
     return redirect(back, flash=("success", "membership.flash.payment"))
 
@@ -741,7 +781,12 @@ def delete_web(
     settings: SettingsDep,
 ) -> Response:
     svc = _svc(db, ctx, perms, settings.currency)
-    svc.delete(svc.get(membership_id))
+    try:
+        svc.delete(svc.get(membership_id))
+    except ValidationFailed as exc:  # it has payments: they are deleted first, on purpose
+        db.rollback()
+        flash = ("error", next(iter(exc.errors.values())))
+        return redirect(f"/membership/{membership_id}", flash=flash)
     db.commit()
     return redirect("/membership", flash=("success", "membership.flash.deleted"))
 
@@ -794,6 +839,7 @@ def _plans_page(
         status_code=status,
         plans=PlanService(db, ctx).all(),
         money=domain.fmt_money,
+        currencies=CURRENCIES,
         errors=errors or {},
         v=v or {},
         tab="membership_plans",
@@ -842,7 +888,7 @@ async def plan_update(
     values["is_active"] = values.get("is_active") == "true"
     values["counts_private"] = values.get("counts_private") == "true"
     try:
-        svc.update(plan, svc.clean(values, settings.currency))
+        svc.update(plan, svc.clean(values, settings.currency, plan.currency))
     except ValidationFailed as exc:
         db.rollback()
         key = next(iter(exc.errors.values()))
@@ -896,9 +942,11 @@ def _out(
     *,
     details: bool = False,
     today: date | None = None,
+    earlier: list[Debt] | None = None,
 ) -> MembershipOut:
     """``usage``: the membership's trainings (``svc.usage``), None for one by time only.
-    ``today``: the club's day, asked here when the caller has not got it."""
+    ``today``: the club's day, asked here when the caller has not got it. ``earlier``:
+    what the athlete owes for the other memberships (the list gives it)."""
     a = svc.athlete(m.athlete_id)
     money = perms.can_read(PAYMENT)
     counted = usage is not None and usage.counted
@@ -932,6 +980,13 @@ def _out(
         sessions_over=usage.over if usage is not None and counted else None,
         paid=domain.paid(m) if money else None,
         debt=domain.debt(m) if money else None,
+        debt_earlier=[
+            {"membership_id": x.id, "plan_name": x.plan.name, "debt": owed, "currency": x.currency}
+            for x, owed in earlier
+        ]
+        if money and earlier is not None
+        else None,
+        athlete_left=a.status == AthleteStatus.LEFT.value,
         deleted=m.deleted_at is not None,
         payments=[_payment_out(p) for p in m.payments if p.deleted_at is None]
         if details and money
@@ -989,8 +1044,9 @@ def api_plan_update(
     settings: SettingsDep,
 ) -> PlanOut:
     svc = PlanService(db, ctx)
+    plan = svc.repo.get(plan_id)
     plan = svc.update(
-        svc.repo.get(plan_id), svc.clean(body.model_dump(mode="json"), settings.currency)
+        plan, svc.clean(body.model_dump(mode="json"), settings.currency, plan.currency)
     )
     db.commit()
     return _plan_out(plan)
@@ -1020,7 +1076,7 @@ def api_summary(
         currency=data.currency,
         received=data.received,
         previous=data.previous,
-        payments=len(data.lines),
+        payments=data.counted,
         foreign=data.foreign,
         payers=data.payers,
         by_method=data.by_method,
@@ -1029,13 +1085,18 @@ def api_summary(
         debt=data.debt,
         debtors=[
             {
-                "athlete_id": r.athlete.id,
-                "athlete_name": r.athlete.full_name,
-                "membership_id": r.membership.id,
-                "debt": r.debt,
-                "currency": r.membership.currency,
+                "athlete_id": d.athlete.id,
+                "athlete_name": d.athlete.full_name,
+                "membership_id": d.membership.id,
+                "debt": d.debt,
+                "currency": d.currency,
+                "left": d.left,
+                "memberships": [
+                    {"membership_id": x.membership.id, "debt": x.debt, "earlier": x.earlier}
+                    for x in d.debts
+                ],
             }
-            for r in data.debtors
+            for d in data.debtors
         ],
     )
 
@@ -1060,7 +1121,7 @@ def api_list(
     club, plan = _visible_filters(hidden, club, plan)
     today = ctx.today()
     rows = svc.rows(today, tab=tab, member_club_id=club, plan_id=plan)
-    return [_out(svc, perms, r.membership, r.usage, today=today) for r in rows]
+    return [_out(svc, perms, r.membership, r.usage, today=today, earlier=r.earlier) for r in rows]
 
 
 @api.get("/athletes/{athlete_id}", response_model=list[MembershipOut])
@@ -1092,7 +1153,8 @@ def api_create(
     body: MembershipIn, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, perms, settings.currency)
-    result = svc.save(body.model_dump(mode="json", exclude_unset=True), None)
+    raw = body.model_dump(mode="json", exclude_unset=True)
+    result = svc.save(raw, None, confirm=bool(raw.pop("confirm", False)))
     db.commit()
     return _api_result(svc, perms, result)
 
@@ -1112,7 +1174,7 @@ def api_update(
     m = svc.get(membership_id)
     raw = body.model_dump(mode="json", exclude_unset=True)
     raw.pop("athlete_id", None)
-    result = svc.save(raw, m)
+    result = svc.save(raw, m, confirm=bool(raw.pop("confirm", False)))
     db.commit()
     return _api_result(svc, perms, result)
 
@@ -1160,7 +1222,8 @@ def api_payment_create(
 ) -> PaymentOut:
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id)
-    p = svc.record_payment(m, body.model_dump(mode="json"), ctx.today())
+    raw = body.model_dump(mode="json")
+    p = svc.record_payment(m, raw, ctx.today(), confirm=bool(raw.pop("confirm", False)))
     db.commit()
     return _payment_out(p)
 

@@ -81,6 +81,61 @@ def test_a_tap_stores_the_mark_and_another_takes_it_back(page: Page) -> None:
     assert errors == []
 
 
+def test_the_rest_asks_before_a_second_present_of_the_day(page: Page) -> None:
+    """Whoever is present on another sheet of the day is named in the row, left out by
+    «Решта присутні» and marked only when the coach ticks the box."""
+    login(page)
+    token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+    made = page.request.post(
+        "/admin/member-clubs",
+        form={"name": "Подвійний", "color": "blue", "sort_order": "3", "csrf_token": token},
+        max_redirects=0,
+    )
+    assert made.status in (200, 303), made.status
+    clubs = page.request.get("/api/v1/member-clubs").json()
+    club_id = next(c["id"] for c in clubs if c["name"] == "Подвійний")
+    discipline = str(page.request.get("/api/v1/disciplines").json()[0]["id"])
+    ids = []
+    for first in ("Двічі", "Раз"):
+        body = {
+            "last_name": "Подвійна",
+            "first_name": first,
+            "birth_date": "1999-09-09",
+            "member_club": club_id,
+            "disciplines": [discipline],
+        }
+        ids.append(str(_api(page, "POST", "/api/v1/athletes", body)["id"]))
+    twice, once = ids
+    # Another sheet of today: the list of the discipline.
+    mark = {
+        "day": server_day().isoformat(),
+        "club": club_id,
+        "discipline": discipline,
+        "athlete_id": twice,
+        "status": "present",
+    }
+    _api(page, "POST", "/api/v1/attendance/marks", mark)
+
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"/attendance?club={club_id}")
+    expect(page.locator(f"#a-{twice} [data-elsewhere]")).to_contain_text("Подвійний")
+    expect(page.locator(f"#a-{once} [data-elsewhere]")).to_have_count(0)
+    expect(page.locator("[data-rest-ask]")).to_be_visible()
+    expect(page.locator(f"[data-left='{twice}']")).to_be_visible()
+    page.locator("[data-rest=present]").click()
+    expect(page.locator(f"#a-{once}")).to_have_attribute("data-status", "present")
+    expect(page.locator(f"#a-{twice}")).to_have_attribute("data-status", "")
+    expect(page.locator("[data-rest=present]")).to_be_hidden()
+    page.locator("[data-rest-twice]").check()
+    expect(page.locator("[data-rest=present]")).to_be_visible()
+    expect(page.locator(f"[data-left='{twice}']")).to_be_hidden()
+    page.locator("[data-rest=present]").click()
+    expect(page.locator(f"#a-{twice}")).to_have_attribute("data-status", "present")
+    expect(page.locator("[data-rest-ask]")).to_be_hidden()
+    assert errors == []
+
+
 PHONE = {"width": 390, "height": 844}
 
 

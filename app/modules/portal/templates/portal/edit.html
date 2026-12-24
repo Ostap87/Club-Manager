@@ -15,7 +15,7 @@
 <form method="post" action="/my/edit?a={{ athlete.id }}" class="grid max-w-3xl gap-6" data-portal-edit-form novalidate>
   {{ csrf() }}
   {% set ns = namespace(fields={}, labels={}) %}
-  {% for k, val in errors.items() if k != "limit" %}{% set ns.fields = dict(ns.fields, **{k: val}) %}{% endfor %}
+  {% for k, val in errors.items() if k != "limit" and k not in (closed or ()) %}{% set ns.fields = dict(ns.fields, **{k: val}) %}{% endfor %}
   {% set ns.labels = {
     "last_name": _("athletes.field.last_name"), "first_name": _("athletes.field.first_name"),
     "patronymic": _("athletes.field.patronymic"), "phone": _("athletes.field.phone"),
@@ -46,6 +46,11 @@
     <div class="sm:col-span-2">{{ input("address", _("athletes.field.address"), v.get("address") or "", errors=errors, autocomplete="street-address", maxlength=500) }}</div>
     <div class="sm:col-span-2">{{ ways_field(v.get("contact_ways"), "f-phone", "f-email", errors=errors, legend=_("common.ways.ask") if current.link.relation == "self" else _("portal.edit.ways_child")) }}</div>
   </section>
+  {% if closed %}
+  {# The own account of an athlete under 18 (portal/minors.py): no fields for these. #}
+  <div class="alert alert-info" role="note" data-minor-fields>{{ icon("info") }}<p>{{ _("portal.edit.minor_fields") }}</p></div>
+  {% for f, key in errors.items() if f in closed %}{% if loop.first %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<p>{{ _(key) }}</p></div>{% endif %}{% endfor %}
+  {% else %}
   <section class="card grid gap-4 p-5 sm:grid-cols-3" aria-labelledby="e-emergency">
     <h2 id="e-emergency" class="card-title sm:col-span-3">{{ icon("heart", "size-5") }}{{ _("portal.field.emergency") }}</h2>
     {{ input("emergency_name", _("athletes.field.emergency_name"), v.get("emergency_name") or "", errors=errors, maxlength=200) }}
@@ -57,6 +62,7 @@
     <p class="field-hint mb-4">{{ _("portal.edit.parents_hint") }}</p>
     {{ parents_fields(v, errors, relations, max_parents) }}
   </section>
+  {% endif %}
   <div class="flex flex-wrap items-center gap-3">
     <button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.edit.send") }}</button>
     <a class="btn btn-ghost" href="/my/profile?a={{ athlete.id }}">{{ _("common.cancel") }}</a>

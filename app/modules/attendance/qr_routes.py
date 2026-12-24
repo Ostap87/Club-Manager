@@ -452,8 +452,8 @@ def _device_scan(request: Request, code: object) -> Response:
             device = qr.device_by_token(db, token)
             if device is None:
                 return JSONResponse({"detail": "not_found"}, status_code=404)
-            outcome = qr.scan(db, device, code, ip=ip)
             try:
+                outcome = qr.scan(db, device, code, ip=ip)
                 db.commit()
             except IntegrityError:
                 # The coach saved the same athlete's mark on the same sheet at the same

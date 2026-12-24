@@ -13,6 +13,9 @@ off in tests (``env == "test"``). Jobs can also be run by hand or from cron with
 Several uvicorn workers each start a scheduler, so every run takes a per-job file lock in
 ``data/jobs/`` (no overlap) and records when it started: a run that another worker began
 less than ``min_interval_seconds`` ago is skipped, so the same tick never runs twice.
+A lock or a start marker dated later than now was written while the computer's clock was
+ahead: it is not believed (the lock is stale, the marker absent), or the job would stand
+still until that moment comes. The log says so once, at WARNING.
 Exceptions are logged with the job id and exception type only (messages may carry
 personal data) and never stop the scheduler.
 """
@@ -43,6 +46,9 @@ log = logging.getLogger("scm.jobs")
 JOB_EXTENSION_POINT = "scheduler.job"
 JOBS_DIR_NAME = "jobs"
 LOCK_STALE_SECONDS = 2 * 3600
+# Two readings of one clock may differ by a moment (the file system's time and the
+# program's); more than this ahead of now is a clock that was ahead.
+CLOCK_SLACK_SECONDS = 60
 _ID_RE = re.compile(r"^[a-z0-9_.-]{1,80}$")
 
 
@@ -152,6 +158,15 @@ def job_lock(settings: Settings, job: ScheduledJob, *, respect_interval: bool) -
                 age = time.time() - lock.stat().st_mtime
             except FileNotFoundError:
                 continue  # released between the two calls: retry
+            if age < -CLOCK_SLACK_SECONDS:
+                log.warning(
+                    "Removing the lock of job %s: it is dated %.0f s ahead of the clock",
+                    job.id,
+                    -age,
+                )
+                with contextlib.suppress(FileNotFoundError):
+                    lock.unlink()
+                continue
             if age > LOCK_STALE_SECONDS:
                 log.warning("Removing stale lock of job %s (%.0f s old)", job.id, age)
                 with contextlib.suppress(FileNotFoundError):
@@ -170,7 +185,15 @@ def job_lock(settings: Settings, job: ScheduledJob, *, respect_interval: bool) -
                 last = float(marker.read_text(encoding="utf-8").strip() or 0)
             except (OSError, ValueError):
                 last = 0.0
-            if time.time() - last < job.min_interval_seconds:
+            since = time.time() - last
+            if since < -CLOCK_SLACK_SECONDS:
+                # Written once only: the marker of this run replaces it.
+                log.warning(
+                    "The last run of job %s is dated %.0f s ahead of the clock: not counted",
+                    job.id,
+                    -since,
+                )
+            elif since < job.min_interval_seconds:
                 raise JobLocked(job.id)
         marker.write_text(str(time.time()), encoding="utf-8")
         yield

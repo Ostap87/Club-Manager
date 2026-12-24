@@ -407,27 +407,50 @@ def _membership_expiring(
     return items
 
 
+# A debt reminder that could not go out on its day (the membership was entered later,
+# the debt appeared after the price was corrected) still goes out this many days after.
+DEBT_LATE_DAYS = 31
+
+
 def _membership_debt(
     session: Session, rule: ReminderRule, today: date, _target: date
 ) -> list[Item]:
-    from app.modules.membership.domain import debt, fmt_money
+    """A membership is not paid in full ``days_before`` days after its start ("days
+    before" means days after the start for this kind). The day is the occasion, so it
+    is told once; found up to ``DEBT_LATE_DAYS`` days after that day it is still told
+    (once: the occasion stays that day), so a membership entered late is not missed.
+    The sum named is everything the person owes, by currency: also for the earlier
+    memberships, whose debt stays when the next one is issued, and also after the
+    athlete left the club. One reminder a person: about the latest membership that is
+    due."""
+    from app.modules.membership.models import Membership
+    from app.modules.membership.service import debts_by_athlete, money_text, totals
 
-    athletes, current = _memberships(session, rule)
+    # Somebody who left still owes what they owe.
+    athletes = {a.id: a for a in session.scalars(_athletes(rule, left=True))}
+    live = session.scalars(
+        select(Membership).where(
+            Membership.club_id == rule.club_id,
+            Membership.deleted_at.is_(None),
+            Membership.athlete_id.in_(athletes),
+        )
+    )
     items = []
-    for aid, m in current.items():
-        owed = debt(m)
-        # "days_before" means days after the start of the membership for this kind.
-        if owed > 0 and m.start_date + timedelta(days=rule.days_before) == today:
-            items.append(
-                _athlete_item(
-                    athletes[aid],
-                    "membership_debt",
-                    m.id,
-                    today,
-                    debt=fmt_money(owed, m.currency),
-                    plan=m.plan.name,
+    for aid, debts in debts_by_athlete(live).items():
+        for m, _owed in debts:
+            late = (today - m.start_date).days - rule.days_before
+            if 0 <= late <= DEBT_LATE_DAYS:
+                items.append(
+                    _athlete_item(
+                        athletes[aid],
+                        "membership_debt",
+                        m.id,
+                        today - timedelta(days=late),
+                        debt=money_text(totals(debts)),
+                        plan=m.plan.name,
+                    )
                 )
-            )
+                break
     return items
 
 

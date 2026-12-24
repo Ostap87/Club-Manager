@@ -391,3 +391,20 @@ def test_a_minor_with_an_own_cabinet_does_not_see_the_number(
     db.commit()
     assert PHONE in teen.get("/my").text and PHONE in teen.get("/my/training").text
     assert _summary(teen, aid)["trainings"][0]["contact"]["phone"] == PHONE
+
+
+def test_the_consent_names_every_club_only_for_a_coach_of_several(
+    family: tuple[TestClient, str], coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    from app.core.models import Club
+
+    words = "у кожному клубі цієї інсталяції"
+    page = coach_client.get("/me").text
+    assert "data-families=" in page and words not in page
+    second = Club(name="Другий клуб", slug="second-club")
+    db.add(second)
+    db.flush()
+    db.add(UserClub(user_id=seed.coach.id, club_id=second.id, role=Role.COACH.value))
+    db.commit()
+    page = coach_client.get("/me").text
+    assert words in page and "data-families-every-club" in page

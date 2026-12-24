@@ -126,8 +126,16 @@ class SheetMarkIn(KeyIn, TapIn):
     pass
 
 
+TWICE = (
+    "With `present`: also mark whoever is present that day on a sheet of another group "
+    "or of the member club. Without it they are left for the coach (`skipped`): it may "
+    "be the same visit written twice. Another hour of the same group is never asked about"
+)
+
+
 class SheetRestIn(KeyIn):
     status: MarkStatus
+    twice: bool = Field(default=False, description=TWICE)
 
 
 class ClosedOut(BaseModel):
@@ -154,6 +162,11 @@ class SheetAthleteOut(BaseModel):
     notice: str = Field(
         default="", description="Why the athlete will not come, as told beforehand; empty: nothing"
     )
+    elsewhere: str = Field(
+        default="",
+        description="Marked present on another sheet of the same day already: the hour and "
+        'the group or the list ("18:00, Juniors"); empty: nowhere',
+    )
 
 
 class SheetOut(BaseModel):
@@ -178,7 +191,8 @@ class SkippedOut(BaseModel):
 class RestOut(SheetOut):
     skipped: list[SkippedOut] = Field(
         default_factory=list,
-        description="Left without a mark: may not train now, or a notice of absence",
+        description="Left without a mark: may not train now, a notice of absence, or "
+        "present on another sheet of the day (see `twice`)",
     )
     excused: list[SkippedOut] = Field(
         default_factory=list,

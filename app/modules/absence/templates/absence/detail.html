@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "absence/_macros.html" import reason, when with context %}
+{% from "portal/_minor.html" import by_minor with context %}
 {% set n = row.notice %}
 {% block title %}{{ row.athlete.short_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/absences">{{ icon("chevron-left", "size-4") }}{{ _("absence.staff.title") }}</a>{% endblock %}
@@ -13,7 +14,7 @@
     <div><dt class="stat-label">{{ _("absence.staff.group") }}</dt><dd class="mt-1">{% for g in row.groups %}{{ g.name }}{% if not loop.last %}, {% endif %}{% endfor %}</dd></div>
     {% if not n.withdrawn_at %}<div><dt class="stat-label">{{ _("absence.field.reason") }}</dt><dd class="mt-1">{{ reason(n) }}</dd></div>{% endif %}
   </dl>
-  <p class="text-xs text-muted">{{ _("absence.sent_by", name=n.author_name, when=fmt_dt(n.created_at)) }}</p>
+  <p class="text-xs text-muted">{{ _("absence.sent_by", name=n.author_name, when=fmt_dt(n.created_at)) }} {{ by_minor(row.by_minor) }}</p>
   <div class="flex flex-wrap gap-3">
     {% if row.training %}<a class="btn btn-primary min-h-11" href="{{ sheet_href(row.groups[0].id, row.first_on, row.starts_at or '') }}">{{ icon("check", "size-4") }}{{ _("absence.staff.sheet") }}</a>{% endif %}
     <a class="btn btn-secondary min-h-11" href="/athletes/{{ row.athlete.id }}">{{ icon("user", "size-4") }}{{ _("absence.staff.athlete") }}</a>

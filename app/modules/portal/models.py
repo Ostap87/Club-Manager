@@ -11,6 +11,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, BusinessModel
 
+LIVE_SELF_SQL = "relation = 'self' AND ended_at IS NULL AND deleted_at IS NULL"
+
 
 class PortalLink(BusinessModel, Base):
     __tablename__ = "portal_link"
@@ -22,6 +24,14 @@ class PortalLink(BusinessModel, Base):
             unique=True,
             sqlite_where=text("ended_at IS NULL AND deleted_at IS NULL"),
             postgresql_where=text("ended_at IS NULL AND deleted_at IS NULL"),
+        ),
+        # An athlete has one own account at most (the service says so in words first).
+        Index(
+            "ux_portal_link_self",
+            "athlete_id",
+            unique=True,
+            sqlite_where=text(LIVE_SELF_SQL),
+            postgresql_where=text(LIVE_SELF_SQL),
         ),
     )
 

@@ -62,6 +62,12 @@ CHECK_PREFIX = ".check-tmp-"
 LOCK_STALE_SECONDS = 2 * 3600
 # Health: a successful backup older than this is reported as "warn".
 STALE_AFTER = timedelta(hours=48)
+# A new backup dated this much before one that is there already: the clock of the computer
+# is not to be believed (less than this happens to backups made within one second).
+CLOCK_SLACK = timedelta(minutes=10)
+# How long a restore waits for somebody who has the database open to let it go.
+IN_USE_WAIT_SECONDS = 2.0
+ROOT = Path(__file__).resolve().parents[3]  # the program's own files
 
 
 class BackupError(Exception):
@@ -74,6 +80,29 @@ class BackupLocked(BackupError):
 
 class UnsupportedDatabase(BackupError):
     """Backups are implemented for SQLite only."""
+
+
+class BackupFromNewerVersion(BackupError):
+    """The backup holds a database with changes the installed program does not know."""
+
+    def __init__(self, made_by: Any) -> None:
+        self.made_by = str(made_by) if made_by else None
+        maker = f"version {self.made_by}" if self.made_by else "another version"
+        super().__init__(
+            f"This backup was made by {maker} of the program. Its database holds changes "
+            f"that the program installed here (version {APP_VERSION}) does not know. "
+            "Update the program first, then restore the backup. Nothing is changed."
+        )
+
+
+class DatabaseInUse(BackupError):
+    """Somebody else (the running program) has the live database open."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The database is in use: the program is still running, or another tool has "
+            "the database open. Stop the program first and try again. Nothing is changed."
+        )
 
 
 class BackupDamaged(BackupError):
@@ -119,6 +148,9 @@ class BackupHealth:
     status: dict[str, Any] | None
     last_success_at: datetime | None
     last_attempt_at: datetime | None = None
+    # Why it is a warning when not for age: "clock" (the last backup is dated before
+    # older ones, so the clock of the computer looks wrong).
+    note: str | None = None
 
 
 # ---- post-backup hook ---------------------------------------------------------------------
@@ -183,6 +215,11 @@ def _created_from_name(name: str) -> datetime | None:
         return datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").replace(tzinfo=UTC)
     except ValueError:
         return None
+
+
+def moment_of(name: str) -> datetime | None:
+    """When a backup was made (UTC), as its file name says; None for another file."""
+    return _created_from_name(name)
 
 
 def is_valid_backup_name(name: str) -> bool:
@@ -251,6 +288,7 @@ def _write_status(
     size: int | None,
     duration: float,
     error: str | None,
+    clock_suspect: bool = False,
 ) -> None:
     previous = read_status(settings) or {}
     last_success = attempt.isoformat() if ok else previous.get("last_success_at")
@@ -265,6 +303,8 @@ def _write_status(
                 "size": size,
                 "duration_seconds": round(duration, 2),
                 "error": error,
+                # The backup is good; its date is before that of older ones.
+                "clock_suspect": clock_suspect if ok else bool(previous.get("clock_suspect")),
                 "last_success_at": last_success,
                 "last_success_file": file if ok else previous.get(prefix + "file"),
                 "last_success_size": size if ok else previous.get(prefix + "size"),
@@ -284,9 +324,17 @@ def _parse_dt(value: Any) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
+def last_success_name(settings: Settings) -> str | None:
+    """The file name of the last backup that succeeded, as the status has it."""
+    status = read_status(settings) or {}
+    name = status.get("file" if status.get("ok") else "last_success_file")
+    return name if isinstance(name, str) and is_valid_backup_name(name) else None
+
+
 def get_health(settings: Settings, now: datetime | None = None) -> BackupHealth:
     """green ``ok``, amber ``warn`` (last success older than 48 h, or dated as far ahead by
-    a clock that was wrong: it proves nothing), red ``error``/``never``."""
+    a clock that was wrong: it proves nothing; or, with the note ``clock``, dated before
+    older backups), red ``error``/``never``."""
     status = read_status(settings)
     if status is None:
         return BackupHealth("never", None, None)
@@ -298,6 +346,8 @@ def get_health(settings: Settings, now: datetime | None = None) -> BackupHealth:
         return BackupHealth("error", status, last_success, attempt)
     if last_success is None:
         return BackupHealth("never", status, None, attempt)
+    if status.get("clock_suspect"):
+        return BackupHealth("warn", status, last_success, attempt, note="clock")
     if abs((now or _utcnow()) - last_success) > STALE_AFTER:
         return BackupHealth("warn", status, last_success, attempt)
     return BackupHealth("ok", status, last_success, attempt)
@@ -328,10 +378,16 @@ def get_backup(settings: Settings, name: str) -> BackupInfo | None:
     return next((b for b in list_backups(settings) if b.name == name), None)
 
 
-def apply_retention(settings: Settings) -> list[str]:
+def apply_retention(settings: Settings, protect: str | None = None) -> list[str]:
+    """Delete all but the newest backups by name. Never the one named by ``protect`` (the
+    file just written) or, without it, the last success on record: with the clock of the
+    computer behind, the newest backup by name is not the last one made."""
     keep = max(1, settings.backup_retention_count)
+    held = protect or last_success_name(settings)
     removed: list[str] = []
     for old in list_backups(settings)[keep:]:
+        if old.name == held:
+            continue
         try:
             old.path.unlink()
         except OSError:
@@ -357,15 +413,7 @@ def _snapshot_db(src: Path, dst: Path) -> list[str]:
             target.close()
     finally:
         source.close()
-    check = sqlite3.connect(dst)
-    try:
-        try:
-            rows = check.execute("SELECT version_num FROM alembic_version").fetchall()
-        except sqlite3.OperationalError:
-            rows = []
-    finally:
-        check.close()
-    return sorted(str(r[0]) for r in rows)
+    return _stored_revisions(dst)
 
 
 def _iter_uploads(root: Path) -> Iterator[tuple[Path, str]]:
@@ -494,7 +542,16 @@ def create_backup(settings: Settings) -> BackupInfo:
             part = None
             duration = time.monotonic() - started
             info = BackupInfo(name, final, final.stat().st_size, moment, round(duration, 2))
-            apply_retention(settings)
+            apply_retention(settings, protect=name)
+            if not final.is_file():  # "ok" is said of a file that is there
+                raise BackupError("The new backup was not found after it was written.")
+            newest = max(b.created_at for b in list_backups(settings))
+            clock_suspect = newest - moment > CLOCK_SLACK
+            if clock_suspect:
+                log.warning(
+                    "Backup %s is dated before older backups: check the clock of the computer",
+                    name,
+                )
             _write_status(
                 settings,
                 attempt=attempt,
@@ -503,6 +560,7 @@ def create_backup(settings: Settings) -> BackupInfo:
                 size=info.size,
                 duration=duration,
                 error=None,
+                clock_suspect=clock_suspect,
             )
             log.info("Backup created: %s (%d bytes)", name, info.size)
             _after_backup(settings, info)
@@ -636,17 +694,73 @@ def read_manifest(zip_path: Path, key: BackupKey | None = None) -> dict[str, Any
     return data
 
 
+def known_revisions() -> set[str]:
+    """Every migration revision the installed program has: the core's and those of each
+    module in the program's folder or loaded, switched on or not."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    from app.core.modules.registry import registry
+
+    places = {ROOT / "migrations" / "versions"}
+    places.update(p for p in (ROOT / "app" / "modules").glob("*/migrations") if p.is_dir())
+    places.update(m.migrations_dir for m in registry.all() if m.migrations_dir is not None)
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations").replace("%", "%%"))
+    cfg.set_main_option("path_separator", "newline")
+    cfg.set_main_option(
+        "version_locations", "\n".join(sorted(str(p) for p in places)).replace("%", "%%")
+    )
+    return {s.revision for s in ScriptDirectory.from_config(cfg).walk_revisions()}
+
+
+def _check_revisions(manifest: dict[str, Any], revisions: Iterable[Any]) -> None:
+    """Refuse a backup of a newer version of the program: restored, its database could
+    not be opened by this one, and ``db upgrade`` cannot go back. An older one is brought
+    up to date after the restore; one that names no revisions (very old) is taken as is."""
+    named = {r for r in revisions if isinstance(r, str) and r}
+    if not named:
+        return
+    try:
+        known = known_revisions()
+    except Exception as e:
+        raise BackupError(
+            f"The migrations of the installed program cannot be read ({type(e).__name__}): "
+            "the version of the backup was not compared. Nothing is changed."
+        ) from e
+    if named - known:
+        raise BackupFromNewerVersion(manifest.get("app_version"))
+
+
+def _stored_revisions(db: Path) -> list[str]:
+    """The revisions a database is at; none when it has no table of them."""
+    with contextlib.closing(sqlite3.connect(db)) as conn:
+        try:
+            rows = conn.execute("SELECT version_num FROM alembic_version").fetchall()
+        except sqlite3.DatabaseError:
+            return []
+    return sorted(str(r[0]) for r in rows)
+
+
 def verify_backup(
     zip_path: Path, typed: Iterable[BackupKey] = (), *, settings: Settings | None = None
 ) -> dict[str, Any]:
     """Validate a backup without touching live data; returns its manifest. With
     ``settings`` the keys of this server count too, and the database is unpacked for its
-    check inside the data directory instead of the system's temporary folder."""
+    check inside the data directory instead of the system's temporary folder. A backup
+    made by a newer version of the program is a ``BackupFromNewerVersion``."""
     known = keys.load(settings).keys.values() if settings is not None else ()
     key = find_key(zip_path, typed, known)
     manifest = read_manifest(zip_path, key)
-    if int(manifest.get("format_version", 0)) != FORMAT_VERSION:
+    try:
+        version = int(manifest.get("format_version", 0))
+    except (TypeError, ValueError):
+        version = 0
+    if version != FORMAT_VERSION:
         raise BackupError("Unsupported backup format version.")
+    revisions = manifest.get("alembic_revisions")
+    named = [r for r in revisions if isinstance(r, str)] if isinstance(revisions, list) else []
+    _check_revisions(manifest, named)
     with open_archive(zip_path, key) as zf:
         if zf.testzip() is not None:
             raise BackupError("Backup archive is corrupted.")
@@ -657,6 +771,9 @@ def verify_backup(
         with tempfile.TemporaryDirectory(prefix=prefix, dir=where) as tmp:
             _extract(zf, Path(tmp), only_db=True)  # testzip has read the files already
             _integrity_check(Path(tmp) / DB_NAME)
+            # What the database itself says, should the manifest be silent or wrong.
+            stored = _stored_revisions(Path(tmp) / DB_NAME)
+            _check_revisions(manifest, [r for r in stored if r not in named])
     return manifest
 
 
@@ -698,11 +815,48 @@ def _integrity_check(db: Path) -> None:
         raise BackupError("Database in the backup failed the integrity check.")
 
 
+def ensure_not_in_use(db_path: Path, wait: float = IN_USE_WAIT_SECONDS) -> None:
+    """Raise ``DatabaseInUse`` when another connection, in this or any other process, has
+    the live database open.
+
+    SQLite itself is asked: this connection wants the file for itself alone
+    (``locking_mode=EXCLUSIVE``), which the operating system grants only when nobody else
+    holds a lock on it. The program opens every connection in WAL mode, where a connection
+    keeps its shared lock on the file for as long as it is open, reading or idle; its pool
+    keeps connections open, so a running server always holds one. The locks are the
+    system's own: they work alike on Windows and Linux, between containers that share the
+    data folder, and go when a process dies, so nothing stale can refuse a restore.
+
+    A file that is missing, or that is not a database at all, is no reason to refuse: a
+    restore is how such an installation is repaired."""
+    if not db_path.is_file():
+        return
+    try:
+        conn = sqlite3.connect(db_path, timeout=wait, isolation_level=None)
+    except sqlite3.Error:
+        return
+    try:
+        conn.execute("PRAGMA locking_mode=EXCLUSIVE")
+        conn.execute("BEGIN EXCLUSIVE")
+        conn.execute("ROLLBACK")
+    except sqlite3.OperationalError as e:
+        code = getattr(e, "sqlite_errorcode", None)
+        busy = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+        if (code is not None and code & 0xFF in busy) or "locked" in str(e).lower():
+            raise DatabaseInUse from None
+        log.warning("The live database could not be probed (%s)", type(e).__name__)
+    except sqlite3.DatabaseError as e:  # not a database: it is set aside as it is
+        log.warning("The live database is not readable (%s)", type(e).__name__)
+    finally:
+        conn.close()
+
+
 def restore_backup(settings: Settings, zip_path: Path, typed: Iterable[BackupKey] = ()) -> Path:
     """Replace the live database and uploads with the ones from ``zip_path``.
 
     The previous ``scm.db*`` and ``uploads/`` are moved to
-    ``data/restore-previous-<timestamp>/`` (never deleted). The server must be stopped.
+    ``data/restore-previous-<timestamp>/`` (never deleted). The server must be stopped:
+    a database somebody has open is a ``DatabaseInUse`` and nothing is moved.
     Returns the directory holding the previous data. An encrypted backup opens with a key
     of this server or one of the ``typed`` ones.
     """
@@ -714,6 +868,7 @@ def restore_backup(settings: Settings, zip_path: Path, typed: Iterable[BackupKey
         given = list(typed)
         verify_backup(zip_path, given, settings=settings)
         key = find_key(zip_path, given, keys.load(settings).keys.values())
+        ensure_not_in_use(db_path)
         stage = Path(tempfile.mkdtemp(prefix=RESTORE_PREFIX, dir=settings.data_dir))
         previous = settings.data_dir / f"restore-previous-{_utcnow():%Y%m%d-%H%M%S}"
         n = 1
@@ -724,6 +879,7 @@ def restore_backup(settings: Settings, zip_path: Path, typed: Iterable[BackupKey
         try:
             with open_archive(zip_path, key) as zf:
                 _extract(zf, stage)
+            ensure_not_in_use(db_path)  # unpacking took time: nobody came meanwhile
             previous.mkdir()
             live = [
                 db_path,
@@ -752,11 +908,13 @@ def restore_backup(settings: Settings, zip_path: Path, typed: Iterable[BackupKey
                     elif original.exists():
                         original.unlink()
                     shutil.move(str(backup_copy), str(original))
+            with contextlib.suppress(OSError):
+                previous.rmdir()  # only when empty: what could not go back stays in it
             if isinstance(exc, BackupError):
                 raise
             if isinstance(exc, PermissionError):
                 raise BackupError(
-                    "Restore failed: a data file is in use. Stop the server and try again."
+                    "Restore failed: a data file is in use. Stop the program first and try again."
                 ) from exc
             raise BackupError(f"Restore failed ({type(exc).__name__}).") from exc
         finally:

@@ -17,6 +17,8 @@ from sqlalchemy import (
     String,
     Time,
     UniqueConstraint,
+    false,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,6 +26,10 @@ from app.core.db import Base, BusinessModel, utcnow
 
 # ``AttendanceMark.source`` of a mark written by a scan of the athlete's QR code.
 MARK_SOURCE_QR = "qr"
+
+# Which sheets the unique indexes of a group's training cover: the live ones, except those
+# doubled before the indexes came (``AttendanceSession.twin``).
+_ONE_SHEET = "deleted_at IS NULL AND source IS NOT NULL AND NOT twin"
 
 
 class MarkStatus(StrEnum):
@@ -38,10 +44,36 @@ class AttendanceSession(BusinessModel, Base):
     __tablename__ = "attendance_session"
     # The core audit serialiser handles date/datetime but not ``time``; the start time is
     # recorded as "HH:MM" by AttendanceService.apply instead (it is set on creation only).
-    __audit_exclude__ = frozenset({"start_time"})
+    # ``twin`` is the program's own note about the record, not something a person changes.
+    __audit_exclude__ = frozenset({"start_time", "twin"})
     __table_args__ = (
         Index("ix_attendance_session_club_date", "club_id", "held_on"),
         Index("ix_attendance_session_member_club_date", "member_club_id", "held_on"),
+        # One live sheet per training of a group: its day and hour at its member club.
+        # The service looks for the sheet under a lock before it starts one; this is the
+        # second line, for whatever gets past the lock. Two indexes, because a sheet
+        # saved without an hour has NULL there, and NULLs never equal each other.
+        Index(
+            "uq_attendance_session_training",
+            "club_id",
+            "member_club_id",
+            "source",
+            "held_on",
+            "start_time",
+            unique=True,
+            sqlite_where=text(f"{_ONE_SHEET} AND start_time IS NOT NULL"),
+            postgresql_where=text(f"{_ONE_SHEET} AND start_time IS NOT NULL"),
+        ),
+        Index(
+            "uq_attendance_session_training_no_hour",
+            "club_id",
+            "member_club_id",
+            "source",
+            "held_on",
+            unique=True,
+            sqlite_where=text(f"{_ONE_SHEET} AND start_time IS NULL"),
+            postgresql_where=text(f"{_ONE_SHEET} AND start_time IS NULL"),
+        ),
     )
 
     member_club_id: Mapped[str] = mapped_column(
@@ -59,6 +91,10 @@ class AttendanceSession(BusinessModel, Base):
     # Where the roster came from, "<key>:<value>" of an ``attendance.roster_source``
     # (a training group); None: the athletes of the member club.
     source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # There were two live sheets of this training when the unique indexes came
+    # (attendance_0005), and this is not the one the indexes took: it stays as it is,
+    # outside them, until an administrator has left one sheet (``settle_twins``).
+    twin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     marks: Mapped[list[AttendanceMark]] = relationship(
         back_populates="session", cascade="all, delete-orphan", lazy="selectin"

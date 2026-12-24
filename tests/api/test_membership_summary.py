@@ -69,6 +69,7 @@ def _world(admin: TestClient) -> dict[str, str]:
         "a3": a3,
         "m2": m2["id"],
         "m3": m3["id"],
+        "old": old["id"],
     }
 
 
@@ -90,18 +91,22 @@ def test_totals_breakdowns_and_debtors(admin_client: TestClient) -> None:
         ("Місячний", Decimal("1200")),
         ("Дитячий", Decimal("500")),
     ]
-    # Who has not paid: the largest debt first.
+    # Who has not paid: the largest debt first. The first athlete paid the current
+    # membership in full and still owes 200 for the one before it.
     assert [(d["athlete_id"], Decimal(d["debt"])) for d in s["debtors"]] == [
         (w["a3"], Decimal("1200")),
         (w["a2"], Decimal("300")),
+        (w["a1"], Decimal("200")),
     ]
-    assert Decimal(s["debt"]) == Decimal("1500")
+    assert [len(d["memberships"]) for d in s["debtors"]] == [1, 1, 1]
+    assert s["debtors"][2]["memberships"][0]["membership_id"] == w["old"]
+    assert Decimal(s["debt"]) == Decimal("1700")
     # The month before, and a month without payments.
     prev = _summary(admin_client, month_key(PREV))
     assert Decimal(prev["received"]) == Decimal("1000") and prev["payments"] == 1
     empty = _summary(admin_client, month_key(domain.add_months(THIS, -5)))
     assert Decimal(empty["received"]) == 0 and empty["by_club"] == []
-    assert Decimal(empty["debt"]) == Decimal("1500")  # debt is always "as of today"
+    assert Decimal(empty["debt"]) == Decimal("1700")  # debt is always "as of today"
 
 
 def test_page_and_csv(admin_client: TestClient, db: Session) -> None:
@@ -134,7 +139,9 @@ def test_page_and_csv(admin_client: TestClient, db: Session) -> None:
     assert exported == [f"payments.csv month={month_key(THIS)} rows=3"]
 
 
-def test_deleted_payment_and_membership_do_not_count(admin_client: TestClient) -> None:
+def test_a_deleted_payment_does_not_count_and_a_paid_membership_stays(
+    admin_client: TestClient,
+) -> None:
     w = _world(admin_client)
     payments = admin_client.get(f"/api/v1/membership/{w['m2']}/payments").json()
     assert (
@@ -142,10 +149,17 @@ def test_deleted_payment_and_membership_do_not_count(admin_client: TestClient) -
     )
     s = _summary(admin_client)
     assert s["payments"] == 2
+    # Money was received for it: the membership goes only after its payments.
+    r = admin_client.delete(f"/api/v1/membership/{w['m2']}")
+    assert r.status_code == 422 and r.json()["errors"] == {"_": "membership.error.has_payments"}
+    assert _summary(admin_client)["payments"] == 2
+    assert (
+        admin_client.delete(f"/api/v1/membership/payments/{payments[1]['id']}").status_code == 204
+    )
     assert admin_client.delete(f"/api/v1/membership/{w['m2']}").status_code == 204
     s = _summary(admin_client)
     assert s["payments"] == 1 and Decimal(s["received"]) == Decimal("1200")
-    assert [d["athlete_id"] for d in s["debtors"]] == [w["a3"]]
+    assert [d["athlete_id"] for d in s["debtors"]] == [w["a3"], w["a1"]]
 
 
 def test_permissions_and_coach_scope(
@@ -198,7 +212,7 @@ def test_hidden_debtors_tab_hides_the_names(
     assert s["debtors"] == [] and Decimal(s["debt"]) == Decimal("300")  # the total stays
     html = coach_client.get("/membership/summary").text
     assert "data-summary-debtors" not in html and "tab=debtors" not in html
-    assert len(_summary(admin_client)["debtors"]) == 2  # the administrator is not affected
+    assert len(_summary(admin_client)["debtors"]) == 3  # the administrator is not affected
 
 
 def test_month_edges(admin_client: TestClient) -> None:

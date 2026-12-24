@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "absence/_macros.html" import reason, when with context %}
+{% from "portal/_minor.html" import by_minor with context %}
 {% block title %}{{ _("absence.staff.title") }}{% endblock %}
 {% block heading %}{{ _("absence.staff.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("absence.staff.lead") }}</p>{% endblock %}
@@ -13,6 +14,7 @@
       <span class="block font-medium">{{ r.athlete.short_name }}</span>
       <span class="block tabular-nums">{{ when(r, today) }} · {% for g in r.groups %}{{ g.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
       <span class="block text-muted">{{ reason(r.notice) }}</span>
+      {{ by_minor(r.by_minor) }}
     </span>{{ icon("chevron-right", "size-4") }}</a></li>
   {% endfor %}
 </ul>

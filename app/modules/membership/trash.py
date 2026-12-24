@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.context import ClubContext
 from app.core.db import BusinessModel
-from app.core.purge import purge_kind
+from app.core.purge import PurgeKept, purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
@@ -59,6 +63,39 @@ def _own_rows(session: Session, m: Membership) -> list[BusinessModel]:
     return [*m.payments, *m.freezes]
 
 
+# Why a deleted membership stays in the trash: it has payments that nobody deleted.
+HAS_PAYMENTS = "membership.trash.has_payments"
+
+_purge_whole = purge_kind("membership_payment", "membership_freeze", children=_own_rows)
+
+
+def _with_payments(session: Session, ctx: ClubContext, ids: Sequence[str]) -> dict[str, str]:
+    """``TrashKind.purge_kept``: the deleted memberships that still have a payment which
+    is not deleted itself. Today a membership is not deleted while it has payments
+    (``MembershipService.delete``); these were deleted before that rule, and removing
+    one for good would take money received out of the club's books."""
+    if not ids:
+        return {}
+    found = session.scalars(
+        select(Payment.membership_id)
+        .where(
+            Payment.club_id == ctx.club_id,
+            Payment.membership_id.in_(ids),
+            Payment.deleted_at.is_(None),
+        )
+        .distinct()
+    )
+    return dict.fromkeys(found, HAS_PAYMENTS)
+
+
+def _purge_membership(session: Session, ctx: ClubContext, m: Membership) -> None:
+    """With its periods and its deleted payments; refused while a payment is not deleted
+    (the same answer as ``_with_payments``, for whoever calls the purge)."""
+    if _with_payments(session, ctx, [m.id]):
+        raise PurgeKept({"_": HAS_PAYMENTS})
+    _purge_whole(session, ctx, m)
+
+
 KINDS = [
     TrashKind(
         "membership",
@@ -66,8 +103,10 @@ KINDS = [
         "membership.trash.membership",
         _membership,
         parents=(("athlete_id", Athlete),),
-        # Its payments and periods go with it.
-        purge=purge_kind("membership_payment", "membership_freeze", children=_own_rows),
+        # Its periods and its deleted payments go with it; payments that are not deleted
+        # keep it.
+        purge=_purge_membership,
+        purge_kept=_with_payments,
         order=70,
     ),
     TrashKind(

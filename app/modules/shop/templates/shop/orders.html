@@ -7,11 +7,12 @@
 {% block heading %}{{ _("shop.orders.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.orders.lead") }}</p>{% endblock %}
 {% block content %}
+{% from "portal/_minor.html" import by_minor with context %}
 {% macro who_cell(r) %}{% set o = r.order %}
           {% if r.athlete %}{% if can_open_athlete %}<a class="hover:underline" href="/athletes/{{ r.athlete.id }}">{{ r.athlete.full_name }}</a>{% else %}{{ r.athlete.full_name }}{% endif %}{% endif %}
           {% if o.customer %}<span class="{% if r.athlete %}block text-xs text-muted{% endif %}">{{ o.customer }}</span>{% endif %}
           {% if not r.athlete and not o.customer %}<span class="text-ink-400">—</span>{% endif %}
-          {% if r.from_cabinet %}<span class="block text-xs text-muted" data-from-cabinet>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{% endif %}
+          {% if r.from_cabinet %}<span class="block text-xs text-muted" data-from-cabinet>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{{ by_minor(r.by_minor) }}{% endif %}
 {% endmacro %}
 {% macro sum_cell(o) %}{% if o.total is not none %}{{ money(o.total, o.currency) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{% endmacro %}
 {% include "shop/_tabs.html" %}

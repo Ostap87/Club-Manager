@@ -34,11 +34,13 @@ from app.modules.attendance.schemas import (
 )
 from app.modules.attendance.service import (
     ATTENDANCE,
+    EARLY,
     AttendanceService,
     SaveResult,
     SessionFilter,
     counts_by_session,
     parse_date,
+    too_early,
     training_closed,
 )
 from app.modules.attendance.sheet_routes import api as sheet_api
@@ -332,6 +334,8 @@ def api_roster(
     perms.require(f"{ATTENDANCE}.read")
     svc = _svc(db, ctx, perms)
     day = held_on or ctx.today()
+    if too_early(day):
+        raise ValidationFailed({"held_on": EARLY})
     listed = svc.source_roster(source, day)
     if source and listed is None:
         raise NotFound(source)

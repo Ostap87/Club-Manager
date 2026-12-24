@@ -322,9 +322,11 @@ def test_access_is_taken_away(app: FastAPI, admin_client: TestClient, db: Sessio
     # An athlete in the recycle bin has no cabinet, and the invitations that wait for
     # them create no accounts.
     third = _join(app, _invite(admin_client, aid, "self")["url"], "temp3")
-    waiting = _invite(admin_client, aid, "self")
     assert admin_client.delete(f"/api/v1/athletes/{aid}").status_code == 204
     assert "data-portal-empty" in third.get("/my").text
+    other = _athlete(admin_client, "Видалений", _born(26))
+    waiting = _invite(admin_client, other, "self")
+    assert admin_client.delete(f"/api/v1/athletes/{other}").status_code == 204
     _dead(app, waiting["url"], "ghost")
     assert db.scalar(select(User).where(User.username == "ghost")) is None
 
@@ -419,17 +421,20 @@ def test_coach_invites_only_with_the_right_and_only_own_athletes(
     # an athlete of the coach's own member clubs; the administrator is offered all.
     north_mom = _join(app, _invite(admin_client, foreign, "self")["url"], "northmom")
     assert north_mom.get("/my").status_code == 200
-    second = _athlete(admin_client, "Другий", _born(20), south)
+    # (For a child: an account that is somebody's own is not offered as the own account
+    # of one more athlete.)
+    second = _athlete(admin_client, "Другий", _born(10), south)
     assert [x["username"] for x in _account(coach_client, second)["candidates"]] == ["sviy"]
     everybody = {x["username"] for x in _account(admin_client, second)["candidates"]}
     assert everybody == {"sviy", "northmom"}
     north_user = next(
         x for x in _account(admin_client, second)["candidates"] if x["username"] == "northmom"
     )
-    _link(coach_client, second, expect=422, user_id=north_user["user_id"], relation="self")
+    _link(coach_client, second, expect=422, user_id=north_user["user_id"], relation="parent")
 
     # An invitation is worth as much as the coach's right to issue it today.
-    waiting = _invite(coach_client, mine, "self")
+    third = _athlete(admin_client, "Третій", _born(21), south)
+    waiting = _invite(coach_client, third, "self")
     assert set_level(admin_client, seed, "athlete.account", "read") == 204
     _dead(app, waiting["url"], "norights")
     assert set_level(admin_client, seed, "athlete.account", "write") == 204
@@ -644,10 +649,10 @@ def test_cabinet_is_for_athlete_accounts_only(
 
 
 def test_module_switched_off(app: FastAPI, admin_client: TestClient) -> None:
-    aid = _athlete(admin_client, "Вимкнений", _born(20))
+    aid = _athlete(admin_client, "Вимкнений", _born(16))
     c = _join(app, _invite(admin_client, aid, "self")["url"], "off")
     assert c.get("/my").status_code == 200
-    waiting = _invite(admin_client, aid, "self")
+    waiting = _invite(admin_client, aid, "parent")
     disable_module(admin_client, "portal")
     _dead(app, waiting["url"], "offline")  # no accounts for a cabinet that is closed
     assert c.get("/my").status_code == 404

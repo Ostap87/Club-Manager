@@ -23,6 +23,7 @@
   <div class="grid content-start gap-6">
     <section class="card p-0" aria-labelledby="links-h">
       <h2 id="links-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ _("portal.account.links") }}</h2>
+      {% if own_doubled %}<div class="alert alert-warning mx-5 mb-3 text-sm" role="alert" data-portal-own-doubled>{{ icon("alert") }}<p>{{ _("portal.account.own_doubled") }}</p></div>{% endif %}
       {% if links %}
       <ul class="divide-y divide-tint" data-portal-links>
         {% for r in links %}
@@ -79,6 +80,10 @@
   <section class="card content-start p-5" aria-labelledby="invite-h">
     <h2 id="invite-h" class="card-title mb-1">{{ icon("user-plus", "size-5") }}{{ _("portal.account.invite") }}</h2>
     <p class="mb-4 text-sm text-muted">{{ _("portal.account.invite_lead", age=ngettext("portal.age", age)) }}</p>
+    {% if not relations %}
+    <p class="text-sm text-muted" data-portal-own-taken>{{ _("portal.account.own_taken") }}</p>
+    {{ field_error(errors, "relation") }}
+    {% else %}
     <form method="post" action="/athletes/{{ athlete.id }}/account/invite" class="grid gap-4" data-portal-invite>
       {{ csrf() }}
       <fieldset>
@@ -92,6 +97,7 @@
           {% endfor %}
         </div>
         {{ field_error(errors, "relation") }}
+        {% if own_taken %}<p class="mt-2 text-xs text-muted" data-portal-own-taken>{{ _("portal.account.own_taken_hint") }}</p>{% endif %}
       </fieldset>
       <div>
         <label class="label" for="i-name">{{ _("portal.account.name") }}</label>
@@ -101,6 +107,7 @@
       <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.account.create_link") }}</button></div>
       <p class="text-xs text-muted">{{ _("portal.account.link_note", hours=invite_hours) }}</p>
     </form>
+    {% endif %}
     {% if candidates %}
     <form method="post" action="/athletes/{{ athlete.id }}/account/link" class="mt-6 grid gap-4 border-t border-tint pt-5" data-portal-link-existing>
       {{ csrf() }}
@@ -112,14 +119,14 @@
         <label class="label" for="l-user">{{ _("portal.account.existing_account") }}</label>
         <select class="input{% if errors.link_user_id %} input-invalid{% endif %}" id="l-user" name="user_id" required{% if errors.link_user_id %} aria-invalid="true" aria-describedby="link_user_id-error"{% endif %}>
           <option value="">{{ _("portal.account.choose") }}</option>
-          {% for u in candidates %}<option value="{{ u.id }}"{% if v.get("user_id") == u.id %} selected{% endif %}>{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
+          {% for c in candidates %}<option value="{{ c.user.id }}"{% if v.get("user_id") == c.user.id %} selected{% endif %}>{{ c.user.display_name }} ({{ c.user.username }}){% if link_relations|length > 1 and c.relations|length == 1 %} · {{ _("portal.account.only." ~ c.relations[0]) }}{% endif %}</option>{% endfor %}
         </select>
         {{ field_error(errors, "link_user_id") }}
       </div>
       <div>
         <label class="label" for="l-relation">{{ _("portal.account.as") }}</label>
         <select class="input" id="l-relation" name="relation">
-          {% for r in relations|reverse %}<option value="{{ r }}"{% if errors.link_relation and v.get("relation") == r %} selected{% endif %}>{{ _("portal.relation." ~ r) }}</option>{% endfor %}
+          {% for r in link_relations|reverse %}<option value="{{ r }}"{% if errors.link_relation and v.get("relation") == r %} selected{% endif %}>{{ _("portal.relation." ~ r) }}</option>{% endfor %}
         </select>
         {{ field_error(errors, "link_relation") }}
       </div>

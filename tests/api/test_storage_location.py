@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +16,10 @@ from sqlalchemy.orm import Session
 
 from app.core import backup
 from app.core import db as core_db
-from app.core.backup import mirror
+from app.core.backup import mirror, service
 from app.core.config import Settings
 from app.core.models import AuditLog, Club, Role
+from tests.api.conftest_b import enable_widgets
 from tests.conftest import Seed, add_user, page_csrf, web_login
 
 URL = "/api/v1/admin/storage-location"
@@ -167,6 +169,64 @@ def test_retention_leftovers_and_a_place_that_went_away(
     _put(admin_client, str(disk))
     state = _state(admin_client)
     assert state["last_error"] is None and state["copies"] == 3
+
+
+def test_a_night_without_the_disk_leaves_no_gap(
+    admin_client: TestClient, settings: Settings, seed: Seed, tmp_path: Path
+) -> None:
+    disk = tmp_path / "usb"
+    disk.mkdir()
+    _put(admin_client, str(disk))
+    target = _folder(disk, seed) / "backups"
+    first = _backup(admin_client)
+    assert [p.name for p in target.iterdir()] == [first]
+    # The disk is unplugged for one night.
+    away = tmp_path / "unplugged"
+    shutil.move(str(target.parent), str(away))
+    second = _backup(admin_client)
+    assert _state(admin_client)["last_error"] == "FileNotFoundError"
+    # It is back the next night: that night's backup brings the missed one with it, and
+    # only then is the error forgotten.
+    shutil.move(str(away), str(target.parent))
+    third = _backup(admin_client)
+    state = _state(admin_client)
+    assert state["last_error"] is None and state["copies"] == 3
+    assert sorted(p.name for p in target.iterdir()) == sorted([first, second, third])
+    for name in (first, second, third):
+        assert (target / name).read_bytes() == (settings.backups_dir / name).read_bytes()
+
+
+def test_a_backup_made_with_the_clock_behind_stays_in_the_second_place(
+    admin_client: TestClient,
+    settings: Settings,
+    seed: Seed,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    disk = tmp_path / "usb"
+    disk.mkdir()
+    _put(admin_client, str(disk))
+    target = _folder(disk, seed) / "backups"
+    settings.backup_retention_count = 2
+    kept = [_backup(admin_client), _backup(admin_client)]
+    monkeypatch.setattr(service, "_utcnow", lambda: datetime(2021, 1, 1, 3, 0, tzinfo=UTC))
+    old = _backup(admin_client)
+    assert old == "scm-backup-20210101-030000.zip"
+    assert sorted(p.name for p in target.iterdir()) == sorted([*kept, old])
+    # "Copy now" does not take it away either, and the page says what is wrong.
+    assert admin_client.post(URL + "/copy").status_code == 200
+    mirror.wait()
+    assert (target / old).is_file()
+    html = admin_client.get("/admin/backups").text
+    assert "data-backup-clock" in html and "Перевірте годинник" in html
+    assert "Давно не було копії" not in html
+    enable_widgets(admin_client, "last_backup")
+    home = admin_client.get("/").text
+    assert "Перевірте годинник" in home and f"backups/{old}" in home
+    monkeypatch.undo()
+    newest = _backup(admin_client)
+    assert sorted(p.name for p in target.iterdir()) == sorted([kept[1], newest])
+    assert "data-backup-clock" not in admin_client.get("/admin/backups").text
 
 
 def test_a_slow_copy_does_not_undo_what_the_owner_did_meanwhile(

@@ -305,7 +305,7 @@ def test_an_admin_address_can_be_replaced_not_removed(
     assert r.status_code == 400
     assert r.json()["errors"] == {"email": "auth.email.required_admin"}
     r = admin_client.put("/api/v1/auth/email", json={**own, "email": "boss@example.com"})
-    assert r.status_code == 200 and r.json() == {"email": "boss@example.com"}
+    assert r.status_code == 200 and r.json()["email"] == "boss@example.com"
 
 
 # ---- review fixes: group chats, linking notice, confirmation, module off -----------------

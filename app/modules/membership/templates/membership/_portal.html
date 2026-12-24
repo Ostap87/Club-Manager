@@ -18,5 +18,7 @@
     {% else %}{{ ngettext("membership.sessions.total", card.usage.total) }}{% endif %}
   </dd></div>
   {% endif %}
-  <div><dt class="stat-label">{{ _("membership.portal.debt") }}</dt><dd class="mt-1 tabular-nums">{% if card.debt %}{{ copy_value(card.debt_plain, _("membership.portal.debt"), text=card.debt, cls="font-semibold text-rose-600 dark:text-rose-300") }}{% else %}{{ _("membership.portal.paid") }}{% endif %}</dd></div>
+  <div><dt class="stat-label">{{ _("membership.portal.debt") }}</dt><dd class="mt-1 tabular-nums">{% if card.parents_pay %}<span data-parents-pay>{{ _("membership.portal.parents_pay") }}</span>{% else %}{% if card.debt %}{{ copy_value(card.debt_plain, _("membership.portal.debt"), text=card.debt, cls="font-semibold text-rose-600 dark:text-rose-300") }}{% elif not card.debt_other %}{{ _("membership.portal.paid") }}{% endif %}
+    {% if card.debt_other %}<span class="block font-semibold text-rose-600 dark:text-rose-300" data-portal-debt-other>{{ card.debt_other }}</span>{% endif %}
+    {% if card.debt_earlier %}<span class="block text-xs text-ink-500 dark:text-ink-300" data-portal-debt-earlier>{{ _("membership.portal.debt_earlier", sum=card.debt_earlier) }}</span>{% endif %}{% endif %}</dd></div>
 </dl>

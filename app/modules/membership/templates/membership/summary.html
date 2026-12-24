@@ -44,7 +44,7 @@
   <div class="card p-5" data-summary-received>
     <p class="stat-label">{{ _("membership.summary.received") }}</p>
     <p class="mt-1 text-2xl font-semibold tabular-nums">{{ money(s.received, s.currency) }}</p>
-    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.summary.payments", s.lines|length) }} · {{ ngettext("membership.summary.payers", s.payers) }}</p>
+    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.summary.payments", s.counted) }} · {{ ngettext("membership.summary.payers", s.payers) }}</p>
   </div>
   <div class="card p-5">
     <p class="stat-label">{{ _("membership.summary.previous") }}</p>
@@ -54,7 +54,7 @@
   <div class="card p-5" data-summary-debt>
     <p class="stat-label">{{ _("membership.summary.debt") }}</p>
     <p class="mt-1 text-2xl font-semibold tabular-nums{% if s.debtors %} text-rose-600 dark:text-rose-400{% endif %}">{{ money(s.debt, s.currency) }}</p>
-    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.summary.debtors", s.debtors|length) }} · {{ _("membership.summary.debt_today") }}</p>
+    <p class="mt-1 text-xs text-ink-500 dark:text-ink-400">{{ ngettext("membership.summary.debtors", s.people) }} · {{ _("membership.summary.debt_today") }}</p>
   </div>
   <div class="card p-5">
     <p class="stat-label">{{ _("membership.summary.by_method") }}</p>
@@ -91,19 +91,22 @@
         <th scope="col" class="text-right">{{ _("membership.field.debt") }}</th>
       </tr></thead>
       <tbody>
-        {% for r in s.debtors %}
-        <tr>
-          <td class="row-head"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/membership/{{ r.membership.id }}">{{ r.athlete.full_name }}</a>
-            <span class="text-xs tabular-nums text-muted sm:hidden">{{ _("membership.field.debt") }}: <span class="font-semibold text-rose-600 dark:text-rose-400">{{ money(r.debt, r.membership.currency) }}</span></span>
-            {{ row_toggle(r.athlete.full_name) }}</td>
-          <td data-label="{{ _('membership.field.plan_id') }}">{{ r.membership.plan.name }}</td>
-          <td class="whitespace-nowrap tabular-nums" data-label="{{ _('membership.field.valid') }}">{{ fmt_date(r.membership.start_date) }} – {{ fmt_date(r.ends) }}</td>
-          <td class="text-right tabular-nums" data-label="{{ _('membership.field.price') }}">{{ money(r.membership.price, r.membership.currency) }}</td>
-          <td class="text-right tabular-nums" data-label="{{ _('membership.field.paid') }}">{{ money(r.paid, r.membership.currency) }}</td>
-          <td class="text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400" data-label="{{ _('membership.field.debt') }}">{{ money(r.debt, r.membership.currency) }}</td>
-          <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/membership/{{ r.membership.id }}" data-open-row>{{ icon("wallet", "size-4") }}{{ _("membership.open_row") }}</a></td>
+        {# A line per membership that is not paid: the current one, then the earlier ones. #}
+        {% for d in s.debtors %}{% for x in d.debts %}
+        <tr{% if x.earlier %} data-debt-earlier{% endif %}>
+          <td class="row-head"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/membership/{{ x.membership.id }}">{{ d.athlete.full_name }}</a>
+            {% if d.left %}<span class="badge badge-muted ml-1" data-debtor-left>{{ _("membership.debt.left") }}</span>{% endif %}
+            {% if x.earlier %}<span class="block text-xs text-muted">{{ _("membership.debt.earlier_one") }}</span>{% endif %}
+            <span class="text-xs tabular-nums text-muted sm:hidden">{{ _("membership.field.debt") }}: <span class="font-semibold text-rose-600 dark:text-rose-400">{{ money(x.debt, d.currency) }}</span></span>
+            {{ row_toggle(d.athlete.full_name) }}</td>
+          <td data-label="{{ _('membership.field.plan_id') }}">{{ x.membership.plan.name }}</td>
+          <td class="whitespace-nowrap tabular-nums" data-label="{{ _('membership.field.valid') }}">{{ fmt_date(x.membership.start_date) }} – {{ fmt_date(x.ends) }}</td>
+          <td class="text-right tabular-nums" data-label="{{ _('membership.field.price') }}">{{ money(x.membership.price, d.currency) }}</td>
+          <td class="text-right tabular-nums" data-label="{{ _('membership.field.paid') }}">{{ money(x.paid, d.currency) }}</td>
+          <td class="text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400" data-label="{{ _('membership.field.debt') }}">{{ money(x.debt, d.currency) }}</td>
+          <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/membership/{{ x.membership.id }}" data-open-row>{{ icon("wallet", "size-4") }}{{ _("membership.open_row") }}</a></td>
         </tr>
-        {% endfor %}
+        {% endfor %}{% endfor %}
       </tbody>
     </table>
   </div>
@@ -131,14 +134,16 @@
         {% for l in s.lines %}
         <tr>
           <td class="whitespace-nowrap tabular-nums" data-label="{{ _('membership.payment.paid_on') }}">{{ fmt_date(l.payment.paid_on) }}</td>
-          <td class="row-head"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/membership/{{ l.membership.id }}">{{ l.athlete.full_name }}</a>
+          {# Money of a card that is in the trash still counts; the name is for those who may open the trash. #}
+          <td class="row-head">{% if l.link %}<a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/membership/{{ l.membership.id }}">{{ l.name }}</a>{% else %}<span class="font-medium">{{ l.name }}</span>{% endif %}
+            {% if l.in_trash %}<span class="badge badge-muted" data-payment-trash>{{ _("membership.summary.in_trash") }}</span>{% elif l.membership.deleted_at %}<span class="badge badge-muted" data-payment-deleted>{{ _("membership.summary.membership_deleted") }}</span>{% endif %}
             <span class="text-xs tabular-nums text-muted sm:hidden">{{ fmt_date(l.payment.paid_on) }} · <span class="font-semibold text-fg">{{ money(l.payment.amount, l.membership.currency) }}</span></span>
-            {{ row_toggle(l.athlete.full_name) }}</td>
+            {{ row_toggle(l.name or _("membership.summary.in_trash")) }}</td>
           <td data-label="{{ _('membership.field.plan_id') }}">{{ l.membership.plan.name }}</td>
           <td data-label="{{ _('membership.payment.method') }}">{{ _("membership.method." ~ l.payment.method) }}</td>
           <td class="text-right font-medium tabular-nums" data-label="{{ _('membership.payment.amount') }}">{{ money(l.payment.amount, l.membership.currency) }}</td>
           <td class="text-ink-500 dark:text-ink-400{% if not l.payment.note %} cell-empty{% endif %}" data-label="{{ _('membership.field.note') }}">{{ l.payment.note or "" }}</td>
-          <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/membership/{{ l.membership.id }}" data-open-row>{{ icon("wallet", "size-4") }}{{ _("membership.open_row") }}</a></td>
+          <td class="row-wide sm:hidden">{% if l.link %}<a class="btn btn-ghost btn-sm" href="/membership/{{ l.membership.id }}" data-open-row>{{ icon("wallet", "size-4") }}{{ _("membership.open_row") }}</a>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

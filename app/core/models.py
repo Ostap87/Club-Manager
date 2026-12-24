@@ -23,6 +23,7 @@ from sqlalchemy import (
     false,
     inspect,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
@@ -205,6 +206,7 @@ class UserClub(Base):
     __tablename__ = "user_club"
     __table_args__ = (CheckConstraint(CLUB_ROLE_TIER_CHECK, name="club_role_tier"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     user_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("user.id", ondelete="CASCADE"), primary_key=True
@@ -354,6 +356,43 @@ class KnownDevice(IdMixin, Base):
     alarm_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # «Це не я» was said about it by the link of a letter. With ``answered_at`` empty the
+    # notice still stands: two-step sign-in goes back only by an answer in the program.
+    refused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # It takes one of the day's places for new devices (``Settings.new_devices_per_day``).
+    # Not one that passed two-step sign-in, and none after «Це не я» from a known device.
+    counted: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+
+    @property
+    def waiting(self) -> bool:
+        """A new device nobody has vouched for («Це я») yet."""
+        return self.noticed_at is not None and self.answered_at is None
+
+    @property
+    def trusted(self) -> bool:
+        """Remembered in silence or vouched for, and never refused."""
+        return self.refused_at is None and not self.waiting
+
+
+class DevicePass(IdMixin, Base):
+    """A new browser that the day's limit of new devices refused, and the link that lets it
+    in (``app.core.auth.device_pass``). Only SHA-256 hashes are kept: of the cookie of the
+    browser and of the single-use token of the link. The rows of the last day are what the
+    limit of such letters counts."""
+
+    __tablename__ = "device_pass"
+
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    browser_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    link_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Used by a sign-in, or ended by a change of the account's credentials.
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class SignInChange(IdMixin, Base):
@@ -395,6 +434,10 @@ class LoginAttempt(IdMixin, Base):
     ip: Mapped[str] = mapped_column(String(64))
     success: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # The trusted device (``KnownDevice.trusted``) whose cookie came with the try: such a
+    # browser is judged by its own tries (``AuthService.is_locked``). No FK: the device
+    # may be forgotten first.
+    device_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
 
 class PasswordReset(IdMixin, Base):
@@ -429,6 +472,7 @@ class PermissionGrant(IdMixin, Base):
     __tablename__ = "permission_grant"
     __table_args__ = (UniqueConstraint("club_id", "user_id", "resource"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
@@ -447,6 +491,7 @@ class RoleGrant(IdMixin, Base):
     __tablename__ = "role_grant"
     __table_args__ = (UniqueConstraint("club_id", "role", "resource"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     role: Mapped[str] = mapped_column(String(16))
@@ -464,6 +509,7 @@ class ModuleSetting(IdMixin, Base):
     __tablename__ = "module_setting"
     __table_args__ = (UniqueConstraint("club_id", "module", "role"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     module: Mapped[str] = mapped_column(String(64))
@@ -481,6 +527,7 @@ class UiSetting(IdMixin, Base):
     __tablename__ = "ui_setting"
     __table_args__ = (UniqueConstraint("club_id", "element", "user_id"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     element: Mapped[str] = mapped_column(String(120))
@@ -499,6 +546,7 @@ class ClubOptionValue(IdMixin, Base):
     __tablename__ = "club_option"
     __table_args__ = (UniqueConstraint("club_id", "key"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     key: Mapped[str] = mapped_column(String(64))

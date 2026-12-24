@@ -23,7 +23,7 @@ from app.core.watch import count_export
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain
 from app.modules.membership.models import Membership, Payment
-from app.modules.membership.service import METHODS, MembershipService, Row
+from app.modules.membership.service import METHODS, MembershipService
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -50,6 +50,41 @@ class PaymentLine:
     payment: Payment
     athlete: Athlete
     membership: Membership
+    # The athlete's card is in the trash: the money still counts, and the name is for
+    # those who may open the trash (``name`` is empty for everybody else).
+    in_trash: bool = False
+    name: str = ""
+    # The viewer can open the membership (not: a card in the trash, or a deleted
+    # membership for somebody who is not an administrator).
+    link: bool = True
+
+
+@dataclass
+class DebtLine:
+    """One membership that is not paid in full, as the list of debtors shows it."""
+
+    membership: Membership
+    debt: Decimal
+    paid: Decimal
+    ends: date  # its last day with the freeze periods
+    earlier: bool  # not the person's current membership: an earlier one
+
+
+@dataclass
+class Debtor:
+    """What one person owes in one currency: the memberships it is for, the current
+    one first. ``left``: the athlete left the club and still owes."""
+
+    athlete: Athlete
+    currency: str
+    debt: Decimal
+    debts: list[DebtLine]
+    left: bool = False
+
+    @property
+    def membership(self) -> Membership:
+        """The membership to open for the payment: the latest one that is not paid."""
+        return self.debts[0].membership
 
 
 @dataclass
@@ -63,12 +98,22 @@ class Summary:
     by_club: list[tuple[str, Decimal]] = field(default_factory=list)  # (label, sum)
     by_plan: list[tuple[str, Decimal]] = field(default_factory=list)
     payers: int = 0
-    debtors: list[Row] = field(default_factory=list)
+    debtors: list[Debtor] = field(default_factory=list)
     # False when the administrator hid the "debtors" tab from this user: no list of names.
     show_debtors: bool = True
     debt: Decimal = ZERO
     # Payments in another currency than the club's are listed but not added up.
     foreign: int = 0
+
+    @property
+    def people(self) -> int:
+        """How many people owe (a person who owes in two currencies has two lines)."""
+        return len({d.athlete.id for d in self.debtors})
+
+    @property
+    def counted(self) -> int:
+        """The payments the sums are made of: those in the club's currency."""
+        return len(self.lines) - self.foreign
 
     @property
     def prev_month(self) -> date:
@@ -95,21 +140,17 @@ def _in_month(first: date) -> tuple[Any, Any]:
 def _received(svc: MembershipService, first: date) -> Decimal:
     """Sum of the month's payments in the club's currency, in one query."""
     total = svc.session.scalar(
-        svc.payments.query()
+        svc.payments.income()
         .with_only_columns(func.sum(Payment.amount))
         .join(Membership, Membership.id == Payment.membership_id)
-        .where(
-            *_in_month(first),
-            Membership.deleted_at.is_(None),
-            Membership.currency == svc.currency,
-        )
+        .where(*_in_month(first), Membership.currency == svc.currency)
     )
     return Decimal(str(total or 0)).quantize(CENT)
 
 
 def _lines(svc: MembershipService, first: date) -> list[PaymentLine]:
     stmt = (
-        svc.payments.query()
+        svc.payments.income()
         .where(*_in_month(first))
         .options(selectinload(Payment.membership))
         .order_by(Payment.paid_on, Payment.created_at)
@@ -124,12 +165,34 @@ def _lines(svc: MembershipService, first: date) -> list[PaymentLine]:
         athletes.update(
             {a.id: a for a in svc.session.scalars(select(Athlete).where(Athlete.id.in_(chunk)))}
         )
-    return [
-        PaymentLine(p, athletes[p.athlete_id], p.membership)
-        for p in payments
-        # A payment of a deleted membership went away with it everywhere else too.
-        if p.athlete_id in athletes and p.membership is not None and p.membership.deleted_at is None
-    ]
+    # Money received stays received: a payment counts whatever happened afterwards to
+    # its membership or to the athlete's card. Whose card is in the trash is named only
+    # to those who may open the trash.
+    admin = svc.ctx.actor.is_admin
+    out = []
+    for p in payments:
+        a = athletes.get(p.athlete_id)
+        if a is None or p.membership is None:
+            continue
+        gone = a.deleted_at is not None
+        name = a.full_name if admin or not gone else ""
+        link = not gone and (admin or p.membership.deleted_at is None)
+        out.append(PaymentLine(p, a, p.membership, gone, name, link))
+    return out
+
+
+def _debtors(svc: MembershipService, today: date) -> list[Debtor]:
+    """Who owes, a line per person and currency, the largest debt first."""
+    out = []
+    for r in svc.rows(today, tab="debtors"):
+        for currency, owed in r.owed.items():
+            debts = [
+                DebtLine(m, debt, domain.paid(m), domain.ends_on(m, today), m.id != r.membership.id)
+                for m, debt in r.debts
+                if m.currency == currency
+            ]
+            out.append(Debtor(r.athlete, currency, owed, debts, r.left))
+    return sorted(out, key=lambda d: (-d.debt, d.athlete.sort_name, d.currency))
 
 
 def _sorted(totals: dict[str, Decimal]) -> list[tuple[str, Decimal]]:
@@ -158,6 +221,7 @@ def build(
         by_club[label] = by_club.get(label, ZERO) + amount
         plan = line.membership.plan.name
         by_plan[plan] = by_plan.get(plan, ZERO) + amount
+    out.received = out.received.quantize(CENT)  # "0.00", not "0", when nothing came in
     out.payers = len(payers)
     out.by_club = [
         (label or t.gettext("membership.summary.no_club"), total)
@@ -165,8 +229,8 @@ def build(
     ]
     out.by_plan = _sorted(by_plan)
     out.previous = _received(svc, domain.add_months(first, -1))
-    debtors = sorted(svc.rows(today, tab="debtors"), key=lambda r: (-r.debt, r.athlete.sort_name))
-    out.debt = sum((r.debt for r in debtors if r.membership.currency == svc.currency), ZERO)
+    debtors = _debtors(svc, today)
+    out.debt = sum((d.debt for d in debtors if d.currency == svc.currency), ZERO).quantize(CENT)
     out.debtors = debtors if show_debtors else []
     return out
 
@@ -193,7 +257,7 @@ def export_csv(svc: MembershipService, summary: Summary, t: Any) -> bytes:
                 csv_safe(v)
                 for v in (
                     line.payment.paid_on.strftime("%d.%m.%Y"),
-                    line.athlete.full_name,
+                    line.name + (f" ({t.gettext('membership.summary.in_trash')})" * line.in_trash),
                     club.label if club is not None and club.deleted_at is None else "",
                     line.membership.plan.name,
                     t.gettext(f"membership.method.{line.payment.method}"),

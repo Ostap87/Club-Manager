@@ -7,19 +7,34 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
+from app.core.ui import shown
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain, freezes, trainings
 from app.modules.membership.domain import Status
-from app.modules.membership.service import PAYMENT, MembershipService, current_by_athlete
+from app.modules.membership.service import (
+    PAYMENT,
+    UI_DEBTORS,
+    MembershipService,
+    current_by_athlete,
+    debts_by_athlete,
+    money_text,
+    totals,
+)
 
 
 def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
     perms = PermissionService(db, ctx.actor)
-    svc = MembershipService(db, ctx, perms)
-    rows = svc.rows(ctx.today())
-    debt = sum((r.debt for r in rows), Decimal("0"))
+    svc = MembershipService(db, ctx, perms, get_settings().currency)
+    # With those who left and still owe: they count among the debtors only.
+    rows = svc.rows(ctx.today(), with_left=True)
+    owing = [r for r in rows if r.owes]
+    # A sum per currency (as the payments summary: money of two currencies is not one
+    # number), the club's first.
+    debt = money_text(totals(d for r in owing for d in r.debts), svc.currency)
+    rows = [r for r in rows if not r.left]
     return {
         "expired": sum(1 for r in rows if r.status == Status.EXPIRED),
         # Shown only in a club that counts trainings; "expiring" then also counts the
@@ -27,9 +42,10 @@ def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
         "has_sessions": svc.has_sessions(),
         "used_up": sum(1 for r in rows if r.status == Status.USED_UP),
         "expiring": sum(1 for r in rows if r.status == Status.EXPIRING),
-        "debtors": sum(1 for r in rows if r.debt > 0),
-        "debt": domain.fmt_money(debt),
-        "can_pay": perms.can_read(PAYMENT),
+        "debtors": len(owing),
+        "debt": debt or domain.fmt_money(Decimal("0"), svc.currency),
+        # Who owes is not shown to somebody the list of debtors is hidden from.
+        "can_pay": perms.can_read(PAYMENT) and shown(db, ctx.actor, UI_DEBTORS),
     }
 
 
@@ -40,6 +56,9 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
     history = svc.history(athlete.id)
     current = current_by_athlete(history).get(athlete.id)
     usage = svc.usage([current]).get(current.id) if current else None
+    money = perms.can_read(PAYMENT)
+    owed = debts_by_athlete(history).get(athlete.id, []) if money else []
+    earlier = [d for d in owed if current is None or d[0].id != current.id]
     payments = (
         sorted(
             (p for m in history for p in m.payments if p.deleted_at is None),
@@ -49,6 +68,7 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
         if perms.can_read(PAYMENT)
         else []
     )
+    currency = {m.id: m.currency for m in history}
     return {
         "athlete": athlete,
         "m": current,
@@ -60,9 +80,10 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
         "debt": domain.debt(current) if current else Decimal("0"),
         "debt_text": domain.fmt_money(domain.debt(current), current.currency) if current else "",
         "price": domain.fmt_money(current.price, current.currency) if current else "",
+        # What is still owed for the earlier memberships, each with its own page.
+        "earlier": [(m, domain.fmt_money(sum_, m.currency)) for m, sum_ in earlier],
         "payments": [
-            (p, domain.fmt_money(p.amount, current.currency if current else "UAH"))
-            for p in payments[:10]
+            (p, domain.fmt_money(p.amount, currency[p.membership_id])) for p in payments[:10]
         ],
         "can_pay": perms.can_read(PAYMENT),
         "can_record": perms.can(f"{PAYMENT}.create"),

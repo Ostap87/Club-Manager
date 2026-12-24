@@ -13,7 +13,7 @@
   {{ csrf() }}
   <input type="hidden" name="next" value="{{ next }}">
   {% if error %}
-  <div class="alert alert-error" role="alert" id="login-error" tabindex="-1" data-login-error>{{ _(error) }}</div>
+  <div class="alert alert-error" role="alert" id="login-error" tabindex="-1" data-login-error>{{ error_text or _(error) }}</div>
   {% endif %}
   <div>
     <label class="label" for="f-username">{{ _("auth.login.username") }}</label>
@@ -29,4 +29,15 @@
   </div>
   <button type="submit" class="btn btn-primary w-full">{{ _("auth.login.submit") }}</button>
 </form>
+{# The day took its number of new devices (app/core/auth/device_pass.py): only the right
+   password gets this far. #}
+{% if new_device == "link" %}
+<form method="post" action="/login/new-device" class="card mt-4 space-y-3 p-7" data-new-device-link>
+  {{ csrf() }}
+  <p class="text-sm">{{ _("auth.device.pass.offer") }}</p>
+  <button type="submit" class="btn btn-secondary w-full">{{ _("auth.device.pass.send") }}</button>
+</form>
+{% elif new_device == "ask_admin" %}
+<div class="card mt-4 p-7 text-sm" data-new-device-ask-admin>{{ _("auth.device.pass.ask_admin") }}</div>
+{% endif %}
 {% endblock %}

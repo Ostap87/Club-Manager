@@ -18,9 +18,9 @@ the row of the option and «Потребує уваги» say how many entries w
 lowered by mistake can be put back before anything is lost.
 
 **A mark is trusted only while the job runs day after day.** ``audit_retention_run`` holds
-the day of its last run for each club. A server that was off, a clock that jumped, a database
-restored from a copy: the notice was not on the pages for the days before, so a new hold
-begins (``trusted``, also for the trash).
+the day of its last run for each club. A server that was off for more than ``MAX_GAP_DAYS``
+days, a clock that jumped, a database restored from a copy: the notice was not on the pages
+for the days before, so a new hold begins (``trusted``, also for the trash).
 
 **What the program itself reads from the log** stays while it is needed, whatever the
 terms: ``AuditKeep``, contributed under ``AUDIT_KEEP_EXTENSION_POINT`` (core's own: the marks
@@ -71,8 +71,12 @@ ENTITY = "audit_log"
 HOLD = "retention"  # the mark of a hold: ``entity_id`` is the day it began
 REMOVED = "purge"
 HOLD_DAYS = 7
-# Days without a run after which the last hold counts for nothing.
-MAX_GAP_DAYS = 7
+# The longest break between two runs of the job (in days of the calendar) that a hold
+# survives: shorter than the hold itself, or a server that is off for exactly the week of
+# the notice would remove on its first run what nobody could read about. Three: a computer
+# that rests over a weekend (Friday's run, then Monday's) keeps its hold, and the notice
+# was on the pages on the day the hold began and at least every third day after it.
+MAX_GAP_DAYS = 3
 JOB_ID = "core.audit_retention"
 AUTO_ACTOR_KEY = "trash.auto.actor"
 # Entries removed in one transaction (with the entry that tells about them): the database

@@ -25,9 +25,11 @@ _TERM_TONE = {Status.EXPIRING: WARNING, Status.EXPIRED: DANGER, Status.USED_UP: 
 
 def _rows(q: AttentionQuery) -> list[Row]:
     """The current membership of every athlete the viewer may see, read once for both
-    sources."""
+    sources. With those who left and still owe (``Row.left``): they are a matter of the
+    debts only."""
     return q.once(
-        "membership.rows", lambda: MembershipService(q.session, q.ctx, q.perms).rows(q.today)
+        "membership.rows",
+        lambda: MembershipService(q.session, q.ctx, q.perms).rows(q.today, with_left=True),
     )
 
 
@@ -40,24 +42,29 @@ def debts(q: AttentionQuery) -> Iterator[AttentionItem]:
         return  # the administrator hid the debtors from this coach
     action = "membership.payment.add" if q.perms.can(f"{PAYMENT}.create") else DEFAULT_ACTION
     for r in _rows(q):
-        if r.debt <= 0:
-            continue
-        m = r.membership
-        yield AttentionItem(
-            key=m.id,
-            # Another amount is another matter: a payment came in, the price was changed.
-            occurrence=f"debt:{r.debt.normalize():f}",
-            title=q.t.gettext("membership.attention.debt"),
-            subject=_name(r),
-            athlete_id=m.athlete_id,
-            detail=q.t.gettext(
-                "membership.attention.debt_amount", amount=domain.fmt_money(r.debt, m.currency)
-            ),
-            since=m.start_date,
-            tone=DANGER,
-            href=f"/membership/{m.id}",
-            action_key=action,
-        )
+        # A matter per membership that is not paid: each has its own page, where the
+        # payment is recorded. A debt for an earlier membership stays one after the
+        # next membership is issued, and after the athlete left.
+        for m, owed in r.debts:
+            earlier = m.id != r.membership.id
+            subject = _name(r)
+            if r.left:
+                subject = q.t.gettext("membership.attention.left", name=subject)
+            yield AttentionItem(
+                key=m.id,
+                # Another amount is another matter: a payment came in, the price was changed.
+                occurrence=f"debt:{owed.normalize():f}",
+                title=q.t.gettext(f"membership.attention.debt{'_earlier' if earlier else ''}"),
+                subject=subject,
+                athlete_id=m.athlete_id,
+                detail=q.t.gettext(
+                    "membership.attention.debt_amount", amount=domain.fmt_money(owed, m.currency)
+                ),
+                since=m.start_date,
+                tone=DANGER,
+                href=f"/membership/{m.id}",
+                action_key=action,
+            )
 
 
 def terms(q: AttentionQuery) -> Iterator[AttentionItem]:
@@ -65,7 +72,7 @@ def terms(q: AttentionQuery) -> Iterator[AttentionItem]:
     can_renew = q.perms.decision(f"{MEMBERSHIP}.create") != Decision.DENY
     for r in _rows(q):
         tone = _TERM_TONE.get(r.status)
-        if tone is None or UI_TAB + r.status.value in hidden:
+        if r.left or tone is None or UI_TAB + r.status.value in hidden:
             continue
         m = r.membership
         last = domain.last_day(m)

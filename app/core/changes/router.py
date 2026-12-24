@@ -7,11 +7,11 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession
-from app.core.changes.service import AlreadyDecided, ChangeRequestService
+from app.core.changes.service import AlreadyDecided, AuthorLostRight, ChangeRequestService
 from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.models import ChangeRequest, ChangeStatus
 from app.core.web.templating import PageDep, redirect
@@ -123,6 +123,9 @@ def change_approve(
         return page.render(
             "core/changes/detail.html", status_code=409, **detail, errors={}, note=note
         )
+    except AuthorLostRight:
+        # Closed instead of applied: the page of the request says why.
+        return redirect(f"/changes/{change_id}", flash=("error", "changes.author_lost_access"))
     except AlreadyDecided:
         return _decided(change_id)
     except ValidationFailed as e:
@@ -144,6 +147,18 @@ def change_reject(
     except AlreadyDecided:
         return _decided(change_id)
     return redirect(_back(ctx), flash=("success", "changes.rejected"))
+
+
+@web.post("/changes/{change_id}/close")
+def change_close(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+    """Close a request that will not be applied: its author lost the right to ask."""
+    try:
+        closed = ChangeRequestService(db, ctx).close_lapsed(change_id)
+    except AlreadyDecided:
+        return _decided(change_id)
+    if closed is None:  # the author has the right again: it is decided as usual
+        return redirect(f"/changes/{change_id}")
+    return redirect(_back(ctx), flash=("success", "changes.closed"))
 
 
 @web.post("/changes/{change_id}/withdraw")
@@ -177,6 +192,11 @@ class ChangeOut(BaseModel):
     decide_permission: str | None = Field(
         None, description="A permission whose holders may decide it besides administrators"
     )
+    author_lost_access: str | None = Field(
+        None,
+        description="A pending request that will not be applied: why its author may not "
+        "ask for it any more. Approving it closes it (409); it can be rejected",
+    )
 
 
 class DecisionIn(BaseModel):
@@ -189,8 +209,11 @@ class ApproveIn(DecisionIn):
     )
 
 
-def _out(cr: ChangeRequest) -> ChangeOut:
-    return ChangeOut.model_validate(cr, from_attributes=True)
+def _out(cr: ChangeRequest, svc: ChangeRequestService | None = None) -> ChangeOut:
+    out = ChangeOut.model_validate(cr, from_attributes=True)
+    if svc is not None:
+        out.author_lost_access = svc.lapsed(cr)
+    return out
 
 
 @api.get("", response_model=list[ChangeOut])
@@ -203,26 +226,32 @@ def api_list(
 ) -> list[ChangeOut]:
     """Admins see every request in the club; other users their own and those they may
     decide."""
-    rows, _ = ChangeRequestService(db, ctx).list(
-        _status_param(status, None), page=page, entity_id=entity_id
-    )
-    return [_out(r) for r in rows]
+    svc = ChangeRequestService(db, ctx)
+    rows, _ = svc.list(_status_param(status, None), page=page, entity_id=entity_id)
+    return [_out(r, svc) for r in rows]
 
 
 @api.get("/{change_id}", response_model=ChangeOut)
 def api_get(change_id: str, db: DbSession, ctx: ClubCtx) -> ChangeOut:
-    return _out(ChangeRequestService(db, ctx).get(change_id))
+    svc = ChangeRequestService(db, ctx)
+    return _out(svc.get(change_id), svc)
 
 
 @api.post("/{change_id}/approve", response_model=ChangeOut, responses={409: {}})
-def api_approve(change_id: str, body: ApproveIn, db: DbSession, ctx: ClubCtx) -> ChangeOut:
+def api_approve(
+    change_id: str, body: ApproveIn, db: DbSession, ctx: ClubCtx
+) -> ChangeOut | JSONResponse:
     """An administrator, or a coach who may decide this request (403 otherwise). 409: the
     change needs a confirmation (``detail`` says which, e.g. ``possible_duplicate`` with
-    the matches); send ``confirm: true`` to approve it all the same."""
+    the matches); send ``confirm: true`` to approve it all the same. 409 with ``detail:
+    author_lost_access``: the author may not ask for this any more (a parent whose child
+    came of age); the request is closed with ``message`` as its note, nothing is applied."""
     try:
         return _out(
             ChangeRequestService(db, ctx).approve(change_id, body.note, confirm=body.confirm)
         )
+    except AuthorLostRight as e:
+        return JSONResponse({"detail": "author_lost_access", "message": e.note}, 409)
     except NeedsConfirmation:
         db.rollback()
         raise

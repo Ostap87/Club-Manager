@@ -79,4 +79,5 @@ KINDS = [
     )
 ]
 
-KEEP = [RetentionKeep("trials.retention.keep", with_trials)]
+# About the card's period only: a card deleted by hand goes for good with its trials.
+KEEP = [RetentionKeep("trials.retention.keep", with_trials, for_good=False)]

@@ -12,10 +12,12 @@ from app.core.backup.service import (
     BACKUP_CREATED_EXTENSION_POINT,
     BackupDamaged,
     BackupError,
+    BackupFromNewerVersion,
     BackupHealth,
     BackupInfo,
     BackupKeyNeeded,
     BackupLocked,
+    DatabaseInUse,
     UnsupportedDatabase,
     apply_retention,
     create_backup,
@@ -39,10 +41,12 @@ __all__ = [
     "BACKUP_CREATED_EXTENSION_POINT",
     "BackupDamaged",
     "BackupError",
+    "BackupFromNewerVersion",
     "BackupHealth",
     "BackupInfo",
     "BackupKeyNeeded",
     "BackupLocked",
+    "DatabaseInUse",
     "UnsupportedDatabase",
     "apply_retention",
     "configure_backups",
@@ -60,6 +64,7 @@ __all__ = [
     "needed_key",
     "read_status",
     "restore_backup",
+    "second_copy_behind",
     "start_backup_scheduler",
     "stop_backup_scheduler",
     "verify_backup",
@@ -85,6 +90,14 @@ def encryption_state(club: Club | None) -> str:
     if _settings is None:
         return keys.OFF
     return keys.state(keys.load(_settings), club)
+
+
+def second_copy_behind(club: Club | None) -> bool:
+    """The second place of the configured instance lacks the newest backups
+    (``mirror.behind``); False where no place is chosen."""
+    from app.core.backup import mirror
+
+    return _settings is not None and mirror.behind(_settings, club)
 
 
 def current_success(health: BackupHealth | None) -> BackupInfo | None:

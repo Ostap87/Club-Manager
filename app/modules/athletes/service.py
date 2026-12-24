@@ -39,6 +39,7 @@ from app.core.modules.registry import registry
 from app.core.purge import PurgeKept
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.storage import Storage, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.tenancy import NotFound, TenantRepository
@@ -916,6 +917,23 @@ class MemberClubService:
             raise PermissionDenied("athlete.member_club.update")
 
 
+def kept_athletes(session: Session, club_id: str, ids: Sequence[str]) -> dict[str, str]:
+    """Those of the athletes ``ids`` whose card must not be removed for good, each with
+    the reason (a locale key): the ``retention.keep`` providers that also hold «Особисті
+    дані» (payments and memberships, paid fees, a thing of the club or its deposit, an
+    order that is not finished or not paid). Every module's, switched on or not: its
+    records are there either way."""
+    reasons: dict[str, str] = {}
+    if not ids:
+        return reasons
+    for _module, keep in registry.extensions(KEEP_EXTENSION_POINT):
+        if not keep.for_good:
+            continue
+        for athlete_id in keep.athletes(session, club_id, ids):
+            reasons.setdefault(athlete_id, keep.reason_key)
+    return reasons
+
+
 class AthleteService:
     def __init__(
         self,
@@ -1455,14 +1473,26 @@ class AthleteService:
                 found.append(docs)
         return found
 
+    def kept_reason(self, a: Athlete) -> str | None:
+        """Why the card must not be removed for good (a locale key); None: it may."""
+        return kept_athletes(self.session, self.ctx.club_id, [a.id]).get(a.id)
+
     def purge(self, a: Athlete) -> None:
         """Hard delete (admin, explicit confirmation in the UI). The athlete's own files
-        and those of the documents other modules keep for them go after commit. Refused
-        while a module says the athlete still holds something (``refusal_key``)."""
+        and those of the documents other modules keep for them go after commit.
+
+        Refused, for every caller alike (the profile, the trash by hand, «Очистити все»
+        and the daily job), while a module says the athlete still holds something
+        (``refusal_key``) or that something must outlive the card (``kept_athletes``):
+        the database would remove the memberships, payments and fees with the row, with
+        no entry in the change log."""
         kept = self.documents(a)
         for docs in kept:
             if docs.refusal_key is not None:
                 raise PurgeKept({"_": docs.refusal_key})
+        reason = self.kept_reason(a)
+        if reason is not None:
+            raise PurgeKept({"_": reason})
         files = [a.photo_key, a.photo_thumb_key, a.consent_doc_key]
         for docs in kept:
             files.extend(docs.keys)

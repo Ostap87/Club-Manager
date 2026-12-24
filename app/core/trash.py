@@ -35,10 +35,22 @@ club has no way to be told), the job removes nothing; as soon as a notice can go
 holds its hand again (a new mark for the same choice), announces them and removes them
 a week later.
 
+The same hold begins when something becomes removable that no notice could have told
+about: a kind of records the club did not have before (its function was switched off, or
+a newer version gave the kind a purge), and a record that was kept on purpose and is kept
+no longer (``TrashKind.purge_kept``: the debt was paid, the thing returned). The mark of
+the hold remembers the kinds and the kept records the job has seen (``_kinds``,
+``_kept``); what is new against it is announced and waits its seven days.
+
+A record that must stay (an athlete with payments: ``purge_kept``) is not removed by any
+of the three ways, is not counted by the notice, and the page shows why it stays instead
+of the day it goes; the job counts it as kept and goes on with the others.
+
 A hold and the notices given in it count only while the job runs day after day. After more
-than a week without it, a restored copy of the database or a clock that was ahead (the same
-rule as for the change log, ``app.core.audit.retention.trusted``) a new hold begins and
-everything is announced again. Marks of days that have not come are not looked at.
+than three days without it (``app.core.audit.retention.MAX_GAP_DAYS``), a restored copy of
+the database or a clock that was ahead (the same rule as for the change log,
+``app.core.audit.retention.trusted``) a new hold begins and everything is announced again.
+Marks of days that have not come are not looked at.
 
 The page says that a record is removed automatically only when that is true: the
 club's option is on, the kind has a purge, the job is known to the scheduler
@@ -51,7 +63,7 @@ purge); backups made earlier are not touched and still hold the record.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
@@ -89,6 +101,8 @@ TRASH_NOTICE_EXTENSION_POINT = "trash.notice"
 # Rows of one kind shown on the page; the newest deletions come first.
 PAGE_SIZE = 200
 PAGE = "/admin/trash"
+# Records asked about, or looked for, in one query.
+CHUNK = 500
 
 # The administrators are told this many days before records go for good.
 NOTICE_DAYS = 7
@@ -99,8 +113,13 @@ JOB_ID = "core.trash_retention"
 AUDIT_ENTITY = "trash"
 AUDIT_NOTICE = "notice"
 # The mark of a hold: its ``entity_id`` is the day the hold began, its ``changes`` say
-# for which choice of the club ({"days": [None, 90]}; None: switched off).
+# for which choice of the club ({"days": [None, 90]}; None: switched off) and what the job
+# knew then: the kinds it may purge (``_kinds``) and the records it keeps on purpose
+# (``_kept``, as "kind:id"). A mark with the same day as the one before it only brings
+# that knowledge up to date: no new hold.
 AUDIT_HOLD = "retention"
+MARK_KINDS = "_kinds"
+MARK_KEPT = "_kept"
 # A notice is said in two ways, each with its own mark of the day.
 NOTICE_EVENT = "event"
 NOTICE_MAIL = "mail"
@@ -131,6 +150,12 @@ class TrashKind:
     gets the language's translator. ``purge_refusal`` says in words why the record must
     not go yet (empty: it may); the page shows it instead of the button, and ``purge``
     itself raises ``PurgeKept`` for the same reason.
+
+    ``purge_kept(session, ctx, ids)`` answers for many deleted records at once which of
+    them must stay for now, each with the reason (a locale key): the rule by which the
+    kind's ``purge`` raises ``PurgeKept``. Core needs it where it counts: such a record
+    is not in the notice, not in the number of «Очистити все», has no day on the page,
+    and the day it is kept no longer it is announced like a new one.
     """
 
     key: str
@@ -143,6 +168,7 @@ class TrashKind:
     purge: Callable[[Session, ClubContext, Any], None] | None = None
     purge_note: Callable[[Session, ClubContext, Any, Any], str] | None = None
     purge_refusal: Callable[[Session, ClubContext, Any, Any], str] | None = None
+    purge_kept: Callable[[Session, ClubContext, Sequence[str]], Mapping[str, str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -291,6 +317,7 @@ class TrashService:
         self._retention: Retention | None = None
         self._automatic: bool | None = None
         self._hold: date | None = None
+        self._kept_reasons: dict[tuple[str, str], str | None] = {}
 
     @property
     def retention(self) -> Retention:
@@ -334,6 +361,10 @@ class TrashService:
         whatever that choice makes due at once is announced first. A hold it cannot trust
         (``trusted``) counts anew too.
 
+        The same when something became removable that the mark does not know: a kind
+        the job could not purge before, or a record that was kept on purpose and is kept
+        no longer.
+
         ``start`` (the job only): write the mark when the choice is new. Without it a
         choice the job has not seen yet counts from today: the earliest it can be.
         ``renew`` (with ``start``): begin a new hold today for the same choice (the job
@@ -355,10 +386,13 @@ class TrashService:
             .limit(1)
         ).first()
         began = None
+        why = ", missed notices" if renew else ""
+        known: Mapping[str, Any] = (mark.changes or {}) if mark is not None else {}
+        seen: tuple[list[str], list[str]] | None = None  # the kinds and the kept, now
         if (
             not (start and renew)
             and mark is not None
-            and (mark.changes or {}).get("days", [None, None])[1] == state
+            and known.get("days", [None, None])[1] == state
             # Switched off, nothing goes: the hold begins when it is switched on.
             and (
                 state is None
@@ -371,22 +405,115 @@ class TrashService:
                 began = date.fromisoformat(mark.entity_id or "")
             except ValueError:
                 began = None
+            if began is not None and state is not None:
+                seen = self._seen(today)
+                old_kinds, old_kept = known.get(MARK_KINDS), known.get(MARK_KEPT)
+                if isinstance(old_kinds, list) and set(seen[0]) - set(old_kinds):
+                    began, why = None, ", new kinds"
+                elif isinstance(old_kept, list) and self._freed(old_kept, seen[1]):
+                    began, why = None, ", kept no longer"
+                elif start and (old_kinds != seen[0] or (old_kept or []) != seen[1]):
+                    # A mark of an older version, a kind that is gone, other kept records:
+                    # the same hold, the knowledge of today.
+                    self._mark_hold(began, state, state, seen, ", seen")
         if began is None:
             began = today
             if start:
-                before = (mark.changes or {}).get("days", [None, None])[1] if mark else None
-                record(
-                    self.session,
-                    AUDIT_HOLD,
-                    AUDIT_ENTITY,
-                    today.isoformat(),
-                    summary=f"days={state if state is not None else 'off'}"
-                    + (", missed notices" if renew else ""),
-                    changes={"days": [before, state]},
-                    club_id=self.ctx.club_id,
-                )
+                before = known.get("days", [None, None])[1] if mark else None
+                if state is not None and seen is None:
+                    seen = self._seen(today)
+                self._mark_hold(today, before, state, seen, why)
         self._hold = began + timedelta(days=NOTICE_DAYS)
         return self._hold
+
+    def _mark_hold(
+        self,
+        began: date,
+        before: int | None,
+        state: int | None,
+        seen: tuple[list[str], list[str]] | None,
+        why: str,
+    ) -> None:
+        changes: dict[str, Any] = {"days": [before, state]}
+        if seen is not None:
+            changes[MARK_KINDS], changes[MARK_KEPT] = seen
+        record(
+            self.session,
+            AUDIT_HOLD,
+            AUDIT_ENTITY,
+            began.isoformat(),
+            summary=f"days={state if state is not None else 'off'}{why}",
+            changes=changes,
+            club_id=self.ctx.club_id,
+        )
+
+    def _seen(self, today: date) -> tuple[list[str], list[str]]:
+        """What a mark remembers: the kinds the job may purge for this club now, and the
+        records it keeps on purpose among those a notice would be about by now (their
+        day has come or comes within ``NOTICE_DAYS`` days), as "kind:id"."""
+        kinds = [k for k in self.kinds() if k.purge is not None]
+        before = _day_start(
+            today + timedelta(days=NOTICE_DAYS - self.retention.days + 1), self._zone()
+        )
+        kept = [
+            f"{kind.key}:{id_}"
+            for kind in kinds
+            if kind.purge_kept is not None
+            for id_ in self._kept(kind, self._deleted_ids(kind, before))
+        ]
+        return sorted(k.key for k in kinds), sorted(kept)
+
+    def _freed(self, old: list[Any], now: list[str]) -> bool:
+        """Is a record the mark knew as kept still deleted, of a kind the job may purge,
+        and kept no longer? (One that was restored or removed is simply not there.)"""
+        gone: dict[str, list[str]] = {}
+        for entry in set(map(str, old)) - set(now):
+            key, _, id_ = entry.partition(":")
+            gone.setdefault(key, []).append(id_)
+        for kind in self.kinds():
+            ids = gone.get(kind.key) or []
+            if kind.purge is None or not ids:
+                continue
+            for i in range(0, len(ids), CHUNK):
+                still = select(kind.model.id).where(
+                    kind.model.club_id == self.ctx.club_id,
+                    kind.model.deleted_at.is_not(None),
+                    kind.model.id.in_(ids[i : i + CHUNK]),
+                )
+                if self.session.scalar(still.limit(1)) is not None:
+                    return True
+        return False
+
+    def _deleted_ids(
+        self, kind: TrashKind, before: datetime | None = None, since: datetime | None = None
+    ) -> list[str]:
+        stmt = select(kind.model.id).where(
+            kind.model.club_id == self.ctx.club_id, kind.model.deleted_at.is_not(None)
+        )
+        if before is not None:
+            stmt = stmt.where(kind.model.deleted_at < before)
+        if since is not None:
+            stmt = stmt.where(kind.model.deleted_at >= since)
+        return list(self.session.scalars(stmt))
+
+    def _kept(self, kind: TrashKind, ids: Sequence[str]) -> dict[str, str]:
+        """Those of the deleted records ``ids`` that must stay, with the reason (a locale
+        key); asked once for a record. When the module cannot answer, all of them stay:
+        nothing is removed on a guess."""
+        if kind.purge_kept is None:
+            return {}
+        ask = [i for i in ids if (kind.key, i) not in self._kept_reasons]
+        for start in range(0, len(ask), CHUNK):
+            chunk = ask[start : start + CHUNK]
+            try:
+                found = dict(kind.purge_kept(self.session, self.ctx, chunk))
+            except Exception as e:
+                log.error("Trash: %s did not say what it keeps: %s", kind.key, type(e).__name__)
+                found = dict.fromkeys(chunk, "trash.error.failed")
+            for id_ in chunk:
+                self._kept_reasons[(kind.key, id_)] = found.get(id_)
+        reasons = ((i, self._kept_reasons.get((kind.key, i))) for i in ids)
+        return {i: reason for i, reason in reasons if reason}
 
     def kinds(self) -> list[TrashKind]:
         """Kinds of the modules that are switched on for the administrator."""
@@ -440,6 +567,8 @@ class TrashService:
             found.extend((kind, row) for row in rows)
         found.sort(key=lambda pair: pair[1].deleted_at, reverse=True)
         found = found[:limit]
+        for kind in kinds:  # one question for the kind, not one for every row
+            self._kept(kind, [row.id for of, row in found if of is kind])
         names = self._names({row.deleted_by for _kind, row in found if row.deleted_by}, t)
         return [
             self._item(kind, row, names.get(row.deleted_by) if row.deleted_by else None, t)
@@ -447,9 +576,16 @@ class TrashService:
         ]
 
     def purgeable_counts(self) -> dict[str, int]:
-        """How many records «Очистити все» removes, by kind (kinds with a purge only)."""
-        counts = self.counts()
-        return {k.key: counts[k.key] for k in self.kinds() if k.purge and counts.get(k.key)}
+        """How many records «Очистити все» removes, by kind (kinds with a purge only;
+        without the records that are kept on purpose)."""
+        found: dict[str, int] = {}
+        for kind in self.kinds():
+            if kind.purge is None:
+                continue
+            ids = self._deleted_ids(kind)
+            if count := len(ids) - len(self._kept(kind, ids)):
+                found[kind.key] = count
+        return found
 
     def purge(self, key: str, id_: str) -> TrashItem:
         """Remove one deleted record for good, by its kind's own purge."""
@@ -586,10 +722,14 @@ class TrashService:
 
     def _count_deleted(self, before: datetime, since: datetime | None) -> int:
         """Deleted records of the purgeable kinds, deleted before ``before`` (and not
-        before ``since``)."""
+        before ``since``), without those that are kept on purpose: they do not go."""
         total = 0
         for kind in self.kinds():
             if kind.purge is None:
+                continue
+            if kind.purge_kept is not None:
+                ids = self._deleted_ids(kind, before, since)
+                total += len(ids) - len(self._kept(kind, ids))
                 continue
             stmt = (
                 select(func.count())
@@ -768,10 +908,14 @@ class TrashService:
         keep = self.retention
         purge_on = days_left = None
         note = refusal = ""
+        kept = self._kept(kind, [row.id]).get(row.id) if kind.purge is not None else None
         if t is not None and kind.purge is not None:
+            # The module's own words (which thing is not returned), else the reason.
             refusal = self._words(kind, kind.purge_refusal, row, t)
+            if kept and not refusal:
+                refusal = t.gettext(kept)
             note = "" if refusal else self._words(kind, kind.purge_note, row, t)
-        if kind.purge is not None and self.automatic and not refusal:
+        if kind.purge is not None and self.automatic and not refusal and not kept:
             purge_on = max(purge_day(row.deleted_at, keep.days, self._zone()), self.hold_until())
             days_left = max(0, (purge_on - self.ctx.today()).days)
         return TrashItem(
@@ -781,7 +925,7 @@ class TrashService:
             deleted_at=row.deleted_at,
             deleted_by=deleted_by,
             blocked_by=self._blocked_by(kind, row),
-            purgeable=kind.purge is not None and not refusal,
+            purgeable=kind.purge is not None and not refusal and not kept,
             purge_on=purge_on,
             days_left=days_left,
             purge_note=note,
@@ -853,7 +997,8 @@ class TrashService:
                 self.session,
                 "purge",
                 AUDIT_ENTITY,
-                summary=f"{source}: {', '.join(parts) or 'nothing'}; failed={report.failed}",
+                summary=f"{source}: {', '.join(parts) or 'nothing'}; failed={report.failed}"
+                + (f"; kept={report.kept}" if report.kept else ""),
                 club_id=self.ctx.club_id,
             )
         return report
@@ -947,9 +1092,13 @@ def _club_retention(session: Session, settings: Settings, club_id: str) -> Purge
             session.info.pop("actor", None)
         else:
             session.info["actor"] = before
-    if report.total or report.failed:
+    if report.total or report.failed or report.kept:
         log.info(
-            "Trash retention, club %s: %d removed, %d failed", club_id, report.total, report.failed
+            "Trash retention, club %s: %d removed, %d failed, %d kept on purpose",
+            club_id,
+            report.total,
+            report.failed,
+            report.kept,
         )
     return report
 

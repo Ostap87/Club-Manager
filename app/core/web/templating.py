@@ -795,7 +795,10 @@ PageDep = Annotated[Page, Depends(get_page)]
 def redirect(url: str, *, flash: tuple[str, str] | None = None, htmx: bool = False) -> Response:
     """Redirect after POST. ``flash`` = (level, i18n key)."""
     if htmx:
-        response: Response = Response(status_code=204, headers={"HX-Redirect": url})
+        # Encoded as ``RedirectResponse`` encodes its ``Location``: a header holds no
+        # control character and nothing outside ASCII.
+        target = quote(url, safe=":/%#?=@[]!$&'()*+,;")
+        response: Response = Response(status_code=204, headers={"HX-Redirect": target})
     else:
         response = RedirectResponse(url, status_code=303)
     if flash:

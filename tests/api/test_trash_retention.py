@@ -118,8 +118,19 @@ def _nobody_receives(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(trash, "notice_reach", lambda *_a: 0)
 
 
-def _settle(db: Session, club_id: str, days: int | None = 90) -> None:
-    """The job saw this choice of the club a month ago: its hold is long over."""
+# The kinds the tests of this file leave purgeable (``purgeable_kinds``).
+KINDS = ["athlete", "member_club"]
+
+
+def _settle(
+    db: Session, club_id: str, days: int | None = 90, kinds: list[str] | None = None
+) -> None:
+    """The job saw this choice of the club a month ago: its hold is long over. ``kinds``:
+    the kinds it could purge then, as the mark remembers them; None: a mark of the version
+    that did not write them down."""
+    changes: dict[str, Any] = {"days": [None, days]}
+    if kinds is not None:
+        changes |= {trash.MARK_KINDS: sorted(kinds), trash.MARK_KEPT: []}
     db.add(
         AuditLog(
             id=new_id(),
@@ -127,7 +138,7 @@ def _settle(db: Session, club_id: str, days: int | None = 90) -> None:
             action=trash.AUDIT_HOLD,
             entity_type=trash.AUDIT_ENTITY,
             entity_id=(club_day() - timedelta(days=30)).isoformat(),
-            changes={"days": [None, days]},
+            changes=changes,
             created_at=utcnow(),
         )
     )
@@ -157,7 +168,7 @@ def _announced(db: Session, club_id: str) -> None:
 def settled(request: pytest.FixtureRequest, db: Session, seed: Seed) -> None:
     # The audit log is append-only: the test of the very first run asks for no mark.
     if "first_run" not in request.node.name:
-        _settle(db, seed.club.id)
+        _settle(db, seed.club.id, kinds=KINDS)
 
 
 def _on_day(monkeypatch: pytest.MonkeyPatch, days: int) -> None:
@@ -235,9 +246,20 @@ def _purge_all_on_page(client: TestClient) -> Any:
     return client.post("/admin/trash/purge-all", data={"until": until}, follow_redirects=False)
 
 
-def _job(db: Session, settings: Settings) -> dict[str, trash.PurgeReport]:
+def _job(
+    db: Session, settings: Settings, *, every_day: bool = True
+) -> dict[str, trash.PurgeReport]:
+    """The daily job runs now. ``every_day``: it has also run on each day since its last
+    run in the test (a test moves the clock by several days at once); a hold does not
+    survive a break of more than ``MAX_GAP_DAYS`` days. False: the program was off."""
     db.expire_all()
     with get_db().session() as session:
+        if every_day:
+            for run in session.scalars(select(TrashRetentionRun)):
+                yesterday = clock.club_today(session, run.scope) - timedelta(days=1)
+                if run.last_day < yesterday:
+                    run.last_day = yesterday
+            session.commit()
         reports = run_retention(session, settings)
     db.expire_all()
     return reports
@@ -912,7 +934,9 @@ def test_the_first_run_announces_the_backlog_and_removes_it_a_week_later(
     assert all(_exists(db, i) for i in (ancient, old, soon, later))
     assert [e.count for e in events] == [3]
     (mark,) = _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
-    assert mark.entity_id == club_day().isoformat() and mark.changes == {"days": [None, 90]}
+    assert mark.entity_id == club_day().isoformat() and mark.changes["days"] == [None, 90]
+    # What the job could purge that day, and what it kept on purpose: see ``hold_until``.
+    assert (mark.changes[trash.MARK_KINDS], mark.changes[trash.MARK_KEPT]) == (KINDS, [])
     assert mark.actor_name == _auto_name(settings)
     assert _items(admin_client)[ancient]["days_left"] == 7
 
@@ -957,7 +981,7 @@ def test_a_shorter_period_gives_a_week_before_anything_goes(
     assert _exists(db, caught)
     assert [e.count for e in events] == [1]
     marks = _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
-    assert marks[-1].changes == {"days": [90, 30]}
+    assert marks[-1].changes["days"] == [90, 30]
 
     _on_day(monkeypatch, 6)
     assert _job(db, settings)[seed.club.id].total == 0
@@ -1037,11 +1061,11 @@ def test_after_a_week_without_the_job_nothing_goes_unannounced(
     assert [e.count for e in events] == [1]
 
     _on_day(monkeypatch, 12)
-    assert _job(db, settings)[seed.club.id].total == 0
+    assert _job(db, settings, every_day=False)[seed.club.id].total == 0
     assert all(_exists(db, i) for i in (told, missed, late))
     assert [e.count for e in events] == [1, 3]
     marks = _audit(db, action=trash.AUDIT_HOLD, entity_type=trash.AUDIT_ENTITY)
-    assert marks[-1].changes == {"days": [90, 90]}
+    assert marks[-1].changes["days"] == [90, 90]
     assert marks[-1].entity_id == (club_day() + timedelta(days=12)).isoformat()
     assert _items(admin_client)[missed]["days_left"] == 7
 
@@ -1379,7 +1403,7 @@ def test_a_restored_copy_gives_a_week_again(
     assert len(_hold_marks(db)) == 2 and len(events) == 1
 
 
-@pytest.mark.parametrize(("off", "held"), [(7, False), (8, True), (200, True)])
+@pytest.mark.parametrize(("off", "held"), [(3, False), (4, True), (7, True), (200, True)])
 def test_an_announced_record_waits_when_the_program_was_off(
     admin_client: TestClient,
     db: Session,
@@ -1389,15 +1413,21 @@ def test_an_announced_record_waits_when_the_program_was_off(
     off: int,
     held: bool,
 ) -> None:
-    """Announced, but in the week that followed nobody could open the page and restore it."""
-    told = _deleted_athlete(admin_client, db, "Названий", 83)
+    """Announced, but for the last ``off`` days before its day nobody could open the page
+    and restore it: the program did not run. A break of up to three days (a long weekend)
+    leaves the hold as it was; the whole week of the notice does not."""
+    told = _deleted_athlete(admin_client, db, "Названий", 83)  # announced today, its day: 7
     _job(db, settings)
-    _on_day(monkeypatch, off)
-    assert _job(db, settings)[seed.club.id].total == (0 if held else 1)
+    for day_ in range(1, 8 - off):
+        _on_day(monkeypatch, day_)
+        assert _job(db, settings)[seed.club.id].total == 0
+    back = max(off, 7)
+    _on_day(monkeypatch, back)
+    assert _job(db, settings, every_day=False)[seed.club.id].total == (0 if held else 1)
     assert _exists(db, told) is held
     if held:
         assert _items(admin_client)[told]["days_left"] == 7
-        _on_day(monkeypatch, off + 7)
+        _on_day(monkeypatch, back + 7)
         assert _job(db, settings)[seed.club.id].total == 1
 
 
@@ -1413,7 +1443,7 @@ def test_a_clock_that_was_ahead_neither_removes_nor_blocks(
     told = _deleted_athlete(admin_client, db, "Названий", 83)
     _job(db, settings)
     _on_day(monkeypatch, 400)
-    assert _job(db, settings)[seed.club.id].total == 0
+    assert _job(db, settings, every_day=False)[seed.club.id].total == 0
     assert _exists(db, told)
     # The clock is right again: the marks of days that have not come are not looked at.
     _on_day(monkeypatch, 1)

@@ -270,7 +270,7 @@ def test_lists_sort_and_choose_by_the_end_with_the_freeze(admin_client: TestClie
     # Which membership of an athlete is the current one goes by that end too.
     two = athlete(admin_client, "Третій", home)
     short = _membership(admin_client, two, plan, end_date=d(12).isoformat())
-    longer = _membership(admin_client, two, plan, end_date=d(15).isoformat())
+    longer = _membership(admin_client, two, plan, end_date=d(15).isoformat(), confirm=True)
     assert longer in {x["id"] for x in admin_client.get(API, params={"tab": "all"}).json()}
     _freeze(admin_client, short, d(2), d(9))  # eight days: it ends on the 20th now
     assert short in {x["id"] for x in admin_client.get(API, params={"tab": "all"}).json()}
@@ -848,7 +848,11 @@ def test_a_visit_on_a_frozen_day_is_not_over_the_limit_either(
     a2 = athlete(admin_client, "Двоє", home)
     frozen = _membership(admin_client, a2, _plan(admin_client, 8, "8 тренувань"))
     other = _membership(
-        admin_client, a2, _plan(admin_client, 6, "6 тренувань"), end_date=d(31).isoformat()
+        admin_client,
+        a2,
+        _plan(admin_client, 6, "6 тренувань"),
+        end_date=d(31).isoformat(),
+        confirm=True,
     )
     _freeze(admin_client, frozen, d(5), d(18))  # it ends on 03.04 now, after the other one
     _train(admin_client, home, {a2: "present"}, d(4), hour="09:00")

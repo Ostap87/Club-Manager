@@ -61,3 +61,29 @@ def test_achievements_summary() -> None:
         f"{T.ngettext('regalia.summary.achievements', 3)} · "
         f"{T.gettext('regalia.summary.last', name='New')}"
     )
+
+
+def test_the_parts_of_a_head_line_are_joined_by_a_middle_dot() -> None:
+    """A lost character once left " ? " between the parts of these two lines."""
+    from app.modules.competitions.models import RegistrationStatus
+    from app.modules.competitions.summary import registrations_summary
+    from app.modules.membership.profile_summary import summary
+
+    t = Translator(
+        "uk", load_catalog("uk", [MODULES / m / "locale" for m in ("membership", "competitions")])
+    )
+    ctx = {
+        "m": NS(plan=NS(name="8 тренувань")),
+        "fz": NS(end=date(2026, 3, 31)),
+        "usage": NS(counted=True, left=3, total=8),
+        "status": "active",
+        "badge": {"active": "badge-success"},
+    }
+    text = summary(ctx, t).text
+    assert " · " in text and "?" not in text
+    reg = NS(
+        status=RegistrationStatus.REGISTERED.value,
+        tournament=NS(deleted_at=None, name="Кубок", starts_on=date(2026, 4, 1)),
+    )
+    text = registrations_summary({"registrations": [reg]}, t).text
+    assert " · " in text and "?" not in text

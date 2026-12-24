@@ -36,6 +36,7 @@ from app.modules.groups import sessions
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSessionChange
 from app.modules.groups.service import GROUP, GroupService, group_service
 from app.modules.groups.sessions import Occurrence
+from app.modules.portal.minors import sent_by_minor
 
 MODULE = "absence"
 REASONS = ("illness", "study", "family", "personal", "other")
@@ -91,6 +92,11 @@ class StaffRow(Said):
 
     athlete: Athlete = None  # type: ignore[assignment]
     groups: tuple[TrainingGroup, ...] = ()
+
+    @property
+    def by_minor(self) -> bool:
+        """Sent by the athlete's own account while under 18 (``portal.minors``)."""
+        return sent_by_minor(self.notice)
 
 
 def _aware(value: datetime) -> datetime:

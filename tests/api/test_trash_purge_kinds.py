@@ -17,6 +17,7 @@ from app.core.storage import current_storage
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.core.web.public import PUBLIC_ROUTER_EXTENSION_POINT
 from app.modules.athletes.models import Athlete, MemberClub
+from app.modules.athletes.service import kept_athletes
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.equipment.models import EquipmentIssue
 from app.modules.medical.models import MedicalCertificate
@@ -69,16 +70,25 @@ def test_one_record_of_every_kind_goes_with_purge_all(
     deleted: dict[str, str] = {}
     # Whoever still holds a thing of the club stays (tests of the equipment): not that one.
     holders = select(EquipmentIssue.athlete_id)
+    athlete(admin_client, "Без грошей", None)  # the demo may give everybody a membership
     for _module, kind in registry.extensions(TRASH_EXTENSION_POINT):
         stmt = select(kind.model).where(
             kind.model.club_id == seed.club.id, kind.model.deleted_at.is_(None)
         )
         if kind.model is Athlete:
-            stmt = stmt.where(Athlete.id.not_in(holders))
+            # Nor one with money on the card (``tests/api/test_trash_kept.py``).
+            ids = list(db.scalars(select(Athlete.id).where(Athlete.club_id == seed.club.id)))
+            kept = set(kept_athletes(db, seed.club.id, ids))
+            stmt = stmt.where(Athlete.id.not_in(holders), Athlete.id.not_in(kept))
         row = db.scalar(stmt.limit(1))
         if row is not None:
             row.deleted_at = utcnow()
             deleted[kind.key] = row.id
+        if isinstance(row, Membership):
+            # A membership is deleted after its payments (``MembershipService.delete``);
+            # one with a payment left stays in the trash.
+            for payment in row.payments:
+                payment.deleted_at = utcnow()
     db.commit()
     assert set(deleted) == set(_kinds())
 
@@ -137,6 +147,10 @@ def test_a_membership_goes_with_its_payments_and_its_plan_stays_in_use(
     m = _membership(admin_client, a, plan)
     r = admin_client.post(f"/api/v1/membership/{m['id']}/payments", json={"amount": "500"})
     assert r.status_code == 201, r.text
+    # Money was received for it: the payment is deleted first, on purpose.
+    assert admin_client.delete(f"/api/v1/membership/{m['id']}").status_code == 422
+    paid = r.json()["id"]
+    assert admin_client.delete(f"/api/v1/membership/payments/{paid}").status_code == 204
     assert admin_client.delete(f"/api/v1/membership/{m['id']}").status_code == 204
     assert admin_client.delete(f"/api/v1/membership/plans/{plan}").status_code == 204
 

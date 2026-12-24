@@ -107,6 +107,7 @@
           <input type="checkbox" class="checkbox mt-0.5 shrink-0" name="shown_to_families" value="1"{% if v.shown_to_families %} checked{% endif %} aria-describedby="families-hint{% if errors.shown_to_families %} shown_to_families-error{% endif %}">
           <span>{{ _("profiles.families.agree") }}</span></label>
         <p class="field-hint" id="families-hint">{{ _("profiles.families.hint") }}</p>
+        {% if families_every_club %}<p class="field-hint" data-families-every-club>{{ _("profiles.families.every_club") }}</p>{% endif %}
         {{ field_error(errors, "shown_to_families") }}
       </div>
       {% endif %}

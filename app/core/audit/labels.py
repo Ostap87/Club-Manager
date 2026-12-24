@@ -214,6 +214,31 @@ def exists(session: Session, table: str | None, entity_id: str | None) -> bool:
     return obj is not None and getattr(obj, "deleted_at", None) is None
 
 
+def gone_title(session: Session, table: str, entity_id: str) -> str | None:
+    """The title the entry of a removal for good kept of the record (``_title``): the
+    entries of its life go after the shorter term, and name it no longer then. None for a
+    record that is there, and for an entry that is not about a table."""
+    from app.core.models import AuditLog
+
+    if mapper_of(table) is None or load(session, table, entity_id) is not None:
+        return None
+
+    rows = session.scalars(
+        select(AuditLog.changes)
+        .where(
+            AuditLog.entity_type == table,
+            AuditLog.entity_id == entity_id,
+            AuditLog.action == "purge",
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    for changes in rows:
+        if isinstance(changes, Mapping) and isinstance(changes.get("_title"), str):
+            return str(changes["_title"]).strip() or None
+    return None
+
+
 def last_values(session: Session, table: str, entity_id: str) -> dict[str, Any] | None:
     """The record's last known values from its own entries, newest first (a record
     removed for good is named by what the log remembers of it)."""
@@ -284,7 +309,12 @@ def _plain(value: Any) -> str | None:
 
 
 def record_title(session: Session, table: str, entity_id: str) -> str | None:
-    """The title of any record: its entity's ``title``, else its naming column."""
+    """The title of any record: its entity's ``title``, else its naming column. Of a
+    record removed for good: what its removal's entry kept, else what the entries of its
+    life still say."""
+    kept = gone_title(session, table, entity_id)
+    if kept is not None:
+        return kept
     entity = entities().get(table)
     if entity is not None and entity.title is not None:
         return entity.title(session, entity_id)

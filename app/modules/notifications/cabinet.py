@@ -81,6 +81,11 @@ ANNOUNCEMENT = "announcement"
 CHANGE_DECIDED = "change_decided"
 SESSION_CHANGE = "session_change"
 EVENT_KINDS: tuple[str, ...] = (SESSION_CHANGE, CLUB_REPLY, ANNOUNCEMENT, CHANGE_DECIDED)
+# What the own account of an athlete under 18 did, for the parents (``portal.minors``).
+# Not among the kinds a person chooses: a parent hears it whatever is ticked; Telegram
+# and e-mail stay the parent's choice.
+MINOR_ACTION = "minor_action"
+ALWAYS = frozenset({MINOR_ACTION})
 # What a cabinet account may choose on its settings page (all on by default).
 KINDS: tuple[str, ...] = RULE_KINDS + EVENT_KINDS
 # The page of the cabinet a reminder leads to; any other kind leads to the first page.
@@ -120,6 +125,8 @@ class Owner:
     athletes_owned: int  # how many athletes the account has (the name is shown when > 1)
 
     def may_hear(self, kind: str, today: date) -> bool:
+        if kind == MINOR_ACTION:
+            return self.relation == "parent"
         if kind in PARENTS_ONLY and self.relation == "self":
             return age_on(self.athlete.birth_date, today) >= ADULT_AGE
         return True
@@ -214,7 +221,7 @@ def pref_of(session: Session, user_id: str) -> NotificationPref | None:
 def wants(pref: NotificationPref | None, kind: str) -> bool:
     """Nothing stored yet: every kind (the default). Once the person saved their choice,
     exactly the ticked kinds: an empty list means none (for the staff it means all)."""
-    return pref is None or kind in (pref.kinds or [])
+    return pref is None or kind in ALWAYS or kind in (pref.kinds or [])
 
 
 def notice_key(parts: Iterable[object], athlete_id: str, channel: str, user_id: str) -> str:
@@ -844,6 +851,59 @@ def on_decided(
             path=f"{page}?a={row.athlete_id}",
         ),
         owners_of(session, club_id, [row.athlete_id], today).get(row.athlete_id, []),
+    )
+    session.commit()
+    return q.queued
+
+
+# What the own account of an athlete under 18 may do: the page of the cabinet where the
+# parent reads about it.
+MINOR_PAGES: dict[str, str] = {
+    "change": "/my/profile",
+    "absence": "/my/training",
+    "tournament": "/my/tournaments",
+    "order": "/my/shop/orders",
+    "certificate": "/my/medical",
+    "policy": "/my/insurance",
+}
+MINOR_WINDOW = timedelta(minutes=1)  # one notice for the requests of one sent form
+
+
+def on_minor_action(
+    session: Session,
+    club_id: str,
+    user_id: str | None,
+    athlete_id: str | None,
+    what: str,
+    ref: str,
+    *,
+    cap: int,
+    timezone: str,
+) -> int:
+    """The own account of an athlete under 18 did something (``MINOR_PAGES``): tell the
+    parents who have the athlete's cabinet, in one short line: who and what, no details
+    and no file. Nobody to tell: nothing is sent. Anybody else acted: nothing either."""
+    from app.modules.portal.minors import acted_as_minor
+
+    if what not in MINOR_PAGES or not cabinets_ready(session, club_id):
+        return 0
+    today = club_today(session, club_id)
+    athlete = acted_as_minor(session, club_id, user_id, athlete_id, today)
+    if athlete is None:
+        return 0
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    path = MINOR_PAGES[what]
+    q.add(
+        Notice(
+            kind=MINOR_ACTION,
+            athlete_id=athlete.id,
+            key=(MINOR_ACTION, what, ref),
+            context={"what": what, "name": athlete.first_name},
+            path=path if what == "order" else f"{path}?a={athlete.id}",
+            # A form of the card makes a request per group of fields: one notice.
+            unless_told_since=q.now - MINOR_WINDOW if what == "change" else None,
+        ),
+        owners_of(session, club_id, [athlete.id], today).get(athlete.id, []),
     )
     session.commit()
     return q.queued

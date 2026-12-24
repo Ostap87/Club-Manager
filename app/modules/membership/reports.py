@@ -16,19 +16,29 @@ from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, Repor
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain, trainings
 from app.modules.membership.models import Membership
-from app.modules.membership.service import MEMBERSHIP, PAYMENT, current_by_athlete
+from app.modules.membership.service import (
+    MEMBERSHIP,
+    PAYMENT,
+    current_by_athlete,
+    debt_number,
+    debts_by_athlete,
+    totals,
+)
 from app.modules.membership.trainings import Usage
 
 GROUP = "membership.report.group"
 STATES = ("debtors", "expired", "used_up", "expiring", "active", "frozen", "none")
 
 
-def _current(session: Session, ctx: ClubContext) -> dict[str, Membership]:
-    """The current membership of every athlete."""
-    rows = session.scalars(
+def _live(session: Session, ctx: ClubContext) -> Sequence[Membership]:
+    return session.scalars(
         select(Membership).where(Membership.club_id == ctx.club_id, Membership.deleted_at.is_(None))
     ).all()
-    return current_by_athlete(rows)
+
+
+def _current(session: Session, ctx: ClubContext) -> dict[str, Membership]:
+    """The current membership of every athlete."""
+    return current_by_athlete(_live(session, ctx))
 
 
 def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
@@ -48,7 +58,8 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
         # Also in a saved report of somebody else: without the right it finds nobody.
         if not rc.can_read(PAYMENT):
             return stmt.where(false())
-        ids = [a for a, m in current.items() if domain.debt(m) > 0]
+        # Who owes for any live membership, an earlier one too.
+        ids = list(debts_by_athlete(_live(rc.session, rc.ctx)))
     elif value in ("expired", "used_up", "expiring", "active", "frozen"):
         usage = trainings.usage_of(rc.session, rc.ctx.club_id, current.values())
         ids = [a for a, m in current.items() if trainings.state(m, today, usage.get(m.id)) == value]
@@ -58,9 +69,11 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
 
 
 def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping[str, Any]:
-    current = _current(session, ctx) if rows else {}
+    live = _live(session, ctx) if rows else []
+    current = current_by_athlete(live)
     return {
         "membership": current,
+        "membership_debts": debts_by_athlete(live),
         "membership_usage": trainings.usage_of(session, ctx.club_id, current.values()),
     }
 
@@ -107,8 +120,14 @@ def _until(a: Athlete, rc: RunContext) -> date | None:
 
 
 def _debt(a: Athlete, rc: RunContext) -> Any:
+    """Everything the athlete owes for the live memberships, the earlier ones too. One
+    number: in the currency of the current membership, or else in the one the debt is
+    in (two currencies do not fit a column)."""
     m = _m(a, rc)
-    return domain.debt(m) if m else None
+    if m is None:
+        return None
+    owed = totals(rc.data.get("membership_debts", {}).get(a.id, []))
+    return debt_number(owed, m.currency)
 
 
 EXTENSION = DatasetExtension(

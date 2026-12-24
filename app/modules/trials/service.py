@@ -60,6 +60,9 @@ MANUAL_STATUSES = (
 STATUSES = tuple(s.value for s in TrialStatus)
 # Trials that happened: the person came (and may have bought a membership since).
 HELD = (TrialStatus.ATTENDED.value, TrialStatus.CONVERTED.value)
+# Closed by a person with an answer of the person's own: the program does not turn it
+# into a purchase afterwards.
+CLOSED_BY_HAND = (TrialStatus.NO_SHOW.value, TrialStatus.DECLINED.value)
 STATUS_TONE = {
     TrialStatus.REQUESTED.value: "accent",
     TrialStatus.SCHEDULED.value: "warning",
@@ -111,6 +114,11 @@ class TrialRepository(TenantRepository[Trial]):
     model = Trial
 
 
+def _back(day: date, days: int) -> date:
+    """``days`` before ``day``; the first date there is, for a typed "0001-01-01"."""
+    return day - timedelta(days=days) if (day - date.min).days >= days else date.min
+
+
 @dataclass
 class TrialFilter:
     date_from: date
@@ -129,10 +137,10 @@ class TrialFilter:
                 return default
 
         to = day("to", today)
-        start = day("from", to - timedelta(days=DEFAULT_PERIOD_DAYS - 1))
+        start = day("from", _back(to, DEFAULT_PERIOD_DAYS - 1))
         if start > to:
             start, to = to, start
-        start = max(start, to - timedelta(days=MAX_PERIOD_DAYS))
+        start = max(start, _back(to, MAX_PERIOD_DAYS))
         status = params.get("status", "")
         return cls(
             date_from=start,
@@ -201,7 +209,10 @@ def newcomers(session: Session, club_id: str, athlete_ids: Iterable[str], today:
     """A newcomer: the first trial is within the last N days (club option) and the
     athlete has no membership yet."""
     days = int(ClubOptions(session, club_id).get(NEWCOMER_DAYS))
-    since = today - timedelta(days=days)
+    try:
+        since = today - timedelta(days=days)
+    except OverflowError:  # a day at the very start of the calendar: everybody is later
+        since = date.min
     firsts = {a: d for a, d in first_contacts(session, club_id, athlete_ids).items() if d >= since}
     if not firsts:
         return set()
@@ -212,8 +223,9 @@ def newcomers(session: Session, club_id: str, athlete_ids: Iterable[str], today:
 def sync_conversions(session: Session, club_id: str) -> int:
     """Give ``converted`` to the trials whose athlete bought a membership on the day of
     the athlete's first contact or later (trials taken after that purchase are not the
-    reason for it and keep their status). Returns how many trials changed; the caller
-    commits.
+    reason for it and keep their status). A trial a person closed as "did not come" or
+    "said no" keeps what that person wrote: the membership came some other way. Returns
+    how many trials changed; the caller commits.
 
     The program makes this change, not whoever opened the page: the audit log and
     ``TrialStatusChanged`` name no user. Each trial is claimed by a conditional update
@@ -226,7 +238,7 @@ def sync_conversions(session: Session, club_id: str) -> int:
             select(Trial).where(
                 Trial.club_id == club_id,
                 Trial.deleted_at.is_(None),
-                Trial.status != TrialStatus.CONVERTED.value,
+                Trial.status.not_in((TrialStatus.CONVERTED.value, *CLOSED_BY_HAND)),
             )
         )
     )
