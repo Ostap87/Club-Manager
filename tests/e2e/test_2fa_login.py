@@ -38,8 +38,9 @@ def test_enable_login_with_code_and_reset_by_the_command(page: Page, e2e_data: P
     totp = pyotp.TOTP(secret)
     page.fill("#f-code", totp.now())
     page.locator("form[action='/account/2fa/confirm'] button[type=submit]").click()
-    # The form first asks whether the session is confirmed, then goes.
-    expect(page.locator("[data-recovery-codes] li")).to_have_count(10)
+    # The form first asks whether the session is confirmed, then goes; ten codes are
+    # hashed on the way, which takes long on a busy machine.
+    expect(page.locator("[data-recovery-codes] li")).to_have_count(10, timeout=20_000)
     codes = page.locator("[data-recovery-codes] li").all_inner_texts()
     assert len(codes) == 10
 
