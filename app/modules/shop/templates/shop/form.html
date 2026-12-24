@@ -8,12 +8,14 @@
 {% block content %}
 <form method="post" action="{{ '/shop/items/' ~ item.id ~ '/edit' if item else '/shop/items/new' }}" enctype="multipart/form-data" novalidate class="card max-w-3xl p-0" data-shop-item-form>
   {{ csrf() }}
+  {% if item %}<input type="hidden" name="seen" value="{{ seen }}">{% endif %}
   <div class="grid gap-4 p-5">
     {{ error_summary(errors, {
       "name": _("shop.field.name"),
       "code": _("shop.field.code"),
       "category": _("shop.field.category"),
       "availability": _("shop.field.availability"),
+      "expected_on": _("shop.field.expected_on"),
       "price": _("shop.field.price"),
       "currency": _("shop.field.currency"),
       "sizes": _("shop.field.sizes"),
@@ -39,10 +41,16 @@
       <div>
         <label class="label" for="f-availability">{{ _("shop.field.availability") }}</label>
         <select class="input{% if errors.availability %} input-invalid{% endif %}" id="f-availability" name="availability"{% if errors.availability %} aria-invalid="true" aria-describedby="availability-error"{% endif %}>
-          {% for a in availabilities %}<option value="{{ a }}"{% if v.get("availability") == a %} selected{% endif %}>{{ _("shop.availability." ~ a) }}</option>{% endfor %}
+          {% for group, options in (("shop.form.not_counted", ("in_stock", "to_order", "out")), ("shop.form.counted", ("count", "count_to_order"))) %}
+          <optgroup label="{{ _(group) }}">
+            {% for a in options %}<option value="{{ a }}"{% if v.get("availability") == a %} selected{% endif %}>{{ _("shop.availability." ~ a) }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
         </select>
+        <p class="field-hint">{{ _("shop.field.availability_hint") }}</p>
         {{ field_error(errors, "availability") }}
       </div>
+      {{ input("expected_on", _("shop.field.expected_on"), val("expected_on"), type="date", errors=errors, hint=_("shop.field.expected_on_hint")) }}
       <div>
         <label class="label" for="f-price">{{ _("shop.field.price") }}</label>
         <div class="flex gap-2">
@@ -61,6 +69,8 @@
         <input class="input{% if errors.sizes %} input-invalid{% endif %}" id="f-sizes" name="sizes" value="{{ val('sizes') }}" maxlength="200" placeholder="{{ _('shop.field.sizes_placeholder') }}"{% if errors.sizes %} aria-invalid="true" aria-describedby="sizes-error"{% endif %}>
         <p class="field-hint">{{ _("shop.field.sizes_hint") }}</p>
         {{ field_error(errors, "sizes") }}
+        {% if v.get("sizes_lost") %}<p class="mt-1 text-sm">{{ _("shop.form.sizes_lost", names=v.sizes_lost) }}</p>
+        <label class="mt-1 flex min-h-11 items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="sizes_drop" value="1">{{ _("shop.form.sizes_drop") }}</label>{% endif %}
       </div>
     </div>
     <div>

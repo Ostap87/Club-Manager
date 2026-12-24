@@ -851,9 +851,9 @@ def test_the_number_of_queries_does_not_grow_with_the_club(admin_client: TestCli
     # about the number for families (role, groups, private trainings, profile), one for old
     # entries of the log, one for unusually many opened cards, one for the days an
     # administrator has to set two-step sign-in up, one for attendance sheets doubled
-    # before one training could have only one, two for relations of families (those that wait,
-    # those that a corrected card no longer allows).
-    assert few <= 62
+    # before one training could have only one, one for goods that should have arrived, two for
+    # relations of families (those that wait, those that a corrected card no longer allows).
+    assert few <= 63
 
 
 def test_the_entry_leaves_the_bar_of_a_phone_alone(admin_client: TestClient) -> None:

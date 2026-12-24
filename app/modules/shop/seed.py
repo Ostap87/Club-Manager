@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.modules.athletes.models import Athlete, AthleteStatus
-from app.modules.shop.models import ShopItem, ShopOrder
+from app.modules.shop.models import ShopItem, ShopOrder, ShopSize
 
 # name, category, price, sizes, availability, description
 DEMO = (
@@ -35,12 +35,19 @@ def seed(db: Session, ctx: ClubContext, count: int) -> None:
             name=name,
             category=category,
             price=Decimal(price) if price else None,
-            sizes=sizes,
             availability=availability,
+            count_stock=availability == "in_stock",
             description=description,
             sort_order=i * 10,
         )
         db.add(item)
+        db.flush()
+        for n, size in enumerate(sizes.split(", ") if sizes else [""]):
+            # What is in stock is counted; the numbers differ, one size is gone.
+            stock = (4, 0, 7, 3, 2)[(i + n) % 5] if item.count_stock else 0
+            db.add(
+                ShopSize(club_id=ctx.club_id, item_id=item.id, name=size, position=n, stock=stock)
+            )
         items.append(item)
     db.flush()
     athletes = db.scalars(

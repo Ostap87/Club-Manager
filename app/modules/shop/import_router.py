@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 from typing import Annotated, Any, BinaryIO
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import FormData
@@ -26,7 +27,14 @@ from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, StorageFull
 from app.core.web.templating import PageDep, redirect
-from app.modules.shop.importer import COLUMNS, MAX_CSV_BYTES, CatalogueImporter, ImportReport
+from app.modules.shop.importer import (
+    COLUMNS,
+    MAX_CSV_BYTES,
+    CatalogueImporter,
+    ImportReport,
+    Seen,
+    parse_seen,
+)
 from app.modules.shop.photos import MB, ZIP_MAX_BYTES, NoPhotos, Photos, ZipRefused
 from app.modules.shop.service import ITEM, ShopService
 from app.modules.shop.staging import drop_staged, purge_staged, stage_zip, staged_zip
@@ -61,19 +69,26 @@ def audit(db: Any, report: ImportReport, source: str) -> None:
         None,
         summary=(
             f"shop catalogue {source}: created={s['create']} updated={s['update']} "
-            f"unchanged={s['same']} refused={s['error']}"
+            f"unchanged={s['same']} refused={s['error']} stock_changed={s['changed']}"
         ),
     )
 
 
 def run(
-    importer: CatalogueImporter, db: Any, data: bytes, photos: Photos, commit: bool, source: str
+    importer: CatalogueImporter,
+    db: Any,
+    data: bytes,
+    photos: Photos,
+    commit: bool,
+    source: str,
+    seen: Seen | None = None,
 ) -> ImportReport:
     """Check the file, and with ``commit`` write what it creates or changes and commit;
-    a dry run writes nothing. Whatever fails, the transaction is rolled back here: that
-    is also what removes the photo files written for it."""
+    a dry run writes nothing. ``seen``: the numbers left as the preview showed them.
+    Whatever fails, the transaction is rolled back here: that is also what removes the
+    photo files written for it."""
     try:
-        report = importer.run(data, photos, write=commit)
+        report = importer.run(data, photos, write=commit, seen_stock=seen if commit else None)
         if report.applied:
             audit(db, report, source)
             db.commit()
@@ -111,6 +126,7 @@ def _page(
         errors=errors or {},
         payload=payload,
         token=token,
+        seen=json.dumps(report.seen) if report is not None else "",
         columns=COLUMNS,
         max_kb=MAX_CSV_BYTES // 1024,
         zip_mb=ZIP_MAX_BYTES // MB,
@@ -149,6 +165,7 @@ def _import_page(
     payload: str,
     token: str,
     commit: bool,
+    seen: str,
 ) -> Response:
     """One step of the page: a preview, a preview with photos, or "apply". The archive
     of photos waits between the steps under a token; this user's previous archive never
@@ -192,14 +209,15 @@ def _import_page(
         photos, token, commit = NoPhotos(), "", False
         drop_staged(data_dir, club, user)
     try:
-        report = run(importer, db, data, photos, commit, "page")
+        report = run(importer, db, data, photos, commit, "page", parse_seen(seen))
     except ValidationFailed as exc:
         photos.close()
         drop_staged(data_dir, club, user)
         return _page(page, errors=exc.errors, status_code=422)
     finally:
         photos.close()
-    if report.committed:
+    if report.committed and not report.count("changed"):
+        # Otherwise the rest of the file can be looked at once more, photos and all.
         drop_staged(data_dir, club, user)
         payload = token = ""
     return _page(
@@ -237,6 +255,7 @@ async def import_post(
         payload=str(form.get("payload") or ""),
         token=str(form.get("token") or ""),
         commit=form.get("commit") == "1",
+        seen=str(form.get("seen") or ""),
     )
 
 
@@ -258,6 +277,13 @@ def api_import(
     file: Annotated[UploadFile, File(description="The catalogue CSV")],
     photos: Annotated[UploadFile | None, File(description="A zip of the photos")] = None,
     dry_run: Annotated[bool, Query()] = True,
+    stock_seen: Annotated[
+        str | None,
+        Form(
+            description="stock_seen of the dry run, as JSON: rows whose stock changed since "
+            'are not written (outcome "changed")'
+        ),
+    ] = None,
 ) -> Response:
     """Import the catalogue from a CSV (and a zip of photos). ``dry_run=true`` (the
     default) only checks and reports what would change."""
@@ -273,12 +299,14 @@ def api_import(
         except ZipRefused as exc:
             raise ValidationFailed({"photos": exc.key}) from None
     with source:
-        report = run(importer, db, data, source, not dry_run, "api")
+        seen = None if stock_seen is None else parse_seen(stock_seen)
+        report = run(importer, db, data, source, not dry_run, "api", seen)
     return JSONResponse(
         {
             "dry_run": dry_run,
             "committed": report.committed,
             "summary": report.summary,
+            "stock_seen": report.seen,
             "ignored_columns": report.ignored,
             "photos_in_archive": report.photos,
             "rows": [

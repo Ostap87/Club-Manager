@@ -1,0 +1,192 @@
+{# The filters of a list page (app/core/filters.py, static/js/filters.js,
+   static/src/filters.css): the search line, the quick filters, «Більше фільтрів», the
+   chips of what is chosen.
+
+   Use: {% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+        {{ filter_bar(bar, total) }}
+        <div id="results" data-filter-results>{{ filter_chips(bar) }}{{ filter_found(total) }} … the list … </div>
+
+   A change asks for the same page and takes ``#results`` and the counts out of it, so a
+   list needs nothing more on the server. ``partial=True``: the page answers with the
+   results alone when HX-Target is "results" and sends the counts itself
+   (``filter_counts(bar, total)``). The body of a ``call`` stands at the end of
+   the toolbar (the order, the view); ``before`` is ready markup above it.
+
+   Pills and segments are real checkboxes and radios, so the state is announced without
+   colour; a checked pill is solid accent with a check icon. #}
+{% from "core/partials/_icons.html" import icon as filter_icon %}
+{% from "core/partials/_hint.html" import hint as filter_hint with context %}
+
+{% macro count_badge(id, n, swap=False) -%}
+<span id="{{ id }}" class="badge badge-accent tabular-nums" data-filter-count{% if swap %} hx-swap-oob="true"{% endif %}{% if not n %} hidden{% endif %}><span aria-hidden="true">{{ n }}</span><span class="sr-only">{{ _("filter.count_label", n=n) }}</span></span>
+{%- endmacro %}
+
+{% macro filter_counts(bar, total) -%}
+{% if bar.quick or bar.sections %}
+{{ count_badge("filter-count-more", bar.more_count, True) }}
+{{ count_badge("filter-count-all", bar.count, True) }}
+<span id="filter-apply-count" hx-swap-oob="true">{{ _("filter.sheet_done", n=total) }}</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro filter_pill(name, value, text, checked=False, dot=None) -%}
+<label class="pill">
+  <input type="checkbox" class="sr-only" name="{{ name }}" value="{{ value }}"{% if checked %} checked{% endif %}>
+  <span class="pill-check" aria-hidden="true">{{ filter_icon("check", "size-3.5") }}</span>
+  {%- if dot %}<span class="dot dot-{{ dot }}"></span>{% endif %}{{ text }}
+</label>
+{%- endmacro %}
+
+{% macro _segment(name, options, value) -%}
+<div class="segmented w-full">
+  {% for val, text in options %}
+  <label class="segmented-item flex-1 cursor-pointer justify-center px-2">
+    <input type="radio" class="sr-only" name="{{ name }}" value="{{ val }}"{% if value == val %} checked{% endif %}>{{ text }}
+  </label>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro _ends(bar, f, value) -%}
+{% set dates = f.kind == "dates" %}
+{% set low = (value["min"] if dates else value[0]) if value else none %}
+{% set high = (value["max"] if dates else value[1]) if value else none %}
+<div class="filter-ends">
+  {% for name, end, word in [(f.names[0], low, _("filter.from")), (f.names[1], high, _("filter.to"))] %}
+  {% if dates %}
+  <label class="filter-day"><span class="text-xs text-muted">{{ word }}</span><input class="input filter-input" type="date" min="1900-01-01" name="{{ name }}" value="{{ end or '' }}" aria-label="{{ f.label }}: {{ word }}"></label>
+  {% else %}
+  <input class="input filter-input" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" step="{{ f.step }}" min="0" name="{{ name }}" value="{{ bar.typed(end) }}" placeholder="{{ word }}" aria-label="{{ f.label }}: {{ word }}">
+  {% endif %}
+  {% if loop.first and not dates %}<span class="text-ink-400" aria-hidden="true">–</span>{% endif %}
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro filter_field(bar, f) -%}
+{% set value = bar.values.get(f.key) %}
+{% set primary = f.place == "quick" %}
+<div class="filter-group{% if primary %} filter-primary{% endif %}{% if f.folded %} filter-group-long{% endif %}{% if f.kind == "dates" %} filter-group-dates{% endif %}" role="group" aria-labelledby="filter-{{ f.key }}-label" data-filter-group="{{ f.key }}">
+  <div class="filter-label"><span id="filter-{{ f.key }}-label" class="label">{{ f.label }}{% if f.unit %}, {{ f.unit }}{% endif %}</span>{% if f.about %}{{ filter_hint(f.about, about=f.label) }}{% endif %}</div>
+  {% if f.kind == "multi" and f.folded %}
+  {# Many choices: one line that opens; it says how many are chosen. #}
+  <details class="filter-long" data-ticks>
+    <summary class="input">
+      <span class="min-w-0 flex-1 truncate">{{ _("filter.choose") }}</span>
+      <span class="badge badge-accent tabular-nums" data-ticks-count="{{ f.name }}">{{ value|length if value else 0 }}</span>
+      <span class="fold-chevron" aria-hidden="true">{{ filter_icon("chevron-right", "size-4") }}</span>
+    </summary>
+    <div class="filter-long-list">{% for o in f.options %}{{ filter_pill(f.name, o.value, o.text, value and o.value in value, o.dot) }}{% endfor %}</div>
+  </details>
+  {% else %}
+  <div class="filter-controls">
+    {% if f.kind == "multi" %}
+    {% for o in f.options %}{{ filter_pill(f.name, o.value, o.text, value and o.value in value, o.dot) }}{% endfor %}
+    {% elif f.is_range %}{{ _ends(bar, f, value) }}
+    {% elif f.segmented %}
+    {% set options = [("", f.everything or _("filter.any"))] %}
+    {% if f.options %}{% for o in f.options %}{% set _x = options.append((o.value, o.text)) %}{% endfor %}
+    {% else %}{% set _x = options.append(("yes", _("common.yes"))) %}{% set _x = options.append(("no", _("common.no"))) %}{% endif %}
+    {{ _segment(f.name, options, value or "") }}
+    {% else %}
+    <select class="input filter-select" name="{{ f.name }}" aria-label="{{ f.label }}">
+      <option value=""{% if not value %} selected{% endif %}>{{ f.everything or _("filter.any") }}</option>
+      {% for o in f.options %}<option value="{{ o.value }}"{% if value == o.value %} selected{% endif %}>{{ o.text }}</option>{% endfor %}
+    </select>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if f.hint %}<p class="text-xs text-muted">{{ _(f.hint) }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro filter_bar(bar, total, id="filters", partial=False, before="", keep=True) -%}
+{% set sections = bar.sections %}
+{% set panel = bar.quick or sections %}
+{% set remembered = request.cookies.get(bar.cookie) == "1" %}
+<form id="{{ id }}" class="filter-bar" method="get" action="{{ bar.base }}" role="search" novalidate data-filter-form data-panel-cookie="{{ bar.cookie }}"
+      hx-get="{{ bar.base }}" hx-target="#results" hx-push-url="true" hx-indicator="#results" hx-sync="this:replace"
+      {% if not partial %}hx-select="#results" hx-swap="outerHTML"{% if panel %} hx-select-oob="#filter-count-more,#filter-count-all,#filter-apply-count"{% endif %}{% endif %}
+      hx-trigger="change, input from:#q delay:300ms, submit">
+  {% if keep %}{% for name, value in bar.keep %}{% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}" data-filter-keep>{% endif %}{% endfor %}{% endif %}
+  {% if bar.panel_open %}<input type="hidden" name="panel" value="1" data-panel-param>{% endif %}
+  {{ before }}
+  <div class="filter-toolbar">
+    {% if bar.placeholder %}
+    <div class="input-icon filter-search">
+      {{ filter_icon("search") }}
+      <input id="q" class="input" type="search" name="q" value="{{ bar.q }}" maxlength="100" autocomplete="off" data-guide="{{ bar.key }}-search"
+             placeholder="{{ bar.placeholder }}" aria-label="{{ _('filter.search') }}">
+    </div>
+    {% endif %}
+    {% if panel %}
+    <a class="btn btn-secondary filter-toggle{% if not sections %} filter-toggle-short{% endif %}" href="{{ bar.panel_url }}" data-filter-toggle aria-controls="filter-panel" aria-expanded="{{ 'true' if bar.panel_open else 'false' }}">
+      {{ filter_icon("filter", "size-4") }}
+      <span class="filter-toggle-wide">{{ _("filter.more") }}</span>
+      <span class="filter-toggle-narrow">{{ _("filter.title") }}</span>
+      <span class="filter-toggle-wide">{{ count_badge("filter-count-more", bar.more_count) }}</span>
+      <span class="filter-toggle-narrow">{{ count_badge("filter-count-all", bar.count) }}</span>
+    </a>
+    {% endif %}
+    {% if caller %}{{ caller() }}{% endif %}
+  </div>
+
+  {% if panel %}
+  <div id="filter-panel" class="filter-panel{% if bar.panel_open %} is-open{% endif %}{% if remembered %} is-remembered{% endif %}" data-filter-panel role="region" aria-label="{{ _('filter.title') }}">
+    <div class="filter-sheet-head">
+      <h2 class="text-lg font-semibold">{{ _("filter.title") }}</h2>
+      <a class="btn-icon" href="{{ bar.address() }}" data-filter-close aria-label="{{ _('common.close') }}" title="{{ _('common.close') }}">{{ filter_icon("x") }}</a>
+    </div>
+    <div class="filter-primary-row">{% for f in bar.quick %}{{ filter_field(bar, f) }}{% endfor %}</div>
+    <div class="filter-more">
+      {% for key, fields in sections %}
+      <details class="filter-section" data-filter-section="{{ key }}"{% if loop.first or bar.used(fields) %} open{% endif %}>
+        <summary><span class="min-w-0 flex-1">{{ _("filter.section." ~ key) }}</span><span class="fold-chevron" aria-hidden="true">{{ filter_icon("chevron-right", "size-4") }}</span></summary>
+        <div class="filter-section-body">{% for f in fields %}{{ filter_field(bar, f) }}{% endfor %}</div>
+      </details>
+      {% endfor %}
+    </div>
+    <div class="filter-sheet-foot flex-wrap">
+      <a class="btn btn-ghost" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
+      <noscript><button class="btn btn-secondary" type="submit">{{ _("filter.apply") }}</button></noscript>
+      <button type="button" class="btn btn-primary flex-1" data-filter-close><span id="filter-apply-count">{{ _("filter.sheet_done", n=total) }}</span></button>
+    </div>
+  </div>
+  {% endif %}
+  <noscript><button class="btn btn-secondary" type="submit">{{ _("filter.apply") }}</button></noscript>
+</form>
+<template id="results-error">
+  <div class="alert alert-error mb-4" role="alert" data-results-error>
+    {{ filter_icon("alert") }}
+    <div class="flex flex-1 flex-wrap items-center justify-between gap-3">
+      <p>{{ _("filter.error") }}</p>
+      <button type="button" class="btn btn-secondary btn-sm" data-results-retry>{{ _("common.retry") }}</button>
+    </div>
+  </div>
+</template>
+{%- endmacro %}
+
+{# One chip per chosen value. Each remove link is the address without that value (works
+   without scripts); the script clears the control of the form instead and keeps the focus
+   on the row. #}
+{% macro filter_chips(bar) -%}
+{% set chips = bar.chips %}
+{% if chips %}
+<div class="filter-chips-row">
+  <ul class="filter-chips" data-filter-chips aria-label="{{ _('filter.chips') }}" role="list">
+    {% for c in chips %}
+    <li class="filter-chip">
+      {% if c.dot %}<span class="dot dot-{{ c.dot }}" aria-hidden="true"></span>{% endif %}<span class="truncate">{{ c.text }}</span>
+      <a class="filter-chip-remove" href="{{ c.href }}" data-filter-remove data-filter-name="{{ c.names }}" data-filter-value="{{ c.value }}" aria-label="{{ _('filter.remove', name=c.text) }}">{{ filter_icon("x", "size-3.5") }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  <a class="btn btn-ghost btn-sm" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{# «Знайдено: 12»: announced to a screen reader after every change. #}
+{% macro filter_found(total) -%}
+<p id="results-count" class="results-count mb-3" role="status" data-results-count tabindex="-1">{{ _("filter.found", n=total) }}</p>
+{%- endmacro %}

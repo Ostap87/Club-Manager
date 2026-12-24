@@ -653,6 +653,10 @@ GET /api/v1/shop/items/{item_id} login no no none none
 PATCH /api/v1/shop/items/{item_id} login no no none no
 DELETE /api/v1/shop/items/{item_id}/photo login no no none no
 PUT /api/v1/shop/items/{item_id}/photo login no no none no
+PATCH /api/v1/shop/items/{item_id}/sizes/{size_id} login no no none no
+PUT /api/v1/shop/items/{item_id}/sizes/{size_id}/stock login no no none no
+GET /api/v1/shop/items/{item_id}/stock login no no none no
+POST /api/v1/shop/items/{item_id}/stock/receive login no no none no
 GET /api/v1/shop/orders login no no yes yes
 POST /api/v1/shop/orders login no no none no
 PATCH /api/v1/shop/orders/{order_id} login no no none no
@@ -1145,6 +1149,12 @@ GET /shop/items/{item_id}/edit login no no none no
 POST /shop/items/{item_id}/edit login no no none no
 POST /shop/items/{item_id}/order login no no none no
 GET /shop/items/{item_id}/photo login no no none none
+GET /shop/items/{item_id}/stock login no no none no
+POST /shop/items/{item_id}/stock/chart login no no none no
+POST /shop/items/{item_id}/stock/count login no no none no
+POST /shop/items/{item_id}/stock/receive login no no none no
+POST /shop/items/{item_id}/stock/sizes/{size_id} login no no none no
+POST /shop/items/{item_id}/stock/sizes/{size_id}/correct login no no none no
 GET /shop/orders login no no yes yes
 POST /shop/orders/{order_id} login no no none no
 GET /sign-in/not-me/{token} none none none none none

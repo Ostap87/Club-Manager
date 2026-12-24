@@ -766,13 +766,50 @@ title (`label_key`) and the `icon`; your template is only its body and gets the 
   `RecordService`; call that directly for records of another shape.
 
 A filter of your `report.extension` on the `athletes` dataset is also offered in the
-filter panel of the athlete list when it sets `ReportFilter(..., list_filter=True)` and
-its kind is `choice`, `multi`, `bool` or `range`. The list shows it to those who may read
+filters of the lists of people (the athletes, the memberships) when it sets
+`ReportFilter(..., list_filter=True)` and its kind is `choice`, `multi`, `bool`, `range` or
+`dates` (the value is `{"min": "2010-01-01", "max": None}`). `section` is its fold:
+`person`, `training`, `money`, `papers` or `other`. The list shows it to those who may read
 its `resource` while the module is on for them and the panel is not hidden in
 *Settings → Система → Що бачать тренери*; the address carries it as `f.<key>` (`f.<key>.min` /
 `f.<key>.max` for a range), a value the filter does not offer is dropped, a chosen value
 gets a chip, and the CSV export applies it like the report builder does. Its `options`
-are the choices of the panel, so keep them short.
+are the choices of the panel, so keep them short; `list_options` are those of a list when
+they are fewer, and an empty answer hides the filter (nothing to choose from in this club).
+`apply` adds a condition to one query: never a query for each athlete.
+
+### The filters of a list
+
+A list page of yours uses the shared bar:
+
+```python
+params = multi_params(request.query_params.multi_items())
+people = athlete_filters(db, ctx, perms, page.t, params, own=PERSON)  # a list of people
+bar = FilterBar(
+    "mylist",
+    "/mylist",
+    [Field("club", label, "choice", options, place=QUICK), *people.fields],
+    params,
+    page.t,
+    placeholder=page.t.gettext(search_placeholder(perms)),
+    keep=[("tab", tab)],  # stays with «Скинути все»
+)
+rows = svc.rows(club=bar.one("club"), narrow=people.ids(people.read(params), bar.q))
+pager = paginate(rows, q.get("page"), "/mylist", [("tab", tab), *bar.filter_params()])
+```
+
+```jinja
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
+{{ filter_bar(bar, total) }}
+<div id="results">{{ filter_chips(bar) }}{{ filter_found(total) }} … the list, its tabs and pages … </div>
+```
+
+`people.ids` is a subquery of the athletes the viewer may see; the condition goes into the
+query of the list, so a page costs the same for ten athletes and for a thousand. The search
+line finds a name in any order and spelling (`app.core.names.fold_name`), a birth date for
+those who may read the athletes and a phone for those who may read contacts. What was typed
+is masked in the access log; the name of a new parameter that may hold a name, a phone or a
+birth date goes to `PERSONAL` of `app/core/web/log_mask.py`.
 
 `ModuleSpec.home_actions` and `ModuleSpec.home_facts` put a module on the top of the home
 page ("Сьогодні"): a `HomeAction` is a shortcut shown to users whose level on its

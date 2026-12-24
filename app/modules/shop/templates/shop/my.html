@@ -1,5 +1,6 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "shop/_sizes.html" import state_text, size_names with context %}
 {% block title %}{{ _("nav.shop") }}{% endblock %}
 {% block heading %}{{ _("nav.shop") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.cabinet.lead") }}</p>{% endblock %}
@@ -25,8 +26,8 @@
         <p class="font-semibold leading-snug">{{ i.name }}</p>
         <p class="font-semibold tabular-nums">{% if i.price is not none %}{{ money(i.price, i.currency) }}{% else %}<span class="text-sm font-normal text-muted">{{ _("shop.price.ask") }}</span>{% endif %}</p>
         <div class="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
-          <span class="badge {{ availability_badge[i.availability] }}">{{ _("shop.availability." ~ i.availability) }}</span>
-          {% if i.size_list %}<span class="text-muted">{{ i.size_list|join(", ") }}</span>{% endif %}
+          <span class="badge {{ availability_badge[i.state] }}">{{ _("shop.availability." ~ i.state) }}</span>
+          {% if i.size_list %}{{ size_names(i) }}{% endif %}
         </div>
       </div>
     </a>

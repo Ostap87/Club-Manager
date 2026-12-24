@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "shop/_sizes.html" import state_text, size_table, size_options with context %}
 {% block title %}{{ item.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
 {% block heading %}{{ item.name }}{% endblock %}
@@ -13,11 +14,12 @@
     <section class="card p-5" aria-label="{{ _('shop.item.about') }}">
       <div class="flex flex-wrap items-center gap-2">
         <span class="chip chip-slate">{{ _("shop.category." ~ item.category) }}</span>
-        <span class="badge {{ availability_badge[item.availability] }}">{{ _("shop.availability." ~ item.availability) }}</span>
+        <span class="badge {{ availability_badge[item.state] }}">{{ _("shop.availability." ~ item.state) }}</span>
       </div>
       <p class="mt-3 text-2xl font-semibold tabular-nums" data-price>{% if item.price is not none %}{{ money(item.price, item.currency) }}{% else %}<span class="text-base font-normal text-muted">{{ _("shop.price.ask") }}</span>{% endif %}</p>
-      {% if item.size_list %}<p class="mt-2 text-sm"><span class="text-muted">{{ _("shop.field.sizes") }}:</span> {{ item.size_list|join(", ") }}</p>{% endif %}
+      {% if not item.size_list and sizes and sizes[0].expected %}<p class="mt-2 text-sm" data-expected>{{ state_text("to_order", sizes[0].expected) }}</p>{% endif %}
       {% if item.description %}<p class="mt-3 whitespace-pre-line text-sm">{{ item.description }}</p>{% endif %}
+      {% if item.size_list %}{{ size_table(sizes, chart, availability_badge, False) }}{% endif %}
     </section>
 
     {% if orderable %}
@@ -44,8 +46,7 @@
           <div>
             <label class="label" for="o-size">{{ _("shop.field.size") }}</label>
             <select class="input{% if errors.size %} input-invalid{% endif %}" id="o-size" name="size" required>
-              <option value="">{{ _("shop.order.choose_size") }}</option>
-              {% for s in item.size_list %}<option value="{{ s }}"{% if v.get("size") == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+              {{ size_options(sizes, v.get("size")) }}
             </select>
             {{ field_error(errors, "size") }}
           </div>
@@ -64,7 +65,7 @@
         <div><button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("shop.cabinet.order_submit") }}</button></div>
       </form>
     </section>
-    {% elif item.availability == "out" %}
+    {% elif item.state == "out" %}
     <p class="card p-5 text-sm text-muted">{{ _("shop.order.out") }}</p>
     {% elif mine and not for_whom %}
     <p class="card p-5 text-sm text-muted" data-not-training>{{ _("shop.cabinet.not_training") }}</p>

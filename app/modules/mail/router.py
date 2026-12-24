@@ -308,7 +308,13 @@ def link_options(
     repo = AthleteRepository(db, ctx)
     stmt = repo.query()
     if q.strip():
-        stmt = stmt.where(search(q, contacts=svc.perms.can_read("athlete.contacts")))
+        stmt = stmt.where(
+            search(
+                q,
+                contacts=svc.perms.can_read("athlete.contacts"),
+                births=svc.perms.can_read("athlete.core"),
+            )
+        )
     stmt = stmt.order_by(Athlete.sort_name).limit(20)
     return JSONResponse([{"id": a.id, "name": a.full_name} for a in repo.list(stmt)])
 
