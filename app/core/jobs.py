@@ -53,7 +53,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.db import get_db
+from app.core.db import get_db, utcnow
 from app.core.modules.registry import ModuleRegistry
 
 log = logging.getLogger("scm.jobs")
@@ -508,7 +508,7 @@ def start_job_scheduler(settings: Settings, registry: ModuleRegistry) -> Backgro
         IntervalTrigger(minutes=CATCH_UP_MINUTES, timezone=tz),
         args=[settings, nightly_jobs(settings, registry)],
         id="scm-catch-up",
-        next_run_time=datetime.now(tz) + CATCH_UP_FIRST,
+        next_run_time=utcnow() + CATCH_UP_FIRST,
         coalesce=True,
         max_instances=1,
         misfire_grace_time=None,

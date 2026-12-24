@@ -17,6 +17,7 @@ from app.core.attention import (
     AttentionQuery,
     AttentionSource,
 )
+from app.core.audit.visibility import visible_to
 from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.modules.notifications.guard import INTERRUPTED
@@ -121,6 +122,7 @@ def _worked(q: AttentionQuery, channel: str, now: datetime) -> datetime | None:
                 AuditLog.entity_type == "club_mail",
                 AuditLog.action == "mail_club_test",
                 AuditLog.created_at <= now,
+                visible_to(q.session, q.ctx.actor),
             )
             .order_by(AuditLog.created_at.desc())
             .limit(20)

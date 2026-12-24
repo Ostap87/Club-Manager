@@ -13,6 +13,7 @@ import pytest
 
 from app.core import jobs
 from app.core.config import DEFAULT_MODULES, Settings
+from app.core.db import utcnow
 from app.core.modules.registry import ModuleRegistry
 
 KYIV = ZoneInfo("Europe/Kyiv")
@@ -129,7 +130,7 @@ def test_the_scheduled_run_and_the_made_up_one_are_one(
 def test_two_processes_at_once_run_it_once(settings: Settings) -> None:
     """By the real clock: a lock file has the time of the file system."""
     calls: list[str] = []
-    now = datetime.now(KYIV)
+    now = utcnow().astimezone(KYIV)
     cron = {"hour": (now - timedelta(hours=2)).hour, "minute": 0}
     job = jobs.ScheduledJob("t.night", lambda: calls.append("x"), cron)
     _ran(settings, now - timedelta(days=2))

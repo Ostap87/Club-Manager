@@ -75,6 +75,7 @@ UNAUDITED = {
     "notification": QUEUE,
     "notification_delivery": QUEUE,
     "notification_state": CACHE,
+    "attention_trouble": CACHE,
     "broadcast_recipient": QUEUE,
     # Polls are anonymous: a log of the votes would name the voters.
     "poll_message": QUEUE,
@@ -201,6 +202,7 @@ DIRECT_WRITES = {
     ("modules/athletes/seed.py", "_assign_coaches"): DEMO,
     ("modules/athletes/service.py", "set_coaches"): RECORDED,
     ("modules/athletes/sharing.py", "_set_links"): RECORDED,
+    ("modules/attention/troubles.py", "_take_back"): QUEUE,
     ("modules/broadcast/engine.py", "claim"): QUEUE,
     ("modules/broadcast/engine.py", "_again"): QUEUE,
     ("modules/broadcast/engine.py", "_take_back"): QUEUE,
