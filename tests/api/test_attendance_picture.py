@@ -15,7 +15,7 @@ from app.core import clock
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.attendance.picture import Figures, Query, ask
 from tests.api.conftest_b import athlete, club, disable_module, set_level
-from tests.api.test_groups import _group, _slot
+from tests.api.test_groups import _group, _members, _slot
 from tests.api.test_membership_freeze import _freeze, _membership, _plan
 from tests.api.test_portal import _athlete, _born, _invite, _join
 from tests.conftest import Seed
@@ -86,6 +86,7 @@ def test_a_pause_is_not_an_absence(
     admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
     north = club(admin_client, "Північ", [seed.coach.id])
+    assert set_level(admin_client, seed, "attendance", "read") == 204
     a = athlete(admin_client, "Паузенко", north)
     m = _membership(
         admin_client,
@@ -127,6 +128,7 @@ def test_private_trainings_are_their_own_line(
     admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
     north = club(admin_client, "Північ", [seed.coach.id])
+    assert set_level(admin_client, seed, "attendance", "read") == 204
     a = athlete(admin_client, "Приватний", north)
     mark(db, seed, north, a, date(2026, 3, 10), "absent")
     for coach, day in ((seed.admin.id, "2026-03-10"), (seed.coach.id, "2026-03-11")):
@@ -155,6 +157,7 @@ def test_a_cancelled_or_moved_training_is_nobodys_absence(admin_client: TestClie
     north = club(admin_client, "Північ")
     a = athlete(admin_client, "Перенесений", north)
     group = _group(admin_client, north)["id"]
+    _members(admin_client, group, a)
     days = [date(2026, 3, d) for d in (9, 10, 11, 12)]
     slots = [_slot(admin_client, group, d.isoweekday(), started_on="2026-03-02") for d in days]
 
@@ -262,8 +265,9 @@ def test_the_calendar_keeps_to_the_chosen_dates(
     # Nothing is drawn for a day outside, or it would look like one without a mark.
     drawn = re.findall(r"tabular-nums[^>]*><span>(\d+)</span>", page)
     assert drawn == [str(d) for d in range(10, 21)]
-    month = admin_client.get(f"{url}&period=month").text
-    assert re.findall(r"tabular-nums[^>]*><span>(\d+)</span>", month)[-1] == "31"
+    whole = admin_client.get(f"{url}&period=quarter").text
+    drawn = re.findall(r"tabular-nums[^>]*><span>(\d+)</span>", whole)
+    assert drawn == [str(d) for d in range(1, 29)]  # the months without a mark are a line
 
 
 def test_the_api_names_the_periods_it_knows(admin_client: TestClient) -> None:
@@ -277,6 +281,7 @@ def test_a_deleted_athlete(
 ) -> None:
     """The administrator still opens the profile, so the block in it works too."""
     north = club(admin_client, "Північ", [seed.coach.id])
+    assert set_level(admin_client, seed, "attendance", "read") == 204
     a = athlete(admin_client, "Видалений", north)
     mark(db, seed, north, a, TODAY, "present")
     assert admin_client.delete(f"/api/v1/athletes/{a}").status_code in (200, 204)
@@ -290,6 +295,7 @@ def test_who_sees_it(
     admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
     south = club(admin_client, "Південь")
+    assert set_level(admin_client, seed, "attendance", "read") == 204
     a = athlete(admin_client, "Чужий", south)
     for path in (f"/attendance/athletes/{a}", f"/api/v1/attendance/athletes/{a}"):
         assert coach_client.get(path).status_code == 404
