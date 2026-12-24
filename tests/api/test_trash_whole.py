@@ -160,7 +160,8 @@ def test_a_coach_without_tournaments_keeps_the_link_too(
     a = athlete(admin_client, "Свій", home)
     t = _tournament(admin_client)
     policy = _policy(admin_client, a, tournament_id=t["id"])
-    for resource, level in (("athlete.insurance", "write"), ("tournament", "none")):
+    rights = {"athlete.core": "read", "athlete.insurance": "write", "tournament": "none"}
+    for resource, level in rights.items():
         assert set_level(admin_client, seed, resource, level) == 204
     page = coach_client.get(f"/athletes/{a}")
     assert page.status_code == 200
