@@ -303,7 +303,9 @@ module = ModuleSpec(
   start at **none**.
 * `nav` shows "Травми" in the sidebar only to users who can read the resource.
 * `extensions` contributes to named extension points. Available points:
-  `athlete.profile_section`, `athlete.timeline`, `athlete.header_badges`,
+  `athlete.profile_section`, `athlete.timeline` (what happened and when, a plain sentence a
+  line, for the history in the profile and in the cabinet: `TimelineProvider`),
+  `athlete.header_badges`,
   `athlete.progress` (a collapsible block of the athlete progress history),
   `athlete.sheet_section` (printable sheet), `athlete.flags` (a short warning next to
   the athlete's name in lists of other modules; `training_only=True` keeps it to the

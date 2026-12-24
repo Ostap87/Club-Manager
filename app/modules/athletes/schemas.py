@@ -8,8 +8,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
+
+if TYPE_CHECKING:
+    from app.modules.athletes.history import History
 
 WAYS_HELP = (
     "How it is convenient to reach the person, the best first, at most three of: phone, viber, "
@@ -219,3 +223,32 @@ class MemberClubOut(BaseModel):
     color: str
     sort_order: int
     is_active: bool
+
+
+class HistoryLineOut(BaseModel):
+    on: date
+    kind: str
+    text: str
+    note: str
+    href: str | None = Field(description="A page the caller can open; null: there is none")
+
+
+class HistoryOut(BaseModel):
+    kinds: list[str] = Field(description="What `kind` can narrow the lines to")
+    kind: str
+    total: int = Field(description="Lines of the chosen kind")
+    parents_pay: bool = Field(description="The payments are left out: the parents see them")
+    lines: list[HistoryLineOut]
+
+    @classmethod
+    def of(cls, h: History) -> HistoryOut:
+        return cls(
+            kinds=h.kinds,
+            kind=h.kind,
+            total=h.total,
+            parents_pay=h.parents_pay,
+            lines=[
+                HistoryLineOut(on=e.on, kind=kind, text=e.title, note=e.subtitle, href=e.href)
+                for kind, e in h.lines
+            ],
+        )

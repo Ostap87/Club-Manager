@@ -14,7 +14,7 @@ from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.templating import PageDep
-from app.modules.athletes.extensions import HeaderBadge, TimelineEntry
+from app.modules.athletes.extensions import HeaderBadge, TimelineEntry, in_cabinet
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import mount_record_routes
 from app.modules.athletes.service import DisciplineService
@@ -215,8 +215,9 @@ def header_badges(session: Session, ctx: ClubContext, athlete: Athlete) -> list[
 
 
 def timeline(session: Session, ctx: ClubContext, athlete: Athlete, t: Any) -> list[TimelineEntry]:
-    href = f"/athletes/{athlete.id}#regalia"
-    titles_href = f"/athletes/{athlete.id}#achievements"
+    profile = None if in_cabinet(ctx) else f"/athletes/{athlete.id}"
+    href = profile and f"{profile}#regalia"
+    titles_href = profile and f"{profile}#achievements"
     out = []
     for a in award_service(session, ctx).for_athlete(athlete):
         if is_belt(a.rank):

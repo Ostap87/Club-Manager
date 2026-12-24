@@ -26,12 +26,14 @@ from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PROFILE_SECTION,
     SELECTION_LINKS,
+    TIMELINE,
     FlagProvider,
     PauseSource,
     ProfileSection,
     SelectionLink,
+    TimelineProvider,
 )
-from app.modules.membership import widgets
+from app.modules.membership import history, widgets
 from app.modules.membership.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.membership.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.membership.events import (
@@ -178,6 +180,10 @@ module = ModuleSpec(
     models="app.modules.membership.models",
     seed=seed,
     extensions={
+        TIMELINE: [
+            TimelineProvider(MEMBERSHIP, history.terms, "membership"),
+            TimelineProvider(PAYMENT, history.money, "payment", money=True),
+        ],
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,

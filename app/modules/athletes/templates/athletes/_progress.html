@@ -1,5 +1,6 @@
 {# Athlete progress history: collapsible blocks (weight, contributed blocks, timeline).
-   Expects `a`, `progress` (see router._progress) and `scope` (unique id prefix). #}
+   Expects `a`, `progress` (see router._progress) and `scope` (unique id prefix);
+   In the profile the timeline is empty: the page shows the history (_events.html). #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "athletes/_weight_chart.html" import weight_chart with context %}
 {% macro block(key, label, icn) -%}
