@@ -43,6 +43,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -99,9 +100,9 @@ EARLY = 30  # minutes
 # this long.
 DEFAULT_LENGTH = 90  # minutes
 
-# Scans of one device, per process: more than a queue at the door ever needs, and too
-# few to try codes by the million.
-RATE_LIMIT = 30
+# Scans of one device, per process: more than a queue at the door ever needs (three groups
+# at once, some of them twice), and too few to try codes by the million.
+RATE_LIMIT = 120
 RATE_WINDOW = 60.0  # seconds
 
 # What a scan can come to. Only the first writes a mark.
@@ -152,6 +153,7 @@ def clean_code(raw: object) -> str | None:
     return text if _CODE.fullmatch(text) else None
 
 
+@lru_cache(maxsize=512)  # a page of the cabinet draws it, and so does the next page
 def qr_svg(code: str) -> str:
     """The code as an inline SVG without a size of its own (the page gives it one), black
     on white: a scanner needs the contrast in the dark theme too. Never a Micro QR code:
@@ -426,10 +428,12 @@ def _end(start: time, raw: str) -> time:
 
 
 def trainings_of(
-    session: Session, ctx: ClubContext, athlete_id: str, member_club_id: str, day: date
+    session: Session, ctx: ClubContext, athlete_id: str, member_club_id: str, now: datetime
 ) -> list[Slot]:
-    """The trainings of ``day`` at the member club whose roster has the athlete, read from
-    the roster sources of the modules that are on for the club."""
+    """The trainings that a scan ``now`` may count for (``on_at``) at the member club whose
+    roster has the athlete, read from the roster sources of the modules that are on for the
+    club. Whom the other trainings of the day belong to is not asked: a club may have many."""
+    day = now.date()
     access = ModuleAccess(session, ctx.club_id)
     found: list[Slot] = []
     for module, item in registry.extensions(ROSTER_SOURCE):
@@ -448,6 +452,9 @@ def trainings_of(
             key, _, value = source.partition(":")
             if key != item.key or not value or start is None:
                 continue
+            end = _end(start, training.end)
+            if not on_at(start, end, now.time()):
+                continue
             if source not in rosters:
                 rosters[source] = item.resolve(session, ctx, value, day)
             roster = rosters[source]
@@ -464,18 +471,23 @@ def trainings_of(
                     member_club_id=roster.member_club_id,
                     discipline_id=roster.discipline_id,
                     start=start,
-                    end=_end(start, training.end),
+                    end=end,
                     closed=training.closed,
                 )
             )
     return found
 
 
+def on_at(start: time, end: time, now: time) -> bool:
+    """Does a scan at ``now`` count for a training of these hours?"""
+    return _minutes(start) - EARLY <= _minutes(now) <= _minutes(end)
+
+
 def fitting(slots: Sequence[Slot], now: time) -> Slot | None:
     """The training a scan at ``now`` counts for: one that has begun, or begins within
     ``EARLY`` minutes, and is not over; of several, the nearest start."""
     at = _minutes(now)
-    fit = [s for s in slots if _minutes(s.start) - EARLY <= at <= _minutes(s.end)]
+    fit = [s for s in slots if on_at(s.start, s.end, now)]
     if not fit:
         return None
     return min(fit, key=lambda s: (abs(at - _minutes(s.start)), _minutes(s.start), s.source))
@@ -555,7 +567,7 @@ def _decide(
         return ScanOutcome(INACTIVE, athlete_id=athlete.id)
     now = ctx.local_now()
     day = now.date()
-    slots = trainings_of(session, ctx, athlete.id, member_club_id, day)
+    slots = trainings_of(session, ctx, athlete.id, member_club_id, now)
     slot = fitting([s for s in slots if s.closed is None], now.time())
     if slot is None:
         off = fitting([s for s in slots if s.closed is not None], now.time())

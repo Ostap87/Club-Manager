@@ -24,7 +24,7 @@ from app.core.changes.service import ChangeRequestService
 from app.core.clock import club_context, club_today
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import savepoint, utcnow
+from app.core.db import read_once, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import (
@@ -226,6 +226,11 @@ class PortalService:
         trains opens their own cabinet and entry code, not a child's), then by name."""
         if not self.ctx.actor.user_id:
             return []
+        key = ("portal_link", self.ctx.club_id, self.ctx.actor.user_id)
+        rows = read_once(self.session, key, self._linked)
+        return [Mine(link, a) for link, a in rows if link_valid(link, a, today)]
+
+    def _linked(self) -> list[tuple[PortalLink, Athlete]]:
         rows = self.session.execute(
             select(PortalLink, Athlete)
             .join(Athlete, Athlete.id == PortalLink.athlete_id)
@@ -238,8 +243,8 @@ class PortalService:
                 Athlete.deleted_at.is_(None),
             )
             .order_by(PortalLink.relation != "self", Athlete.sort_name)
-        ).all()
-        return [Mine(link, a) for link, a in rows if link_valid(link, a, today)]
+        )
+        return [(link, a) for link, a in rows]
 
     def my_athlete(self, athlete_id: str, today: date) -> Mine:
         found = next((m for m in self.mine(today) if m.athlete.id == athlete_id), None)

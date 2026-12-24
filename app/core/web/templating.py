@@ -96,6 +96,7 @@ def build_environment() -> Environment:
         autoescape=select_autoescape(["html", "xml"]),
         trim_blocks=True,
         lstrip_blocks=True,
+        cache_size=-1,  # every template there is; the default keeps 400, and there are more
     )
     env.filters["tojson_attr"] = lambda v: json.dumps(v, ensure_ascii=False)
     # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".

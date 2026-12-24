@@ -60,6 +60,21 @@ fails, look at the run of CI for the tag first, then use "Re-run failed jobs".
 
 ---
 
+## Many people at once
+
+```powershell
+python scripts/load_test.py
+```
+
+Makes a temporary club of about 1000 invented athletes, starts the server as the image does
+(`--workers 3` tries more processes) and prints how long the door, a coach and the families
+wait when they come at the same moment. About a minute on a free computer, several on a busy
+one; the numbers of a busy one say little, so the load is printed with them. No errors and
+three lines `ok` are expected; "standstill" is the longest time in which the program did not
+even answer `/healthz`.
+
+---
+
 ## Upgrade rehearsal
 
 Needs no owner's hardware and no real data; run it before every tag, on the commit to be

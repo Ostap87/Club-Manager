@@ -47,7 +47,7 @@ from app.core import branding
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep, client_ip
 from app.core.config import Settings
 from app.core.context import ClubContext
-from app.core.db import get_db
+from app.core.db import get_db, one_request
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club
@@ -433,7 +433,7 @@ def _device_scan(request: Request, code: object) -> Response:
     settings: Settings = request.app.state.settings
     t = get_translator(settings.default_locale)
     token = str(request.path_params.get("token") or "")
-    db = get_db().session()
+    db = one_request(get_db().session())
     try:
         device = qr.device_by_token(db, token)
         if device is None:

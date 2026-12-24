@@ -18,6 +18,7 @@ from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db import read_once
 from app.core.models import ModuleSetting, Role
 from app.core.rbac.permissions import Resource, resources
 
@@ -543,11 +544,14 @@ class ModuleAccess:
 
     def _load(self) -> dict[tuple[str, str], bool]:
         if self._cache is None:
-            rows = self.session.scalars(
-                select(ModuleSetting).where(ModuleSetting.club_id == self.club_id)
-            )
-            self._cache = {(r.module, r.role): r.enabled for r in rows}
+            self._cache = read_once(self.session, ("module_setting", self.club_id), self._read)
         return self._cache
+
+    def _read(self) -> dict[tuple[str, str], bool]:
+        rows = self.session.scalars(
+            select(ModuleSetting).where(ModuleSetting.club_id == self.club_id)
+        )
+        return {(r.module, r.role): r.enabled for r in rows}
 
     def stored(self, module: str, role: str) -> bool:
         """The switch as stored (default on), whatever the other switches say."""
