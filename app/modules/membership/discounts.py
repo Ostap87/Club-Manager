@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.money import CENT, CURRENCIES, parse_money
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -334,13 +335,14 @@ class DiscountService:
             # Whoever is counted: spares the families of a club without a rule for this.
             if applies(r, people=MAX_PEOPLE, plan_id=plan.id, currency=plan.currency, start=start)
         ]
-        rules += self._given(athlete_id)
+        given, sharing = self._given(athlete_id)
+        rules += [given] if given is not None else []
         if not rules:
             return None
         people = self._people(athlete_id, {r.basis for r in rules})
         fitting = []
         for rule in rules:
-            count = len(people.get(rule.basis, ()))
+            count = len(sharing if rule is given else people.get(rule.basis, ()))
             amount = discount_of(rule, base)
             if amount > 0 and count >= rule.min_people:
                 fitting.append((amount, rule, count))
@@ -349,34 +351,35 @@ class DiscountService:
         # Equal sums: the older rule, so that the answer does not change by itself.
         amount, rule, count = min(fitting, key=lambda x: (-x[0], x[1].id))
         percent = Decimal(rule.value) if rule.kind == DiscountKind.PERCENT.value else None
+        counted = sharing if rule is given else people[rule.basis]
         return Offer(
             athlete_id,
             rule,
             Money(base, amount, rule.name, percent, count),
             plan.currency,
             count,
-            self._named(rule.basis, people[rule.basis] - {athlete_id})
-            if self._memo is None
-            else [],
+            self._named(rule.basis, counted - {athlete_id}) if self._memo is None else [],
         )
 
-    def _given(self, athlete_id: str) -> list[DiscountRule]:
+    def _given(self, athlete_id: str) -> tuple[DiscountRule | None, frozenset[str]]:
         """The discount given to the athlete's own family, as a rule for it alone (never
-        stored; its id is the id of the group that holds the percent)."""
-        if all(g.percent is None for g in self._groups()):
-            return []  # the families are not looked for in a club that gave no such discount
+        stored; its id is the id of the group that holds the percent), and who shares it."""
+        groups = self._groups()
+        if not any(g.percent for g in groups):
+            return None, frozenset()  # no need to look for the families of the club
         family = next((f for f in self._known_families() if athlete_id in f), frozenset())
-        return [
-            DiscountRule(
-                id=g.id,
-                name=g.name,
-                basis=DiscountBasis.FAMILY.value,
-                min_people=2,
-                kind=DiscountKind.PERCENT.value,
-                value=g.percent,
-            )
-            for g in family_discount.held(self._groups(), family)[:1]
-        ]
+        group = family_discount.in_force(groups, family, athlete_id)
+        if group is None:
+            return None, frozenset()
+        rule = DiscountRule(
+            id=group.id,
+            name=group.name,
+            basis=DiscountBasis.FAMILY.value,
+            min_people=2,
+            kind=DiscountKind.PERCENT.value,
+            value=group.percent,
+        )
+        return rule, family & group.people
 
     def _present(self) -> set[str]:
         return self._once("present", lambda: present_athletes(self.session, self.ctx.club_id))
@@ -696,4 +699,14 @@ class GroupService:
         return group
 
     def delete(self, group: DiscountGroup) -> None:
+        _admin(self.ctx)
+        if group.percent is not None:
+            club_id = self.ctx.club_id
+            groups = family_discount.live_groups(self.session, club_id)
+            present = present_athletes(self.session, club_id)
+            families = family_discount.club_families(self.session, club_id, present, groups)
+            if group.id in family_discount.shown_in_settings(groups, families)[1]:
+                # The decision stays, as a refusal: an older one must not take its place.
+                self.repo.update(group, {"percent": Decimal(0), "decided_at": utcnow()})
+                return
         self.repo.soft_delete(group)

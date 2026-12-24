@@ -20,7 +20,7 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.membership import discounts, domain
 from app.modules.membership.discounts import DiscountService, GroupService, Offer, RuleService
-from app.modules.membership.family_discount import FamilyDiscountService, held
+from app.modules.membership.family_discount import FamilyDiscountService, shown_in_settings
 from app.modules.membership.models import DiscountBasis, DiscountGroup, DiscountKind, DiscountRule
 from app.modules.membership.schemas import (
     DiscountGroupIn,
@@ -155,6 +155,9 @@ def _settings(
     found = DiscountService(db, ctx, perms).found_families()
     families = [frozenset(a.id for a in f) for f in found]
     plans = PlanService(db, ctx).all()
+    given, works = shown_in_settings(given, families)
+    people = groups.people([*joined, *given])
+    given = [g for g in given if people[g.id]]  # not of those whose cards are gone
     return page.render(
         "membership/discounts.html",
         status_code=422 if errors else 200,
@@ -163,8 +166,8 @@ def _settings(
         plan_currencies=sorted({p.currency for p in plans}),
         groups=joined,
         given=given,
-        idle={g.id for g in given} - {g.id for f in families for g in held(given, f)},
-        people=groups.people([*joined, *given]),
+        works=works,
+        people=people,
         families=found,
         athletes=_choosable(db, ctx),
         bases=[b.value for b in DiscountBasis],

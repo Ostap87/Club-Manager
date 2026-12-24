@@ -148,15 +148,20 @@ def test_who_left_does_not_count(pair: Pair, admin_client: TestClient) -> None:
     assert offer(admin_client, pair.son, pair.plan) is None
 
 
-def test_a_child_who_came_later_has_it_too(
+def test_a_child_who_came_later_gets_it_from_the_staff(
     pair: Pair, admin_client: TestClient, db: Session
 ) -> None:
     give(admin_client, pair.son, "10")
     daughter = person(admin_client, "Донька", 9)
     assert percent(admin_client, daughter) is None
     tie(admin_client, pair.father, daughter, "child")
-    assert percent(admin_client, daughter) == "10.00"
+    # A relation gives no money: whoever may give the discount saves the percent again.
+    assert percent(admin_client, daughter) is None
+    assert offer(admin_client, daughter, pair.plan) is None
+    for one in (daughter, pair.son):
+        assert "data-family-partly" in admin_client.get(f"/athletes/{one}/family").text
     give(admin_client, daughter, "15")  # the same discount, now written for three
+    assert "data-family-partly" not in admin_client.get(f"/athletes/{pair.son}/family").text
     db.expire_all()
     groups = db.scalars(select(DiscountGroup).where(DiscountGroup.deleted_at.is_(None))).all()
     assert [set(g.athlete_ids) for g in groups] == [{pair.father, pair.son, daughter}]
@@ -286,6 +291,7 @@ def test_the_change_log(pair: Pair, admin_client: TestClient, db: Session) -> No
     assert db.scalars(select(DiscountMember)).all()
     page = admin_client.get("/admin/audit", params={"entity_type": "membership_discount_group"})
     assert page.status_code == 200 and TITLE in page.text
+    assert "Батько" in page.text and "Син" in page.text  # whose discount it is
 
 
 def test_off_with_the_modules(pair: Pair, admin_client: TestClient) -> None:
@@ -334,6 +340,61 @@ def test_the_settings_say_which_one_does_not_hold(pair: Pair, admin_client: Test
     assert "data-idle" not in admin_client.get(page).text
     _status(admin_client, pair.father, "left")
     assert "data-idle" in admin_client.get(page).text
+
+
+def test_a_coach_gives_changes_and_takes(
+    pair: Pair, admin_client: TestClient, coach_client: TestClient, seed: Seed
+) -> None:
+    """Whoever may give it may take it, also from a part of those who had it."""
+    set_level(admin_client, seed, "membership", "write")
+    one, two = person(admin_client, "Перший", 35), person(admin_client, "Другий", 33)
+    tie(admin_client, one, two, "relative")
+    bridge = tie(admin_client, pair.father, one, "relative")
+    give(coach_client, pair.son, "20")
+    admin_client.delete(f"/api/v1/athletes/{one}/family/{bridge}")
+    give(coach_client, pair.son, "25")
+    assert (percent(admin_client, pair.father), percent(admin_client, two)) == ("25.00", "20.00")
+    url = f"/athletes/{pair.son}/family"
+    post = f"/membership/family-discount/{pair.son}/delete"
+    r = coach_client.post(post, data={"csrf_token": csrf(coach_client, url)})
+    assert r.status_code == 200 and "Знижку родини прибрано" in r.text
+    assert (percent(admin_client, pair.father), percent(admin_client, two)) == (None, "20.00")
+    give(coach_client, pair.son, "10")
+    take(coach_client, pair.son)
+    assert offer(admin_client, pair.father, pair.plan) is None
+
+
+def test_the_last_decision_counts(pair: Pair, admin_client: TestClient) -> None:
+    """An older one does not wake up when people are tied again, nor from the settings."""
+    mother = person(admin_client, "Мати", 38)
+    give(admin_client, pair.son, "30")
+    admin_client.delete(f"/api/v1/athletes/{pair.son}/family/{pair.relation}")
+    tie(admin_client, pair.son, mother, "mother")
+    give(admin_client, pair.son, "10")
+    tie(admin_client, pair.father, pair.son, "child")
+    assert percent(admin_client, pair.son) == percent(admin_client, mother) == "10.00"
+    found = offer(admin_client, pair.son, pair.plan)
+    assert found is not None and (found["discount_amount"], found["people"]) == ("100.00", 2)
+    page = "/admin/membership-discounts"
+    assert admin_client.get(page).text.count("/delete") >= 2
+    give(admin_client, pair.father, "15")
+    everybody = (pair.father, pair.son, mother)
+    assert {percent(admin_client, one) for one in everybody} == {"15.00"}
+    html = admin_client.get(page).text
+    assert "data-idle" not in html and "15\u00a0%" in html
+    # The administrator takes away the one in force: none of the earlier ones comes back.
+    given = html[html.index("data-given") :]
+    delete = given[given.index('action="') + 8 :].partition('"')[0]
+    r = admin_client.post(delete, data={"csrf_token": csrf(admin_client, page)})
+    assert r.status_code == 200 and "data-given" not in r.text
+    assert {percent(admin_client, one) for one in everybody} == {None}
+
+
+def test_the_field_takes_a_comma(pair: Pair, admin_client: TestClient) -> None:
+    give(admin_client, pair.son, "12,5")
+    html = admin_client.get(f"/athletes/{pair.son}/family").text
+    field = html[html.index('id="family-percent"') :].partition(">")[0]
+    assert 'type="text"' in field and 'value="12,5"' in field
 
 
 def _reads(client: TestClient, ids: list[str]) -> tuple[int, dict[str, Any]]:

@@ -7,12 +7,36 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.audit.describe import Summary
-from app.core.audit.labels import AuditEntity, choice, money, named, number, owned, path
+from app.core.audit.labels import (
+    AuditEntity,
+    choice,
+    money,
+    named,
+    number,
+    owned,
+    path,
+    record_title,
+)
 from app.core.i18n import Translator
+from app.modules.membership.models import DiscountGroup, DiscountMember
 from app.modules.membership.payment_details import grouped, shown_purpose
 
 _joined_person = owned("membership_discount_member", "athlete_id", "athlete")
-_joined_to = owned("membership_discount_member", "group_id", "membership_discount_group")
+_group_name = named("membership_discount_group", "name")
+
+
+def group_title(session: Session, entity_id: str) -> str | None:
+    """The name; of the discount of a family also whose it is: they all have one name."""
+    name, group = _group_name(session, entity_id), session.get(DiscountGroup, entity_id)
+    if group is None or group.percent is None:
+        return name
+    people = [record_title(session, "athlete", i) for i in group.athlete_ids]
+    return " · ".join(p for p in (name, ", ".join(sorted(p for p in people if p))) if p) or None
+
+
+def _joined_to(session: Session, entity_id: str) -> str | None:
+    row = session.get(DiscountMember, entity_id)
+    return _group_name(session, row.group_id) if row is not None else None
 
 
 def _member(session: Session, entity_id: str) -> str | None:
@@ -161,7 +185,7 @@ ENTITIES: list[AuditEntity] = [
             "percent": "membership.field.discount_percent",
         },
         values={"basis": choice("membership.discount.basis."), "percent": number()},
-        title=named("membership_discount_group", "name"),
+        title=group_title,
         url=path("/admin/membership-discounts/groups/{id}"),
     ),
     AuditEntity(

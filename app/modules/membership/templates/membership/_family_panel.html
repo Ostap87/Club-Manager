@@ -10,11 +10,12 @@
     {{ csrf() }}
     <div>
       {{ field_label("family-percent", _("membership.field.discount_percent"), required=True) }}
-      <input class="input w-32" id="family-percent" name="percent" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" required value="{{ p.percent if p.percent is not none else '' }}">
+      <input class="input w-32" id="family-percent" name="percent" type="text" inputmode="decimal" maxlength="8" autocomplete="off" required value="{{ ctx.typed(p.percent) if p.percent is not none else '' }}">
     </div>
     <button class="btn btn-primary min-h-11" type="submit">{{ icon("check", "size-4") }}{{ _("common.save") }}</button>
   </form>
-  {% if p.percent is not none %}
+  {% if p.partly %}<p class="text-sm" data-family-partly>{{ _("membership.family.partly") }}</p>{% endif %}
+  {% if p.percent is not none or p.partly %}
   <form method="post" action="{{ base }}/delete" data-confirm="{{ _('membership.family.take_confirm') }}">{{ csrf() }}
     <button class="btn btn-ghost min-h-11" type="submit">{{ icon("x", "size-4") }}{{ _("membership.discount.remove") }}</button>
   </form>
