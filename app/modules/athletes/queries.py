@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
+import math
+import re
+from calendar import isleap, monthrange
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, extract, false, func, or_, select, true
 
 from app.core.context import ClubContext
-from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, AgeGroup, fold, years_ago
-from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Discipline, MemberClub
+from app.core.names import fold_name
+from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, AgeGroup, years_ago
+from app.modules.athletes.models import (
+    Athlete,
+    AthleteParent,
+    AthleteStatus,
+    Attire,
+    Discipline,
+    MemberClub,
+)
 from app.modules.athletes.models import athlete_discipline as ad
 from app.modules.athletes.models import member_club_coach as mcc
 
@@ -23,9 +34,10 @@ SORTS = ("name", "-name", "age", "-age", "joined", "-joined", "weight", "-weight
 
 def _dec(raw: str) -> Decimal | None:
     try:
-        return Decimal(raw.replace(",", ".")) if raw else None
+        value = Decimal(raw.replace(",", ".")) if raw else None
     except InvalidOperation:
         return None
+    return value if value is not None and value.is_finite() and abs(value) < 10_000 else None
 
 
 @dataclass
@@ -80,35 +92,6 @@ class AthleteFilter:
     def hides_left(self) -> bool:
         return self.by_page and not (self.left or self.statuses or self.deleted)
 
-    @property
-    def primary_count(self) -> int:
-        """Active filters of the row that is always shown on a wide screen."""
-        return bool(self.disciplines) + bool(self.statuses)
-
-    @property
-    def panel_count(self) -> int:
-        """Active filters of the folded panel (one per filter, whatever its values)."""
-        return sum(
-            bool(x)
-            for x in (
-                self.attire,
-                self.age_groups,
-                self.minor,
-                self.weight_min is not None or self.weight_max is not None,
-                self.consent_missing,
-            )
-        ) + sum(1 for v in self.extra.values() if v not in (None, "", []))
-
-    @property
-    def active_count(self) -> int:
-        """Every active filter; the club and the search are not counted."""
-        return self.primary_count + self.panel_count
-
-    @property
-    def narrowed(self) -> bool:
-        """Something limits the list: a filter, the search or a club."""
-        return bool(self.active_count or self.q or self.clubs)
-
     def to_params(self, **override: Any) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = []
         if self.q:
@@ -147,7 +130,9 @@ def extra_params(extra: Mapping[str, Any]) -> list[tuple[str, str]]:
     repeated for several values, ``f.<key>.min`` / ``.max`` for a range."""
     out: list[tuple[str, str]] = []
     for key, value in extra.items():
-        if (
+        if isinstance(value, Mapping):  # dates
+            out += [(f"f.{key}.{end}", str(day)) for end, day in value.items() if day]
+        elif (
             isinstance(value, list)
             and len(value) == 2
             and any(isinstance(x, int | float) for x in value)
@@ -187,6 +172,22 @@ UI_FILTER_FIELDS = {
     "statuses": "ui:athletes.filter.status",
     "weight": "ui:athletes.filter.weight",
     "consent_missing": "ui:athletes.filter.consent",
+}
+
+
+# The same for the filters of the report dataset a list offers (``filters.athlete_filters``).
+UI_LIST_FILTERS = {
+    "discipline": UI_FILTER_FIELDS["disciplines"],
+    "attire": UI_FILTER_FIELDS["attire"],
+    "age_group": UI_FILTER_FIELDS["age_groups"],
+    "minor": UI_FILTER_FIELDS["minor"],
+    "status": UI_FILTER_FIELDS["statuses"],
+    "weight": UI_FILTER_FIELDS["weight"],
+    "consent": UI_FILTER_FIELDS["consent_missing"],
+    "years": "ui:athletes.filter.years",
+    "born": "ui:athletes.filter.born",
+    "birthday": "ui:athletes.filter.birthday",
+    "sex": "ui:athletes.filter.sex",
 }
 
 
@@ -233,25 +234,105 @@ def phone_digits(q: str) -> str | None:
     return raw
 
 
-def search(q: str, *, contacts: bool = False) -> ColumnElement[bool]:
-    """Every word of the query in the names (last, first, patronymic, nickname). With
-    ``contacts`` (the viewer may read contacts) the phone and the e-mail match too."""
-    terms = fold(q).split()
-    names = and_(*(Athlete.search_text.contains(t, autoescape=True) for t in terms))
-    if not contacts:
-        return names
-    conds: list[ColumnElement[bool]] = [names]
-    digits = phone_digits(q)
-    if digits:
-        stored = func.replace(Athlete.phone, "+", "")
-        conds.append(
-            stored.startswith(digits, autoescape=True)
-            if digits.startswith("380")
-            else stored.contains(digits, autoescape=True)
-        )
-    if len(terms) == 1:
-        conds.append(func.lower(Athlete.email).contains(terms[0], autoescape=True))
+_TYPED_DAY = re.compile(r"(?:(?:(\d{1,2})[./])?(\d{1,2})[./])?((?:19|20)\d{2})")
+
+
+def typed_birth(q: str) -> tuple[date, date] | None:
+    """The first and the last birth date the query means: a day (12.03.2010), a month
+    (03.2010) or a year (2010); None when it is none of them."""
+    found = _TYPED_DAY.fullmatch(q.strip())
+    if found is None:
+        return None
+    day, month, year = (int(x) if x else None for x in found.groups())
+    assert year is not None
+    try:
+        if month is None:
+            return date(year, 1, 1), date(year, 12, 31)
+        if day is None:
+            return date(year, month, 1), date(year, month, monthrange(year, month)[1])
+        return date(year, month, day), date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _phone_like(column: Any, digits: str) -> ColumnElement[bool]:
+    stored = func.replace(column, "+", "")
+    if digits.startswith("380"):
+        return stored.startswith(digits, autoescape=True)
+    return stored.contains(digits, autoescape=True)
+
+
+def search(q: str, *, contacts: bool = False, births: bool = True) -> ColumnElement[bool]:
+    """Every word of the query, in any order, in the names (last, first, patronymic,
+    nickname), or the birth date typed as a day, a month or a year (``births``: the viewer
+    may read the athletes, not only see their names in a list). With ``contacts`` (the
+    viewer may read contacts) the e-mail and the phone match too: the athlete's own and
+    the parents'."""
+    terms = fold_name(q).split()
+    if not terms:  # only signs that names are compared without
+        return false() if q.strip() else true()
+    conds: list[ColumnElement[bool]] = [
+        and_(*(Athlete.search_text.contains(t, autoescape=True) for t in terms))
+    ]
+    born = typed_birth(q) if births else None
+    if born is not None:
+        conds.append(Athlete.birth_date.between(*born))
+    if contacts:
+        digits = phone_digits(q)
+        if digits:
+            parents = select(AthleteParent.athlete_id).where(
+                AthleteParent.deleted_at.is_(None),
+                _phone_like(AthleteParent.phone, digits),
+            )
+            conds += [_phone_like(Athlete.phone, digits), Athlete.id.in_(parents)]
+        mail = q.strip().lower()
+        if len(mail.split()) == 1:
+            conds.append(func.lower(Athlete.email).contains(mail, autoescape=True))
     return or_(*conds)
+
+
+def aged(lo: float | None, hi: float | None, today: date) -> ColumnElement[bool]:
+    """From ``lo`` to ``hi`` full years today, both included."""
+    conds: list[ColumnElement[bool]] = [true()]
+    if lo is not None:
+        conds.append(Athlete.birth_date <= years_ago(today, _years(math.ceil(lo))))
+    if hi is not None:
+        conds.append(Athlete.birth_date > years_ago(today, _years(math.floor(hi)) + 1))
+    return and_(*conds)
+
+
+def _years(value: int) -> int:
+    return min(max(value, 0), 150)
+
+
+def born_between(first: date | None, last: date | None) -> ColumnElement[bool]:
+    conds: list[ColumnElement[bool]] = [true()]
+    if first is not None:
+        conds.append(Athlete.birth_date >= first)
+    if last is not None:
+        conds.append(Athlete.birth_date <= last)
+    return and_(*conds)
+
+
+BIRTHDAYS = ("today", "week", "month", "next_month")
+
+
+def birthday(when: str, today: date) -> ColumnElement[bool]:
+    """Whose birthday is today, in the seven days from today, this month or the next one.
+    Somebody born on 29 February has it on the 28th in a common year."""
+    month = extract("month", Athlete.birth_date)
+    if when == "month":
+        return month == today.month
+    if when == "next_month":
+        return month == today.month % 12 + 1
+    if when not in ("today", "week"):
+        return true()
+    days = [today + timedelta(days=n) for n in range(1 if when == "today" else 7)]
+    pairs = {(d.month, d.day) for d in days}
+    if (2, 28) in pairs and not isleap(next(d for d in days if (d.month, d.day) == (2, 28)).year):
+        pairs.add((2, 29))
+    day = extract("day", Athlete.birth_date)
+    return or_(*(and_(month == m, day == d) for m, d in sorted(pairs)))
 
 
 def has_disciplines(ids: Sequence[str]) -> ColumnElement[bool]:

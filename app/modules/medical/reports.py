@@ -34,6 +34,16 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
     return [(s, t.gettext(f"medical.status.{s}")) for s in STATUSES]
 
 
+def _list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """Nothing to choose while the club keeps no certificates."""
+    any_kept = s.scalar(
+        select(MedicalCertificate.id)
+        .where(MedicalCertificate.club_id == c.club_id, MedicalCertificate.deleted_at.is_(None))
+        .limit(1)
+    )
+    return _options(s, c, t) if any_kept else []
+
+
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     if value not in STATUSES:
         return stmt
@@ -74,6 +84,9 @@ EXTENSION = DatasetExtension(
             _options,
             GROUP,
             order=400,
+            list_filter=True,
+            section="papers",
+            list_options=_list_options,
         )
     ],
     columns=[

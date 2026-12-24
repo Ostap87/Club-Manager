@@ -61,6 +61,8 @@ EXTENSION = DatasetExtension(
             _no_visit_options,
             GROUP,
             order=200,
+            list_filter=True,
+            section="training",
         )
     ],
     columns=[

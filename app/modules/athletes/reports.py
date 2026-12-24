@@ -9,12 +9,13 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.filters import day, ends_of
 from app.core.i18n import Translator
 from app.core.reports import Chip, Dataset, Link, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes import queries
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_group, age_on, format_phone, is_minor
-from app.modules.athletes.models import Athlete, AthleteStatus, Attire
+from app.modules.athletes.models import Athlete, AthleteStatus, Attire, Sex
 from app.modules.athletes.service import (
     CONTACTS,
     CORE,
@@ -126,6 +127,33 @@ def _weight(stmt: Select[Any], value: Any, _rc: RunContext) -> Select[Any]:
     return stmt
 
 
+def _years(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
+    return stmt.where(queries.aged(*value, rc.today))
+
+
+def _born(stmt: Select[Any], value: Any, _rc: RunContext) -> Select[Any]:
+    first, last = (day(v) if v else None for v in ends_of(value))
+    return stmt.where(queries.born_between(first, last))
+
+
+def _birthday_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [(k, t.gettext(f"athletes.filter.birthday.{k}")) for k in queries.BIRTHDAYS]
+
+
+def _sex_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [(s.value, t.gettext(f"athletes.sex.{s.value}")) for s in Sex]
+
+
+def _sex_list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """Not offered while nobody's card says it."""
+    known = s.scalar(
+        select(Athlete.id)
+        .where(Athlete.club_id == c.club_id, Athlete.deleted_at.is_(None), Athlete.sex.is_not(None))
+        .limit(1)
+    )
+    return _sex_options(s, c, t) if known else []
+
+
 STATUS_COLORS = {"active": "emerald", "paused": "amber", "left": "slate"}
 
 
@@ -205,6 +233,54 @@ FILTERS = [
         _age_options,
         G_PROFILE,
         order=40,
+    ),
+    ReportFilter(
+        "years",
+        "athletes.filter.years",
+        "range",
+        CORE,
+        _years,
+        group=G_PROFILE,
+        unit="athletes.unit.years",
+        order=41,
+        list_filter=True,
+        section="person",
+    ),
+    ReportFilter(
+        "born",
+        "athletes.field.birth_date",
+        "dates",
+        CORE,
+        _born,
+        group=G_PROFILE,
+        order=42,
+        list_filter=True,
+        section="person",
+    ),
+    ReportFilter(
+        "birthday",
+        "athletes.filter.birthday",
+        "choice",
+        CORE,
+        lambda s, v, rc: s.where(queries.birthday(v, rc.today)),
+        _birthday_options,
+        G_PROFILE,
+        order=43,
+        list_filter=True,
+        section="person",
+    ),
+    ReportFilter(
+        "sex",
+        "athletes.field.sex",
+        "choice",
+        CORE,
+        lambda s, v, rc: s.where(Athlete.sex == v),
+        _sex_options,
+        G_PROFILE,
+        order=44,
+        list_filter=True,
+        section="person",
+        list_options=_sex_list_options,
     ),
     ReportFilter("minor", "athletes.filter.minor", "bool", CORE, _minor, None, G_PROFILE, order=50),
     ReportFilter(

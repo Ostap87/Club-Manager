@@ -36,9 +36,12 @@ def _live(session: Session, ctx: ClubContext) -> Sequence[Membership]:
     ).all()
 
 
-def _current(session: Session, ctx: ClubContext) -> dict[str, Membership]:
-    """The current membership of every athlete."""
-    return current_by_athlete(_live(session, ctx))
+def _read(rc: RunContext) -> Sequence[Membership]:
+    """The live memberships, read once for all the filters of a run."""
+    if "membership_live" not in rc.data:
+        rc.data["membership_live"] = _live(rc.session, rc.ctx)
+    live: Sequence[Membership] = rc.data["membership_live"]
+    return live
 
 
 def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
@@ -49,8 +52,44 @@ def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[st
     ]
 
 
+def _list_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """In a list who owes is a filter of its own (``_owes``): a debt and a state are chosen
+    together. Nothing to choose while the club issues no memberships."""
+    if not _issued(session, ctx):
+        return []
+    return [o for o in _options(session, ctx, t) if o[0] != "debtors"]
+
+
+def _issued(session: Session, ctx: ClubContext) -> bool:
+    return bool(
+        session.scalar(
+            select(Membership.id)
+            .where(Membership.club_id == ctx.club_id, Membership.deleted_at.is_(None))
+            .limit(1)
+        )
+    )
+
+
+def _debt_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [
+        ("yes", t.gettext("membership.filter.owes.yes")),
+        ("no", t.gettext("membership.filter.owes.no")),
+    ]
+
+
+def _debt_list_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return _debt_options(session, ctx, t) if _issued(session, ctx) else []
+
+
+def _owes(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
+    ids = list(debts_by_athlete(_read(rc)))
+    if value == "yes":
+        return stmt.where(Athlete.id.in_(ids))
+    return stmt.where(Athlete.id.not_in(ids)) if value == "no" else stmt
+
+
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
-    current = _current(rc.session, rc.ctx)
+    current = current_by_athlete(_read(rc))
     today = rc.today
     if value == "none":
         return stmt.where(Athlete.id.not_in(list(current)))
@@ -59,7 +98,7 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
         if not rc.can_read(PAYMENT):
             return stmt.where(false())
         # Who owes for any live membership, an earlier one too.
-        ids = list(debts_by_athlete(_live(rc.session, rc.ctx)))
+        ids = list(debts_by_athlete(_read(rc)))
     elif value in ("expired", "used_up", "expiring", "active", "frozen"):
         usage = trainings.usage_of(rc.session, rc.ctx.club_id, current.values())
         ids = [a for a, m in current.items() if trainings.state(m, today, usage.get(m.id)) == value]
@@ -143,7 +182,22 @@ EXTENSION = DatasetExtension(
             GROUP,
             order=300,
             list_filter=True,
-        )
+            section="money",
+            list_options=_list_options,
+        ),
+        ReportFilter(
+            "owes",
+            "membership.filter.owes",
+            "choice",
+            PAYMENT,
+            _owes,
+            _debt_options,
+            GROUP,
+            order=301,
+            list_filter=True,
+            section="money",
+            list_options=_debt_list_options,
+        ),
     ],
     columns=[
         ReportColumn(

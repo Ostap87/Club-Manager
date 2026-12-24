@@ -21,7 +21,7 @@ from app.core.reports import (
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.reports import DATASET
 from app.modules.regalia.grading import awards_by_athlete
-from app.modules.regalia.models import Title
+from app.modules.regalia.models import RankAward, Title
 from app.modules.regalia.service import REGALIA, CurrentRank, current_ranks
 from app.modules.sport.service import SCALES, RankService
 
@@ -94,6 +94,18 @@ def _rank_options(session: Session, ctx: ClubContext, t: Translator) -> list[tup
     return out
 
 
+def _held_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """The belts and ranks somebody in the club was given."""
+    held = set(
+        session.scalars(
+            select(RankAward.rank_id)
+            .where(RankAward.club_id == ctx.club_id, RankAward.deleted_at.is_(None))
+            .distinct()
+        )
+    )
+    return [o for o in _rank_options(session, ctx, t) if o[0] in held] if held else []
+
+
 def _has_rank(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     """Athletes whose *current* rank (latest award in its group) is one of the values."""
     wanted = set(value)
@@ -126,7 +138,17 @@ EXTENSION = DatasetExtension(
     dataset=DATASET.key,
     filters=[
         ReportFilter(
-            "rank", "regalia.report.rank", "multi", REGALIA, _has_rank, _rank_options, GROUP, 10
+            "rank",
+            "regalia.report.rank",
+            "multi",
+            REGALIA,
+            _has_rank,
+            _rank_options,
+            GROUP,
+            10,
+            list_filter=True,
+            section="training",
+            list_options=_held_options,
         ),
         ReportFilter(
             "stripes",

@@ -72,6 +72,16 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
     ]
 
 
+def _list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """Nothing to choose while the club keeps no policies."""
+    any_kept = s.scalar(
+        select(InsurancePolicy.id)
+        .where(InsurancePolicy.club_id == c.club_id, InsurancePolicy.deleted_at.is_(None))
+        .limit(1)
+    )
+    return _options(s, c, t) if any_kept else []
+
+
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     today = rc.today
     covering = select(InsurancePolicy.athlete_id).where(
@@ -104,6 +114,9 @@ EXTENSION = DatasetExtension(
             _options,
             GROUP,
             10,
+            list_filter=True,
+            section="papers",
+            list_options=_list_options,
         ),
     ],
     columns=[

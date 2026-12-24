@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlencode
 
@@ -16,26 +16,17 @@ from app.core.audit.service import record
 from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
-from app.core.modules.registry import ModuleAccess, registry
-from app.core.numbers import fmt_number
+from app.core.filters import QUICK, SWITCH, Field, FilterBar, Option
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.reports import (
-    EXTENSION_POINT,
-    PREVIEW_ALL,
-    DatasetExtension,
-    ReportEngine,
-    ReportFilter,
-    ReportState,
-    RunContext,
-    to_csv,
-)
-from app.core.ui import hidden_ui, module_hidden
+from app.core.reports import PREVIEW_ALL, ReportEngine, ReportState, to_csv
+from app.core.ui import hidden_ui
 from app.core.watch import count_export
 from app.core.web.templating import PageDep
 from app.modules.athletes import flags, queries
 from app.modules.athletes.basket import Basket, may_select, selection_context
 from app.modules.athletes.disciplines import expand_ids
+from app.modules.athletes.filters import AthleteFilters, athlete_filters, search_placeholder
 from app.modules.athletes.models import Athlete, AthleteStatus, Attire
 from app.modules.athletes.reports import EXPORT_COLUMNS, report_filters
 from app.modules.athletes.service import (
@@ -53,206 +44,147 @@ web = APIRouter(include_in_schema=False)
 
 PAGE_SIZE = 24
 VIEW_COOKIE = "scm_athletes_view"  # the last view, used when the address has none
-PANEL_COOKIE = "scm_athletes_filters"  # "1": the panel stays open (from 1024 px)
-LIST_KINDS = ("choice", "multi", "bool", "range")  # module filter kinds the list offers
 MAX_FLAGS = 2
 MAX_DISCIPLINES = 2
 
 
-# ---- filters of other modules (``ReportFilter.list_filter``) -------------------------
-
-
-@dataclass(frozen=True)
-class ListFilter:
-    """A module's report filter offered in the list, with its options resolved."""
-
-    spec: ReportFilter
-    options: list[tuple[str, str]]
-
-    @property
-    def key(self) -> str:
-        return self.spec.key
-
-    @property
-    def param(self) -> str:
-        return f"f.{self.spec.key}"
-
-    @property
-    def kind(self) -> str:
-        return self.spec.kind
-
-
-def module_filters(db: Any, ctx: ClubContext, perms: PermissionService, t: Any) -> list[ListFilter]:
-    """List filters of the modules that are on for the viewer, not hidden from them, and
-    whose resource the viewer may read."""
-    if queries.UI_FILTERS in hidden_ui(db, ctx.actor):
-        return []
-    access = ModuleAccess(db, ctx.club_id)
-    out: list[ListFilter] = []
-    for module, ext in registry.extensions(EXTENSION_POINT):
-        if (
-            not isinstance(ext, DatasetExtension)
-            or ext.dataset != "athletes"
-            or not access.is_enabled(module, ctx.actor.role)
-            or module_hidden(db, ctx.actor, module)
-        ):
-            continue
-        for spec in ext.filters:
-            if spec.list_filter and spec.kind in LIST_KINDS and perms.can_read(spec.resource):
-                options = spec.options(db, ctx, t) if spec.options else []
-                out.append(ListFilter(spec, options))
-    return sorted(out, key=lambda lf: lf.spec.order)
-
-
-def _float(raw: str) -> float | None:
-    try:
-        return float(raw.replace(",", ".")) if raw else None
-    except ValueError:
-        return None
-
-
-def parse_extra(
-    params: Mapping[str, Sequence[str]], filters: Sequence[ListFilter]
-) -> dict[str, Any]:
-    """Values of the module filters, in the report builder's format. A value the filter
-    does not offer is dropped, so it neither filters nor shows a chip."""
-
-    def one(k: str) -> str:
-        v = params.get(k) or [""]
-        return str(v[0]).strip()
-
-    out: dict[str, Any] = {}
-    for lf in filters:
-        known = {v for v, _ in lf.options}
-        if lf.kind == "multi":
-            vals = [str(v) for v in params.get(lf.param, []) if v and (not known or v in known)]
-            if vals:
-                out[lf.key] = list(dict.fromkeys(vals))[:50]
-        elif lf.kind == "range":
-            lo, hi = _float(one(lf.param + ".min")), _float(one(lf.param + ".max"))
-            if lo is not None or hi is not None:
-                out[lf.key] = [lo, hi]
-        elif lf.kind == "bool":
-            if one(lf.param) in ("yes", "no"):
-                out[lf.key] = one(lf.param)
-        elif one(lf.param) and (not known or one(lf.param) in known):
-            out[lf.key] = one(lf.param)[:200]
-    return out
+# ---- the filters ----------------------------------------------------------------------
 
 
 def list_filter(
     request: Request, db: Any, ctx: ClubContext, perms: PermissionService, t: Any
-) -> tuple[queries.AthleteFilter, list[ListFilter]]:
+) -> tuple[queries.AthleteFilter, AthleteFilters]:
     """The list filter of the address, without what the viewer may not use."""
     params = _params(request)
     f = queries.restrict(queries.AthleteFilter.from_params(params), hidden_ui(db, ctx.actor))
     f.by_page = True
     queries.drop_unreadable(f, weight=perms.can_read(WEIGHT), documents=perms.can_read(DOCUMENTS))
-    extra = module_filters(db, ctx, perms, t)
-    f.extra = parse_extra(params, extra)
+    extra = athlete_filters(db, ctx, perms, t, params)
+    f.extra = extra.read(params)
     return f, extra
 
 
-# ---- chips: one per chosen value, each with the address without it --------------------
+def _club_field(clubs: Sequence[Any], t: Any) -> Field:
+    options = [Option(c.id, c.label, c.color) for c in clubs]
+    options.append(Option(queries.NO_CLUB, t.gettext("athletes.clubs.none")))
+    return Field(
+        "club",
+        t.gettext("athletes.chip.club.label"),
+        "multi",
+        tuple(options),
+        place=SWITCH,
+    )
 
 
-@dataclass(frozen=True)
-class FilterChip:
-    text: str
-    href: str
-    names: str  # the form controls it clears, space separated (for the script)
-    value: str = ""
-    dot: str | None = None
-
-
-def _range_text(t: Any, lo: Any, hi: Any) -> str:
-    if lo is not None and hi is not None:
-        return f"{fmt_number(lo)}\u2013{fmt_number(hi)}"
-    if lo is not None:
-        return f"{t.gettext('athletes.filter.from')} {fmt_number(lo)}"
-    return f"{t.gettext('athletes.filter.to')} {fmt_number(hi)}"
-
-
-def build_chips(
-    f: queries.AthleteFilter,
+def list_fields(
+    db: Any,
+    ctx: ClubContext,
+    perms: PermissionService,
     t: Any,
-    href: Callable[[Callable[[str, str], bool]], str],
+    extra: AthleteFilters,
     *,
     clubs: Sequence[Any],
     disciplines: Sequence[Any],
     groups: Sequence[Any],
-    extra: Sequence[ListFilter],
-) -> list[FilterChip]:
-    """``href(drop)``: the list address without the parameters ``drop(name, value)``."""
-    chips: list[FilterChip] = []
+) -> list[Field]:
+    """The club switch, what the list itself knows and the filters of the modules, each when
+    the viewer may use it and there is something to choose."""
+    hidden = hidden_ui(db, ctx.actor)
+    _ = t.gettext
+    fields = [_club_field(clubs, t)] if clubs and queries.UI_CLUB_TABS not in hidden else []
+    if queries.UI_FILTERS in hidden:
+        return fields
 
-    def add(text: str, name: str, value: str = "", dot: str | None = None) -> None:
-        names = name.split()
-        if value:
-            link = href(lambda n, v: n == name and v == value)
-        else:
-            link = href(lambda n, v: n in names)
-        chips.append(FilterChip(text, link, name, value, dot))
+    def add(name: str, make: Callable[[], Field]) -> None:
+        if queries.UI_FILTER_FIELDS[name] not in hidden:
+            fields.append(make())
 
-    if f.q:
-        add(t.gettext("athletes.chip.q", q=f.q), "q")
-    if len(f.clubs) > 1:
-        names = {c.id: c.label for c in clubs}
-        names[queries.NO_CLUB] = t.gettext("athletes.clubs.none")
-        for cid in f.clubs:
-            if cid in names:
-                add(t.gettext("athletes.chip.club", name=names[cid]), "club", cid)
-    by_id = {d.id: d for d in disciplines}
-    for did in f.disciplines:
-        if did in by_id:
-            add(by_id[did].name, "discipline", did, by_id[did].color)
-    for s in f.statuses:
-        status = t.gettext(f"athletes.status.{s}")
-        add(t.gettext("athletes.chip.status", value=status), "status", s)
-    if f.attire:
-        attire = t.gettext(f"athletes.attire.{f.attire}")
-        add(t.gettext("athletes.chip.attire", value=attire), "attire")
-    by_key = {g.key: g for g in groups}
-    for key in f.age_groups:
-        if key in by_key:
-            g = by_key[key]
-            add(g.name or t.gettext(g.label_key), "age", key)
-    if f.minor:
+    if disciplines:
         add(
-            t.gettext("athletes.filter.minors" if f.minor == "yes" else "athletes.filter.adults"),
-            "minor",
+            "disciplines",
+            lambda: Field(
+                "discipline",
+                _("athletes.field.disciplines"),
+                "multi",
+                tuple(Option(d.id, d.name, d.color) for d in disciplines),
+                place=QUICK,
+                chip="{value}",
+                about="athletes.hints.discipline_family"
+                if _has_families(db, ctx, disciplines)
+                else "",
+            ),
         )
-    if f.weight_min is not None or f.weight_max is not None:
-        lo, hi = fmt_number(f.weight_min), fmt_number(f.weight_max)
-        if f.weight_min is not None and f.weight_max is not None:
-            text = t.gettext("athletes.chip.weight", min=lo, max=hi)
-        elif f.weight_min is not None:
-            text = t.gettext("athletes.chip.weight_from", min=lo)
-        else:
-            text = t.gettext("athletes.chip.weight_to", max=hi)
-        add(text, "wmin wmax")
-    if f.consent_missing:
-        add(t.gettext("athletes.filter.consent_missing"), "consent")
-    for lf in extra:
-        value = f.extra.get(lf.key)
-        if value in (None, "", []):
-            continue
-        label = t.gettext(lf.spec.label_key)
-        options = dict(lf.options)
-        if lf.kind == "multi":
-            for v in value:
-                text = t.gettext("athletes.chip.module", label=label, value=options.get(v, v))
-                add(text, lf.param, v)
-        elif lf.kind == "range":
-            text = t.gettext("athletes.chip.module", label=label, value=_range_text(t, *value))
-            add(text, f"{lf.param}.min {lf.param}.max")
-        elif lf.kind == "bool":
-            shown = t.gettext("common.yes" if value == "yes" else "common.no")
-            add(t.gettext("athletes.chip.module", label=label, value=shown), lf.param)
-        else:
-            text = t.gettext("athletes.chip.module", label=label, value=options.get(value, value))
-            add(text, lf.param)
-    return chips
+    add(
+        "statuses",
+        lambda: Field(
+            "status",
+            _("athletes.field.status"),
+            "multi",
+            tuple(Option(s.value, _(f"athletes.status.{s.value}")) for s in AthleteStatus),
+            place=QUICK,
+        ),
+    )
+    add(
+        "attire",
+        lambda: Field(
+            "attire",
+            _("athletes.filter.attire"),
+            "choice",
+            tuple(Option(a.value, _(f"athletes.attire.{a.value}")) for a in Attire),
+            place="training",
+        ),
+    )
+    if groups:
+        add(
+            "age_groups",
+            lambda: Field(
+                "age",
+                _("athletes.filter.age_group"),
+                "multi",
+                tuple(Option(g.key, g.name or _(g.label_key)) for g in groups),
+                place="person",
+                chip="{value}",
+            ),
+        )
+    add(
+        "minor",
+        lambda: Field(
+            "minor",
+            _("athletes.filter.adulthood"),
+            "choice",
+            (
+                Option("yes", _("athletes.filter.minors")),
+                Option("no", _("athletes.filter.adults")),
+            ),
+            place="person",
+            chip="{value}",
+        ),
+    )
+    if perms.can_read(WEIGHT):
+        add(
+            "weight",
+            lambda: Field(
+                "weight",
+                _("athletes.field.current_weight"),
+                "range",
+                place="training",
+                ends=("wmin", "wmax"),
+                unit=_("athletes.unit.kg"),
+            ),
+        )
+    if perms.can_read(DOCUMENTS):
+        add(
+            "consent_missing",
+            lambda: Field(
+                "consent",
+                _("athletes.filter.consent"),
+                "multi",
+                (Option("missing", _("athletes.filter.consent_missing")),),
+                place="papers",
+                chip="{value}",
+            ),
+        )
+    return fields + extra.fields
 
 
 # ---- the page -------------------------------------------------------------------------
@@ -284,7 +216,7 @@ def _has_families(db: Any, ctx: ClubContext, disciplines: Sequence[Any]) -> bool
 def _apply(
     stmt: Select[Any],
     f: queries.AthleteFilter,
-    extra: Sequence[ListFilter],
+    extra: AthleteFilters,
     db: Any,
     ctx: ClubContext,
     perms: PermissionService,
@@ -296,12 +228,7 @@ def _apply(
     stmt = queries.apply_filter(
         stmt, f, today, groups, contacts=perms.can_read(CONTACTS), discipline_ids=ids
     )
-    rc = RunContext(db, ctx, t, today, perms=perms)
-    for lf in extra:
-        value = f.extra.get(lf.key)
-        if value not in (None, "", []):
-            stmt = lf.spec.apply(stmt, value, rc)
-    return stmt
+    return extra.apply(stmt, f.extra)
 
 
 def _list_context(
@@ -357,19 +284,24 @@ def _list_context(
         page = kw.get("page", 1 if "sort" in kw or "view" in kw else page_no)
         if page > 1:
             params.append(("page", str(page)))
-        if kw.get("panel"):
-            params.append(("panel", "1"))
         return address(params)
 
-    def without(drop: Callable[[str, str], bool]) -> str:
-        return address(with_view([(n, v) for n, v in base if not drop(n, v)]))
-
-    keep = [(n, v) for n, v in base if n in ("deleted", "left", "sort")]
-    show_chips = queries.UI_FILTERS not in hidden
-    chips = (
-        build_chips(f, t, without, clubs=clubs, disciplines=disciplines, groups=groups, extra=extra)
-        if show_chips
-        else []
+    fields = list_fields(
+        db, ctx, perms, t, extra, clubs=clubs, disciplines=disciplines, groups=groups
+    )
+    bar = FilterBar(
+        "athletes",
+        "/athletes",
+        fields,
+        _params(request),
+        t,
+        placeholder=t.gettext(search_placeholder(perms)),
+        keep=[
+            ("deleted", "1" if f.deleted else ""),
+            ("left", "1" if f.left else ""),
+            ("sort", f.sort if f.sort != "name" else ""),
+            ("view", view),
+        ],
     )
     show_switch = (
         bool(clubs)
@@ -379,9 +311,12 @@ def _list_context(
     club_tab = f.clubs[0] if len(f.clubs) == 1 else ("" if not f.clubs else None)
     if not show_switch:
         club_tab = None
-    discipline_filter = "ui:athletes.filter.discipline" not in hidden
     return {
         "f": f,
+        "bar": bar,
+        # Also a value nothing answers to: a club that is not the viewer's, a discipline
+        # that is switched off.
+        "narrowed": bar.narrowed or bool(f.clubs or f.disciplines),
         "view": view,
         "athletes": athletes,
         "flags": _flags(db, ctx, perms, t, athletes),
@@ -395,22 +330,12 @@ def _list_context(
         "pages": pages,
         "url": url,
         "query": urlencode(base),
-        "chips": chips,
-        "reset_url": address(with_view(keep)),
         "clubs": clubs,
         "no_clubs": no_clubs,
         "show_club_switch": show_switch,
         "club_url": club_url,
         "club_tab": club_tab,
         "no_club": queries.NO_CLUB,
-        "disciplines": disciplines,
-        "family_hint": discipline_filter and _has_families(db, ctx, disciplines),
-        "age_groups": groups,
-        "statuses": [s.value for s in AthleteStatus],
-        "attires": [a.value for a in Attire],
-        "module_filters": extra,
-        "panel_open": request.query_params.get("panel") == "1",
-        "panel_remembered": request.cookies.get(PANEL_COOKIE) == "1",
         "can_create": perms.decision(f"{CORE}.create") != Decision.DENY,
         "can_weight": perms.can_read(WEIGHT),
         "can_contacts": perms.can_read(CONTACTS),

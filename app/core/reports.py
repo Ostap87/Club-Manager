@@ -25,12 +25,13 @@ from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.filters import Field, number, read
 from app.core.i18n import Translator
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.ui import module_hidden
 
-FilterKind = Literal["multi", "choice", "range", "bool", "text"]
+FilterKind = Literal["multi", "choice", "range", "dates", "bool", "text"]
 ColumnKind = Literal["text", "number", "date", "chips", "badge", "link", "phone"]
 
 DATASET_POINT = "report.dataset"
@@ -81,6 +82,11 @@ class ReportFilter:
     # Also offered in the filters of the dataset's own list page (e.g. the athlete list),
     # not only in the report builder.
     list_filter: bool = False
+    # The fold of the list's filters it belongs to (``app.core.filters.SECTIONS``).
+    section: str = "other"
+    # What a list offers when that is less than ``options``: only the ranks somebody holds.
+    # An empty answer hides the filter there: a club without policies has nothing to choose.
+    list_options: OptionsFn | None = None
 
 
 @dataclass(frozen=True)
@@ -197,9 +203,12 @@ class ReportState:
                 if vals:
                     state.filters[f.key] = vals
             elif f.kind == "range":
-                lo, hi = _num(one(pk + ".min")), _num(one(pk + ".max"))
+                lo, hi = number(one(pk + ".min")), number(one(pk + ".max"))
                 if lo is not None or hi is not None:
                     state.filters[f.key] = [lo, hi]
+            elif f.kind == "dates":
+                if (days := read(params, Field(pk, "", "dates"))) is not None:
+                    state.filters[f.key] = days
             elif f.kind == "bool":
                 if one(pk) in ("yes", "no"):
                     state.filters[f.key] = one(pk)
@@ -223,7 +232,10 @@ class ReportState:
             "d": ["1" if data.get("desc") else ""],
         }
         for k, v in dict(data.get("filters", {})).items():
-            if isinstance(v, list) and len(v) == 2 and _is_range(ds, k):
+            if isinstance(v, Mapping):
+                params[f"f.{k}.min"] = [str(v.get("min") or "")]
+                params[f"f.{k}.max"] = [str(v.get("max") or "")]
+            elif isinstance(v, list) and len(v) == 2 and _is_range(ds, k):
                 params[f"f.{k}.min"] = ["" if v[0] is None else str(v[0])]
                 params[f"f.{k}.max"] = ["" if v[1] is None else str(v[1])]
             elif isinstance(v, list):
@@ -243,7 +255,9 @@ class ReportState:
     def to_params(self, **override: Any) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = [("ds", self.dataset)]
         for k, v in self.filters.items():
-            if (
+            if isinstance(v, Mapping):
+                out += [(f"f.{k}.{end}", str(d)) for end, d in v.items() if d]
+            elif (
                 isinstance(v, list)
                 and len(v) == 2
                 and all(x is None or isinstance(x, int | float) for x in v)
@@ -271,13 +285,6 @@ class ReportState:
 
 def _is_range(ds: ResolvedDataset, key: str) -> bool:
     return any(f.key == key and f.kind == "range" for f in ds.filters)
-
-
-def _num(s: str) -> float | None:
-    try:
-        return float(s.replace(",", ".")) if s else None
-    except ValueError:
-        return None
 
 
 def _fmt_num(v: float) -> str:
