@@ -12,9 +12,10 @@ from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.labels import record_title
+from app.core.audit.privacy import visible_changes
 from app.core.db import utcnow
 from app.core.ids import new_id
-from app.core.models import AuditLog
+from app.core.models import AuditLog, ModuleSetting, PermissionGrant
 from app.modules.athletes.models import Athlete
 from app.modules.dashboard.widgets import recent_changes
 from tests.api.conftest_b import athlete
@@ -179,3 +180,27 @@ def test_what_the_job_removed_in_numbers_is_not_a_record(db: Session, seed: Seed
 
     changes = {"removed": [None, 12], "removed_until": [None, "2026-01-01"]}
     assert visible_changes("audit_log", changes, str, "purge") == changes
+
+
+def test_a_right_or_a_setting_that_goes_still_says_what_it_was(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Back to the default deletes the row; the log must say which right or setting it was."""
+    for right in (
+        PermissionGrant(
+            club_id=seed.club.id, user_id=seed.coach.id, resource="medical", level="write"
+        ),
+        ModuleSetting(club_id=seed.club.id, module="shop", role="*", enabled=False),
+    ):
+        db.add(right)
+        db.commit()
+        db.delete(right)
+        db.commit()
+    rows = {
+        r.entity_type: visible_changes(r.entity_type, r.changes, str, r.action) or {}
+        for r in db.scalars(select(AuditLog).where(AuditLog.action == "purge"))
+    }
+    assert rows["permission_grant"]["resource"] == ["medical", None]
+    assert rows["permission_grant"]["level"] == ["write", None]
+    assert rows["module_setting"]["module"] == ["shop", None]
+    assert rows["module_setting"]["enabled"] == [False, None]
