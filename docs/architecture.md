@@ -222,6 +222,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.pauses` | athletes | `PauseSource` (by club, athlete and a range of days; no viewer) | the memberships name the days an athlete did not have to come (frozen, and no other membership valid); the attendance picture (`attendance/picture.py`) does not count an absence of such a day. The figures are the same for everybody; that it was a pause is told only to those who may read `resource` |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
+| `portal.link` | portal | a function `(session, ctx, link)`, called before the commit when an account got an athlete's cabinet or lost it, whether the module is on or not | family: the cabinets of the children go with the parent's own account |
 | `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
 | `athlete.coach_contacts` | athletes | a function `(session, club id, user ids)` returning `CoachContact` by user id, only of those who agreed to be shown to families | the profiles; the cabinet asks through `family_contacts` ([contact-links.md](contact-links.md)) |
 | `athlete.family_coaches` | athletes | a function `(session, club id, today)` returning the ids of the coaches families would see | groups and private trainings: whom to remind |
@@ -1178,6 +1179,38 @@ goes through `PortalService.my_athlete` (404 for anybody else's athlete).
   and the start day are checked when it is sent and again at the approval.
   `TournamentRequested` tells the staff who may answer, `TournamentRequestDecided` the
   family. Both notes are private data and stay out of the change log.
+
+### Relationships between athletes
+
+Module `family` (tables `family_invite`, `family_relation`): athletes of the club who are
+parent and child, brother and sister, relatives.
+
+- **The way of a relation.** One side says in the cabinet who the other is and shows a QR
+  code (`/my/family/join/<token>`; ten minutes, one use, stored as a hash, masked in the
+  access log by `MaskFamilyToken`). The other side reads it signed in, sees who asks and as
+  whom, and agrees or refuses. Then whoever holds `athlete.core.update` outright (a coach who may
+  only propose does not) and sees one of the two confirms or declines. Until then nobody
+  else is shown anything and no access is given. The staff may also write a relation down
+  (`StaffFamily.create`), which needs both cards.
+- **The rules by the cards** are pure (`rules.py`): a parent is an adult and at least 16
+  years older; a guardian is an adult, and a smaller difference needs the staff's tick
+  (`age_checked`); under 18 there are only brothers, sisters and relatives. They are asked
+  when the other side agrees and again at the confirmation.
+- **One relation per pair**: a partial unique index over the sorted ids. Of a parent's
+  relation `athlete_id` is always the child, whoever asked.
+- **The access.** A confirmed parent gets the cabinet of a child under 18 for the *own* account:
+  an ordinary `portal_link` of a parent, so the age rule and everything else about parents
+  work as they are. `sync_access` is the one place that gives and takes; the relation
+  remembers the link it made and never closes one the staff gave by hand. It also runs from
+  the portal's extension point `portal.link`, when an account gets a cabinet or loses it,
+  and when a card goes to the trash, comes back or gets another birth date. The staff's
+  word is `access_allowed`: only somebody with the right to cabinets gives it, and closing
+  the cabinet by hand takes it back.
+- **Ending.** The parent, a child of age, or the staff; a child under 18 and another
+  parent may not, for it would take the access away. A brother or a relative: either side.
+- **Events**: `FamilyInvited` and `FamilyAsked` (the parents hear what a minor does; those
+  who may confirm hear the second), `FamilyDecided` (both sides). The waiting ones are an
+  `attention.source`.
 
 ### Reminders for the cabinets
 

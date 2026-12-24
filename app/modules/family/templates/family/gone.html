@@ -1,0 +1,12 @@
+{# A code that does not work: expired, used, replaced or never was. Which one is not said. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("family.join.title") }}{% endblock %}
+{% block heading %}{{ _("family.join.title") }}{% endblock %}
+{% block content %}
+<div class="card empty-state max-w-xl" data-family-gone>
+  {{ icon("clock") }}
+  <p>{{ _("family.scan.gone") }}</p>
+  <a class="btn btn-secondary min-h-11 mt-2" href="/my/family">{{ _("nav.my.family") }}</a>
+</div>
+{% endblock %}

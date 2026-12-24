@@ -1,0 +1,2 @@
+{{ _("notifications.msg.family.title") }}
+{{ _("notifications.msg.family.body", one=one, two=two) }}

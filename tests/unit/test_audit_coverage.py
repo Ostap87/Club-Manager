@@ -46,6 +46,7 @@ UNAUDITED = {
     "known_device": EXPLICIT,
     "device_pass": EXPLICIT,
     "sign_in_change": "addresses and encrypted keys kept 30 days to undo a stranger's change",
+    "shop_basket_line": "what an account is choosing: nothing is asked for until the order",
     "installation_mark": "a moment the program itself notes, once",
     "change_request": EXPLICIT,
     # Who belongs to what, written at once for the whole list.
@@ -121,6 +122,7 @@ EXCLUDED = {
     "athlete": TECHNICAL,
     "user_profile": TECHNICAL,
     "shop_item": TECHNICAL,
+    "shop_photo": TECHNICAL,
     "attendance_code": f"{TECHNICAL}; {SECRET}",
     "attendance_device": f"{TECHNICAL}; {SECRET}",
     "attendance_session": WORDS,
@@ -128,6 +130,8 @@ EXCLUDED = {
     "broadcast": f"{TECHNICAL}; {WORDS}",
     "cabinet_message": MESSAGE,
     "club": WORDS,
+    "family_invite": SECRET,
+    "family_relation": TECHNICAL,
     "helper": "a person in somebody's private list: the names of the fields only",
     "invitation": SECRET,
     "mailbox": f"{SECRET}; {WORDS}",
@@ -208,6 +212,7 @@ DIRECT_WRITES = {
     ("modules/mail/sync.py", "apply_pending"): QUEUE,
     ("modules/mail/sync.py", "send_outbox"): QUEUE,
     ("modules/mail/sync.py", "run_test"): "the answer of a connection test",
+    ("modules/notifications/cabinet.py", "on_orders_ready"): QUEUE,
     ("modules/notifications/delivery.py", "_mark_scanned"): TECHNICAL,
     ("modules/notifications/delivery.py", "dispatch"): QUEUE,
     ("modules/notifications/service.py", "mark_all_read"): MARK,
@@ -444,6 +449,9 @@ IMPORTANT = {
     "restriction",
     # What a family asks the club for.
     "tournament_request",
+    # Who sees a child's cabinet.
+    "family_invite",
+    "family_relation",
 }
 IMPORTANT_COLUMNS = {
     "athlete": {"consent_given", "consent_date", "consent_doc_key"},

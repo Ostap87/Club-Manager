@@ -11,7 +11,7 @@ import pytest
 from app.core.config import DEFAULT_MODULES
 from app.core.i18n import load_catalog
 from app.core.modules.registry import ModuleRegistry, ModuleSpec, check_requires
-from app.modules.athletes.extensions import PORTAL_CARD
+from app.modules.athletes.extensions import PORTAL_CARD, PROFILE_SECTION
 from app.modules.attendance.extensions import ABSENCE_NOTICE
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +39,8 @@ def _for_coaches(spec: ModuleSpec) -> bool:
         or any(not n.admin_only and (not n.roles or "coach" in n.roles) for n in spec.nav)
         # No right and no section of its own: what a coach reads is on the marking sheet.
         or bool(spec.extensions.get(ABSENCE_NOTICE))
+        # Or on the athlete's card, by the right to the athletes (family).
+        or bool(spec.extensions.get(PROFILE_SECTION))
     )
 
 

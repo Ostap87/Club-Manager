@@ -1,0 +1,40 @@
+{# «Зчитати код»: the camera of the page reads a relative's code (static/js/attendance-scan.js)
+   and goes to the page with the question. The phone's own camera does the same by the link. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "attendance/_scanner.html" import scan_scripts, scan_words, scan_answer with context %}
+{% block title %}{{ _("family.scan.title") }}{% endblock %}
+{% block head %}{{ super() }}{{ scan_scripts() }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/family">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.family") }}</a>{% endblock %}
+{% block heading %}{{ _("family.scan.title") }}{% endblock %}
+{% block content %}
+<div class="scan-page" data-scan data-scan-auto data-scan-url="/api/v1/my/family/read" data-scan-csrf="{{ csrf_token }}" data-scan-facing="environment" {{ scan_words(_("family.scan.off"), "attendance.scanner.camera_error") }} data-scan-denied="{{ _('family.scan.off') }}" data-scan-camera-lost="{{ _('attendance.scanner.camera_lost') }}" data-scan-photo-error="{{ _('attendance.scanner.photo_error') }}">
+  <div class="scan-stage" data-scan-stage>
+    <video class="absolute inset-0 size-full object-cover" data-scan-video muted playsinline hidden aria-label="{{ _('attendance.device.camera_view') }}"></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <div class="scan-idle" data-scan-idle>
+      {{ icon("camera", "size-10") }}
+      <p data-scan-idle-text>{{ _("attendance.scanner.starting") }}</p>
+      <div data-scan-camera hidden><button type="button" class="btn btn-primary" data-scan-camera-on>{{ icon("camera", "size-4") }}{{ _("attendance.scanner.camera_on") }}</button></div>
+    </div>
+    <div class="scan-over" aria-live="assertive" role="status">{{ scan_answer("scan-answer px-4 py-4", "text-2xl", "text-lg font-medium", "text-base") }}</div>
+  </div>
+  <p class="mt-3 text-center text-sm text-muted">{{ _("family.scan.hint") }}</p>
+  <details class="fold card mt-4 p-0" data-scan-help>
+    <summary class="fold-summary px-4 py-3"><span class="min-w-0 flex-1">{{ _("attendance.scanner.help") }}</span><span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
+    <div class="space-y-4 border-t border-line-soft/72 px-4 py-4">
+      <ol class="list-decimal space-y-1 pl-5 text-sm">
+        <li>{{ _("attendance.scanner.help_allow") }}</li>
+        <li>{{ _("family.scan.help_phone") }}</li>
+        <li>{{ _("attendance.scanner.help_photo") }}</li>
+      </ol>
+      <div class="scan-photo">
+        <input type="file" id="scan-photo" accept="image/*" capture="environment" class="peer sr-only" data-scan-photo>
+        <label for="scan-photo" class="btn btn-secondary w-full cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-focus">{{ icon("camera", "size-4") }}{{ _("attendance.scanner.photo") }}</label>
+      </div>
+      <form data-scan-form hidden><input type="hidden" data-scan-input></form>
+    </div>
+  </details>
+  <noscript><p class="alert alert-info mt-4">{{ _("family.scan.help_phone") }}</p></noscript>
+</div>
+{% endblock %}

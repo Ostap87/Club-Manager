@@ -38,6 +38,7 @@ DEFAULT_MODULES = [
     "app.modules.tags",
     "app.modules.shop",
     "app.modules.portal",
+    "app.modules.family",
     "app.modules.messages",
     "app.modules.broadcast",
     "app.modules.polls",

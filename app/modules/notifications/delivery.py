@@ -678,6 +678,20 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
     if d.kind == PROGRAM_TROUBLE:
         user = session.get(User, user_id)  # the owner's alone, not every administrator's
         return user is not None and user.is_superadmin
+    if d.kind == FAMILY_KIND:
+        # Answered, taken back, the right to change athletes gone: nobody hears it.
+        if "family" not in registry:
+            return False
+        from app.modules.family.models import FamilyRelation
+        from app.modules.family.service import deciders as confirmers
+
+        relation_id = (d.link or "").partition("#relation-")[2]
+        relation = session.get(FamilyRelation, relation_id) if relation_id else None
+        return (
+            relation is not None
+            and relation.club_id == d.club_id
+            and user_id in confirmers(session, relation)
+        )
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
         # (administrators only, or also coaches; the module on for coaches and not
@@ -1326,6 +1340,22 @@ def on_decided(session: Session, club_id: str, what: str, record_id: str) -> int
     )
 
 
+def on_orders_ready(
+    session: Session, club_id: str, order_ids: Iterable[str], athlete_id: str, moment: datetime
+) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    return cabinet.on_orders_ready(
+        session,
+        club_id,
+        order_ids,
+        athlete_id,
+        moment,
+        cap=get_notify_settings().cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
+    )
+
+
 def _timezone(session: Session, club_id: str) -> str:
     """The name of the club's time zone (``app.core.clock``)."""
     return club_timezone(session, club_id).key
@@ -1337,6 +1367,7 @@ MESSAGE_WINDOW_MINUTES = 10
 ABSENCE_KIND = "absence_notice"
 ABSENCE_BACK_KIND = "absence_withdrawn"
 REQUEST_KIND = "tournament_request"
+FAMILY_KIND = "family_request"
 
 
 def on_tournament_request(session: Session, club_id: str, request_id: str) -> int:
@@ -1376,6 +1407,56 @@ def on_tournament_request(session: Session, club_id: str, request_id: str) -> in
                 n += 1
     session.commit()
     return n
+
+
+def on_family_request(session: Session, club_id: str, relation_id: str) -> int:
+    """Two athletes agreed that they are a family: tell everybody who may confirm it, on
+    the channels each chose, with the card each of them can open."""
+    from app.modules.family.models import FamilyRelation
+    from app.modules.family.service import deciders as confirmers
+
+    if not enabled_for(session, club_id, {}):
+        return 0
+    row = session.get(FamilyRelation, relation_id)
+    if row is None or row.club_id != club_id:
+        return 0
+    one, two = session.get(Athlete, row.athlete_id), session.get(Athlete, row.other_id)
+    if one is None or two is None:
+        return 0
+    rendered = render(FAMILY_KIND, one=one.short_name, two=two.short_name)
+    n = 0
+    for user_id, athlete_id in confirmers(session, row).items():
+        role = member_role(session, club_id, user_id)
+        if role is None:
+            continue
+        for channel, address in user_channels(pref_of(session, user_id)):
+            recipient = Recipient(channel, address or user_id, user_id=user_id, role=role)
+            if queue(
+                session,
+                club_id=club_id,
+                kind=FAMILY_KIND,
+                recipient=recipient,
+                rendered=rendered,
+                key=dedup_key(FAMILY_KIND, row.id, channel, recipient.address),
+                path=f"/athletes/{athlete_id}/family#relation-{row.id}",
+            ):
+                n += 1
+    session.commit()
+    return n
+
+
+def on_family_decided(session: Session, club_id: str, relation_id: str, status: str) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_family_decided(
+        session,
+        club_id,
+        relation_id,
+        status,
+        cap=s.cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
+    )
 
 
 def on_absence(session: Session, club_id: str, notice_id: str) -> int:

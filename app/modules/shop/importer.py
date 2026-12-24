@@ -520,7 +520,9 @@ class CatalogueImporter:
         if found.error:
             row.errors["photo"] = found.error
             return None
-        if existing is not None and existing.photo_key and existing.photo_sha256 == found.digest:
+        # A photo the item has besides the main one is no news either: the staff chose which
+        # of them is the main.
+        if existing is not None and found.digest in existing.photo_marks:
             row.photo_state = "same"
             return None
         row.photo_state = "new"
