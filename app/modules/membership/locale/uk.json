@@ -340,6 +340,7 @@
   "membership.portal.period": "Діє",
   "membership.portal.debt": "До сплати",
   "membership.portal.paid": "Сплачено повністю",
+  "membership.portal.parents_pay": "Оплату бачать батьки у своєму кабінеті.",
   "membership.portal.left": "Залишилось {left} з {total}",
   "membership.portal.with_freeze": "з урахуванням заморожування",
   "membership.portal.frozen_since": "з {date}",

@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from sqlalchemy.orm import Session
+
 from app.core.changes.service import ChangeDecided, ChangeProposed
 from app.core.clock import club_today
 from app.core.config import get_settings
@@ -131,6 +133,50 @@ def _on_decided(what: str, field: str) -> Callable[[object], None]:
     return handle
 
 
+def _athlete_of_request(session: Session, evt: object) -> str | None:
+    from app.modules.competitions.models import TournamentRequest
+
+    row = session.get(TournamentRequest, evt.request_id)  # type: ignore[attr-defined]
+    return row.athlete_id if row is not None else None
+
+
+def _athlete_of_change(session: Session, evt: object) -> str | None:
+    from app.modules.athletes.selfedit import ENTITY
+
+    same = evt.entity_type == ENTITY  # type: ignore[attr-defined]
+    return evt.entity_id if same else None  # type: ignore[attr-defined]
+
+
+def _on_minor(
+    what: str | None, field: str, athlete_of: Callable[[Session, object], str | None] | None = None
+) -> Callable[[object], None]:
+    """A cabinet did something -> when it is the own account of an athlete under 18, tell
+    the parents who have the cabinet (``portal.minors``). ``what`` None: the event says
+    which document was sent (``UploadSent.area``)."""
+
+    def handle(evt: object) -> None:
+        kind = what or UPLOAD_AREAS.get(evt.area)  # type: ignore[attr-defined]
+        if kind is None:
+            return
+        with get_db().session() as session:
+            athlete_id = (
+                athlete_of(session, evt) if athlete_of else evt.athlete_id  # type: ignore[attr-defined]
+            )
+            delivery.on_minor_action(
+                session,
+                evt.club_id,  # type: ignore[attr-defined]
+                evt.actor_id,  # type: ignore[attr-defined]
+                athlete_id,
+                kind,
+                getattr(evt, field),
+            )
+
+    return handle
+
+
+UPLOAD_AREAS = {"medical": "certificate", "insurance": "policy"}
+
+
 def _on_tournament_request(evt: object) -> None:
     """ "I want to take part" from a cabinet -> tell those who may answer it."""
     with get_db().session() as session:
@@ -206,6 +252,15 @@ def on_startup() -> None:
     bus.subscribe(ChangeProposed, _on_change_proposed)
     bus.subscribe(ChangeDecided, _on_change_decided)
     bus.subscribe(TrashPurgeSoon, _on_trash_purge_soon)
+    # What the own account of an athlete under 18 does is told to the parents.
+    from app.modules.portal.uploads import UploadSent
+
+    bus.subscribe(ChangeProposed, _on_minor("change", "change_id", _athlete_of_change))
+    bus.subscribe(UploadSent, _on_minor(None, "upload_id"))
+    if "shop" in registry:
+        from app.modules.shop.events import OrderRequested
+
+        bus.subscribe(OrderRequested, _on_minor("order", "order_id"))
     if "messages" in registry:
         from app.modules.messages.events import AnnouncementPublished, MessageSent
 
@@ -229,6 +284,7 @@ def on_startup() -> None:
         from app.modules.absence.events import AbsenceReported, AbsenceWithdrawn
 
         bus.subscribe(AbsenceReported, _on_absence)
+        bus.subscribe(AbsenceReported, _on_minor("absence", "notice_id"))
         bus.subscribe(AbsenceWithdrawn, _on_absence_withdrawn)
     if "competitions" in registry:
         from app.modules.competitions.service import (
@@ -239,4 +295,7 @@ def on_startup() -> None:
 
         bus.subscribe(ResultAdded, _on_result_added)
         bus.subscribe(TournamentRequested, _on_tournament_request)
+        bus.subscribe(
+            TournamentRequested, _on_minor("tournament", "request_id", _athlete_of_request)
+        )
         bus.subscribe(TournamentRequestDecided, _on_decided("tournament", "request_id"))

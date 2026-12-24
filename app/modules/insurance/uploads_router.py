@@ -149,6 +149,7 @@ def _review(
     return page.render(
         "insurance/upload.html",
         status_code=422 if errors else 200,
+        w=w,
         u=w.upload,
         athlete=w.athlete,
         is_image=is_image(w.upload.file_key),

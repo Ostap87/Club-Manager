@@ -2,10 +2,11 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, input, select with context %}
 {% from "portal/_upload.html" import decline, picture with context %}
+{% from "portal/_minor.html" import by_minor with context %}
 {% block title %}{{ _("insurance.upload.review") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/insurance">{{ icon("chevron-left", "size-4") }}{{ _("nav.insurance") }}</a>{% endblock %}
 {% block heading %}{{ _("insurance.upload.review") }}{% endblock %}
-{% block subheading %}<p class="mt-1 text-sm text-fg-faint"><a class="text-link" href="/athletes/{{ athlete.id }}#insurance">{{ athlete.full_name }}</a> · {{ _("insurance.upload.from", name=u.author_name, when=fmt_dt(u.created_at)) }}</p>{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint"><a class="text-link" href="/athletes/{{ athlete.id }}#insurance">{{ athlete.full_name }}</a> · {{ _("insurance.upload.from", name=u.author_name, when=fmt_dt(u.created_at)) }} {{ by_minor(w.by_minor) }}</p>{% endblock %}
 {% block content %}
 <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]" data-insurance-review>
   {{ picture("/insurance/uploads/" ~ u.id ~ "/file", is_image, "insurance.upload", _("insurance.scan")) }}

@@ -51,6 +51,11 @@ class ChangeView:
     rows: list[DiffRow] = field(default_factory=list)
     row_head_key: str = "admin.audit.field"
     caption: str | None = None  # instead of the number of fields
+    # A pending request that will not be applied: why its author may not ask for it any
+    # more, in words (``author_lost_right``). It can only be closed.
+    lapsed: str | None = None
+    # A mark by the author for whoever decides (a message key, ``change.author_note``).
+    author_note: str | None = None
 
     @property
     def has_conflict(self) -> bool:
@@ -66,6 +71,11 @@ class AlreadyDecided(NotFound):
 # parent's cabinet) contributes ``(session, ctx, change request) -> str | None`` here:
 # the reason, in words for the staff, why the author may not ask for this any more.
 AUTHOR_CHECK_EXTENSION_POINT = "change.author_check"
+
+
+# ...and ``(session, ctx, change request) -> str | None`` here: a message key of a mark
+# shown by the author to whoever decides (who sent it, when that matters).
+AUTHOR_NOTE_EXTENSION_POINT = "change.author_note"
 
 
 class AuthorLostRight(AlreadyDecided):
@@ -260,7 +270,35 @@ class ChangeRequestService:
             rows=list(own),
             row_head_key=h.row_head_key,
             caption=h.caption(cr, t),
+            lapsed=self.lapsed(cr),
+            author_note=self.author_note(cr),
         )
+
+    def lapsed(self, cr: ChangeRequest) -> str | None:
+        """Why a pending request will be closed instead of applied, or None."""
+        if cr.status != ChangeStatus.PENDING.value:
+            return None
+        return self.author_lost_right(cr)
+
+    def author_note(self, cr: ChangeRequest) -> str | None:
+        for _module, note in registry.extensions(AUTHOR_NOTE_EXTENSION_POINT):
+            key = note(self.session, self.ctx, cr)
+            if key:
+                return str(key)
+        return None
+
+    def close_lapsed(self, change_id: str) -> ChangeRequest | None:
+        """Close a pending request whose author lost the right to ask, with the reason as
+        its note; None (and nothing done) when the author still has it. For whoever may
+        decide the request. Commits."""
+        cr = self._pending(change_id)
+        self._require_decider(cr, "close")
+        lost = self.author_lost_right(cr)
+        if not lost:
+            return None
+        self.void(cr, lost)
+        self.session.commit()
+        return cr
 
     def _field_rows(self, h: ChangeHandler, cr: ChangeRequest, t: Translator) -> Sequence[DiffRow]:
         current = (

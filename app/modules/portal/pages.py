@@ -38,6 +38,7 @@ from app.modules.athletes.extensions import (
     PortalTraining,
 )
 from app.modules.athletes.models import Athlete
+from app.modules.portal import minors
 from app.modules.portal.service import Mine, PortalService, sees_coach_contacts
 
 log = logging.getLogger(__name__)
@@ -118,6 +119,16 @@ def _contacts(
     return family_contacts(session, ctx.club_id, athlete, coach_ids)
 
 
+def _parents_pay(session: Session, ctx: ClubContext, athlete: Athlete) -> bool:
+    """The cabinet is the own one of an athlete under 18 and a parent has the cabinet too:
+    the money is the parents' to see (``minors.parents_pay``). Asked once a request."""
+    key = ("portal.parents_pay", ctx.club_id, ctx.actor.user_id, athlete.id)
+    if key not in session.info:
+        mine = next((m for m in children(session, ctx) if m.athlete.id == athlete.id), None)
+        session.info[key] = mine is not None and minors.parents_pay(session, mine, ctx.today())
+    return bool(session.info[key])
+
+
 def _drawn(session: Session, ctx: ClubContext, athlete: Athlete, item: PortalCard) -> Card | None:
     """The card of the athlete, None while it has nothing to say. The page, the marks of the
     other children and the menu ask for the same ones: drawn once a request."""
@@ -129,6 +140,9 @@ def _drawn(session: Session, ctx: ClubContext, athlete: Athlete, item: PortalCar
         data = item.context(session, ctx.club_id, athlete, ctx.today())
         if data is not None and item.coaches is not None:
             data = {**data, "contacts": _contacts(session, ctx, athlete, item.coaches(data))}
+        if data is not None and _parents_pay(session, ctx, athlete):
+            # ``card.parents_pay``: a card about money shows a line instead of the sums.
+            data = {**data, "parents_pay": True}
         drawn[key] = None if data is None else Card(item, data)
     found: Card | None = drawn[key]
     return found

@@ -41,6 +41,7 @@ from app.modules.competitions.service import (
     TournamentRequested,
     settle_request,
 )
+from app.modules.portal.minors import sent_by_minor
 from app.modules.portal.models import ACCEPTED, DECLINED, PENDING, WITHDRAWN
 
 MODULE = "competitions"
@@ -174,6 +175,11 @@ class Asked:
     tournament: Tournament
     # Why it cannot be approved now (a locale key); it can still be declined.
     problem: str | None
+
+    @property
+    def by_minor(self) -> bool:
+        """Sent by the athlete's own account while under 18 (``portal.minors``)."""
+        return sent_by_minor(self.request)
 
 
 class StaffRequests:

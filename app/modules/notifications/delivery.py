@@ -1277,6 +1277,29 @@ def on_change_decided(session: Session, club_id: str, change_id: str) -> int:
     )
 
 
+def on_minor_action(
+    session: Session,
+    club_id: str,
+    user_id: str | None,
+    athlete_id: str | None,
+    what: str,
+    ref: str,
+) -> int:
+    if not enabled_for(session, club_id, {}):
+        return 0
+    s = get_notify_settings()
+    return cabinet.on_minor_action(
+        session,
+        club_id,
+        user_id,
+        athlete_id,
+        what,
+        ref,
+        cap=s.cabinet_daily_cap,
+        timezone=_timezone(session, club_id),
+    )
+
+
 def on_decided(session: Session, club_id: str, what: str, record_id: str) -> int:
     if not enabled_for(session, club_id, {}):
         return 0

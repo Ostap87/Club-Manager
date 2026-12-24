@@ -6,7 +6,7 @@ data of the athletes linked to it. Other modules add their cards to the cabinet 
 from pathlib import Path
 
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
-from app.core.changes.service import AUTHOR_CHECK_EXTENSION_POINT
+from app.core.changes.service import AUTHOR_CHECK_EXTENSION_POINT, AUTHOR_NOTE_EXTENSION_POINT
 from app.core.invitations.service import FIRST_STEP
 from app.core.invitations.service import INVITE_OPTION as INVITE_OPTION_POINT
 from app.core.modules.registry import (
@@ -32,6 +32,7 @@ from app.modules.athletes.extensions import (
 from app.modules.portal import entry_code, pages
 from app.modules.portal.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.portal.family import links as family_links
+from app.modules.portal.minors import author_note
 from app.modules.portal.router import api, profile_context, web
 from app.modules.portal.service import (
     ACCOUNT,
@@ -93,6 +94,8 @@ module = ModuleSpec(
         FIRST_STEP: [first_step],
         # A request of somebody who lost the athlete's cabinet is closed, not applied.
         AUTHOR_CHECK_EXTENSION_POINT: [author_lost_access],
+        # ...and one sent by the own account of an athlete under 18 is marked for the staff.
+        AUTHOR_NOTE_EXTENSION_POINT: [author_note],
         TOPBAR_PANEL_EXTENSION_POINT: [
             TopbarPanel(
                 "entry_code", "portal/_entry_code.html", entry_code.panel, roles=ATHLETE_ROLES

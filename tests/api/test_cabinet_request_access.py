@@ -117,3 +117,62 @@ def test_requests_of_valid_accounts_and_of_the_staff_are_applied(
         # The family phone may be on another record too: confirmed.
         r = admin_client.post(f"/api/v1/changes/{cr.id}/approve", json={"confirm": True})
         assert r.status_code == 200 and r.json()["status"] == "approved", r.text
+
+
+LAPSED = "Доступ автора припинився, запит не буде застосовано"
+
+
+def test_a_lapsed_request_is_marked_before_anybody_decides(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    kid = _athlete(admin_client, "Майже", _born(17))
+    parent = _join(app, _invite(admin_client, kid, "parent")["url"], "mama_17")
+    _ask(parent, kid)
+    other = _athlete(admin_client, "Дитина", _born(10))
+    still = _join(app, _invite(admin_client, other, "parent")["url"], "mama_10")
+    _ask(still, other)
+    waiting = _requests(db, kid)
+    assert LAPSED not in admin_client.get("/admin/changes").text
+    for cr in waiting:
+        page = admin_client.get(f"/changes/{cr.id}").text
+        assert LAPSED not in page and "/approve" in page and "data-change-close" not in page
+
+    _comes_of_age(db, kid)
+    # The list marks the requests of the grown child's parent, and only them.
+    assert admin_client.get("/admin/changes").text.count(LAPSED) == len(waiting)
+    fine = _requests(db, other)[0]
+    page = admin_client.get(f"/changes/{fine.id}").text
+    assert LAPSED not in page and "/approve" in page
+    # Its page says why and offers nothing but closing it.
+    first = waiting[0]
+    page = admin_client.get(f"/changes/{first.id}").text
+    assert LAPSED in page and "18" in page and "data-change-close" in page
+    assert "/approve" not in page and "/reject" not in page
+    r = admin_client.post(
+        f"/changes/{first.id}/close",
+        data={"csrf_token": page_csrf(admin_client)},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    db.expire_all()
+    closed = db.get(ChangeRequest, first.id)
+    assert closed is not None and closed.status == ChangeStatus.WITHDRAWN.value
+    assert "18" in (closed.decision_note or "")
+    athlete = db.get(Athlete, kid)
+    assert athlete is not None and athlete.phone == "+380501112233"
+    # Closing is for these alone: a request whose author still has the access stays.
+    r = admin_client.post(
+        f"/changes/{fine.id}/close",
+        data={"csrf_token": page_csrf(admin_client)},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    db.expire_all()
+    kept = db.get(ChangeRequest, fine.id)
+    assert kept is not None and kept.status == ChangeStatus.PENDING.value
+    # The API says so too.
+    r = admin_client.get(f"/api/v1/changes/{fine.id}")
+    assert r.json()["author_lost_access"] is None
+    rest = [c for c in _requests(db, kid) if c.status == ChangeStatus.PENDING.value]
+    for cr in rest:
+        assert "18" in admin_client.get(f"/api/v1/changes/{cr.id}").json()["author_lost_access"]

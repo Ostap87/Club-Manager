@@ -1,0 +1,4 @@
+{# The staff's mark by what the own account of an athlete under 18 sent (portal/minors.py). #}
+{% macro by_minor(flag) -%}
+{% if flag %}<span class="badge badge-warning" data-by-minor>{{ _("portal.by_minor") }}</span>{% endif %}
+{%- endmacro %}

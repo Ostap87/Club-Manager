@@ -239,9 +239,15 @@ class PortalService:
     def edit_values(self, athlete: Athlete) -> dict[str, Any]:
         return selfedit.own_values(self.session, self.ctx, athlete)
 
-    def propose(self, athlete: Athlete, raw: Mapping[str, Any], today: date) -> selfedit.Outcome:
+    def propose(
+        self, athlete: Athlete, raw: Mapping[str, Any], today: date, closed: Sequence[str] = ()
+    ) -> selfedit.Outcome:
         """Ask for the changes; the caller has checked that the athlete is the actor's
-        own (``my_athlete``). Does not commit."""
+        own (``my_athlete``). ``closed``: the fields this cabinet may not ask to change
+        (``minors.guarded``): each one that was sent is refused. Does not commit."""
+        refused = {f: "portal.error.minor_field" for f in closed if f in raw}
+        if refused:
+            raise ValidationFailed(refused)
         return selfedit.propose_own(self.session, self.ctx, athlete, raw, today)
 
     def _worded(self, cr: ChangeRequest, t: Translator) -> OwnRequest:
