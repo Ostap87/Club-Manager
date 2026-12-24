@@ -3,6 +3,7 @@ and the athlete's name for the records of other modules that belong to an athlet
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -16,7 +17,12 @@ from app.core.storage import current_storage
 from app.core.trash import TrashKind, day, join, restore_row
 from app.modules.athletes.extensions import MEMBER_CLUB_DATA, AthleteDocuments
 from app.modules.athletes.models import Athlete, MemberClub
-from app.modules.athletes.service import AthleteRestored, AthleteService, club_switched
+from app.modules.athletes.service import (
+    AthleteRestored,
+    AthleteService,
+    club_switched,
+    kept_athletes,
+)
 
 
 def athlete_name(session: Session, athlete_id: str | None) -> str:
@@ -48,8 +54,11 @@ def _purge_athlete(session: Session, ctx: ClubContext, a: Athlete) -> None:
 
 
 def _athlete_note(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str:
-    """What goes with the athlete, in the words of the profile's confirm dialog."""
-    return documents_note(_service(session, ctx).documents(a), t)
+    """What goes with the athlete: the records the database removes with the card, the
+    cabinet account that stays, and the documents of other modules."""
+    takes = t.gettext("athletes.purge_takes")
+    documents = documents_note(_service(session, ctx).documents(a), t)
+    return f"{takes} {documents}".strip()
 
 
 def documents_note(docs: list[AthleteDocuments], t: Any) -> str:
@@ -59,17 +68,23 @@ def documents_note(docs: list[AthleteDocuments], t: Any) -> str:
     return t.gettext("athletes.purge_documents", items=", ".join(items)) if items else ""
 
 
-def purge_refusal(docs: list[AthleteDocuments], t: Any) -> str:
-    """Why the athlete cannot be deleted for good yet and what it is about."""
-    return " ".join(
+def purge_refusal(docs: list[AthleteDocuments], t: Any, kept_key: str | None = None) -> str:
+    """Why the athlete cannot be deleted for good yet and what it is about: the things a
+    module names, else the reason the card is kept (``AthleteService.kept_reason``)."""
+    named = " ".join(
         t.gettext("athletes.purge_kept", reason=t.gettext(d.refusal_key), items=", ".join(d.names))
         for d in docs
         if d.refusal_key is not None
     )
+    return named or (t.gettext(kept_key) if kept_key else "")
 
 
 def _athlete_refusal(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str:
     return purge_refusal(_service(session, ctx).documents(a), t)
+
+
+def _athletes_kept(session: Session, ctx: ClubContext, ids: Sequence[str]) -> dict[str, str]:
+    return kept_athletes(session, ctx.club_id, ids)
 
 
 def _club(session: Session, c: MemberClub) -> str:
@@ -103,6 +118,7 @@ KINDS = [
         purge=_purge_athlete,
         purge_note=_athlete_note,
         purge_refusal=_athlete_refusal,
+        purge_kept=_athletes_kept,
         order=10,
     ),
     # Refused while anything of the club is still in use (its trainings, coaches, shares).
