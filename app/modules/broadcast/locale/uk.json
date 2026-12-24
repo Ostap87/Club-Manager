@@ -99,7 +99,7 @@
   "broadcast.segment.all.hint": "Усі, хто зараз тренується.",
   "broadcast.segment.debtors": "Боржники",
   "broadcast.segment.debtors.hint": "Абонемент не сплачено повністю.",
-  "broadcast.segment.medical": "Довідка спливає",
+  "broadcast.segment.medical": "Довідка закінчується",
   "broadcast.segment.medical.hint": "Медична довідка діє ще до 30 днів.",
   "broadcast.audience.family": "Спортсмени, а неповнолітнім — також батьки",
   "broadcast.audience.athletes": "Лише спортсмени",
