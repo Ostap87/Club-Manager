@@ -395,7 +395,7 @@ def athlete_profile(
         progress=progress,
         today=today.isoformat(),
         purge_documents=documents_note(kept, page.t),
-        purge_refusal=purge_refusal(kept, page.t),
+        purge_refusal=purge_refusal(kept, page.t, svc.kept_reason(a) if a.deleted_at else None),
         can_purge=has_admin_right(db, ctx.actor, "admin.purge", Level.WRITE),
         **basket_state(db, ctx, perms, a.id),
     )

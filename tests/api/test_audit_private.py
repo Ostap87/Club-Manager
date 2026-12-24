@@ -176,7 +176,9 @@ def test_restriction_policy_athlete_and_weight_notes_are_names_only(
     created, updated, purged = (r.changes or {} for r in rows)
     assert created["_private"] == ["note"] and created["weight_kg"] == [None, "61.5"]
     assert updated == {"_private": ["note"]}
-    assert purged["_private"] == ["note"] and purged["weight_kg"] == ["61.5", None]
+    # A removal for good keeps the names of the fields that were filled, private or not.
+    assert {"note", "weight_kg", "measured_on"} <= set(purged["_private"])
+    assert "61.5" not in json.dumps(purged)
 
 
 def test_proposal_and_approval_by_a_coach_carry_no_private_value(

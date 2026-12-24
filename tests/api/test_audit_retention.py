@@ -250,7 +250,9 @@ def _marks(db: Session) -> list[str | None]:
     return list(db.scalars(marks.order_by(AuditLog.created_at, AuditLog.id)))
 
 
-@pytest.mark.parametrize(("days", "held"), [(7, False), (8, True), (200, True), (-1, True)])
+@pytest.mark.parametrize(
+    ("days", "held"), [(3, False), (4, True), (7, True), (8, True), (200, True), (-1, True)]
+)
 def test_a_job_that_did_not_run_begins_a_new_hold(
     db: Session, seed: Seed, days: int, held: bool
 ) -> None:
@@ -272,6 +274,33 @@ def test_a_job_that_did_not_run_begins_a_new_hold(
         for i in range(1, 7):
             assert svc.remove_expired(club_day() + timedelta(days=i)) == 0
         assert svc.remove_expired(club_day() + timedelta(days=7)) == 1
+
+
+def test_a_server_off_for_the_week_of_the_notice_removes_nothing(
+    db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The term was lowered, the job began its hold, and the server was switched off the
+    same morning for exactly the week: nobody has seen the notice on any page."""
+    club = seed.club.id
+    _settle(db, club, 730, 1825)  # the club kept its log for two years
+    old = [_entry(db, club, d) for d in (100, 300, 600)]
+    monkeypatch.setattr(retention, "terms", lambda _s, _c: retention.Terms(90, 365))
+    svc = AuditRetention(db, club)
+    day0 = club_day()
+    assert svc.remove_expired(day0) == 0  # the new terms: the hold begins
+    assert svc.hold_until(day0) == day0 + timedelta(days=7)
+    back = day0 + timedelta(days=7)
+    assert svc.remove_expired(back) == 0
+    assert _there(db, *old) == [True, True, True]
+    assert svc.hold_until(back) == back + timedelta(days=7)  # announced anew
+    # From then on the job runs, with a weekend off in between: the week is kept.
+    for i in (1, 2, 5, 6):
+        assert svc.remove_expired(back + timedelta(days=i)) == 0
+    assert svc.remove_expired(back + timedelta(days=7)) == 3
+
+
+def test_the_trusted_gap_is_shorter_than_the_hold() -> None:
+    assert 0 < retention.MAX_GAP_DAYS < retention.HOLD_DAYS
 
 
 def test_a_restored_copy_begins_a_new_hold(db: Session, seed: Seed) -> None:

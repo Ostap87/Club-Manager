@@ -425,7 +425,13 @@ def test_the_kept_athlete_starts_no_new_wait_and_no_new_notices(
     assert db.get(Athlete, who) is not None and db.get(Athlete, other) is None
     db.get_one(EquipmentIssue, issue).returned_on = TODAY
     db.commit()
+    # The thing is back. No notice ever counted the card (it was not going anywhere), so
+    # it is announced first and goes a week later (``tests/api/test_trash_kept.py``).
     _on_day(monkeypatch, 11)
+    [report] = _job(db, settings).values()
+    assert (report.counts, report.kept) == ({}, 0)
+    assert len(_audit(db, action=AUDIT_HOLD)) + len(_audit(db, action=AUDIT_NOTICE)) > said[0]
+    _on_day(monkeypatch, 11 + NOTICE_DAYS)
     [report] = _job(db, settings).values()
     assert (report.counts, report.kept) == ({"athlete": 1}, 0)
 

@@ -2,8 +2,10 @@
 
 Any mapped class with ``__audited__ = True`` gets an ``audit_log`` row for every insert,
 update, soft delete/restore and hard delete (purge), written in the same transaction: the
-entry is stored exactly when the change is. A many-to-many list of such a class (a
-relationship with ``secondary``) is part of its entry, as the ids before and after.
+entry is stored exactly when the change is. The entry of a purge is no copy of the record
+(``_removed``): which record it was, the names of the fields that were filled, no value.
+A many-to-many list of such a class (a relationship with ``secondary``) is part of its
+entry, as the ids before and after.
 A statement that goes past the ORM (``update(Model)``, ``insert(table)``) is not seen here:
 its code calls ``record`` itself (``tests/unit/test_audit_coverage.py`` lists every one).
 Fields listed in ``__audit_exclude__`` are never recorded (e.g. password hashes). Fields
@@ -27,7 +29,8 @@ from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.kinds import is_important
-from app.core.audit.privacy import private_fields, redact
+from app.core.audit.labels import HIDDEN_COLUMNS, record_title
+from app.core.audit.privacy import FILES, PRIVATE, TITLE, private_fields, redact
 from app.core.context import Actor, current_actor
 from app.core.db import savepoint, utcnow
 from app.core.ids import new_id
@@ -181,6 +184,34 @@ def _snapshot(obj: Any) -> dict[str, list[Any]]:
     return out
 
 
+def _removed(session: Session, obj: Any) -> dict[str, Any]:
+    """What the entry of a removal for good keeps of the record: its title (the person's
+    name, so that the entry can be found), the names of the fields that were filled and,
+    for a stored file, that it was removed. Never a value: the record is removed so that
+    it is gone, and its entry stays in the log for the longer term. Read before the row
+    goes, in the flush that deletes it."""
+    names: list[str] = []
+    files: dict[str, str] = {}
+    for key, (_before, value) in _snapshot(obj).items():
+        if key in HIDDEN_COLUMNS or value in (None, "", [], {}) or value is False:
+            continue
+        names.append(key)
+        if key.endswith("_key"):
+            files[key] = "removed"
+    out: dict[str, Any] = {}
+    try:
+        title = record_title(session, _entity_type(obj), _entity_id(obj))
+    except Exception:  # a record that cannot name itself is still removed and noted
+        title = None
+    if title:
+        out[TITLE] = title
+    if names:
+        out[PRIVATE] = sorted(names)
+    if files:
+        out[FILES] = dict(sorted(files.items()))
+    return out
+
+
 def actor_for(session: Session) -> Actor:
     """The request actor bound to the session (see deps), else the contextvar actor."""
     bound = session.info.get("actor")
@@ -325,8 +356,7 @@ def _before_flush(session: Session, _ctx: Any, _instances: Any) -> None:
     for obj in list(session.deleted):
         if _left_out(obj):
             continue
-        removed = {k: [v[1], None] for k, v in _snapshot(obj).items()}
-        note(_make_row("purge", obj, removed, actor), obj)
+        note(_make_row("purge", obj, _removed(session, obj), actor), obj)
 
     for row in rows:
         session.add(row)

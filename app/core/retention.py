@@ -15,6 +15,12 @@ Records other things rest on are kept: ``retention.keep`` lets a module say whic
 have something that must outlive the card (payments, a thing of the club not returned).
 Such records are counted and named with the reason, and cannot be chosen.
 
+The same providers hold a card that is already deleted: the removal for good of an athlete
+(the trash's daily job, «Видалити назавжди», «Очистити все») asks them and refuses with
+the provider's reason (``AthleteService.purge``), since the database would take the
+payments along with the card. A provider whose reason is only about the card's period
+(``for_good=False``: a trial not long ago) does not hold a card somebody deleted by hand.
+
 The periods are the club's (``Club.settings["personal_data"]``). They are a suggestion of
 the program, not a statement about any law.
 """
@@ -80,10 +86,14 @@ class RetentionKind:
 
 @dataclass(frozen=True)
 class RetentionKeep:
-    """``athletes(session, club_id, ids)``: those of ``ids`` whose card must stay."""
+    """``athletes(session, club_id, ids)``: those of ``ids`` whose card must stay. It is
+    asked about deleted athletes too, so it reads by club and athlete only."""
 
     reason_key: str
     athletes: Callable[[Session, str, Sequence[str]], Iterable[str]]
+    # Also keeps a deleted card from being removed for good: what it speaks of (money, a
+    # thing of the club) would go with the card or lose whose it is.
+    for_good: bool = True
 
 
 @dataclass(frozen=True)
