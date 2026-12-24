@@ -24,6 +24,7 @@ from app.core import (
     hints,
     options,
     personal,
+    saved_filters,
     search,
     settings_nav,
     styles,
@@ -38,6 +39,7 @@ from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
 from app.core.contact_ways import WAYS, mail_href, way_links
 from app.core.context import Actor
+from app.core.filters import FilterBar
 from app.core.help.chapters import page_help
 from app.core.i18n import Translator, get_translator
 from app.core.models import Club, Role
@@ -746,6 +748,9 @@ class Page:
         )
         ctx["theme_colors"] = styles.theme_colors(ctx["ui_style"])
         ctx.update(extra)
+        bar = ctx.get("bar")
+        if isinstance(bar, FilterBar) and self.auth is not None:
+            bar.saved = saved_filters.sets(self.db, self.auth.actor, bar.key)
         return ctx
 
     def render(

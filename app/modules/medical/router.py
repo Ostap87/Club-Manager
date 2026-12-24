@@ -16,11 +16,13 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import ChangeRequest
+from app.core.filters import multi_params
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, StorageDep, file_response
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.filters import club_field, people_bar
 from app.modules.athletes.service import CORE
 from app.modules.medical import domain
 from app.modules.medical.models import MedicalCertificate
@@ -79,19 +81,34 @@ def list_page(
     svc = _svc(db, ctx, perms, storage)
     q = request.query_params
     tab = str(q.get("tab")) if q.get("tab") in TABS else "expiring"
-    club_id = q.get("club") or ""
     today = ctx.today()
-    all_rows = svc.rows(today, member_club_id=club_id)
+    # The state of a certificate is the tab.
+    people = people_bar(
+        db,
+        ctx,
+        perms,
+        page.t,
+        request,
+        "medical",
+        "/medical",
+        club_field(svc.clubs(), page.t, multi_params(q.multi_items())),
+        keep=[("tab", tab)],
+        skip=("medical_status",),
+    )
+    bar = people.bar
+    all_rows = svc.rows(today, member_club_id=bar.one("club"), narrow=people.ids)
     counts = {t: sum(1 for r in all_rows if t == "all" or r.status == t) for t in TABS}
     rows = [r for r in all_rows if tab == "all" or r.status == tab]
+    pager = people.paginate(rows)
     return page.render(
         "medical/list.html",
-        rows=rows,
+        rows=pager.rows,
+        pager=pager,
+        total=pager.total,
+        bar=bar,
         counts=counts,
         tab=tab,
         tabs=TABS,
-        club_id=club_id,
-        clubs=svc.clubs(),
         uploads=StaffUploads(db, ctx, perms, storage).waiting(),
         badge=domain.STATUS_BADGE,
         today=today,

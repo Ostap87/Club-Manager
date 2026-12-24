@@ -30,6 +30,7 @@ from urllib.parse import urlencode
 
 from app.core.i18n import Translator
 from app.core.numbers import fmt_number
+from app.core.saved_filters import LISTS, MAX_SETS, SavedSet, kept
 
 Kind = Literal["multi", "choice", "bool", "range", "dates"]
 Params = Mapping[str, Sequence[str]]
@@ -202,6 +203,7 @@ class FilterBar:
     chosen: Mapping[str, Any] | None = None  # values already read by the page
     q: str = ""
     values: dict[str, Any] = field(default_factory=dict)
+    saved: Sequence[SavedSet] = ()  # «Мої фільтри», put in by the page that is rendered
 
     def __post_init__(self) -> None:
         if self.placeholder:
@@ -305,6 +307,28 @@ class FilterBar:
     @property
     def panel_open(self) -> bool:
         return _one(self.params, "panel") == "1"
+
+    # ---- «Мої фільтри» ---------------------------------------------------------------
+
+    @property
+    def query(self) -> str:
+        return self.address().partition("?")[2]
+
+    @property
+    def current_set(self) -> str:
+        """The name of the kept set that is on the page now."""
+        now = kept(self.query)
+        return next((s.name for s in self.saved if s.query == now), "")
+
+    @property
+    def can_save(self) -> bool:
+        chosen = any(self.values.get(f.key) is not None for f in self.fields)
+        plain = kept(self.query) != kept(self.reset_url.partition("?")[2])
+        return self.key in LISTS and chosen and plain and not self.current_set
+
+    @property
+    def sets_full(self) -> bool:
+        return len(self.saved) >= MAX_SETS
 
     # ---- chips -----------------------------------------------------------------------
 

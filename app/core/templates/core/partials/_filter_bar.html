@@ -166,11 +166,48 @@
 </template>
 {%- endmacro %}
 
+{# «Мої фільтри»: the sets the person kept, each a link; the one on the page can be let go,
+   and what is chosen can be kept under a name. #}
+{% macro _saved_sets(bar) -%}
+{% set now = bar.current_set %}
+{% if bar.saved or bar.can_save %}
+<div class="filter-saved" data-filter-saved>
+  {% if bar.saved %}
+  <span class="text-sm text-muted" id="filter-saved-label">{{ _("filter.saved.title") }}</span>
+  <ul class="filter-chips" role="list" aria-labelledby="filter-saved-label">
+    {% for s in bar.saved %}<li class="min-w-0"><a class="pill{% if s.name == now %} pill-active{% endif %}" href="{{ s.href }}"{% if s.name == now %} aria-current="true"{% endif %}><span class="truncate">{{ s.name }}</span></a></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if now %}
+  <form method="post" action="/filters/{{ bar.key }}/remove">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="name" value="{{ now }}">
+    <input type="hidden" name="query" value="{{ bar.query }}">
+    <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ _('filter.saved.remove_named', name=now) }}">{{ _("filter.saved.remove") }}</button>
+  </form>
+  {% elif bar.can_save and bar.sets_full %}
+  <span class="text-xs text-muted">{{ _("filter.saved.full", n=bar.saved|length) }}</span>
+  {% elif bar.can_save %}
+  <details class="filter-save">
+    <summary class="btn btn-ghost btn-sm">{{ filter_icon("plus", "size-4") }}{{ _("filter.saved.keep") }}</summary>
+    <form class="filter-save-form" method="post" action="/filters/{{ bar.key }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="query" value="{{ bar.query }}">
+      <input class="input" name="name" maxlength="40" required autocomplete="off" placeholder="{{ _('filter.saved.name') }}" aria-label="{{ _('filter.saved.name') }}">
+      <button class="btn btn-primary" type="submit">{{ _("common.save") }}</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{%- endmacro %}
+
 {# One chip per chosen value. Each remove link is the address without that value (works
    without scripts); the script clears the control of the form instead and keeps the focus
    on the row. #}
 {% macro filter_chips(bar) -%}
 {% set chips = bar.chips %}
+{{ _saved_sets(bar) }}
 {% if chips %}
 <div class="filter-chips-row">
   <ul class="filter-chips" data-filter-chips aria-label="{{ _('filter.chips') }}" role="list">

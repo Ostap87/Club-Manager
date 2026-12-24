@@ -144,7 +144,14 @@ class MedicalService:
     def clubs(self) -> Sequence[MemberClub]:
         return MemberClubService(self.session, self.ctx).visible()
 
-    def rows(self, today: date, *, tab: str = "all", member_club_id: str = "") -> list[Row]:
+    def rows(
+        self,
+        today: date,
+        *,
+        tab: str = "all",
+        member_club_id: str = "",
+        narrow: Select[tuple[str]] | None = None,
+    ) -> list[Row]:
         """Every visible athlete who has not left, with the certificate that counts."""
         stmt = scoped(
             select(Athlete).where(
@@ -156,6 +163,8 @@ class MedicalService:
         )
         if member_club_id:
             stmt = stmt.where(Athlete.member_club_id == member_club_id)
+        if narrow is not None:
+            stmt = stmt.where(Athlete.id.in_(narrow))
         athletes = list(self.session.scalars(stmt))
         if not athletes:
             return []

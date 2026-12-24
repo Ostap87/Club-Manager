@@ -63,6 +63,7 @@ from app.core.web import help as help_router
 from app.core.web import prefs as prefs_router
 from app.core.web import pwa as pwa_router
 from app.core.web import search as search_router
+from app.core.web import saved_filters as saved_filters_router
 from app.core.web import tours as tours_router
 from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
 from app.core.web.failures import UnhandledErrors
@@ -249,6 +250,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(storage_router.api)
     app.include_router(prefs_router.web)
     app.include_router(tours_router.web)
+    app.include_router(saved_filters_router.web)
     app.include_router(pwa_router.web)
     app.include_router(help_router.web)
     app.include_router(help_router.api)
