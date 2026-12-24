@@ -373,6 +373,9 @@ def test_a_minor_whose_parents_pay_sees_no_money(
     parent = _cabinet(app, admin_client, a, "parent", "parent")
     out = told(teen, a, mine=True)
     assert out["parents_pay"] and "payment" not in out["kinds"]
-    page = teen.get(f"/my/history?a={a}&kind=payment").text
-    assert "data-parents-pay" in page and "Не сплачено" not in page and "900" not in page
+    piece = teen.get(f"/my/history?a={a}&kind=payment", headers=HX).text
+    assert "data-parents-pay" in piece and 'data-event="group"' in piece
+    assert 'data-event="payment"' not in piece
+    assert "Не сплачено" not in piece
+    assert "900" not in piece
     assert "payment" in told(parent, a, mine=True)["kinds"]
