@@ -38,17 +38,26 @@ PREF = "account.second_step"
 INVITE_AGAIN = timedelta(days=28)
 _INVITED = "invite:"
 
-# What still opens while two-step sign-in must be set up first.
-_ALLOWED = (
-    SETUP_PATH,
-    "/logout",
-    "/account/confirm",  # setting it up in an open session asks who is there
-    "/account/password",
-    "/api/v1/auth/2fa",
-    "/api/v1/auth/confirm",
-    "/api/v1/auth/logout",
-    "/api/v1/auth/password",
-    "/api/v1/auth/me",
+# What still opens while two-step sign-in must be set up first: the person's own setup,
+# password and way out, each by its exact path. Nothing under them is let through, so
+# what an administrator does for other people there (``/api/v1/auth/2fa/users``) waits
+# like everything else.
+_ALLOWED = frozenset(
+    {
+        SETUP_PATH,
+        f"{SETUP_PATH}/setup",
+        f"{SETUP_PATH}/confirm",
+        "/logout",
+        "/account/confirm",  # setting it up in an open session asks who is there
+        "/account/password",
+        "/api/v1/auth/2fa",
+        "/api/v1/auth/2fa/setup",
+        "/api/v1/auth/2fa/confirm",
+        "/api/v1/auth/confirm",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/password",
+        "/api/v1/auth/me",
+    }
 )
 
 
@@ -108,7 +117,7 @@ def duty(db: Session, settings: Settings, user: User, club_id: str) -> Duty:
 
 
 def path_allowed(path: str) -> bool:
-    return any(path == p or path.startswith(p + "/") for p in _ALLOWED)
+    return path in _ALLOWED
 
 
 def blocks(db: Session, settings: Settings, user: User, session: UserSession) -> bool:
