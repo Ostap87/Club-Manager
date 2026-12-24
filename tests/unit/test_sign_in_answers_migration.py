@@ -52,11 +52,20 @@ def test_core_0025_up_and_down_keeps_devices_and_tries(tmp_path: Path) -> None:
         assert c.execute(tried).fetchall() == [("A1", "boss", 0, None)]
         c.execute("UPDATE known_device SET refused_at = ?", (AT,))
         c.execute("UPDATE login_attempt SET device_id = 'D1'")
+        # core_0026: the devices from before count, and the table of the links is there.
+        assert c.execute("SELECT counted FROM known_device").fetchall() == [(1,)]
+        c.execute(
+            "INSERT INTO device_pass (id, user_id, browser_hash, kind, created_at)"
+            " VALUES ('P1', 'U1', 'b', 'Firefox', ?)",
+            (AT,),
+        )
 
     command.downgrade(cfg, "core@core_0024")
 
     assert "refused_at" not in _columns(db, "known_device")
+    assert "counted" not in _columns(db, "known_device")
     assert "device_id" not in _columns(db, "login_attempt")
+    assert _columns(db, "device_pass") == set()
     assert _counts(db) == (1, 1, 1)
     with sqlite3.connect(db) as c:
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -65,5 +74,6 @@ def test_core_0025_up_and_down_keeps_devices_and_tries(tmp_path: Path) -> None:
         indexes = {r[1] for r in c.execute("PRAGMA index_list(login_attempt)")}
         assert {"ix_login_attempt_username_created", "ix_login_attempt_ip_created"} <= indexes
     command.upgrade(cfg, "heads")
-    assert "refused_at" in _columns(db, "known_device")
+    assert {"refused_at", "counted"} <= _columns(db, "known_device")
     assert "device_id" in _columns(db, "login_attempt")
+    assert "link_hash" in _columns(db, "device_pass")

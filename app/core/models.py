@@ -23,6 +23,7 @@ from sqlalchemy import (
     false,
     inspect,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
@@ -357,6 +358,9 @@ class KnownDevice(IdMixin, Base):
     # «Це не я» was said about it by the link of a letter. With ``answered_at`` empty the
     # notice still stands: two-step sign-in goes back only by an answer in the program.
     refused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # It takes one of the day's places for new devices (``Settings.new_devices_per_day``).
+    # Not one that passed two-step sign-in, and none after «Це не я» from a known device.
+    counted: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     @property
     def waiting(self) -> bool:
@@ -367,6 +371,27 @@ class KnownDevice(IdMixin, Base):
     def trusted(self) -> bool:
         """Remembered in silence or vouched for, and never refused."""
         return self.refused_at is None and not self.waiting
+
+
+class DevicePass(IdMixin, Base):
+    """A new browser that the day's limit of new devices refused, and the link that lets it
+    in (``app.core.auth.device_pass``). Only SHA-256 hashes are kept: of the cookie of the
+    browser and of the single-use token of the link. The rows of the last day are what the
+    limit of such letters counts."""
+
+    __tablename__ = "device_pass"
+
+    user_id: Mapped[str] = mapped_column(
+        String(26), ForeignKey("user.id", ondelete="CASCADE"), index=True
+    )
+    browser_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    link_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Used by a sign-in, or ended by a change of the account's credentials.
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class SignInChange(IdMixin, Base):
