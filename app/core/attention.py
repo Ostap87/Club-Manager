@@ -141,6 +141,8 @@ class AttentionSource:
     # Actions the viewer must all be allowed without a proposal ("tournament.update"): for
     # items that only wait for an answer, which a reader could not give.
     actions: tuple[str, ...] = ()
+    # The same, but a viewer who may only propose the action is asked too.
+    or_proposals: tuple[str, ...] = ()
     # The administrator's right (``app.core.rbac.admin_rights``) it needs, at "read".
     admin_right: str | None = None
     # The installation's own matters: the super-administrator's alone.

@@ -50,6 +50,7 @@ SOURCES = [
         order=46,
         # Who may answer depends on the relation: ``StaffFamily.waiting`` asks for each.
         permissions=(CORE,),
+        or_proposals=(EDIT,),
     ),
     AttentionSource(
         "family.doubt",
