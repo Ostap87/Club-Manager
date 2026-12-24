@@ -145,7 +145,8 @@ def test_a_module_names_the_larger_limit_of_its_own_routes(
     assert limit_for(limits, "/athletes/0123-abc/edit") == 35 * MB
     assert limit_for(limits, "/athletes/0123-abc/edit/more") == default
 
-    # 30 MB pass the gate of the exchange import (and are refused as a package there).
+    # 30 MB of somebody signed in pass the gate of the exchange import (and are refused
+    # as a package there).
     token = page_csrf(admin_client, "/exchange/import")
     r = admin_client.post(
         "/exchange/import",
@@ -153,6 +154,20 @@ def test_a_module_names_the_larger_limit_of_its_own_routes(
         files={"file": ("p.scmx", b"\0" * (30 * MB), "application/octet-stream")},
     )
     assert r.status_code != 413
+
+
+def test_the_larger_limit_is_for_those_who_signed_in(
+    client: TestClient, seed: Seed, spooled: dict[str, int]
+) -> None:
+    """A stranger gets the limit of the installation on every path, and so does a
+    session that is made up or has ended."""
+    files = {"file": ("p.scmx", b"\0" * (30 * MB), "application/octet-stream")}
+    assert client.post("/exchange/import", files=files).status_code == 413
+    client.cookies.set("scm_session", "made-up")
+    assert client.post("/exchange/import", files=files).status_code == 413
+    assert spooled["n"] == 0
+    # Reading the page is nobody's upload: nothing is asked of the database for it.
+    assert client.get("/exchange/import", follow_redirects=False).status_code != 413
 
 
 def test_the_limit_follows_the_setting(tmp_path: Path, template_db: Path) -> None:

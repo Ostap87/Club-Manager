@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
@@ -27,6 +28,7 @@ from app.core.auth.confirm import ConfirmationRequired
 from app.core.auth.confirm_router import confirmation_response
 from app.core.auth.deps import (
     PRE_SESSION_COOKIE,
+    SESSION_COOKIE,
     CsrfError,
     NotAuthenticated,
     PasswordChangeRequired,
@@ -36,6 +38,7 @@ from app.core.auth.deps import (
     verify_csrf,
 )
 from app.core.auth.second_step import SETUP_PATH, SecondStepRequired
+from app.core.auth.service import AuthService
 from app.core.backup import configure_backups, start_backup_scheduler, stop_backup_scheduler
 from app.core.backup import mirror as backup_mirror
 from app.core.changes import router as changes_router
@@ -364,7 +367,26 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
         response.headers.update(security_headers(path, settings))
         return response
 
-    app.add_middleware(BodyLimitMiddleware, limits=app.state.body_limits, refuse=too_large)
+    def session_in_use(cookie: str) -> bool:
+        db = get_db().session()
+        try:
+            resolved = AuthService(db, settings).resolve(cookie)
+            return resolved is not None and not resolved.session.pending_2fa
+        except SQLAlchemyError:
+            return False
+        finally:
+            db.close()
+
+    async def signed_in(scope: Scope) -> bool:
+        cookie = Request(scope).cookies.get(SESSION_COOKIE)
+        return bool(cookie) and await run_in_threadpool(session_in_use, str(cookie))
+
+    app.add_middleware(
+        BodyLimitMiddleware,
+        limits=app.state.body_limits,
+        refuse=too_large,
+        signed_in=signed_in,
+    )
 
 
 def _error_page(request: Request, settings: Settings, status: int, key: str) -> Response:

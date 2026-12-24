@@ -10,6 +10,10 @@ The limit of the installation is the largest file it takes (``SCM_MAX_UPLOAD_MB`
 some room for the other fields of the form. A module whose route takes more says so
 itself (``ModuleSpec.body_limits``); the core names no module's path.
 
+A larger limit is for somebody who signed in: ``signed_in`` is asked (one look at the
+session, only for a request with a body on such a route), and a stranger gets the limit
+of the installation there too.
+
 The pages keep their own check of each file: between the limit of a file and the limit
 of a request the form answers in its own words, as before.
 """
@@ -17,7 +21,7 @@ of a request the form answers in its own words, as before.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 
 from starlette.responses import PlainTextResponse, Response
@@ -29,6 +33,7 @@ from app.core.modules.registry import ModuleSpec
 MB = 1024 * 1024
 # Room for everything in a form that is not the file: the text fields, the boundaries.
 FORM_MARGIN_MB = 5
+BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 
 class BodyTooLarge(Exception):
@@ -69,20 +74,31 @@ def limit_for(limits: BodyLimits, path: str) -> int:
 
 class BodyLimitMiddleware:
     """Added last, so it is the first to see a request. ``refuse`` makes the answer (413
-    with the headers every answer has); it gets the request's scope and the limit."""
+    with the headers every answer has); it gets the request's scope and the limit.
+    ``signed_in`` says whether the request comes with a session that is in use."""
 
     def __init__(
-        self, app: ASGIApp, *, limits: BodyLimits, refuse: Callable[[Scope, int], Response]
+        self,
+        app: ASGIApp,
+        *,
+        limits: BodyLimits,
+        refuse: Callable[[Scope, int], Response],
+        signed_in: Callable[[Scope], Awaitable[bool]],
     ) -> None:
         self.app = app
         self.limits = limits
         self.refuse = refuse
+        self.signed_in = signed_in
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         limit = limit_for(self.limits, scope["path"])
+        if limit > self.limits.default and (
+            scope["method"] not in BODY_METHODS or not await self.signed_in(scope)
+        ):
+            limit = self.limits.default
         declared = next(
             (value for name, value in scope["headers"] if name == b"content-length"), None
         )

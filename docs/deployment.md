@@ -502,7 +502,8 @@ it (413), signed in or not: `SCM_MAX_UPLOAD_MB` (15) and 5 MB for the other fiel
 form, 20 MB by default. A few routes take more and say so themselves: an exchange package
 (`SCM_EXCHANGE_MAX_PACKAGE_MB`, 200), a letter with attachments (`SCM_MAIL_MAX_SEND_MB`),
 a Telegram post with a file (`SCM_TELEGRAM_MAX_UPLOAD_MB`), the photo archive of the shop
-import, and the form of an athlete with its two files; each has the same 5 MB added. Caddy
+import, and the form of an athlete with its two files; each has the same 5 MB added, and
+each is for somebody who signed in: a stranger gets the 20 MB on those routes too. Caddy
 stands in front with one cap of its own: 25 MB everywhere, and on the two routes that
 import an exchange package (`/exchange/import`, `/api/v1/exchange/import/preview`) the
 number of `SCM_EXCHANGE_MAX_PACKAGE_MB`, which compose hands to it from `.env`. So the
