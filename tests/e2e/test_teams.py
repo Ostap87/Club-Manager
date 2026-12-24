@@ -106,7 +106,7 @@ def test_the_number_of_chosen_follows_the_boxes(page: Page) -> None:
 
     # The way back is the list as it was filtered.
     page.goto("/teams?q=Лічильник&when=upcoming")
-    page.locator("#results").get_by_role("link", name="Лічильник").first.click()
+    page.locator("#results a[href^='/teams/']").filter(has_text="Лічильник").first.click()
     page.wait_for_url(re.compile(r"/teams/\w+$"))
     page.locator("a.breadcrumb").first.click()
     expect(page.locator("#q")).to_have_value("Лічильник")
