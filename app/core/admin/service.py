@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
@@ -132,9 +131,9 @@ class UserAdminService:
         if not self.actor.is_superadmin:
             raise SuperadminRequired()
 
-    def visible(self, *, include_deleted: bool = False) -> Select[Any]:
+    def visible(self, *, include_deleted: bool = False) -> Select[User, str, str, bool]:
         """The accounts of the club this administrator is shown (``UserRow`` columns)."""
-        stmt: Select[Any] = (
+        stmt = (
             select(User, UserClub.role, UserClub.club_role, UserClub.admin_rights)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id)
