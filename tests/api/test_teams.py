@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any
 
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog, ChangeRequest
 from app.core.rbac.permissions import Role
+from app.modules.athletes.domain import AGE_GROUPS
 from tests.api.conftest_b import enable_widgets
 from tests.api.test_admin import set_level
 from tests.api.test_athletes import ADULT
@@ -262,6 +263,91 @@ def test_shared_athlete_shows_only_shared_fields(
     assert DATE.search(own_row) and not DATE.search(shared_row)
 
 
+def _shared_with_the_north(
+    admin: TestClient, sharer: TestClient, seed: Seed, coach2: str, north: str
+) -> tuple[str, Callable[..., None]]:
+    """An athlete of another club and a way to share columns of them with the north."""
+    south = _club(admin, "Південь-3", [coach2])
+    for res, level in (("athlete.core", "read"), ("athlete.share", "write")):
+        body = {"user_id": coach2, "resource": res, "level": level}
+        admin.put("/api/v1/admin/permissions", json=body)
+    set_level(admin, seed, "athlete.share", "read")
+    body = {
+        "last_name": "Спільнота",
+        "first_name": "Зоряна",
+        "patronymic": "Ярославівна",
+        "nickname": "Блискавка",
+        "birth_date": ADULT["birth_date"],
+        "member_club": south,
+        "disciplines": [admin.get("/api/v1/disciplines").json()[0]["id"]],
+        "weight_class_target": "до 63 КГ",
+    }
+    r = admin.post("/api/v1/athletes", json=body)
+    assert r.status_code == 201, r.text
+    one = str(r.json()["id"])
+
+    def share(*fields: str) -> None:
+        data = {
+            "title": "Збори",
+            "from_club": south,
+            "targets": [north],
+            "athletes": [one],
+            "fields": list(fields),
+        }
+        r = sharer.post("/sharing", data=data, follow_redirects=False)
+        assert r.status_code == 303, r.text
+
+    return one, share
+
+
+def test_the_picker_asks_a_shared_athlete_only_about_what_is_shared(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    coach2_client: TestClient,
+    world: dict[str, str],
+    seed: Seed,
+    coach2: str,
+) -> None:
+    north = world["north"]
+    one, share = _shared_with_the_north(admin_client, coach2_client, seed, coach2, north)
+    share("last_name", "first_name")
+    t = _team(coach_client, north)
+    discipline = admin_client.get("/api/v1/disciplines").json()[0]["id"]
+    club_id = admin_client.get(f"/api/v1/athletes/{one}").json()["member_club"]
+    ages = [g.key for g in AGE_GROUPS]
+
+    def found(**query: str) -> bool:
+        head = {"HX-Request": "true", "HX-Target": "picker"}
+        r = coach_client.get(f"/teams/{t['id']}", params=query, headers=head)
+        assert r.status_code == 200, r.text
+        return f'data-candidate="{one}"' in r.text
+
+    asked = {
+        "patronymic": [{"q": "ярослав"}, {"q": "зоряна ярославівна"}],
+        "nickname": [{"q": "блискавка"}],
+        "disciplines": [{"discipline": discipline}],
+        "weight_class": [{"weight": "63 кг"}],
+        "club": [{"club": club_id}],
+    }
+    assert found() and found(q="СПІЛЬНОТА зор") and not found(q="спільнота п")
+    for column, queries in asked.items():
+        for query in queries:
+            assert not found(**query), column
+    assert not any(found(age=g) for g in ages)
+    # What is shared as well is asked about.
+    for column, queries in asked.items():
+        share(column)
+        for query in queries:
+            assert found(**query), column
+    share("age_group")
+    assert [found(age=g) for g in ages].count(True) == 1
+    assert found(q="блискавка", weight="63", discipline=discipline)
+    # The viewer's own athletes are asked about everything, as before.
+    head = {"HX-Request": "true", "HX-Target": "picker"}
+    own = coach_client.get(f"/teams/{t['id']}", params={"club": north}, headers=head).text
+    assert world["a1"] in own and world["a2"] in own and one not in own
+
+
 # ---- propose --------------------------------------------------------------------------
 
 
@@ -411,6 +497,38 @@ def test_web_pages_and_inline_edit(admin_client: TestClient, world: dict[str, st
     assert world["a2"] in picker.text and world["a1"] not in picker.text
 
 
+def test_the_list_is_searched_and_filtered(
+    admin_client: TestClient, coach_client: TestClient, world: dict[str, str], seed: Seed
+) -> None:
+    old = (club_day() - timedelta(days=30)).isoformat()
+    _team(admin_client, world["north"], name="Збірна Кам'янки", status="confirmed")
+    _team(admin_client, world["north"], name="Юнаки 100%", starts_on=old, destination="Ґалич")
+    _team(admin_client, world["south"], name="Південна збірна")
+
+    def names(client: TestClient, query: str) -> set[str]:
+        r = client.get(f"/teams?{query}")
+        assert r.status_code == 200, r.text
+        return {
+            n
+            for n in ("Збірна Кам&#39;янки", "Юнаки 100%", "Південна збірна")
+            if n in r.text.split('id="results"')[1]
+        }
+
+    assert len(names(admin_client, "")) == 3
+    # Any case, a part of a word, any apostrophe; the place too; signs mean themselves.
+    assert names(admin_client, "q=ЗБІРНА") == {"Збірна Кам&#39;янки", "Південна збірна"}
+    assert names(admin_client, "q=кам’янк") == {"Збірна Кам&#39;янки"}
+    assert names(admin_client, "q=галич") == {"Юнаки 100%"}
+    assert names(admin_client, "q=%25") == {"Юнаки 100%"}
+    assert names(admin_client, "q=_") == set()
+    assert names(admin_client, "when=past") == {"Юнаки 100%"}
+    assert names(admin_client, "status=confirmed") == {"Збірна Кам&#39;янки"}
+    assert names(admin_client, f"club={world['south']}") == {"Південна збірна"}
+    # A coach does not find a team of another club.
+    assert names(coach_client, "q=збірна") == {"Збірна Кам&#39;янки"}
+    assert names(coach_client, f"club={world['south']}&q=південна") == set()
+
+
 def test_web_empty_states_and_reset(
     admin_client: TestClient, coach_client: TestClient, world: dict[str, str], seed: Seed
 ) -> None:
@@ -422,8 +540,7 @@ def test_web_empty_states_and_reset(
     assert html.count("Додати спортсменів") == 1
     assert "data-staff-empty" in html and "data-legs-empty" in html
     page = admin_client.get("/teams?q=nothing-like-this").text
-    assert "data-empty-reset" in page and "Скинути фільтри" in page
-    assert re.search(r"data-filters-reset><svg", page)
+    assert 'href="/teams" class="btn btn-secondary mt-3" data-filter-reset data-empty-reset' in page
     assert "data-empty-reset" not in admin_client.get("/teams").text
     _add(admin_client, t["id"], world["a1"])
     html = admin_client.get(f"/teams/{t['id']}").text
