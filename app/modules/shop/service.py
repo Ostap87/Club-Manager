@@ -32,6 +32,7 @@ from app.core.storage.images import ProcessedImage, square_photo
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
+from app.modules.portal.minors import sent_by_minor
 from app.modules.shop.events import OrderRequested
 from app.modules.shop.models import ShopItem, ShopOrder
 
@@ -124,6 +125,11 @@ class OrderRow:
     item_open: bool = False  # the viewer can open the item's page
     # The name of the account that asked from a personal cabinet; None: recorded by the staff.
     from_cabinet: str | None = None
+
+    @property
+    def by_minor(self) -> bool:
+        """Asked by the athlete's own account while under 18 (``portal.minors``)."""
+        return bool(self.from_cabinet) and sent_by_minor(self.order)
 
 
 def _flag(value: Any) -> bool:
