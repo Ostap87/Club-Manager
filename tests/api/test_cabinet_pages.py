@@ -17,7 +17,12 @@ from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
 from app.core.models import ChangeRequest, User
-from app.modules.athletes.extensions import PORTAL_CARD, PORTAL_SECTIONS, PortalCard
+from app.modules.athletes.extensions import (
+    PORTAL_CARD,
+    PORTAL_PROFILE,
+    PORTAL_SECTIONS,
+    PortalCard,
+)
 from app.modules.athletes.models import Athlete, MemberClub
 from app.modules.competitions.models import Registration, Tournament
 from app.modules.groups.models import (
@@ -94,7 +99,10 @@ def test_every_card_is_on_a_page_of_the_cabinet(app: FastAPI) -> None:
     assert cards
     for c in cards:
         if c.template:
-            assert c.context is not None and c.section in PORTAL_SECTIONS and c.out, c.key
+            assert c.context is not None, c.key
+            # The cards of «Особисті дані» are not in the API of the sections: such a module
+            # answers with routes of its own.
+            assert c.section == PORTAL_PROFILE or (c.section in PORTAL_SECTIONS and c.out), c.key
         else:  # a module with a page of its own gives only a line
             assert c.brief is not None, c.key
 
