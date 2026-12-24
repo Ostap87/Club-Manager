@@ -119,6 +119,7 @@ def test_a_pause_is_not_an_absence(
         _plan(admin_client, name="Другий"),
         start_date="2026-03-01",
         end_date="2026-03-31",
+        confirm=True,  # two for the same days are asked about
     )
     out = told(admin_client, a, period="month")
     assert (out["present"], out["total"], out["not_counted"]) == (2, 5, 0)
