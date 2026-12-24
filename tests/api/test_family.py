@@ -343,6 +343,17 @@ def test_access_follows_the_parents_card_to_the_trash_and_back(fam: Family) -> N
     assert sees(fam.dad, fam.son)
 
 
+def test_a_corrected_card_that_breaks_the_rule_is_shown(fam: Family, db: Session) -> None:
+    fam.confirmed()
+    path = f"/athletes/{fam.son}/family"
+    assert "data-family-doubt" not in fam.admin.get(path).text
+    row = db.get(Athlete, fam.father)
+    assert row is not None
+    row.birth_date = _born(20)
+    db.commit()
+    assert "data-family-doubt" in fam.admin.get(path).text
+
+
 def test_who_left_the_club_is_not_confirmed(fam: Family, db: Session) -> None:
     rid = fam.pair()
     row = db.get(Athlete, fam.father)

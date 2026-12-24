@@ -26,6 +26,7 @@
           {% if r.relation.decided_at %}{{ _("family.staff.decided", name=r.relation.decided_name, when=fmt_dt(r.relation.decided_at)) }}{% endif %}
           {% if r.relation.age_checked %}{{ _("family.staff.age_checked") }}{% endif %}
         </p>
+        {% if r.relation.status == "confirmed" and s.problem and not (s.problem == guardian_gap and r.relation.age_checked) %}<div class="alert alert-warning text-sm" data-family-doubt>{{ icon("alert") }}<p>{{ _("family.staff.doubt") }}</p></div>{% endif %}
         {% if s.access %}<p class="text-sm" data-family-access-state="{{ s.access }}">{{ _("family.staff.access." ~ s.access) }}</p>{% endif %}
         {% if r.relation.status == "waiting" and not can_edit %}
         <p class="text-sm text-muted" data-family-not-yours>{{ _("family.staff.not_yours") }}</p>
