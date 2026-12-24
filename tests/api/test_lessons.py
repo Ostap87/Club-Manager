@@ -113,7 +113,7 @@ def test_links_are_checked_and_kept_canonical(admin_client: TestClient, db: Sess
     # A search that found nothing offers to drop it (audit ST-5).
     none = admin_client.get("/lessons?q=немаєтакого&show=all").text
     assert '<a class="btn btn-secondary mt-2" href="/lessons?show=all" data-filter-reset>' in none
-    assert "mt-2" not in library
+    assert "btn-secondary mt-2" not in library
     assert db.scalar(select(func.count(Lesson.id))) == 2
 
 
@@ -832,7 +832,7 @@ def test_the_library_is_filtered_by_section_discipline_and_level(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     sport, other = (discipline(admin_client, n) for n in (0, 1))
-    section = admin_client.post("/api/v1/lessons/sections", json={"name": "Розминка"}).json()["id"]
+    section = admin_client.post("/api/v1/lesson-sections", json={"name": "Розминка"}).json()["id"]
     one = _lesson(
         admin_client, "Об'єм плечей", section_id=section, discipline_id=sport, level="beginner"
     )

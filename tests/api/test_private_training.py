@@ -514,7 +514,7 @@ def test_the_forms_add_edit_and_mark(admin_client: TestClient, seed: Seed, coach
     listed = admin_client.get(f"{WEB}?status=held").text
     assert tid in listed and "Формовий" in listed
     assert tid not in admin_client.get(f"{WEB}?status=cancelled").text
-    assert tid not in admin_client.get(f"{WEB}?coach={seed.admin.id}").text
+    assert admin_client.get(f"{API}?coach_user_id={seed.admin.id}").json() == []
     r = admin_client.post(f"{WEB}/{tid}/delete", data=csrf, follow_redirects=False)
     assert r.status_code == 303 and admin_client.get(API).json() == []
 

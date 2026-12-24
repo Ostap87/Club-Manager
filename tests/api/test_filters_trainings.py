@@ -188,7 +188,8 @@ def test_the_journal_does_not_offer_the_super_administrator(
     _staff(admin_client, db, "deputy", "admin")
     deputy = _signed_in(app, "deputy")
     page = _get(deputy, JOURNAL, coach=seed.admin.id)
-    assert _sessions(page) == [held] and seed.admin.id not in page
+    # The address itself is on the page (where the forms of the menu return to).
+    assert _sessions(page) == [held] and f'value="{seed.admin.id}"' not in page
     assert _offers(_get(admin_client, JOURNAL), "coach")
 
 
@@ -230,9 +231,13 @@ def test_groups_without_a_coach(admin_client: TestClient, seed: Seed, db: Sessio
     home = club(admin_client, "Дім")
     _group(admin_client, home, "З тренером")
     assert not _offers(_get(admin_client, GROUPS), "leader")
-    alone = _group(
-        admin_client, home, "Без", coach_user_id=None, responsible_user_id=seed.coach.id
-    )["id"]
+    keeper = db.get(User, seed.coach.id)
+    assert keeper is not None
+    keeper.email = "keeper@example.com"  # a responsible person can be reached
+    db.commit()
+    alone = _group(admin_client, home, "Без", coach_user_id=None, responsible_user_id=keeper.id)[
+        "id"
+    ]
     assert _offers(_get(admin_client, GROUPS), "leader")
     assert _cards(_get(admin_client, GROUPS, leader="none")) == [alone]
 
@@ -247,7 +252,7 @@ def test_a_coach_filters_only_the_groups_of_their_club(
     set_level(admin_client, seed, "training.group", "read")
     page = _get(coach_client, GROUPS, q="ранок", club=south, coach=seed.admin.id)
     assert _cards(page) == [own]
-    assert "Південь" not in page and seed.admin.id not in page
+    assert "Південь" not in page and f'value="{seed.admin.id}"' not in page
 
 
 def test_the_schedule_and_the_plans_by_coach_and_discipline(
@@ -344,7 +349,7 @@ def test_the_server_searches_whom_to_add_to_a_group(
     group = _group(admin_client, home, capacity=5)["id"]
     _many(db, seed, home, CANDIDATES + 7, "Учень")
     last = athlete(admin_client, "Яв'янко", home)
-    foreign = athlete(admin_client, "Яв'янко", other)
+    foreign = athlete(admin_client, "Яв'янко", other, first="Чужа")
     inside = athlete(admin_client, "Яв'янко", home, first="Уже")
     _members(admin_client, group, inside)
 
