@@ -20,6 +20,7 @@ from app.core.reports import (
     RunContext,
 )
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import somebody_has
 from app.modules.athletes.reports import DATASET
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.insurance.service import (
@@ -74,12 +75,7 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
 
 def _list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
     """Nothing to choose while the club keeps no policies."""
-    any_kept = s.scalar(
-        select(InsurancePolicy.id)
-        .where(InsurancePolicy.club_id == c.club_id, InsurancePolicy.deleted_at.is_(None))
-        .limit(1)
-    )
-    return _options(s, c, t) if any_kept else []
+    return _options(s, c, t) if somebody_has(s, c, InsurancePolicy) else []
 
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:

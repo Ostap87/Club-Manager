@@ -28,11 +28,12 @@ _DROP = dict.fromkeys(
     map(
         ord,
         "'\"`\u00b4\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2032\u2033\u02b9\u02bb"
-        "\u02bc\u02bd\u02c8\uff07\u00ad\u200b\u200c\u200d\u2060\ufeff",
+        "\u02bc\u02bd\u02c8\uff07\u00ad\u200b\u200c\u200d\u2060\ufeff\u0300\u0301",
     )
 )
 _DASHES = dict.fromkeys(map(ord, "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212_"), " ")
-_ALIKE = str.maketrans("aceiopxyk", "асеіорхук")
+# Latin letters that look Cyrillic; more of the capitals do ("H", not "h").
+_ALIKE = str.maketrans("aceiopxykABCEHIKMOPTXY", "асеіорхукавсенікмортху")
 _CYRILLIC = re.compile("[\u0400-\u04ff]")
 _LETTERS = " 0123456789abcdefghijklmnopqrstuvwxyzабвгґдеєёжзиіїйклмнопрстуфхцчшщъыьэюя"
 _CODES = {c: chr(97 + i // 26) + chr(97 + i % 26) for i, c in enumerate(_LETTERS)}
@@ -47,8 +48,8 @@ def _old(text: str) -> str:
 
 
 def _plain(text: str) -> str:
-    text = unicodedata.normalize("NFC", text).casefold().translate(_DROP).translate(_DASHES)
-    return " ".join(w.translate(_ALIKE) if _CYRILLIC.search(w) else w for w in text.split())
+    words = unicodedata.normalize("NFC", text).translate(_DROP).translate(_DASHES).split()
+    return " ".join(w.translate(_ALIKE) if _CYRILLIC.search(w) else w for w in words).casefold()
 
 
 def _fold(text: str) -> str:

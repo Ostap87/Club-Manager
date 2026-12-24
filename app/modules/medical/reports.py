@@ -13,6 +13,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import somebody_has
 from app.modules.medical import domain
 from app.modules.medical.domain import STATUSES, Status
 from app.modules.medical.models import MedicalCertificate
@@ -36,12 +37,7 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
 
 def _list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
     """Nothing to choose while the club keeps no certificates."""
-    any_kept = s.scalar(
-        select(MedicalCertificate.id)
-        .where(MedicalCertificate.club_id == c.club_id, MedicalCertificate.deleted_at.is_(None))
-        .limit(1)
-    )
-    return _options(s, c, t) if any_kept else []
+    return _options(s, c, t) if somebody_has(s, c, MedicalCertificate) else []
 
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:

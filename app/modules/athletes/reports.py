@@ -147,9 +147,12 @@ def _sex_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str,
 def _sex_list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
     """Not offered while nobody's card says it."""
     known = s.scalar(
-        select(Athlete.id)
-        .where(Athlete.club_id == c.club_id, Athlete.deleted_at.is_(None), Athlete.sex.is_not(None))
-        .limit(1)
+        queries.scoped(
+            select(Athlete.id).where(
+                Athlete.club_id == c.club_id, Athlete.deleted_at.is_(None), Athlete.sex.is_not(None)
+            ),
+            c,
+        ).limit(1)
     )
     return _sex_options(s, c, t) if known else []
 
@@ -187,7 +190,7 @@ FILTERS = [
         "athletes.filter.search",
         "text",
         CORE,
-        lambda s, v, rc: s.where(queries.search(v, contacts=rc.can_read(CONTACTS))),
+        lambda s, v, rc: s.where(queries.search(v, contacts=rc.can_read(CONTACTS), births=True)),
         None,
         G_PROFILE,
         order=1,

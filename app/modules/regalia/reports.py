@@ -19,6 +19,7 @@ from app.core.reports import (
     RunContext,
 )
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import scoped
 from app.modules.athletes.reports import DATASET
 from app.modules.regalia.grading import awards_by_athlete
 from app.modules.regalia.models import RankAward, Title
@@ -95,12 +96,19 @@ def _rank_options(session: Session, ctx: ClubContext, t: Translator) -> list[tup
 
 
 def _held_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
-    """The belts and ranks somebody in the club was given."""
+    """The belts and ranks that athletes the viewer sees were given."""
     held = set(
         session.scalars(
-            select(RankAward.rank_id)
-            .where(RankAward.club_id == ctx.club_id, RankAward.deleted_at.is_(None))
-            .distinct()
+            scoped(
+                select(RankAward.rank_id)
+                .join(Athlete, Athlete.id == RankAward.athlete_id)
+                .where(
+                    RankAward.club_id == ctx.club_id,
+                    RankAward.deleted_at.is_(None),
+                    Athlete.deleted_at.is_(None),
+                ),
+                ctx,
+            ).distinct()
         )
     )
     return [o for o in _rank_options(session, ctx, t) if o[0] in held] if held else []

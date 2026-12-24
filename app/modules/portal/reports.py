@@ -6,11 +6,14 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import Select, or_, select
+from sqlalchemy.orm import Session
 
+from app.core.context import ClubContext
+from app.core.i18n import Translator
 from app.core.models import User
 from app.core.reports import DatasetExtension, ReportFilter, RunContext
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.queries import minor_cond
+from app.modules.athletes.queries import minor_cond, somebody_has
 from app.modules.portal.models import PortalLink
 from app.modules.portal.service import ACCOUNT
 
@@ -38,6 +41,12 @@ def _cabinet(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     return stmt.where(~linked) if value == "no" else stmt
 
 
+def _list_options(s: Session, c: ClubContext, _t: Translator) -> list[tuple[str, str]]:
+    """Offered once somebody has a cabinet."""
+    used = somebody_has(s, c, PortalLink, PortalLink.ended_at.is_(None))
+    return [("yes", ""), ("no", "")] if used else []
+
+
 EXTENSION = DatasetExtension(
     dataset="athletes",
     filters=[
@@ -51,6 +60,7 @@ EXTENSION = DatasetExtension(
             order=120,
             list_filter=True,
             section="person",
+            list_options=_list_options,
         )
     ],
 )

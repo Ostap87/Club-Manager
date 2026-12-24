@@ -13,6 +13,8 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import somebody_has
+from app.modules.attendance.models import AttendanceMark
 from app.modules.attendance.service import ATTENDANCE, attended_since, present_since
 
 GROUP = "attendance.report.group"
@@ -21,6 +23,11 @@ NO_VISITS_DAYS = (7, 14, 30, 60, 90)
 
 def _no_visit_options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
     return [(str(n), t.gettext("attendance.report.no_visits_for", days=n)) for n in NO_VISITS_DAYS]
+
+
+def _list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """Nothing to choose while no visits are marked: everybody would be "not seen"."""
+    return _no_visit_options(s, c, t) if somebody_has(s, c, AttendanceMark) else []
 
 
 def _no_visits(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
@@ -63,6 +70,7 @@ EXTENSION = DatasetExtension(
             order=200,
             list_filter=True,
             section="training",
+            list_options=_list_options,
         )
     ],
     columns=[

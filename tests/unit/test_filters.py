@@ -18,7 +18,18 @@ from app.modules.athletes.queries import typed_birth
 
 @pytest.mark.parametrize(
     "typed",
-    ["Мар'яна", "мар’яна", "МАРʼЯНА", "мар`яна", "Марʹяна", "мар´яна", "Мapʼянa", "Маряна"],
+    [
+        "Мар'яна",
+        "мар’яна",
+        "МАРʼЯНА",
+        "мар`яна",
+        "Марʹяна",
+        "мар´яна",
+        "Мapʼянa",
+        "Маряна",
+        "Mар'яна",
+        "Мар’я\u0301на",
+    ],
 )
 def test_one_name_in_any_spelling(typed: str) -> None:
     assert fold_name(typed) == "маряна"
@@ -120,6 +131,8 @@ def test_ends_of_a_range_change_places() -> None:
 def test_the_log_keeps_no_name() -> None:
     line = "/athletes?q=%D0%91%D0%BE%D0%B9&status=active&f.born.min=2010-01-01&phone=067"
     assert mask(line) == "/athletes?q=***&status=active&f.born.min=***&phone=***"
+    for back in ("/login?next=/athletes%3Fq%3D%25D0%2591", "/x?a=1&next=%2Fathletes%253Fq%253DB"):
+        assert mask(back).endswith("***") and "%25D0" not in mask(back) and "athletes" in mask(back)
     record = logging.LogRecord(
         "uvicorn.access",
         logging.INFO,

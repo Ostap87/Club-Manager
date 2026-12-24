@@ -25,7 +25,7 @@ from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.filters import Field, number, read
+from app.core.filters import Field, number, read, span
 from app.core.i18n import Translator
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
@@ -203,7 +203,7 @@ class ReportState:
                 if vals:
                     state.filters[f.key] = vals
             elif f.kind == "range":
-                lo, hi = number(one(pk + ".min")), number(one(pk + ".max"))
+                lo, hi = span(number(one(pk + ".min")), number(one(pk + ".max")))
                 if lo is not None or hi is not None:
                     state.filters[f.key] = [lo, hi]
             elif f.kind == "dates":

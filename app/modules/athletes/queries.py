@@ -12,8 +12,10 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, extract, false, func, or_, select, true
+from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.filters import span
 from app.core.names import fold_name
 from app.modules.athletes.domain import ADULT_AGE, AGE_GROUPS, AgeGroup, years_ago
 from app.modules.athletes.models import (
@@ -72,6 +74,7 @@ class AthleteFilter:
         def many(k: str) -> list[str]:
             return [str(v) for v in params.get(k, []) if v]
 
+        lightest, heaviest = span(_dec(one("wmin")), _dec(one("wmax")))
         return cls(
             q=one("q")[:100],
             clubs=many("club")[:50],
@@ -80,8 +83,8 @@ class AthleteFilter:
             age_groups=[g[:32] for g in many("age")][:20],  # unknown keys match nobody
             minor=one("minor") if one("minor") in ("yes", "no") else "",
             statuses=[s for s in many("status") if s in {x.value for x in AthleteStatus}],
-            weight_min=_dec(one("wmin")),
-            weight_max=_dec(one("wmax")),
+            weight_min=lightest,
+            weight_max=heaviest,
             consent_missing=one("consent") == "missing",
             deleted=one("deleted") == "1",
             left=one("left") == "1",
@@ -215,7 +218,10 @@ def restrict(f: AthleteFilter, hidden: frozenset[str]) -> AthleteFilter:
 
 
 PHONE_MIN_DIGITS = 3
-_PHONE_PUNCT = str.maketrans("", "", " +()-")
+# What a phone is typed or pasted with, the signs of other programs included.
+_PHONE_PUNCT = str.maketrans(
+    "", "", " +()-.\u00a0\u2007\u2009\u202f\u2010\u2011\u2012\u2013\u2014\u2212"
+)
 
 
 def phone_digits(q: str) -> str | None:
@@ -262,7 +268,7 @@ def _phone_like(column: Any, digits: str) -> ColumnElement[bool]:
     return stored.contains(digits, autoescape=True)
 
 
-def search(q: str, *, contacts: bool = False, births: bool = True) -> ColumnElement[bool]:
+def search(q: str, *, contacts: bool = False, births: bool = False) -> ColumnElement[bool]:
     """Every word of the query, in any order, in the names (last, first, patronymic,
     nickname), or the birth date typed as a day, a month or a year (``births``: the viewer
     may read the athletes, not only see their names in a list). With ``contacts`` (the
@@ -278,7 +284,8 @@ def search(q: str, *, contacts: bool = False, births: bool = True) -> ColumnElem
     if born is not None:
         conds.append(Athlete.birth_date.between(*born))
     if contacts:
-        digits = phone_digits(q)
+        # "03.2012" is a month, not the start of a phone.
+        digits = None if "." in q and typed_birth(q) else phone_digits(q)
         if digits:
             parents = select(AthleteParent.athlete_id).where(
                 AthleteParent.deleted_at.is_(None),
@@ -414,6 +421,24 @@ def scoped(stmt: Select[Any], ctx: ClubContext) -> Select[Any]:
     return stmt if cond is None else stmt.where(cond)
 
 
+def somebody_has(session: Session, ctx: ClubContext, model: Any, *where: Any) -> bool:
+    """An athlete the viewer sees has a live record of ``model`` (a certificate, a policy):
+    a filter over it has something to find. Asked of the whole club, the answer would tell
+    a coach about people of other member clubs."""
+    stmt = (
+        select(model.id)
+        .join(Athlete, Athlete.id == model.athlete_id)
+        .where(
+            Athlete.club_id == ctx.club_id,
+            Athlete.deleted_at.is_(None),
+            model.deleted_at.is_(None),
+            *where,
+        )
+        .limit(1)
+    )
+    return session.scalar(scoped(stmt, ctx)) is not None
+
+
 def apply_filter(
     stmt: Select[Any],
     f: AthleteFilter,
@@ -427,7 +452,7 @@ def apply_filter(
     ``discipline_ids``: the chosen disciplines with their families already expanded
     (``disciplines.expand_ids``); without it the chosen ids are used as they are."""
     if f.q:
-        stmt = stmt.where(search(f.q, contacts=contacts))
+        stmt = stmt.where(search(f.q, contacts=contacts, births=True))
     if f.clubs:
         stmt = stmt.where(in_clubs(f.clubs))
     if f.disciplines:

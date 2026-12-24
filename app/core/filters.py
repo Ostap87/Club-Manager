@@ -24,6 +24,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from typing import Any, Literal
 from urllib.parse import urlencode
 
@@ -121,7 +122,7 @@ def day(raw: str) -> date | None:
     return found if found is not None and FIRST_DAY <= found <= LAST_DAY else None
 
 
-def span[T: (float, date)](lo: T | None, hi: T | None) -> tuple[T | None, T | None]:
+def span[T: (float, Decimal, date)](lo: T | None, hi: T | None) -> tuple[T | None, T | None]:
     """The two ends in their order: "from 90 to 60" is what "from 60 to 90" is."""
     return (hi, lo) if lo is not None and hi is not None and lo > hi else (lo, hi)
 

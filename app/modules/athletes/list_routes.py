@@ -316,7 +316,7 @@ def _list_context(
         "bar": bar,
         # Also a value nothing answers to: a club that is not the viewer's, a discipline
         # that is switched off.
-        "narrowed": bar.narrowed or bool(f.clubs or f.disciplines),
+        "narrowed": bar.narrowed or bool(f.clubs or f.disciplines or f.age_groups),
         "view": view,
         "athletes": athletes,
         "flags": _flags(db, ctx, perms, t, athletes),

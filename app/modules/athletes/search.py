@@ -39,7 +39,7 @@ def _athletes(
     t = translator()
     contacts = _contacts(perms)
     repo = AthleteRepository(db, ctx)
-    stmt = repo.query().where(search(query, contacts=contacts))
+    stmt = repo.query().where(search(query, contacts=contacts, births=True))
     total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
     show_phone = contacts and phone_digits(query) is not None
     today = ctx.today()

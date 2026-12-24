@@ -78,6 +78,7 @@ def test_the_search_line_takes_a_name_as_it_is_typed(
         "Ґудзь Маряна Юріївна",
         "067 111 22 33",
         "1112233",
+        "067.111\u00a022\u201133",
     ):
         assert _names(admin_client, f"/athletes?view=table&q={q}") == ["Т-Ґудзь"], q
     for q in ("05.03.2012", "03.2012", "2012"):
@@ -242,15 +243,70 @@ def test_a_filter_with_nothing_to_choose_is_not_shown(
     db.commit()
     bare = _fields(admin_client, "/athletes")
     assert {"discipline", "status", "f-years", "f-born", "f-birthday"} <= bare
-    empty = {"f-group", "f-coach", "f-membership_state", "f-owes", "f-sex"}
+    empty = {"f-group", "f-coach", "f-membership_state", "f-owes", "f-sex", "f-medical_status"}
+    empty |= {"f-insurance", "f-attendance_no_visits", "f-cabinet"}
     assert not bare & empty
     home = club(admin_client, "Дім", [seed.coach.id])
     _joins(db, a, _groups(db, seed, home)[0])
     a.sex = "male"
     _papers(db, a, 100)
     _membership(db, a, _plan(db, seed), 100)
+    sheet = AttendanceSession(club_id=seed.club.id, member_club_id=home, held_on=TODAY)
+    db.add(sheet)
+    db.flush()
+    db.add(AttendanceMark(club_id=seed.club.id, session_id=sheet.id, athlete_id=a.id))
+    user = add_user(db, seed.club, "cabinet", "Парольчик-Лелека-7", Role.ATHLETE)
+    db.add(PortalLink(club_id=seed.club.id, user_id=user.id, athlete_id=a.id))
     db.commit()
     assert empty <= _fields(admin_client, "/athletes")
+
+
+def test_the_choices_say_nothing_of_a_foreign_club(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    own, foreign = club(admin_client, "Свій", [seed.coach.id]), club(admin_client, "Чужий")
+    _person(db, seed, "Т-Свій", member_club_id=own)
+    other = _person(db, seed, "Т-Чужий", member_club_id=foreign, sex="male")
+    _papers(db, other, 100)
+    _membership(db, other, _plan(db, seed), 100)
+    db.commit()
+    for resource in ("athlete.core", "membership", "membership.payment", "medical", "insurance"):
+        set_level(admin_client, seed, resource, "read")
+    offered = {"f-sex", "f-medical_status", "f-insurance", "f-membership_state", "f-owes"}
+    assert offered <= _fields(admin_client, "/athletes")
+    assert not offered & _fields(coach_client, "/athletes")
+
+
+def test_a_birth_date_is_not_searched_without_its_right(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """The search of a page that shows names alone (messages, teams) tells no birth date."""
+    a = _person(db, seed, "Т-Іншак", birth_date=date(2012, 3, 5))
+    for births, found in ((False, []), (True, [a.id])):
+        assert list(
+            db.scalars(select(Athlete.id).where(queries.search("2012", births=births)))
+        ) == (found)
+
+
+def test_telegram_finds_a_person_by_the_same_words(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _person(db, seed, "Ґудзь-Іваненко", first_name="Мар’яна")
+    db.commit()
+    for q in ("мар'яна", "Ґудзь", "іваненко гудзь"):
+        page = admin_client.get("/telegram/people", params={"q": q})
+        assert page.status_code == 200 and "Ґудзь-Іваненко" in page.text, q
+
+
+def test_the_ends_of_the_weight_change_places(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _person(db, seed, "Т-Аб", current_weight_kg=70)
+    db.commit()
+    assert _names(admin_client, "/athletes?view=table&wmin=90&wmax=60") == ["Т-Аб"]
+    # An age group that is gone finds nobody and says so.
+    gone = admin_client.get("/athletes?age=gone").text
+    assert 'data-empty="filtered"' in gone
 
 
 def test_filters_follow_the_rights_and_the_interface_settings(

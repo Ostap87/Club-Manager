@@ -14,6 +14,7 @@ from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import somebody_has
 from app.modules.membership import domain, trainings
 from app.modules.membership.models import Membership
 from app.modules.membership.service import (
@@ -61,13 +62,7 @@ def _list_options(session: Session, ctx: ClubContext, t: Translator) -> list[tup
 
 
 def _issued(session: Session, ctx: ClubContext) -> bool:
-    return bool(
-        session.scalar(
-            select(Membership.id)
-            .where(Membership.club_id == ctx.club_id, Membership.deleted_at.is_(None))
-            .limit(1)
-        )
-    )
+    return somebody_has(session, ctx, Membership)
 
 
 def _debt_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:

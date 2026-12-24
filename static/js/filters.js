@@ -243,9 +243,17 @@
     if (e.target.closest("[data-page-link]")) pageLink = true;
   });
 
+  // The style of a chosen date looks at the attribute: a control keeps only its value.
+  function markDates() {
+    document.querySelectorAll("[data-filter-form] input[type=date]").forEach(function (d) {
+      d.setAttribute("value", d.value);
+    });
+  }
+
   document.addEventListener("htmx:afterSettle", function (e) {
     if (!fromList(e)) return;
     clearError();
+    markDates();
     var f = form();
     if (f) {
       // The current state becomes the one a failed request returns to (static/js/app.js).

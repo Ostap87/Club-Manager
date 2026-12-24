@@ -26,8 +26,13 @@ PERSONAL = (
 _VALUE = re.compile(rf"([?&](?:{'|'.join(PERSONAL)})=)[^&\s\"]+", re.IGNORECASE)
 
 
+# The address a sign-in or a confirmation leads back to, encoded once or more: its page is
+# kept, its parameters are not.
+_NEXT = re.compile(r"([?&]next=[^&\s\"]*?%(?:25)*3F)[^&\s\"]+", re.IGNORECASE)
+
+
 def mask(text: str) -> str:
-    return _VALUE.sub(r"\1***", text)
+    return _NEXT.sub(r"\1***", _VALUE.sub(r"\1***", text))
 
 
 class MaskPersonalQuery(logging.Filter):

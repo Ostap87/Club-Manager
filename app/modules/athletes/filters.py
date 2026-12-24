@@ -129,7 +129,8 @@ def _field(
         hint=_HINTS.get(spec.key, ""),
     )
     if spec.options is None:
-        return out
+        empty = spec.list_options is not None and not spec.list_options(db, ctx, t)
+        return None if empty and not params.get(param) else out
     asked = {v for v in params.get(param, ()) if v}
     options = (spec.list_options or spec.options)(db, ctx, t)
     if asked - {v for v, _ in options} and spec.list_options is not None:
