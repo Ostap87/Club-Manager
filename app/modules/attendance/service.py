@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date, time
 from typing import Any
 
@@ -343,26 +343,6 @@ class SaveResult:
     session: AttendanceSession | None = None
     change: ChangeRequest | None = None
     created: bool = False
-
-
-@dataclass
-class MonthBar:
-    label: str
-    present: int
-    total: int
-
-
-@dataclass
-class AthleteStats:
-    present: int
-    total: int  # present + absent (excused sessions are not counted against the athlete)
-    excused: int
-    last_visit: date | None
-    months: list[MonthBar] = field(default_factory=list)
-
-    @property
-    def pct(self) -> int | None:
-        return round(100 * self.present / self.total) if self.total else None
 
 
 def parse_date(raw: Any) -> date | None:
@@ -837,64 +817,6 @@ class AttendanceService:
 
     def restore(self, s: AttendanceSession) -> None:
         restore_session(self.session, self.ctx, s)
-
-    # ---- statistics ---------------------------------------------------------------------
-
-    def athlete_stats(self, athlete_id: str, today: date, months: int = 3) -> AthleteStats:
-        since = months_back(today, months - 1)
-        rows = self.session.execute(
-            select(AttendanceSession.held_on, AttendanceMark.status)
-            .join(AttendanceMark, AttendanceMark.session_id == AttendanceSession.id)
-            .where(
-                AttendanceSession.club_id == self.ctx.club_id,
-                AttendanceSession.deleted_at.is_(None),
-                AttendanceSession.held_on >= since,
-                AttendanceSession.held_on <= today,
-                AttendanceMark.athlete_id == athlete_id,
-            )
-        ).all()
-        bars = {
-            (d.year, d.month): MonthBar(d.strftime("%m.%Y"), 0, 0)
-            for d in (months_back(today, k) for k in range(months - 1, -1, -1))
-        }
-        present = total = excused = 0
-        for held_on, status in rows:
-            bar = bars.get((held_on.year, held_on.month))
-            if status == MarkStatus.EXCUSED:
-                excused += 1
-                continue
-            total += 1
-            if bar:
-                bar.total += 1
-            if status == MarkStatus.PRESENT:
-                present += 1
-                if bar:
-                    bar.present += 1
-        last = self.session.scalar(
-            select(func.max(AttendanceSession.held_on))
-            .join(AttendanceMark, AttendanceMark.session_id == AttendanceSession.id)
-            .where(
-                AttendanceSession.club_id == self.ctx.club_id,
-                AttendanceSession.deleted_at.is_(None),
-                AttendanceMark.athlete_id == athlete_id,
-                AttendanceMark.status == MarkStatus.PRESENT.value,
-            )
-        )
-        return AthleteStats(present, total, excused, last, list(bars.values()))
-
-    def recent_sessions(self, athlete_id: str, limit: int = 8) -> list[tuple[date, str]]:
-        rows = self.session.execute(
-            select(AttendanceSession.held_on, AttendanceMark.status)
-            .join(AttendanceMark, AttendanceMark.session_id == AttendanceSession.id)
-            .where(
-                AttendanceSession.club_id == self.ctx.club_id,
-                AttendanceSession.deleted_at.is_(None),
-                AttendanceMark.athlete_id == athlete_id,
-            )
-            .order_by(AttendanceSession.held_on.desc())
-            .limit(limit)
-        ).all()
-        return [(d, s) for d, s in rows]
 
 
 def snapshot(s: AttendanceSession | None) -> dict[str, Any]:

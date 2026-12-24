@@ -549,6 +549,7 @@ GET /api/v1/my/athletes/{athlete_id}/absences login none none none none
 POST /api/v1/my/athletes/{athlete_id}/absences login none none none none
 POST /api/v1/my/athletes/{athlete_id}/absences/{notice_id}/withdraw login none none none none
 GET /api/v1/my/athletes/{athlete_id}/announcements login none none none none
+GET /api/v1/my/athletes/{athlete_id}/attendance login none none none none
 GET /api/v1/my/athletes/{athlete_id}/cards/{section} login none none none none
 GET /api/v1/my/athletes/{athlete_id}/changes login none none none none
 POST /api/v1/my/athletes/{athlete_id}/changes login none none none none
@@ -803,6 +804,7 @@ POST /athletes/{athlete_id}/weight login no yes none no
 POST /athletes/{athlete_id}/weight/{entry_id}/delete login no no no no
 GET /attendance login no yes yes yes
 POST /attendance login no yes yes no
+GET /attendance/athletes/{athlete_id} login no yes none yes
 GET /attendance/codes/{athlete_id} login no yes none yes
 POST /attendance/codes/{athlete_id}/renew login no yes none no
 GET /attendance/day login no yes yes yes
@@ -1006,6 +1008,7 @@ GET /my/absence login yes yes yes yes
 GET /my/absence/new login none yes yes yes
 POST /my/absence/new login none none none none
 POST /my/absence/{notice_id}/withdraw login none none none none
+GET /my/attendance login yes yes yes yes
 POST /my/changes/{change_id}/withdraw login none none none none
 GET /my/documents login yes yes yes yes
 GET /my/edit login none none none none

@@ -1,12 +1,4 @@
-{# The personal cabinet: visits of the last months and the latest trainings. #}
-{% set badges = {"present": "badge-success", "absent": "badge-danger", "excused": "badge-warning"} %}
-<dl class="grid grid-cols-3 gap-3 text-sm" data-portal-attendance>
-  <div><dt class="stat-label">{{ _("attendance.portal.present", months=card.months) }}</dt><dd class="mt-1 text-2xl font-semibold tabular-nums">{{ card.stats.present }}{% if card.stats.total %}<span class="text-base font-normal text-ink-500 dark:text-ink-400"> / {{ card.stats.total }}</span>{% endif %}</dd></div>
-  <div><dt class="stat-label">{{ _("attendance.portal.rate") }}</dt><dd class="mt-1 text-2xl font-semibold tabular-nums">{% if card.stats.pct is not none %}{{ card.stats.pct }}%{% else %}—{% endif %}</dd></div>
-  <div><dt class="stat-label">{{ _("attendance.portal.last") }}</dt><dd class="mt-1 tabular-nums">{{ fmt_date(card.stats.last_visit) if card.stats.last_visit else "—" }}</dd></div>
-</dl>
-<ul class="mt-4 grid gap-1 text-sm">
-  {% for day, status in card.recent %}
-  <li class="flex items-center justify-between gap-3"><span class="tabular-nums">{{ fmt_date(day) }}</span><span class="badge {{ badges.get(status, 'badge-muted') }}">{{ _("attendance.status." ~ status) }}</span></li>
-  {% endfor %}
-</ul>
+{# The personal cabinet: the same picture the coach sees in the profile. #}
+<div data-portal-attendance>
+{% with picture = card.picture, base = card.base %}{% include "attendance/_picture.html" %}{% endwith %}
+</div>

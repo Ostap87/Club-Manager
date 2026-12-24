@@ -76,13 +76,32 @@ class RosterOut(BaseModel):
     )
 
 
+class DayOut(BaseModel):
+    date: date
+    status: Literal["present", "absent", "excused", "not_counted"] | None = Field(
+        description="`not_counted`: absent on a day the athlete did not have to come; "
+        "null: only a private training that day"
+    )
+    trainings: int = Field(description="Trainings attended that day, without the private ones")
+    private: int
+
+
 class AthleteAttendanceOut(BaseModel):
+    """The figures count days: two trainings in a day are one day attended."""
+
     athlete_id: str
-    present: int
-    total: int
+    period: str
+    first: date
+    last: date
+    present: int = Field(description="Days attended")
+    total: int = Field(description="Days attended and days missed: what `pct` is of")
     excused: int
+    not_counted: int
     pct: int | None
-    last_visit: date | None
+    trainings: int = Field(description="Trainings attended, without the private ones")
+    private: int = Field(description="Private trainings the caller may see")
+    last_visit: date | None = Field(description="Ever, not only in the period")
+    days: list[DayOut]
 
 
 class ProposalOut(BaseModel):
