@@ -47,6 +47,16 @@ class UploadKind[U: DocumentUpload]:
     decided: Callable[..., DomainEvent]  # published with ``upload_id`` after a decision
 
 
+@dataclass(frozen=True, kw_only=True)
+class UploadSent(DomainEvent):
+    """A cabinet sent a photo of a document (ids only). ``area``: whose document it is,
+    the ``final_area`` of its kind ("medical", "insurance")."""
+
+    athlete_id: str
+    upload_id: str
+    area: str
+
+
 async def read_file(up: object, max_mb: int) -> bytes:
     """The sent file, never more of it than is needed to see that it is too large."""
     if not isinstance(up, UploadFile) or not up.filename:
@@ -153,6 +163,16 @@ class CabinetUploads[U: DocumentUpload]:
                 self.session.flush()
         except IntegrityError as exc:  # the other parent sent one at the same moment
             raise ValidationFailed({"file": f"{self.kind.texts}.error.again"}) from exc
+        bus.publish(
+            self.session,
+            UploadSent(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                athlete_id=athlete.id,
+                upload_id=row.id,
+                area=self.kind.final_area,
+            ),
+        )
         return row
 
     def withdraw(self, athlete: Athlete) -> bool:
@@ -169,6 +189,13 @@ class CabinetUploads[U: DocumentUpload]:
 class Waiting[U: DocumentUpload]:
     upload: U
     athlete: Athlete
+
+    @property
+    def by_minor(self) -> bool:
+        """Sent by the athlete's own account while under 18 (the staff's mark)."""
+        from app.modules.portal.minors import sent_by_minor
+
+        return sent_by_minor(self.upload)
 
 
 class StaffUploads[U: DocumentUpload]:

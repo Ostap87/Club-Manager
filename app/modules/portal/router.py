@@ -41,7 +41,7 @@ from app.modules.athletes.service import (
     messenger_left_out,
     parents_from_form,
 )
-from app.modules.portal import entry_code, pages
+from app.modules.portal import entry_code, minors, pages
 from app.modules.portal.schemas import (
     AccountOut,
     BriefOut,
@@ -198,6 +198,7 @@ def cabinet_edit(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Res
         "portal/edit.html",
         athlete=current.athlete,
         current=current,
+        closed=minors.guarded(current, ctx.today()),
         v=_edit_form(svc.edit_values(current.athlete)),
         errors={},
         relations=RELATIONS,
@@ -225,7 +226,7 @@ async def cabinet_edit_save(
     if form.get(f"{FORM_FIELD}1") is not None:
         raw[WAYS_FIELD] = ways_from_form(form.get)
     try:
-        made = svc.propose(current.athlete, raw, today)
+        made = svc.propose(current.athlete, raw, today, minors.guarded(current, today))
     except ValidationFailed as exc:
         db.rollback()
         return page.render(
@@ -233,6 +234,7 @@ async def cabinet_edit_save(
             status_code=422,
             athlete=current.athlete,
             current=current,
+            closed=minors.guarded(current, today),
             v=_edit_form(raw),
             errors=exc.errors,
             relations=RELATIONS,
@@ -544,11 +546,15 @@ def api_my_change(
     """Ask to change the own data. Nothing is changed until a coach or an administrator
     approves. A field given here is the wish for that field (the record's own value
     takes the wish back); a field left out keeps what was asked before. Returns the
-    requests that wait now, one per group of fields (empty: nothing is asked)."""
+    requests that wait now, one per group of fields (empty: nothing is asked). The own
+    account of an athlete under 18 is refused (422) the parents and the emergency
+    contact: those are for the parents or the coach to change."""
     svc = PortalService(db, ctx)
     today = ctx.today()
-    athlete = svc.my_athlete(athlete_id, today).athlete
-    outcome = svc.propose(athlete, body.model_dump(exclude_unset=True), today)
+    mine = svc.my_athlete(athlete_id, today)
+    outcome = svc.propose(
+        mine.athlete, body.model_dump(exclude_unset=True), today, minors.guarded(mine, today)
+    )
     db.commit()
     return [_own_change_out(cr) for cr in outcome.waiting]
 
