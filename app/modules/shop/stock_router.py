@@ -15,6 +15,7 @@ from sqlalchemy import select
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
 from app.core.models import User
+from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.models import ShopItem
 from app.modules.shop.router import AVAILABILITY_BADGE, SizeOut, size_out
@@ -102,6 +103,10 @@ async def stock_receive(
     except ValidationFailed as exc:
         db.rollback()
         return _page(page, svc, item, errors=exc.errors, form="receive", typed=typed)
+    except NotFound:  # a size that somebody has just taken off the item
+        db.rollback()
+        gone = {"numbers": "shop.error.receive_gone"}
+        return _page(page, svc, item, errors=gone, form="receive", typed=typed)
     db.commit()
     return redirect(_url(item.id), flash=("success", "shop.flash.received"))
 
@@ -178,7 +183,7 @@ async def stock_correct(
 class MoveOut(BaseModel):
     size_id: str
     size: str
-    kind: str = Field(description="received | corrected | taken | returned")
+    kind: str = Field(description="received | corrected | taken | returned | unplaced")
     delta: int
     after: int
     note: str | None

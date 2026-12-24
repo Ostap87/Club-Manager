@@ -77,6 +77,8 @@ def test_sizes_become_rows_and_back(tmp_path: Path) -> None:
             text("SELECT item_id, size, quantity, status, paid, stock_taken FROM shop_order")
         ).one()
         assert tuple(order) == ("item-s", "M", 2, "ready", 1, 0)
+        size = "SELECT name, item_id FROM shop_size WHERE id = (SELECT size_id FROM shop_order)"
+        assert tuple(conn.execute(text(size)).one()) == ("M", "item-s")
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 
     command.downgrade(cfg, "shop@shop_0002")

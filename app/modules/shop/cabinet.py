@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -169,7 +169,11 @@ class CabinetShop:
                 self._own().where(
                     ShopOrder.item_id == item.id,
                     ShopOrder.athlete_id == athlete_id,
-                    ShopOrder.size == size if size else ShopOrder.size.is_(None),
+                    # Its name may be another one by now.
+                    or_(
+                        ShopOrder.size_id == getattr(row_named(item, size), "id", ""),
+                        ShopOrder.size == size if size else ShopOrder.size.is_(None),
+                    ),
                     ShopOrder.status == "new",
                 )
             ):

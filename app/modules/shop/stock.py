@@ -210,6 +210,17 @@ class StockBook:
         _, dropped = self._matched(item, list(names) or [""])
         return item.count_stock and any(s.stock > 0 for s in dropped)
 
+    def loses(self, item: ShopItem, names: Sequence[str]) -> list[str]:
+        """The sizes that ``names`` would drop together with something recorded about
+        them: a number (also one nobody counts now), a day, a line of the table."""
+        _, dropped = self._matched(item, list(names) or [""])
+        return [
+            s.name
+            for s in dropped
+            if s.name
+            and (s.stock or s.expected_on or s.availability or any(getattr(s, c) for c in CHART))
+        ]
+
     def set_names(self, item: ShopItem, names: Sequence[str]) -> None:
         """Make the rows follow the names: new ones are added, the others keep what they
         have, those not named go."""
@@ -238,6 +249,24 @@ class StockBook:
             raise ValidationFailed({"_": "shop.error.not_counted"})
         return item
 
+    def arrived(
+        self, item: ShopItem, came: Sequence[ShopSize], *, keep_item_day: bool = False
+    ) -> None:
+        """The goods of these sizes are here: the day they were expected is over, so that
+        nobody is promised it again when they are sold out."""
+        if not came:
+            return
+        for size in came:
+            size.expected_on = None
+        waits = [
+            s
+            for s in item.size_rows
+            if s.stock == 0 and s.expected_on is None and s.availability != OUT
+        ]
+        if not waits and not keep_item_day:
+            item.expected_on = None  # nobody waits for the day of the item any more
+        self.session.flush()
+
     def receive(self, item_id: str, numbers: Mapping[str, Any], note: Any = None) -> int:
         """Goods arrived: add to the sizes named by id; how many in all. The day they were
         expected is over for the sizes that came."""
@@ -256,12 +285,8 @@ class StockBook:
         if not come:
             raise ValidationFailed({"numbers": "shop.error.nothing_received"})
         for size, number in come:
-            size.expected_on = None
             self._move(size, number, "received", note=said)
-        if item.expected_on is not None and all(
-            s.stock > 0 or s.expected_on is not None for s in item.size_rows
-        ):
-            item.expected_on = None  # nobody waits for that day any more
+        self.arrived(item, [size for size, _ in come])
         self.session.flush()
         return sum(n for _, n in come)
 
@@ -371,19 +396,27 @@ class StockBook:
             if gone is not None:
                 name = gone.name.casefold()
                 size = next((s for s in item.size_rows if s.name.casefold() == name), None)
-                if size is None:
+                named = bool(item.size_list)
+                if size is None and not named:
+                    size = item.size_rows[0]  # the item has one size now: the goods are it
+                elif size is None and name:
                     size = gone
                     size.deleted_at = size.deleted_by = None
+                elif size is None:
+                    # It had no sizes then and has them now: nobody knows which one this
+                    # is. The number stays, the history says what to add by hand.
+                    self._move(gone, 0, "unplaced", note=str(number), order=order)
         if size is not None:
             self._move(size, number, "returned", order=order)
             self.session.expire(item, ["size_rows"])
 
     @staticmethod
     def of_order(item: ShopItem, order: ShopOrder) -> ShopSize | None:
-        """The live row the order is about: by its id, else (an order of before the rows)
-        by the name."""
+        """The live row the order is about: by its id, else (the size was taken off and
+        added again) by the name."""
         by_id = next((s for s in item.size_rows if s.id == order.size_id), None)
-        return by_id or next((s for s in item.size_rows if s.name == (order.size or "")), None)
+        name = (order.size or "").casefold()
+        return by_id or next((s for s in item.size_rows if s.name.casefold() == name), None)
 
     # ---- reading ------------------------------------------------------------------------
 

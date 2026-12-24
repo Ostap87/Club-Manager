@@ -77,7 +77,7 @@ COMPARED = (
     "description",
     "is_active",
 )
-_STOCK = re.compile(r"(.+?)\s*[=:]\s*(\d{1,5})")
+_STOCK = re.compile(r"([^=:]+?)\s*[=:]\s*(\d{1,5})")
 LABELS: dict[str, tuple[str, ...]] = {
     "code": ("shop.field.code",),
     "name": ("shop.field.name",),
@@ -477,16 +477,33 @@ class CatalogueImporter:
         """What is left now of the sizes the row names, when the row would change any."""
         if existing is None:
             return {}
-        now = {s.name: s.stock for s in existing.size_rows if s.name in numbers}
-        differs = any(now.get(name, 0) != n for name, n in numbers.items())
+        want = {name.casefold(): n for name, n in numbers.items()}  # "s" is the size "S"
+        now = {s.name: s.stock for s in existing.size_rows if s.name.casefold() in want}
+        have = {name.casefold(): n for name, n in now.items()}
+        differs = any(have.get(name, 0) != n for name, n in want.items())
         return now if differs else {}
 
-    def _write_stock(self, item: ShopItem, numbers: dict[str, int]) -> None:
+    @staticmethod
+    def _moved_on(
+        existing: ShopItem | None, now: dict[str, int], was: dict[str, int] | None
+    ) -> bool:
+        """Whether the row is about something else than the preview showed: other numbers,
+        a code that was new then and is somebody's item now, or the other way round.
+        ``was``: what ``ImportReport.seen`` had; an empty one stands for a new item."""
+        if existing is None:
+            return was != {}
+        return was == {} or bool(now and was != now)
+
+    def _write_stock(self, item: ShopItem, numbers: dict[str, int], dated: bool) -> None:
+        """``dated``: the file names the day the goods are expected, so it is kept."""
+        before = {s.id: s.stock for s in item.size_rows}
         for size in list(item.size_rows):
             if size.name in numbers:
                 self.svc.stock.correct(
                     item.id, size.id, numbers[size.name], self.t.gettext("shop.import.reason")
                 )
+        came = [s for s in item.size_rows if s.stock > before[s.id]]
+        self.svc.stock.arrived(item, came, keep_item_day=dated)
 
     def _photo(
         self, row: ImportRow, existing: ShopItem | None, files: _PhotoFiles
@@ -584,6 +601,10 @@ class CatalogueImporter:
             row.outcome = "error"
         elif existing is None:
             row.outcome = "create"
+            if numbers:  # what the cell of numbers was understood as
+                if raw.get("sizes"):
+                    row.changes.append(Change("sizes", "—", str(raw["sizes"])))
+                self._stock_changes(row, numbers, None)
         elif row.changes or row.photo_state == "new":
             row.outcome = "update"
         else:
@@ -619,15 +640,15 @@ class CatalogueImporter:
             row, raw, existing, prepared, numbers = self._row(line, rec, known, seen, files)
             if row.outcome in ("create", "update"):
                 now = self._numbers_now(numbers, existing)
-                was = seen_stock.get(row.code, {}) if seen_stock is not None else now
-                # Also when the item of the preview is gone, or the code was new then.
-                if was != now and (now or existing is None):
+                if seen_stock is not None and self._moved_on(
+                    existing, now, seen_stock.get(row.code)
+                ):
                     row.outcome = "changed"
-                elif now:
+                elif now or existing is None:
                     report.seen[row.code] = now
             if write and row.outcome in ("create", "update"):
                 item = self.svc.save_item(raw, existing, prepared=prepared)
-                self._write_stock(item, numbers)
+                self._write_stock(item, numbers, bool(raw.get("expected_on")))
                 row.item_id = item.id
                 report.applied += 1
             report.rows.append(row)

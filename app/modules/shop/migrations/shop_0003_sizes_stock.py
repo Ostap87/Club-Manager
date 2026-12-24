@@ -28,6 +28,12 @@ ITEM = sa.table(
     sa.column("club_id", sa.String),
     sa.column("sizes", sa.String),
 )
+ORDER = sa.table(
+    "shop_order",
+    sa.column("item_id", sa.String),
+    sa.column("size", sa.String),
+    sa.column("size_id", sa.String),
+)
 SIZE = sa.table(
     "shop_size",
     sa.column("id", sa.String),
@@ -138,6 +144,16 @@ def upgrade() -> None:
             ondelete="SET NULL",
         )
         batch.create_index(op.f("ix_shop_order_size_id"), ["size_id"], unique=False)
+    # The orders of before find their size now: later it may get another name.
+    of_order = (
+        sa.select(SIZE.c.id)
+        .where(
+            SIZE.c.item_id == ORDER.c.item_id,
+            SIZE.c.name == sa.func.trim(sa.func.coalesce(ORDER.c.size, "")),
+        )
+        .scalar_subquery()
+    )
+    op.execute(sa.update(ORDER).values(size_id=of_order))
 
     op.create_table(
         "shop_stock_move",

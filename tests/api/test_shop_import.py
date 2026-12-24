@@ -298,6 +298,7 @@ def test_page_preview_photos_step_and_apply(
             "csrf_token": token,
             "payload": payload.group(1),
             "token": staged.group(1),
+            "seen": '{"KIM-A-WHITE": {}}',
             "commit": "1",
         },
     )
