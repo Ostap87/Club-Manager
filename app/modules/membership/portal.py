@@ -3,6 +3,7 @@ club."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -18,7 +19,7 @@ from app.modules.athletes.extensions import PORTAL_PAYMENT, PortalBrief, PortalC
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain, freezes
 from app.modules.membership.domain import Status
-from app.modules.membership.models import Membership
+from app.modules.membership.models import Membership, Payment
 from app.modules.membership.payment_details import (
     details_for,
     grouped,
@@ -33,6 +34,21 @@ from app.modules.membership.service import (
     standings,
     totals,
 )
+
+RECENT = 6  # payments that are seen at once; the older ones open below
+
+
+@dataclass(frozen=True)
+class Paid:
+    """A payment as the family sees it."""
+
+    paid_on: date
+    amount: Decimal
+    currency: str
+    method: str
+    plan: str  # the membership it is for, with its term
+    starts: date
+    ends: date
 
 
 def _own(
@@ -174,6 +190,55 @@ def details_out(card: dict[str, Any]) -> dict[str, Any]:
     return {**{n: getattr(details, n) for n in names}, "purpose": card["purpose"]}
 
 
+def history_card(
+    session: Session, club_id: str, athlete: Athlete, today: date
+) -> dict[str, Any] | None:
+    """What was paid for this athlete, the newest first; None before the first membership.
+    Never the staff's note nor who recorded it: neither is handed to the template."""
+    own = (Membership.club_id == club_id, Membership.athlete_id == athlete.id)
+    live = Membership.deleted_at.is_(None)
+    rows = session.execute(
+        select(Payment, Membership)
+        .join(Membership, Membership.id == Payment.membership_id)
+        .where(*own, live, Payment.club_id == club_id, Payment.deleted_at.is_(None))
+        .order_by(Payment.paid_on.desc(), Payment.id.desc())
+    ).all()
+    if not rows and session.scalar(select(Membership.id).where(*own, live).limit(1)) is None:
+        return None
+    paid = [
+        Paid(
+            p.paid_on,
+            p.amount,
+            m.currency,
+            p.method,
+            m.plan.name,
+            m.start_date,
+            domain.ends_on(m, today),  # with the freezes, as on the card of the membership
+        )
+        for p, m in rows
+    ]
+    return {"recent": paid[:RECENT], "older": paid[RECENT:], "money": domain.fmt_money}
+
+
+def history_out(card: dict[str, Any]) -> dict[str, Any]:
+    if card.get("parents_pay"):  # the same rule as for the debt
+        return {"parents_pay": True}
+    return {
+        "payments": [
+            {
+                "paid_on": p.paid_on.isoformat(),
+                "amount": f"{p.amount:.2f}",
+                "currency": p.currency,
+                "method": p.method,
+                "plan": p.plan,
+                "starts_on": p.starts.isoformat(),
+                "ends_on": p.ends.isoformat(),
+            }
+            for p in (*card["recent"], *card["older"])
+        ]
+    }
+
+
 CARD = PortalCard(
     key="membership",
     label_key="membership.portal.title",
@@ -195,4 +260,15 @@ DETAILS = PortalCard(
     order=31,
     section=PORTAL_PAYMENT,
     out=details_out,
+)
+
+HISTORY = PortalCard(
+    key="payments",
+    label_key="membership.payment.history",
+    template="membership/_portal_history.html",
+    context=history_card,
+    icon="history",
+    order=32,
+    section=PORTAL_PAYMENT,
+    out=history_out,
 )

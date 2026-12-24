@@ -71,7 +71,7 @@
     <section class="card p-0" aria-labelledby="pay-h">
       <div class="flex items-center justify-between p-5 pb-3">
         <h2 id="pay-h" class="card-title">{{ icon("history", "size-5") }}{{ _("membership.payment.history") }}</h2>
-        {% if can_pay and not m.deleted_at %}{{ pay_dialog(m, methods, today, "/membership/" ~ m.id, _("membership.payment.add")) }}{% endif %}
+        {% if can_pay and not m.deleted_at %}{{ pay_dialog(m, methods, today, "/membership/" ~ m.id, _("membership.payment.add"), debt, money) }}{% endif %}
       </div>
       {% if payments %}
       <div class="table-scroll">

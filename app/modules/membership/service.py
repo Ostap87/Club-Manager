@@ -225,9 +225,12 @@ class Question(NeedsConfirmation):
     there. The API answers 409 with ``detail`` (the first reason) and ``reasons``, and
     takes ``confirm: true``; a form shows the text and sends ``token`` back."""
 
-    def __init__(self, reasons: Mapping[str, str], payload: Mapping[str, Any]) -> None:
+    def __init__(
+        self, reasons: Mapping[str, str], payload: Mapping[str, Any], about: str = ""
+    ) -> None:
+        """``about``: what else the answer is good for (the sum that was asked about)."""
         codes = list(reasons)
-        shown = ",".join(codes) + ":" + ",".join(str(v) for v in payload.get("ids", ()))
+        shown = ",".join(codes) + ":" + ",".join(str(v) for v in payload.get("ids", ())) + about
         super().__init__(
             codes[0],
             {"reasons": codes, **payload},
@@ -973,6 +976,7 @@ class MembershipService:
             question = Question(
                 reasons,
                 {"ids": same, "debt": f"{domain.debt(m):.2f}", "currency": m.currency},
+                f":{amount}:{paid_on}:{domain.debt(m)}",
             )
             if not question.accepts(confirm):
                 raise question
