@@ -6,24 +6,38 @@
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.cabinet.orders_lead", n=open_max) }}</p>{% endblock %}
 {% block content %}
 {% include "shop/_my_tabs.html" %}
-{% if orders %}
+{% if groups %}
 <ul class="grid gap-3" data-my-orders>
-  {% for o in orders %}
-  <li class="card flex flex-wrap items-start justify-between gap-3 p-4" data-my-order="{{ o.id }}">
-    <div class="min-w-0">
-      <p class="font-semibold">{{ o.item_name }}</p>
-      <p class="mt-0.5 text-sm text-muted">
-        {% if mine|length > 1 %}{{ names.get(o.athlete_id, "") }} · {% endif %}{% if o.size %}{{ _("shop.field.size") }} {{ o.size }} · {% endif %}{{ _("shop.orders.qty", n=o.quantity) }}{% if o.total is not none %} · {{ money(o.total, o.currency) }}{% endif %}
-      </p>
-      {% if o.note %}<p class="mt-1 text-sm">{{ o.note }}</p>{% endif %}
-      <p class="mt-1 text-xs text-muted">{{ fmt_dt(o.created_at) }}</p>
+  {% for g in groups %}
+  {% set head = g[0] %}{% set own = is_own(head) %}{% set fresh = g|selectattr("status", "equalto", "new")|list %}
+  {% set live = g|rejectattr("status", "equalto", "cancelled")|list or g %}
+  <li class="card p-4" data-my-order-group="{{ head.id }}">
+    <div class="grid gap-3">
+      {% for o in g %}
+      <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2" id="order-{{ o.id }}" data-my-order="{{ o.id }}">
+        <div class="min-w-0">
+          <p class="break-words font-semibold">{{ o.item_name }}</p>
+          <p class="mt-0.5 text-sm text-muted">{% if o.size %}{{ _("shop.field.size") }} {{ o.size }} · {% endif %}{{ _("shop.orders.qty", n=o.quantity) }}{% if o.total is not none %} · {{ money(o.total, o.currency) }}{% endif %}</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
+          {% if own and o.status == "new" %}
+          <form method="post" action="/my/shop/orders/{{ o.id }}/cancel">
+            {{ csrf() }}
+            <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ o.item_name }}: {{ _('shop.cabinet.cancel') }}" data-cancel-order>{{ _("shop.cabinet.cancel") }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
     </div>
-    <div class="flex items-center gap-2">
-      <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
-      {% if o.status == "new" %}
-      <form method="post" action="/my/shop/orders/{{ o.id }}/cancel">
-        {{ csrf() }}
-        <button class="btn btn-ghost btn-sm" type="submit" data-cancel-order>{{ _("shop.cabinet.cancel") }}</button>
+    {% if own and head.note %}<p class="mt-2 break-words text-sm">{{ head.note }}</p>{% endif %}
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+      <p>{% if mine|length > 1 %}{{ names.get(head.athlete_id, "") }} · {% endif %}{{ fmt_dt(head.created_at) }}{% if g|length > 1 %}{% for amount, currency in sums(live) %} · {{ _("shop.basket.total") }}: {{ money(amount, currency) }}{% endfor %}{% endif %}{% if live|rejectattr("paid")|list|length == 0 %} · {{ _("shop.orders.paid") }}{% endif %}{% if not own %} · <span data-not-own>{{ _("shop.cabinet.not_own") }}</span>{% endif %}</p>
+      {% if own and fresh|length > 1 %}
+      <form method="post" action="/my/shop/orders/{{ fresh[0].id }}/cancel">
+        {{ csrf() }}<input type="hidden" name="together" value="1">
+        <button class="btn btn-ghost btn-sm" type="submit" data-cancel-together>{{ _("shop.cabinet.cancel_together") }}</button>
       </form>
       {% endif %}
     </div>

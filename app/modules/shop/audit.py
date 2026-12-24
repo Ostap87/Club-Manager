@@ -29,6 +29,12 @@ ENTITIES: list[AuditEntity] = [
         title=owned("shop_size", "item_id", "shop_item", "name"),
     ),
     AuditEntity(
+        "shop_photo",
+        "entity.shop_photo",
+        fields={"item_id": "entity.shop_item", "position": "shop.field.sort_order"},
+        title=owned("shop_photo", "item_id", "shop_item"),
+    ),
+    AuditEntity(
         "shop_order",
         "entity.shop_order",
         important=True,
@@ -38,8 +44,15 @@ ENTITIES: list[AuditEntity] = [
             "item_name": "shop.field.item_name",
             "status": "shop.orders.col.status",
             "paid": "shop.orders.paid",
+            "basket_id": "shop.field.basket_id",
+            "paid_on": "shop.field.paid_on",
+            "paid_method": "shop.field.paid_method",
         },
-        values={"status": choice("shop.status."), "price": money()},
+        values={
+            "status": choice("shop.status."),
+            "paid_method": choice("shop.method."),
+            "price": money(),
+        },
         title=owned("shop_order", "athlete_id", "athlete", "item_name"),
     ),
 ]

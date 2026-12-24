@@ -1,6 +1,5 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% block title %}{{ _("shop.orders.title") }}{% endblock %}
@@ -14,7 +13,7 @@
           {% if not r.athlete and not o.customer %}<span class="text-ink-400">—</span>{% endif %}
           {% if r.from_cabinet %}<span class="block text-xs text-muted" data-from-cabinet>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{{ by_minor(r.by_minor) }}{% endif %}
 {% endmacro %}
-{% macro sum_cell(o) %}{% if o.total is not none %}{{ money(o.total, o.currency) }}{% else %}<span class="text-ink-400">—</span>{% endif %}{% endmacro %}
+{% macro back_fields() %}<input type="hidden" name="tab" value="{{ status }}">{% if pager.everything or pager.page > 1 %}<input type="hidden" name="page" value="{{ "all" if pager.everything else pager.page }}">{% endif %}{% endmacro %}
 {% include "shop/_tabs.html" %}
 <nav class="subtabs mb-4" aria-label="{{ _('shop.orders.filter') }}">
   {% for t in tabs %}
@@ -22,65 +21,77 @@
   {% endfor %}
 </nav>
 
-{% if rows %}
-<div class="card p-0">
-  <div class="table-scroll">
-  <table class="table row-list" data-shop-orders>
-    <thead>
-      <tr>
-        <th scope="col">{{ _("shop.orders.col.date") }}</th>
-        <th scope="col">{{ _("shop.orders.col.item") }}</th>
-        <th scope="col">{{ _("shop.orders.col.who") }}</th>
-        <th scope="col" class="text-right">{{ _("shop.orders.col.sum") }}</th>
-        <th scope="col">{{ _("shop.orders.col.status") }}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for r in rows %}
-      {% set o = r.order %}
-      <tr data-shop-order="{{ o.id }}">
-        <td class="whitespace-nowrap tabular-nums text-ink-500 dark:text-ink-400" data-label="{{ _('shop.orders.col.date') }}">{{ fmt_dt(o.created_at) }}</td>
-        <td class="row-head">
-          {% if r.item_open %}<a class="font-medium hover:underline" href="/shop/items/{{ o.item_id }}">{{ o.item_name }}</a>{% else %}<span class="font-medium">{{ o.item_name }}</span>{% endif %}
-          <span class="block text-xs text-muted">{{ [o.size, _("shop.orders.qty", n=o.quantity) if o.quantity > 1 else none]|select|join(" · ") }}</span>
-          {% if r.left is not none %}<span class="block text-xs {{ "text-muted" if r.left >= o.quantity else "text-rose-600 dark:text-rose-400" }}" data-order-left="{{ r.left }}">{{ _("shop.orders.left", n=r.left) }}</span>{% endif %}
-          {% if o.note %}<span class="block text-xs">{{ o.note }}</span>{% endif %}
-          {# On a phone: for whom and the state; the date, the sum and the form open by a tap. #}
-          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:hidden" data-phone-fold>
-            <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
-            {% if o.paid %}<span class="badge badge-success">{{ _("shop.orders.paid") }}</span>{% endif %}
-            <span class="text-fg-soft">{{ r.athlete.full_name if r.athlete else (o.customer or "") }}</span>
+{% if groups %}
+{# One card for what was ordered together: the things, then one tap for the next step and
+   one form for the payment. What concerns one thing alone is under "change". #}
+<ul class="grid gap-3" data-shop-orders>
+  {% for g in groups %}
+  {% set h = g.head %}
+  <li class="card grid gap-3 p-4" data-shop-group="{{ h.order.id }}">
+    <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+      <div class="min-w-0 break-words font-medium">{{ who_cell(h) }}</div>
+      <p class="text-right text-sm"><span class="block font-semibold tabular-nums">{% for amount, currency in g.totals %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}</span><span class="tabular-nums text-muted">{{ fmt_dt(h.order.created_at) }}</span></p>
+    </div>
+    <ul class="grid gap-2">
+      {% for r in g.rows %}{% set o = r.order %}
+      <li class="rounded-xl bg-tint/60 p-3" data-shop-order="{{ o.id }}">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="break-words">{% if r.item_open %}<a class="font-medium hover:underline" href="/shop/items/{{ o.item_id }}" data-open-row>{{ o.item_name }}</a>{% else %}<span class="font-medium">{{ o.item_name }}</span>{% endif %}</p>
+            <p class="text-xs text-muted">{{ [o.size, _("shop.orders.qty", n=o.quantity)]|select|join(" · ") }}{% if o.total is not none and g.rows|length > 1 %} · {{ money(o.total, o.currency) }}{% endif %}</p>
+            {% if r.left is not none %}<p class="text-xs {{ "text-muted" if r.left >= o.quantity else "text-rose-600 dark:text-rose-400" }}" data-order-left="{{ r.left }}">{{ _("shop.orders.left", n=r.left) }}</p>{% endif %}
           </div>
-          {{ row_toggle(o.item_name) }}
-        </td>
-        <td class="max-sm:order-1 max-sm:col-span-2" data-label="{{ _('shop.orders.col.who') }}">{{ who_cell(r) }}</td>
-        <td class="whitespace-nowrap text-right tabular-nums" data-label="{{ _('shop.orders.col.sum') }}">{{ sum_cell(o) }}</td>
-        <td class="row-wide max-sm:order-2">
-          {% if can_update %}
-          <form method="post" action="/shop/orders/{{ o.id }}" class="flex flex-wrap items-center gap-2">
-            {{ csrf() }}
-            <input type="hidden" name="tab" value="{{ status }}">
+          <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
+        </div>
+        {% if can_update %}
+        <details class="mt-1 text-sm">
+          <summary class="inline-flex min-h-11 cursor-pointer items-center text-muted hover:underline">{{ _("shop.orders.change") }}<span class="sr-only">: {{ o.item_name }}</span></summary>
+          <form method="post" action="/shop/orders/{{ o.id }}" class="flex flex-wrap items-center gap-2 pt-1">
+            {{ csrf() }}{{ back_fields() }}
             <input type="hidden" name="was" value="{{ o.status }}">
-            {% if pager.everything or pager.page > 1 %}<input type="hidden" name="page" value="{{ "all" if pager.everything else pager.page }}">{% endif %}
             <label class="sr-only" for="st-{{ o.id }}">{{ _("shop.orders.col.status") }}</label>
             <select class="input input-sm w-auto" id="st-{{ o.id }}" name="status">
               {% for s in statuses %}<option value="{{ s }}"{% if s == o.status %} selected{% endif %}>{{ _("shop.status." ~ s) }}</option>{% endfor %}
             </select>
-            <label class="flex items-center gap-1.5 text-sm"><input class="checkbox" type="checkbox" name="paid" value="1"{% if o.paid %} checked{% endif %}>{{ _("shop.orders.paid") }}</label>
+            <label class="flex min-h-11 items-center gap-1.5"><input class="checkbox" type="checkbox" name="paid" value="1"{% if o.paid %} checked{% endif %}>{{ _("shop.orders.paid") }}</label>
             <button class="btn btn-secondary btn-sm" type="submit">{{ _("common.save") }}</button>
           </form>
-          {% else %}
-          <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
-          {% if o.paid %}<span class="badge badge-success">{{ _("shop.orders.paid") }}</span>{% endif %}
-          {% endif %}
-          {% if r.item_open %}<a class="btn btn-ghost btn-sm mt-1 sm:hidden" href="/shop/items/{{ o.item_id }}" data-open-row>{{ icon("package", "size-4") }}{{ _("shop.orders.open_item") }}</a>{% endif %}
-        </td>
-      </tr>
+        </details>
+        {% endif %}
+      </li>
       {% endfor %}
-    </tbody>
-  </table>
-  </div>
-</div>
+    </ul>
+    {% if h.order.note %}<p class="break-words text-sm">{{ h.order.note }}</p>{% endif %}
+    {% set day = g.live[0].paid_on %}{% set how = g.live[0].paid_method %}
+    <div class="flex flex-wrap items-center gap-2">
+      {% if g.paid %}<span class="badge badge-success" data-paid>{{ _("shop.orders.paid") }}{% if g.paid_undated %} · {{ _("shop.orders.no_day") }}{% else %} {{ fmt_date(day) }}{% if how %}, {{ _("shop.method." ~ how)|lower }}{% endif %}{% endif %}</span>
+      {% elif g.state != "cancelled" %}<span class="badge badge-warning" data-unpaid>{{ _("shop.orders.unpaid") }}</span>{% endif %}
+      {% if can_update %}
+      {% for step in g.steps %}
+      <form method="post" action="/shop/orders/{{ h.order.id }}/together">
+        {{ csrf() }}{{ back_fields() }}
+        <input type="hidden" name="was" value="{{ g.was }}"><input type="hidden" name="status" value="{{ step }}">
+        <button class="btn {{ 'btn-primary' if loop.first else 'btn-secondary' }} btn-sm" type="submit" data-step="{{ step }}">{{ _("shop.step." ~ step) }}</button>
+      </form>
+      {% endfor %}
+      {% endif %}
+    </div>
+    {% if can_update and g.state != "cancelled" %}
+    <details class="text-sm" data-payment>
+      <summary class="inline-flex min-h-11 cursor-pointer items-center font-medium hover:underline">{{ _("shop.orders.pay_change" if g.paid else "shop.orders.pay") }}</summary>
+      <form method="post" action="/shop/orders/{{ h.order.id }}/together" class="flex flex-wrap items-end gap-3 pt-1">
+        {{ csrf() }}{{ back_fields() }}
+        <input type="hidden" name="was" value="{{ g.was }}">
+        <div><label class="label" for="pd-{{ h.order.id }}">{{ _("shop.field.paid_on") }}</label><input class="input" type="date" id="pd-{{ h.order.id }}" name="paid_on" max="{{ today.isoformat() }}" value="{{ (day or '') if g.paid else today.isoformat() }}"></div>
+        <div><label class="label" for="pm-{{ h.order.id }}">{{ _("shop.field.paid_method") }}</label><select class="input" id="pm-{{ h.order.id }}" name="paid_method">{% if g.paid and not how %}<option value="">—</option>{% endif %}{% for m in methods %}<option value="{{ m }}"{% if m == how %} selected{% endif %}>{{ _("shop.method." ~ m) }}</option>{% endfor %}</select></div>
+        <button class="btn btn-secondary" type="submit" name="paid" value="1" data-pay>{{ _("common.save" if g.paid else "shop.orders.pay_submit") }}</button>
+        {% if g.paid %}<button class="btn btn-ghost" type="submit" name="paid" value="0" data-unpay>{{ _("shop.orders.unpay") }}</button>{% endif %}
+      </form>
+    </details>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
 {{ pager_nav(pager) }}
 {% if more > 0 %}<p class="mt-3 text-sm text-muted" data-orders-more>{{ _("shop.orders.more", shown=loaded, total=counts[status]) }}</p>{% endif %}
 {% else %}

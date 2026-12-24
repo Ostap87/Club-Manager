@@ -6,7 +6,8 @@ manages them. Nothing is deleted: an item is taken off the catalogue.
 Orders: an administrator sees all of them; a coach sees the orders they recorded and
 those of the athletes in their member clubs. ``shop.order`` write records an order and
 moves it along: new -> ordered -> ready -> issued (or cancelled); what that does to the
-number left is in ``stock.py``.
+number left is in ``stock.py``, the payment in ``payment.py``. Things ordered together
+(``basket_id``) are shown as one order and can be moved along together, or each alone.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from app.core.context import ClubContext
 from app.core.db import after_commit, after_rollback, begin_write
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
+from app.core.ids import new_id
 from app.core.models import Role, User, UserClub
 from app.core.money import CURRENCIES, parse_money
 from app.core.rbac.service import PermissionService
@@ -34,15 +36,16 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.portal.minors import sent_by_minor
-from app.modules.shop.events import OrderRequested
-from app.modules.shop.models import OUT, ShopItem, ShopOrder
+from app.modules.shop.basket import LINES_MAX, Asked, Basket, clean_quantity, order_row, problems, totals
+from app.modules.shop.events import OrderRequested, OrdersReady
+from app.modules.shop.models import ShopItem, ShopOrder
+from app.modules.shop.payment import clean_payment
+from app.modules.shop.payment import flag as _flag
 from app.modules.shop.stock import (
     AVAILABILITY,
     StockBook,
-    choice_errors,
     clean_day,
     clean_names,
-    row_named,
 )
 
 ITEM = "shop.item"
@@ -151,10 +154,65 @@ class OrderRow:
         return bool(self.from_cabinet) and sent_by_minor(self.order)
 
 
-def _flag(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.lower() in ("1", "true", "on", "yes")
-    return bool(value)
+@dataclass(frozen=True)
+class OrderGroup:
+    """What was ordered together (or one thing ordered alone), as the pages show it."""
+
+    rows: list[OrderRow]
+
+    @property
+    def head(self) -> OrderRow:
+        return self.rows[0]
+
+    @property
+    def orders(self) -> list[ShopOrder]:
+        return [r.order for r in self.rows]
+
+    @property
+    def live(self) -> list[ShopOrder]:
+        """Without what was cancelled, unless all of it was."""
+        return [o for o in self.orders if o.status != "cancelled"] or self.orders
+
+    @property
+    def totals(self) -> list[tuple[Decimal, str]]:
+        return totals([(o.total, o.currency) for o in self.live])
+
+    @property
+    def paid(self) -> bool:
+        return all(o.paid for o in self.live)
+
+    @property
+    def paid_undated(self) -> bool:
+        return any(o.paid and o.paid_on is None for o in self.live)
+
+    @property
+    def state(self) -> str:
+        """Its state as one word: what is the least far along."""
+        return min((o.status for o in self.live), key=STATUSES.index)
+
+    @property
+    def steps(self) -> list[str]:
+        """What can be done next with one tap, the likeliest first."""
+        found = {o.status for o in self.orders}
+        if "ready" in found and not found & {"new", "ordered"}:
+            return ["issued"]
+        steps = ["issued"] if "ready" in found else []
+        if found & {"new", "ordered"}:
+            steps.append("ready")
+        if "new" in found:
+            steps.append("ordered")
+        return steps
+
+    @property
+    def was(self) -> str:
+        return seen_as(self.orders)
+
+
+def seen_as(orders: Sequence[ShopOrder]) -> str:
+    """How far each of them was when the page was made: an old page is told apart."""
+    return ",".join(
+        f"{o.status}{'+' if o.paid else ''}" for o in sorted(orders, key=lambda o: o.id)
+    )
 
 
 class ShopService:
@@ -454,16 +512,38 @@ class ShopService:
         stmt = stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
         return self._rows(self.orders_repo.list(stmt.limit(limit).offset(offset)))
 
+    def groups(self, *, status: str = "", limit: int = PAGE) -> list[OrderGroup]:
+        """The orders as ``orders`` finds them, each with everything ordered together with
+        it, whatever its status."""
+        found = self.orders(status=status, limit=limit)
+        have = {r.order.id for r in found}
+        baskets = {r.order.basket_id for r in found if r.order.basket_id}
+        rest = []
+        if baskets:
+            stmt = self._visible_orders().where(
+                ShopOrder.basket_id.in_(baskets), ShopOrder.id.not_in(have)
+            )
+            rest = self._rows(self.orders_repo.list(stmt))
+        by_key: dict[str, list[OrderRow]] = {}
+        for r in [*found, *rest]:
+            by_key.setdefault(r.order.basket_id or r.order.id, []).append(r)
+        return [OrderGroup(sorted(rows, key=lambda r: r.order.id)) for rows in by_key.values()]
+
     def counts(self) -> dict[str, int]:
-        """Visible orders by status (also ``open`` and ``all``)."""
+        """Visible orders by status (also ``open`` and ``all``). Things ordered together
+        count once in each status they have."""
         base = self._visible_orders().subquery()
-        rows = self.session.execute(
-            select(base.c.status, func.count()).group_by(base.c.status)
-        ).all()
-        by = {status: n for status, n in rows}
+        orders = func.count(func.distinct(func.coalesce(base.c.basket_id, base.c.id)))
+        by = dict(
+            self.session.execute(select(base.c.status, orders).group_by(base.c.status))
+            .tuples()
+            .all()
+        )
         out = {s: by.get(s, 0) for s in STATUSES}
-        out["open"] = sum(out[s] for s in OPEN)
-        out["all"] = sum(by.values())
+        out["open"] = int(
+            self.session.scalar(select(orders).where(base.c.status.in_(OPEN))) or 0
+        )
+        out["all"] = int(self.session.scalar(select(orders)) or 0)
         return out
 
     def order(self, order_id: str) -> ShopOrder:
@@ -473,8 +553,15 @@ class ShopService:
             raise NotFound(f"ShopOrder {order_id}")
         return found
 
+    def rows(self, orders: Sequence[ShopOrder]) -> list[OrderRow]:
+        return self._rows(orders)
+
     def row(self, order: ShopOrder) -> OrderRow:
         return self._rows([order])[0]
+
+    def basket(self) -> Basket:
+        """The caller's own basket."""
+        return Basket(self.session, self.ctx, QUANTITY_MAX, "shop.error.quantity")
 
     def visible_item(self, item_id: str) -> ShopItem:
         """An item for somebody looking at the catalogue: one taken off it is not found,
@@ -485,10 +572,30 @@ class ShopService:
         return item
 
     def create_order(self, item: ShopItem, raw: Mapping[str, Any]) -> ShopOrder:
-        self.perms.require(f"{ORDER}.create")
+        """One thing. The errors name the fields of its form."""
+        size = " ".join(str(raw.get("size") or "").split())
+        quantity = clean_quantity(raw.get("quantity"), QUANTITY_MAX)
+        errors = problems(item, size, quantity, "shop.error.quantity")
+        return self._make([Asked(item, size, quantity or 1)], raw, errors)[0]
+
+    def place(self, asked: Sequence[Asked], raw: Mapping[str, Any]) -> list[ShopOrder]:
+        """Several things in one order: all of them or none."""
         errors: dict[str, str] = {}
-        if not item.is_active or item.state == OUT:
-            errors["item_id"] = "shop.error.unavailable"
+        if not 1 <= len(asked) <= LINES_MAX:
+            errors["lines"] = "shop.error.basket_size"
+        for n, a in enumerate(asked):
+            quantity = clean_quantity(a.quantity, QUANTITY_MAX)
+            found = problems(a.item, a.size, quantity, "shop.error.quantity")
+            if found:
+                errors[f"lines.{n}"] = next(iter(found.values()))
+        return self._make(asked, raw, errors)
+
+    def _make(
+        self, asked: Sequence[Asked], raw: Mapping[str, Any], errors: dict[str, str]
+    ) -> list[ShopOrder]:
+        """``raw``: ``athlete_id`` or ``customer``, ``note``; ``issued``: the things are
+        handed over at once; ``paid``, ``paid_on``, ``paid_method``."""
+        self.perms.require(f"{ORDER}.create")
         athlete_id = str(raw.get("athlete_id") or "") or None
         customer = " ".join(str(raw.get("customer") or "").split())
         if athlete_id and athlete_id not in {a.id for a in self.athletes()}:
@@ -497,47 +604,41 @@ class ShopService:
             errors["athlete_id"] = "shop.error.who"
         if len(customer) > NAME_MAX:
             errors["customer"] = "shop.error.customer_long"
-        size = " ".join(str(raw.get("size") or "").split())
-        asked = raw.get("quantity")
-        try:
-            quantity = 1 if asked in (None, "") else int(str(asked))
-        except ValueError:
-            quantity = 0
-        if not 1 <= quantity <= QUANTITY_MAX:
-            errors["quantity"] = "shop.error.quantity"
-        if "item_id" not in errors:
-            errors = {**choice_errors(item, size, quantity), **errors}
         note = str(raw.get("note") or "").strip()
         if len(note) > NOTE_MAX:
             errors["note"] = "shop.error.note_long"
         if errors:
             raise ValidationFailed(errors)
-        order = self.orders_repo.add(
-            ShopOrder(
-                item_id=item.id,
-                item_name=item.name,
-                athlete_id=athlete_id,
-                customer=customer or None,
-                size=size or None,
-                size_id=getattr(row_named(item, size), "id", None),
-                quantity=quantity,
-                price=item.price,
-                currency=item.currency,
-                note=note or None,
+        basket_id = new_id() if len(asked) > 1 else None
+        orders = [
+            self.orders_repo.add(
+                order_row(
+                    a,
+                    athlete_id=athlete_id,
+                    customer=customer or None,
+                    note=note or None,
+                    basket_id=basket_id,
+                )
             )
-        )
+            for a in asked
+        ]
         self.session.flush()
         bus.publish(
             self.session,
             OrderRequested(
                 club_id=self.ctx.club_id,
                 actor_id=self.ctx.actor.user_id,
-                order_id=order.id,
-                item_id=item.id,
+                order_id=orders[0].id,
+                item_id=orders[0].item_id,
                 athlete_id=athlete_id,
             ),
         )
-        return order
+        now = {k: raw[k] for k in ("paid", "paid_on", "paid_method") if raw.get(k)}
+        if _flag(raw.get("issued")):
+            now["status"] = "issued"
+        if now:
+            self.update_together(orders[0], now)
+        return orders
 
     def lock_order(self, order: ShopOrder) -> ShopOrder:
         """The order as it is now; whoever else changes it waits for this transaction."""
@@ -545,7 +646,7 @@ class ShopService:
         return cast(ShopOrder, self.session.scalars(order_lock(order.id)).one())
 
     def update_order(self, order: ShopOrder, raw: Mapping[str, Any]) -> ShopOrder:
-        """Move the order along, mark it paid, change the note. ``was``: the status the
+        """Move one thing along, mark it paid, change the note. ``was``: the status the
         person saw; when somebody (or the family) changed it since, nothing is written."""
         self.perms.require(f"{ORDER}.update")
         order = self.lock_order(order)
@@ -557,8 +658,7 @@ class ShopService:
             if status not in STATUSES:
                 raise ValidationFailed({"status": "shop.error.status"})
             values["status"] = status
-        if raw.get("paid") is not None:
-            values["paid"] = _flag(raw["paid"])
+        values |= clean_payment(raw, order, self.ctx.today())
         if raw.get("note") is not None:
             note = str(raw["note"]).strip()
             if len(note) > NOTE_MAX:
@@ -569,9 +669,87 @@ class ShopService:
                 if order.created_by and self.cabinet_accounts({order.created_by}):
                     raise ValidationFailed({"note": "shop.error.note_from_cabinet"})
                 values["note"] = note or None
+        ready = values.get("status") == "ready" != order.status
         if "status" in values:
             self.stock.move_with(order, values["status"])
-        return self.orders_repo.update(order, values) if values else order
+        if values:
+            self.orders_repo.update(order, values)
+            self.session.flush()
+        if ready:
+            self._tell_ready([order])
+        return order
+
+    def together(self, order: ShopOrder) -> list[ShopOrder]:
+        """Everything the viewer sees of what was ordered with ``order``, itself too."""
+        if order.basket_id is None:
+            return [order]
+        stmt = self._visible_orders().where(ShopOrder.basket_id == order.basket_id)
+        return list(self.orders_repo.list(stmt.order_by(ShopOrder.id)))
+
+    def update_together(self, order: ShopOrder, raw: Mapping[str, Any]) -> list[ShopOrder]:
+        """One step for the whole order: all of it or nothing.
+
+        ``status``: "ordered" is said of what is new; "ready" of what is not put aside
+        yet; "issued" of what is ready, or, when nothing is, of all that is not issued
+        yet; "cancelled" of everything not issued. The payment goes to what is not
+        cancelled and not paid yet (or to all of it, when all of it is paid: a correction).
+        ``was``: ``seen_as`` of the page the person looked at."""
+        self.perms.require(f"{ORDER}.update")
+        rows = [self.lock_order(o) for o in self.together(order)]
+        if raw.get("was") not in (None, "", seen_as(rows)):
+            raise ValidationFailed({"status": "shop.error.order_changed"})
+        status = raw.get("status")
+        if status is not None:
+            waiting = [o for o in rows if o.status in OPEN]
+            if status == "ordered":
+                moved = [o for o in rows if o.status == "new"]
+            elif status == "ready":
+                moved = [o for o in rows if o.status in ("new", "ordered")]
+            elif status == "issued":
+                moved = [o for o in rows if o.status == "ready"] or waiting
+            elif status == "cancelled":
+                moved = waiting
+            else:
+                raise ValidationFailed({"status": "shop.error.status"})
+            # The numbers are locked item by item: always in the same order, so that two
+            # orders for the same things never wait for each other.
+            for o in sorted(moved, key=lambda o: (o.item_id or "", o.id)):
+                try:
+                    self.stock.move_with(o, status)
+                except ValidationFailed as exc:
+                    short = exc.errors.get("status") == "shop.error.stock_short"
+                    if short and len(rows) > 1:
+                        raise ValidationFailed(
+                            {"status": "shop.error.stock_short_one"}
+                        ) from exc
+                    raise
+                self.orders_repo.update(o, {"status": status})
+            self.session.flush()
+            if status == "ready":
+                self._tell_ready(moved)
+        if any(raw.get(k) is not None for k in ("paid", "paid_on", "paid_method")):
+            live = [o for o in rows if o.status != "cancelled"]
+            due = [o for o in live if not o.paid]
+            whole = raw.get("paid") is not None and not _flag(raw["paid"])
+            for o in live if whole or not due else due:
+                self.orders_repo.update(o, clean_payment(raw, o, self.ctx.today()))
+        self.session.flush()
+        return rows
+
+    def _tell_ready(self, orders: Sequence[ShopOrder]) -> None:
+        """The family hears that it can come for these things."""
+        athlete_id = orders[0].athlete_id if orders else None
+        if athlete_id is None:
+            return
+        bus.publish(
+            self.session,
+            OrdersReady(
+                club_id=self.ctx.club_id,
+                actor_id=self.ctx.actor.user_id,
+                order_ids=tuple(o.id for o in orders),
+                athlete_id=athlete_id,
+            ),
+        )
 
 
 def shop_service(session: Session, ctx: ClubContext) -> ShopService:

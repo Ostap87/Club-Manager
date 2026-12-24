@@ -1,0 +1,29 @@
+{# The things in a basket, for the staff and the cabinet. Import WITH CONTEXT.
+   `url`: the page of the basket; `item_url`: the page of an item without its id. #}
+{% from "core/partials/_icons.html" import icon as basket_icon %}
+{% macro basket_lines(lines, sums, url, item_url, quantity_max, photo_url, money, csrf_token) -%}
+<ul class="card divide-y divide-line p-0" data-basket-lines>
+  {% for x in lines %}
+  <li class="flex flex-wrap items-center gap-3 p-4" data-basket-line="{{ x.id }}">
+    <span class="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-tint/70 text-ink-300 dark:text-ink-600">{% if x.item.photo_key %}<img class="size-full object-cover" src="{{ photo_url(x.item, 'thumb') }}" alt="" loading="lazy">{% else %}{{ basket_icon("package", "size-6") }}{% endif %}</span>
+    <div class="min-w-0 flex-1 basis-40">
+      <p class="break-words font-medium">{% if x.item.is_active %}<a class="hover:underline" href="{{ item_url }}{{ x.item.id }}">{{ x.item.name }}</a>{% else %}{{ x.item.name }}{% endif %}</p>
+      <p class="text-sm text-muted">{% if x.size %}{{ _("shop.field.size") }} {{ x.size }} · {% endif %}{% if x.total is not none %}{{ money(x.total, x.item.currency) }}{% else %}{{ _("shop.price.ask") }}{% endif %}</p>
+      {% if x.error %}<p class="field-error" data-line-error>{{ _(x.error) }}</p>{% endif %}
+    </div>
+    <div class="flex items-center gap-2">
+      <form method="post" action="{{ url }}/lines/{{ x.id }}" class="flex items-center gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input class="input w-16 text-right tabular-nums" name="quantity" type="number" inputmode="numeric" min="1" max="{{ quantity_max }}" value="{{ x.quantity }}" aria-label="{{ x.item.name }}: {{ _('shop.field.quantity') }}">
+        <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{ x.item.name }}: {{ _('shop.basket.change') }}">{{ _("shop.basket.change") }}</button>
+      </form>
+      <form method="post" action="{{ url }}/lines/{{ x.id }}/remove">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ x.item.name }}: {{ _('shop.basket.remove') }}" title="{{ _('shop.basket.remove') }}" data-basket-remove>{{ basket_icon("trash", "size-4") }}</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+  <li class="flex items-baseline justify-between gap-3 p-4"><span class="text-sm text-muted">{{ _("shop.basket.total") }}</span><span class="text-right text-lg font-semibold tabular-nums" data-basket-total>{% for amount, currency in sums %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}{% if lines|rejectattr("total", "none")|list|length < lines|length %}<span class="block text-xs font-normal text-muted">{{ _("shop.basket.some_unpriced") }}</span>{% endif %}</span></li>
+</ul>
+{%- endmacro %}
