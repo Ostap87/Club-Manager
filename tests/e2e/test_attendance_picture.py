@@ -79,7 +79,7 @@ def test_the_picture_changes_with_a_tap(page: Page, browser: Browser, base_url: 
         assert phone.url == address
         # Two taps before the first answer: the last one wins.
         phone.evaluate(
-            "for (const v of ['calendar', 'chart']) document.getElementById('att-view-' + v).click()"
+            "['calendar', 'chart'].forEach(v => document.getElementById('att-view-' + v).click())"
         )
         expect(shown).to_have_attribute("data-attendance-picture", "chart")
 
