@@ -216,7 +216,7 @@ def test_a_debt_is_for_the_next_one_only_when_it_has_not_begun(
     plan = _plan(admin_client)
     year = _m(admin_client, who, plan, start_date=d(-100), end_date=d(200))
     _pay(admin_client, year["id"], "1200")
-    _m(admin_client, who, plan, start_date=d(-10))
+    _m(admin_client, who, plan, start_date=d(-10), confirm=True)
     titles = [i["title"] for i in _of(admin_client, "membership.debt")]
     assert titles == ["Борг за попередній абонемент"]
     person = db.get(Athlete, who)
@@ -235,7 +235,7 @@ def test_a_valid_one_takes_the_place_of_the_used_up_one(
     who = athlete(admin_client, "Вичерпаний", club(admin_client, "Дім"))
     plan = _plan(admin_client)
     long = _m(admin_client, who, plan, start_date=d(-30), end_date=d(60), sessions_total=1)
-    short = _m(admin_client, who, plan, start_date=d(0), end_date=d(29))
+    short = _m(admin_client, who, plan, start_date=d(0), end_date=d(29), confirm=True)
     rows = list(db.scalars(select(Membership)))
     spent = {long["id"]: Usage(total=1, before=1, counted=True)}
 
