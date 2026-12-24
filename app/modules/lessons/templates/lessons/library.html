@@ -60,10 +60,10 @@
       {% for s in sections %}
       <li class="flex flex-wrap items-center gap-2{% if not s.is_active %} opacity-60{% endif %}" data-section="{{ s.id }}">
         {% if s.id in own_sections %}
-        <form method="post" action="/lessons/sections/{{ s.id }}" class="flex min-w-0 flex-1 gap-2 max-sm:basis-full" data-section-edit>
+        <form method="post" action="/lessons/sections/{{ s.id }}" class="flex min-w-0 flex-1 gap-2 max-sm:contents" data-section-edit>
           {{ csrf() }}
           <label class="sr-only" for="sn-{{ s.id }}">{{ _("lessons.section.name") }}</label>
-          <input class="input py-1.5 text-sm min-w-0 flex-1" id="sn-{{ s.id }}" name="name" value="{{ s.name }}" maxlength="80" required>
+          <input class="input py-1.5 text-sm min-w-0 flex-1 max-sm:basis-full" id="sn-{{ s.id }}" name="name" value="{{ s.name }}" maxlength="80" required>
           <label class="sr-only" for="so-{{ s.id }}">{{ _("lessons.field.sort_order") }}</label>
           <input class="input py-1.5 text-sm w-16 tabular-nums" id="so-{{ s.id }}" name="sort_order" type="number" min="0" max="100000" value="{{ s.sort_order }}">
           <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ _('common.save') }}">{{ icon("save", "size-4") }}</button>

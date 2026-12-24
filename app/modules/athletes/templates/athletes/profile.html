@@ -58,11 +58,11 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
         <span class="badge {{ {'active': 'badge-success', 'paused': 'badge-warning'}.get(a.status, 'badge-muted') }} shadow-sm" data-athlete-status>{{ _("athletes.status." ~ a.status) }}</span>
       </div>
 
-      {# Never narrower than the longest word of the name: then it goes under the photo. #}
-      <div class="max-w-full min-w-min flex-1 space-y-3">
+      {# On the narrowest phones a surname needs the whole width: it goes under the photo. #}
+      <div class="min-w-0 flex-1 space-y-3 max-[359px]:basis-full">
         <div>
           <p class="text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("athletes.entity") }}</p>
-          <h1 id="profile-name" class="mt-1 text-2xl font-semibold leading-tight tracking-tight max-[359px]:text-xl sm:text-3xl">
+          <h1 id="profile-name" class="mt-1 text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
             <span class="text-gradient">{{ a.last_name }}</span> {{ a.first_name }}{% if a.patronymic %} <span class="text-muted">{{ a.patronymic }}</span>{% endif %}{{ copy_btn(a.full_name, _("athletes.copy.full_name")) }}
           </h1>
           {% if a.nickname %}<p class="mt-1 text-muted">«{{ a.nickname }}»</p>{% endif %}

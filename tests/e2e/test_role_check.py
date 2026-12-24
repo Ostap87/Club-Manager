@@ -119,7 +119,7 @@ def test_a_notice_takes_the_width_of_the_phone(phone: Page, e2e_data: Path) -> N
 
 def test_the_name_of_a_lesson_section_is_read_while_it_is_edited(phone: Page) -> None:
     """The buttons of the row left the field a width of one word."""
-    name = f"Проходи {phone.viewport_size['width']}"  # type: ignore[index]
+    name = f"Захист від проходів {phone.viewport_size['width']}"  # type: ignore[index]
     _api(phone, "POST", "/api/v1/lesson-sections", {"name": name})
     phone.goto("/lessons")
     field = phone.locator(f"[data-section-edit] input[name=name][value='{name}']")
