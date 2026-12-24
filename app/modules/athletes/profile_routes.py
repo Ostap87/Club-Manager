@@ -83,9 +83,9 @@ def _sections(
     db: Any, ctx: ClubContext, perms: PermissionService, a: Athlete, t: Translator
 ) -> list[ProfileBlock]:
     out = [
-        _block(item, item.context(db, ctx, a), t)
+        _block(item, sctx, t)
         for item in _visible(db, ctx, perms, PROFILE_SECTION)
-        if isinstance(item, ProfileSection)
+        if isinstance(item, ProfileSection) and (sctx := item.context(db, ctx, a)) is not None
     ]
     return sorted(out, key=lambda b: b.section.order)
 

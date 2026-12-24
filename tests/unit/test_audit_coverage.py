@@ -130,6 +130,8 @@ EXCLUDED = {
     "broadcast": f"{TECHNICAL}; {WORDS}",
     "cabinet_message": MESSAGE,
     "club": WORDS,
+    "family_invite": SECRET,
+    "family_relation": TECHNICAL,
     "helper": "a person in somebody's private list: the names of the fields only",
     "invitation": SECRET,
     "mailbox": f"{SECRET}; {WORDS}",
@@ -447,6 +449,9 @@ IMPORTANT = {
     "restriction",
     # What a family asks the club for.
     "tournament_request",
+    # Who sees a child's cabinet.
+    "family_invite",
+    "family_relation",
 }
 IMPORTANT_COLUMNS = {
     "athlete": {"consent_given", "consent_date", "consent_doc_key"},

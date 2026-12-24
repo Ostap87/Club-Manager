@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import handlers
 from app.core.changes.service import ChangeRequestService
-from app.core.clock import club_today
+from app.core.clock import club_context, club_today
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
@@ -34,7 +34,7 @@ from app.core.invitations.service import (
     state_of,
 )
 from app.core.models import ChangeRequest, ClubRole, Invitation, Role, User, UserClub
-from app.core.modules.registry import ModuleAccess
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes import selfedit
@@ -49,6 +49,15 @@ RELATIONS = ("self", "parent")
 SELF_AGE = 15  # from this age the athlete can have an account of their own
 ADULT_AGE = 18  # a parent's access ends
 PORTAL = "portal"  # this module's name in the registry
+# Extension point ``portal.link``: ``(session, ctx, link)`` is called when an account got an
+# athlete's cabinet or lost it (``link.ended_at``), before the commit (the family module:
+# the cabinets of the children go with the parent's own account).
+LINK_CHANGED = "portal.link"
+
+
+def _link_changed(session: Session, ctx: ClubContext, link: PortalLink) -> None:
+    for _module, changed in registry.extensions(LINK_CHANGED):
+        changed(session, ctx, link)
 
 
 def cabinets_on(session: Session, club_id: str) -> bool:
@@ -213,7 +222,8 @@ class PortalService:
     # ---- the athlete's (or the parent's) side ---------------------------------------------
 
     def mine(self, today: date) -> list[Mine]:
-        """Athletes linked to the signed-in user, by name."""
+        """Athletes linked to the signed-in user: the person's own card first (a parent who
+        trains opens their own cabinet and entry code, not a child's), then by name."""
         if not self.ctx.actor.user_id:
             return []
         rows = self.session.execute(
@@ -227,7 +237,7 @@ class PortalService:
                 Athlete.club_id == self.ctx.club_id,
                 Athlete.deleted_at.is_(None),
             )
-            .order_by(Athlete.sort_name)
+            .order_by(PortalLink.relation != "self", Athlete.sort_name)
         ).all()
         return [Mine(link, a) for link, a in rows if link_valid(link, a, today)]
 
@@ -398,6 +408,7 @@ class PortalService:
                 raise ValidationFailed({"relation": "portal.error.relation.self_taken"}) from exc
             raise ValidationFailed({"user_id": "portal.error.account"}) from exc
         sync_cabinet_role(self.session, self.ctx.club_id, user.id)
+        _link_changed(self.session, self.ctx, link)
         return link
 
     def end_link(self, athlete: Athlete, link_id: str) -> None:
@@ -411,6 +422,8 @@ class PortalService:
         # What the account asked to change and nobody decided yet goes with the access.
         note = get_translator("uk").gettext("portal.requests.access_ended")
         selfedit.void_requests(self.session, self.ctx, athlete, link.user_id, note)
+        self.session.flush()
+        _link_changed(self.session, self.ctx, link)
 
     def waiting(self, athlete: Athlete, settings: Settings) -> list[Invitation]:
         """Invitations to this athlete's cabinet that nobody has used yet."""
@@ -543,9 +556,8 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
         return
     if relation_error(session, athlete, relation, club_today(session, club_id)):
         return
-    session.add(
-        PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
-    )
+    link = PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
+    session.add(link)
     try:
         session.flush()
     except IntegrityError as exc:
@@ -554,6 +566,8 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
         session.rollback()
         raise InvitationGone("revoked") from exc
     sync_cabinet_role(session, club_id, user.id)
+    actor = Actor(user.id, user.display_name, club_id, Role.ATHLETE)
+    _link_changed(session, club_context(session, club_id, actor), link)
 
 
 def _usable(session: Session, inv: Invitation) -> bool:

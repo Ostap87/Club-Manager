@@ -95,4 +95,10 @@
     <p class="mt-5 text-xs text-muted">{{ _("portal.wrong_data") }}</p>
   </div>
 </section>
+{% for c in cards %}
+<section class="card mb-6 p-4 sm:p-5" aria-labelledby="pc-{{ c.card.key }}" data-portal-card="{{ c.card.key }}">
+  <h2 id="pc-{{ c.card.key }}" class="card-title mb-3">{{ icon(c.card.icon, "size-5") }}{{ _(c.card.label_key) }}</h2>
+  {% with card = c.data %}{% include c.card.template %}{% endwith %}
+</section>
+{% endfor %}
 {% endblock %}
