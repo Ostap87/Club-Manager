@@ -4,12 +4,12 @@ The camera is a canvas with the QR code (``test_attendance_scanner.CAMERA``)."""
 from __future__ import annotations
 
 import re
-from datetime import date
 
 import pytest
 import segno
 from playwright.sync_api import Browser, Page, expect
 
+from tests.conftest import club_day
 from tests.e2e.test_attendance import _api
 from tests.e2e.test_attendance_scanner import CAMERA, _join
 from tests.e2e.test_smoke import login
@@ -24,7 +24,7 @@ def _person(page: Page, last: str, years: int, sex: str) -> str:
         "last_name": last,
         "first_name": "Тест",
         "sex": sex,
-        "birth_date": f"{date.today().year - years}-01-01",
+        "birth_date": f"{club_day().year - years}-01-01",
     }
     return str(_api(page, "POST", "/api/v1/athletes", body)["id"])
 

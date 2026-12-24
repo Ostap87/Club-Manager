@@ -20,7 +20,7 @@ from tests.conftest import make_settings
 
 OLD = "2020-01-01 00:00:00.000000"
 # Entities and actions that came after the migration: an old log has no entry of theirs.
-NEWER = {"personal_data"}
+NEWER = {"personal_data", "family_invite", "family_relation"}
 NEWER_ACTIONS = {"login_new_device", "login_not_mine", "sign_in_restored", "confirm_failed"}
 ROWS = {
     "A1": ("update", "athlete", {"phone": ["a", "b"]}, 0),

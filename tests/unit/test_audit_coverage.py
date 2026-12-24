@@ -127,6 +127,8 @@ EXCLUDED = {
     "broadcast": f"{TECHNICAL}; {WORDS}",
     "cabinet_message": MESSAGE,
     "club": WORDS,
+    "family_invite": SECRET,
+    "family_relation": TECHNICAL,
     "helper": "a person in somebody's private list: the names of the fields only",
     "invitation": SECRET,
     "mailbox": f"{SECRET}; {WORDS}",
