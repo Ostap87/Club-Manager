@@ -20,11 +20,13 @@ PHONE = {"viewport": {"width": 360, "height": 740}, "is_mobile": True, "has_touc
 
 
 def _person(page: Page, last: str, years: int, sex: str) -> str:
-    body = {
+    body: dict[str, object] = {
         "last_name": last,
         "first_name": "Тест",
         "sex": sex,
         "birth_date": f"{club_day().year - years}-01-01",
+        "emergency_name": "Рідні Приклад",
+        "emergency_phone": "+380671112233",
     }
     return str(_api(page, "POST", "/api/v1/athletes", body)["id"])
 
