@@ -23,15 +23,15 @@
     <thead><tr>
       <th scope="col">{{ _("shop.field.size") }}</th>
       {% if chart %}<th scope="col">{{ _("shop.size.fits") }}</th>{% endif %}
-      {% if numbers %}<th scope="col" class="text-right">{{ _("shop.field.stock") }}</th>{% endif %}
+      {% if numbers and own %}<th scope="col" class="text-right">{{ _("shop.field.stock") }}</th>{% endif %}
       {% if own %}<th scope="col">{{ _("shop.field.availability") }}</th>{% endif %}
     </tr></thead>
     <tbody>
       {% for v in sizes %}
       <tr data-size="{{ v.name }}" data-state="{{ v.state }}">
-        <td role="rowheader" class="break-words font-semibold max-sm:max-w-36">{{ v.name }}{% if not own %}<span class="mt-1 block text-xs font-normal">{{ state_of(v) }}</span>{% endif %}</td>
+        <td role="rowheader" class="break-words font-semibold max-sm:max-w-36">{{ v.name }}{% if not own %}<span class="mt-1 block text-xs font-normal">{{ state_of(v) }}{% if numbers %}<span class="mt-1 block tabular-nums text-muted">{{ _("shop.orders.left", n=v.row.stock) }}</span>{% endif %}</span>{% endif %}</td>
         {% if chart %}<td>{% for c in chart if v.row[c] %}<span class="block"><span class="text-muted">{{ _("shop.field." ~ c) }}:</span> <span class="whitespace-nowrap tabular-nums">{{ v.row[c] }}</span></span>{% else %}—{% endfor %}</td>{% endif %}
-        {% if numbers %}<td class="text-right tabular-nums">{{ v.row.stock }}</td>{% endif %}
+        {% if numbers and own %}<td class="text-right tabular-nums">{{ v.row.stock }}</td>{% endif %}
         {% if own %}<td>{{ state_of(v) }}</td>{% endif %}
       </tr>
       {% endfor %}
