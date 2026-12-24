@@ -14,8 +14,8 @@
   <input type="hidden" name="ids" value="{{ seen.ids|join(' ') }}">
   <input type="hidden" name="none" value="{{ nobody|join(' ') }}">
   {% for k, v in sent.back.items() if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
-  {% if changed %}
-  <div class="alert alert-warning" role="alert" data-renewals-stale>{{ icon("alert") }}<p>{{ _("membership.renewals.stale") }}</p></div>
+  {% if stale %}
+  <div class="alert alert-warning" role="alert" data-renewals-stale="{{ stale }}">{{ icon("alert") }}<p>{{ _("membership.renewals." ~ stale) }}</p></div>
   {% elif error %}
   <div class="alert alert-error" role="alert" data-renewals-error>{{ icon("alert") }}<p>{{ _(error) }}</p></div>
   {% endif %}
@@ -41,7 +41,7 @@
     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 py-3">
       <h2 id="rn-rows" class="card-title">{{ _("membership.renewals.rows") }}</h2>
       <label class="flex items-center gap-2 text-sm" data-ticks-shown hidden x-data>
-        <input type="checkbox" class="checkbox" data-keep-all{% if seen.kept|length == seen.rows|length %} checked{% endif %} @change="$el.form.querySelectorAll('[data-keep]:not(:disabled)').forEach(e => e.checked = $el.checked)">
+        <input type="checkbox" class="checkbox" data-keep-all data-ticks-all="keep"{% if seen.kept|length == seen.rows|length %} checked{% endif %} @change="$el.form.querySelectorAll('[data-keep]:not(:disabled)').forEach(e => e.checked = $el.checked)">
         {{ _("membership.renewals.all") }}
       </label>
     </div>

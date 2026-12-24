@@ -21,6 +21,7 @@ from app.modules.athletes.basket import chosen_ids
 from app.modules.membership import domain, listing
 from app.modules.membership.renewals import (
     FIELDS,
+    MAX_ROWS,
     Preview,
     Renewal,
     RenewalService,
@@ -40,6 +41,8 @@ from app.modules.membership.service import MEMBERSHIP, RENEWABLE, MembershipServ
 PAGE = "/membership/renewals"
 SELECTED = "selected"  # ``from``: the athletes chosen in the list of athletes
 WAS = "was:"  # + membership id: what the opened fields of a row started with
+OWN = "own:"  # + membership id: which of ``FOLLOW`` a person has typed
+FOLLOW = ("end_date", "base_price")  # nobody typed them: they follow the plan and the start
 INSTEAD = "instead:"  # + plan id
 
 web = APIRouter(include_in_schema=False)
@@ -64,6 +67,8 @@ class _Sent:
     keep: dict[str, str] = field(default_factory=dict)  # membership id -> token
     typed: dict[str, dict[str, str]] = field(default_factory=dict)
     changed: set[str] = field(default_factory=set)  # rows that are not as they were shown
+    own: dict[str, set[str]] = field(default_factory=dict)  # row -> what a person typed there
+    edit: str = ""  # the row whose «Змінити» was pressed
     blocked: set[str] = field(default_factory=set)  # rows that could not be ticked
     none: list[str] = field(default_factory=list)  # athletes without a membership
     instead: dict[str, str] = field(default_factory=dict)
@@ -99,17 +104,19 @@ def _sent(form: Any) -> _Sent:
             if now != was:
                 out.changed.add(membership_id)
             plan = now["plan_id"] != was["plan_id"]
-            # The end and the price that nobody typed follow the plan and the start.
-            if (plan or now["start_date"] != was["start_date"]) and (
-                now["end_date"] == was["end_date"]
-            ):
+            own = {k for k in text(f"{OWN}{membership_id}").split() if k in FOLLOW}
+            own |= {k for k in FOLLOW if now[k] != was[k]}
+            own = {k for k in own if now[k]}  # emptied: the program's again
+            if (plan or now["start_date"] != was["start_date"]) and "end_date" not in own:
                 now["end_date"] = ""
-            if plan and now["base_price"] == was["base_price"]:
+            if plan and "base_price" not in own:
                 now["base_price"] = ""
+            out.own[membership_id] = own
             out.typed[membership_id] = now
     # The row whose «Змінити» was pressed: opened with what the program proposes.
     if edit := text("edit"):
         out.typed.setdefault(edit, {})
+        out.edit = edit
     return out
 
 
@@ -143,12 +150,18 @@ def _page(
     error: str = "",
 ) -> Response:
     """``changed``: rows that are not what was confirmed, to look at again."""
+    stale = ""
+    if changed and not changed & {r.id for r in seen.rows}:
+        stale = "already"  # confirmed twice, or by two people
+    elif changed:  # counted anew for what this person has just typed, or changed by somebody
+        stale = "counted" if changed <= sent.changed else "stale"
     return page.render(
         "membership/renewals.html",
         status_code=status,
         seen=seen,
         changed=changed or set(),
         error=error,
+        stale=stale,
         nobody=[s.athlete.id for s in seen.skips if not s.membership_id],
         **_context(svc, sent),
     )
@@ -178,8 +191,12 @@ def renewals_page(
         if not ids:
             return redirect("/athletes", flash=("error", "athletes.bulk.empty"))
         return _page(page, svc, svc.of_athlete_ids(ids), _Sent(back={"from": SELECTED}))
-    tab = q.get("tab") if q.get("tab") in RENEWABLE else RENEWABLE[0]
+    tab = q.get("tab") or RENEWABLE[0]
+    if tab not in RENEWABLE:
+        return redirect("/membership")
     asked = listing.asked(db, ctx, perms, svc.svc, tab, q.get("club"), q.get("plan"))
+    if asked.tab != tab:  # hidden from this person: never another list instead of it
+        return redirect("/membership")
     return _page(page, svc, svc.of_rows(asked.rows(svc.svc, svc.today)), _Sent(back=asked.params))
 
 
@@ -260,6 +277,8 @@ async def renewals_save(
 
 
 def _saved(page: Page, db: Session, svc: RenewalService, sent: _Sent) -> Response:
+    if len(sent.ids) > MAX_ROWS:  # not from the page: there is nothing to show again
+        raise ValidationFailed({"_": "membership.renewals.error.too_many"})
     try:
         done = svc.execute(sent.ids, sent.typed, sent.keep, sent.instead)
     except RenewalStale as exc:
@@ -332,6 +351,8 @@ def api_renewals_preview(
         if body.tab not in RENEWABLE:
             raise ValidationFailed({"tab": "membership.renewals.error.tab"})
         asked = listing.asked(db, ctx, perms, svc.svc, body.tab, body.club, body.plan)
+        if asked.tab != body.tab:  # hidden from this person
+            raise ValidationFailed({"tab": "membership.renewals.error.tab"})
         seen = svc.of_rows(asked.rows(svc.svc, svc.today), typed)
     return RenewalsPreviewOut(
         rows=[_row_out(r) for r in seen.rows],

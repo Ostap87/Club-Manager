@@ -53,13 +53,14 @@ def test_the_whole_list_is_renewed(page: Page) -> None:
     expect(button).to_contain_text("(2)")
     row = page.locator(f"[data-renewal='{ids[0]}']")
     row.locator("[data-renewal-edit]").click()
+    expect(page.locator(f"#rn-plan_id-{ids[0]}")).to_be_focused()
     page.select_option(f"#rn-plan_id-{ids[0]}", other)
     expect(row.locator("[data-renewal-price]")).to_contain_text(re.compile(r"3\s000"))
     expect(page.locator(f"#rn-base_price-{ids[0]}")).to_have_value("3000.00")
     page.fill(f"#rn-base_price-{ids[0]}", "2500")
-    page.locator(f"#rn-base_price-{ids[0]}").blur()
+    page.press(f"#rn-base_price-{ids[0]}", "Enter")  # counts the page anew, saves nothing
     expect(row.locator("[data-renewal-price]")).to_contain_text(re.compile(r"2\s500"))
-    expect(page).to_have_url(re.compile(r"/membership/renewals\?"))
+    expect(page.locator("[data-renewal-fields]")).to_have_count(1)  # nobody else's row opened
     expect(page.locator(f"#rn-keep-{ids[2]}")).not_to_be_checked()
     expect(button).to_contain_text("(2)")
     _fits(page)
@@ -73,6 +74,7 @@ def test_the_whole_list_is_renewed(page: Page) -> None:
     page.check("[data-keep-all]")
     expect(button).to_contain_text("(3)")
     page.uncheck(f"#rn-keep-{ids[2]}")
+    expect(page.locator("[data-keep-all]")).not_to_be_checked()
 
     page.set_viewport_size({"width": 1280, "height": 900})
     _shot(page, "renewals-light")

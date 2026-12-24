@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from html import unescape
 from typing import Any
@@ -24,6 +25,7 @@ from app.modules.membership.models import Membership
 from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_membership_discounts import MOTHER, person, rule_
 from tests.api.test_membership_money import API, _m, _plan, _text
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed, club_day, page_csrf
 
 TODAY = club_day()
@@ -347,7 +349,7 @@ def test_from_the_chosen_athletes(admin_client: TestClient, three: dict[str, str
     assert r.status_code == 200, r.text
     assert f'action="{PAGE}/selected"' in admin_client.get("/athletes").text
     r = admin_client.post(f"{PAGE}/selected", data={"csrf_token": token})
-    assert r.status_code == 200 and "Ще не мали абонемента" in _text(r.text)
+    assert r.status_code == 200 and "Абонемента ще не було" in _text(r.text)
     done = admin_client.post(PAGE, data=_form(r.text))
     assert "Створено абонементів: 1" in _text(done.text) and "Новачок" in done.text
 
@@ -387,7 +389,7 @@ def test_a_coach_who_proposes_sends_one_request(
     assert _reasons(single) == {three["a"]: "waiting"}
     _m(admin_client, three["a"], three["plan"], start_date=d(4))
     page = _text(admin_client.get(f"/changes/{cr.id}").text)
-    assert "Альфа" in page and "Бета" in page and "Уже мають новіший абонемент" in page
+    assert "Альфа" in page and "Бета" in page and "Уже є новіший абонемент" in page
     token = page_csrf(admin_client, f"/changes/{cr.id}")
     # Somebody of the request gets nothing: said and confirmed first.
     r = admin_client.post(f"/changes/{cr.id}/approve", data={"csrf_token": token})
@@ -398,7 +400,7 @@ def test_a_coach_who_proposes_sends_one_request(
     r = admin_client.post(f"/changes/{cr.id}/approve", data=data)
     assert r.status_code == 200, r.text
     # The decided request still says who was left out.
-    assert "Уже мають новіший абонемент" in _text(admin_client.get(f"/changes/{cr.id}").text)
+    assert "Уже є новіший абонемент" in _text(admin_client.get(f"/changes/{cr.id}").text)
     assert _count(db) == before + 2  # the one by hand and the one approved
     db.expire_all()
     assert db.get(ChangeRequest, cr.id).status == "approved"  # type: ignore[union-attr]
@@ -568,3 +570,83 @@ def test_a_free_plan_has_a_sum_too(admin_client: TestClient, three: dict[str, st
     _m(admin_client, who, free, start_date=d(-26), end_date=d(3))
     sent = _form(admin_client.get(f"{PAGE}?tab=expiring&plan={free}").text)
     assert "На суму 0 ₴." in _text(admin_client.post(PAGE, data=sent).text)
+
+
+def test_what_a_person_typed_stays(admin_client: TestClient, three: dict[str, str]) -> None:
+    """A later change of the start or of the plan leaves the typed end and price alone."""
+    other = _plan(admin_client, "Інший", "3000")
+    mid = three["ma"]
+    sent = _form(admin_client.get(f"{PAGE}?tab=expiring").text)
+    sent = _form(admin_client.post(f"{PAGE}/preview", data={**sent, "edit": mid}).text)
+    sent |= {f"end_date:{mid}": d(50), f"base_price:{mid}": "800"}
+    sent = _form(admin_client.post(f"{PAGE}/preview", data=sent).text)
+    sent |= {f"start_date:{mid}": d(6), f"plan_id:{mid}": other}
+    sent = _form(admin_client.post(f"{PAGE}/preview", data=sent).text)
+    assert sent[f"end_date:{mid}"] == d(50) and sent[f"base_price:{mid}"] == "800.00"
+    # Emptied, they are the program's again.
+    sent |= {f"end_date:{mid}": "", f"base_price:{mid}": ""}
+    sent = _form(admin_client.post(f"{PAGE}/preview", data=sent).text)
+    assert sent[f"end_date:{mid}"] != d(50) and sent[f"base_price:{mid}"] == "3000.00"
+
+
+def test_a_price_typed_just_before_the_button_is_shown_first(
+    admin_client: TestClient, three: dict[str, str], db: Session
+) -> None:
+    mid = three["ma"]
+    sent = _form(admin_client.get(f"{PAGE}?tab=expiring").text)
+    sent = _form(admin_client.post(f"{PAGE}/preview", data={**sent, "edit": mid}).text)
+    before = _count(db)
+    r = admin_client.post(PAGE, data={**sent, f"base_price:{mid}": "555"})
+    assert r.status_code == 409 and 'data-renewals-stale="counted"' in r.text
+    assert "Поки ви переглядали" not in r.text and _count(db) == before
+    sent = _form(r.text)
+    assert admin_client.post(PAGE, data=sent).status_code == 200
+    again = admin_client.post(PAGE, data=sent)  # the page of the result was reloaded
+    assert again.status_code == 409 and 'data-renewals-stale="already"' in again.text
+
+
+def test_odd_addresses(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, three: dict[str, str]
+) -> None:
+    ids = " ".join(f"x{i}" for i in range(501))
+    token = page_csrf(admin_client, PAGE)
+    r = admin_client.post(PAGE, data={"csrf_token": token, "ids": ids, "keep": "x1:y"})
+    assert r.status_code == 400
+    # A hidden list is not replaced by another one.
+    mine = club(admin_client, "Мій", [seed.coach.id])
+    admin_client.patch(f"/api/v1/athletes/{three['a']}", json={"member_club": mine})
+    set_level(admin_client, seed, "membership", "write")
+    ui_set(admin_client, "ui:membership.tab.expiring", False)
+    r = coach_client.get(f"{PAGE}?tab=expiring", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/membership"
+    assert coach_client.post(f"{URL}/preview", json={"tab": "expiring"}).status_code == 422
+    r = admin_client.get(f"{PAGE}?tab=debtors", follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_withdrawn_and_approved_at_once(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    three: dict[str, str],
+    db: Session,
+) -> None:
+    """One of the two counts, and what the request says is what was done."""
+    mine = club(admin_client, "Мій", [seed.coach.id])
+    admin_client.patch(f"/api/v1/athletes/{three['a']}", json={"member_club": mine})
+    set_level(admin_client, seed, "membership", "propose")
+    [row] = _preview(coach_client, membership_ids=[three["ma"]])["rows"]
+    body = {"rows": [{"membership_id": three["ma"], "token": row["token"]}]}
+    change = coach_client.post(URL, json=body).json()["change_id"]
+    before = _count(db)
+    url = f"/api/v1/changes/{change}"
+    both = [
+        lambda: admin_client.post(f"{url}/approve", json={"note": ""}),
+        lambda: coach_client.post(f"{url}/withdraw"),
+    ]
+    with ThreadPoolExecutor(2) as pool:
+        codes = [f.result().status_code for f in [pool.submit(x) for x in both]]
+    assert codes.count(200) == 1, codes
+    status = admin_client.get(url).json()["status"]
+    assert _count(db) - before == (1 if status == "approved" else 0)
+    assert (codes[0] == 200) == (status == "approved")

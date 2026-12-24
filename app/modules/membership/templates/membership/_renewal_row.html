@@ -35,16 +35,17 @@
   {% for note in r.notes %}
   <p class="flex items-start gap-1.5 text-sm text-warning-fg sm:pl-8" data-renewal-note="{{ note.rsplit('.', 1)[-1] }}">{{ icon("alert", "size-4 mt-0.5 shrink-0") }}<span>{{ _(note) }}{% if note.endswith(".overlap") %}{% for o in r.overlaps %} <a class="underline" href="/membership/{{ o.id }}">{{ _("membership.overlap.line", plan=o.plan.name, start=fmt_date(o.start_date), end=fmt_date(o.end_date)) }}</a>{% endfor %}{% endif %}</span></p>
   {% endfor %}
-  {% if moved %}<p class="text-sm font-medium text-warning-fg sm:pl-8">{{ _("membership.renewals.row_changed") }}</p>{% endif %}
+  {% if moved %}<p class="text-sm font-medium text-warning-fg sm:pl-8">{{ _("membership.renewals.row_counted" if stale == "counted" else "membership.renewals.row_changed") }}</p>{% endif %}
   {% if r.open %}
   {% set v = r.values %}
   <div class="grid gap-3 sm:grid-cols-4 sm:pl-8" data-renewal-fields hx-post="/membership/renewals/row" hx-trigger="change" hx-target="closest li" hx-swap="outerHTML" hx-sync="this:replace" hx-vals='{"row": "{{ r.id }}"}'>
     <input type="hidden" name="was:{{ r.id }}" value="{{ v.plan_id }}|{{ v.start_date }}|{{ v.end_date }}|{{ v.base_price }}">
+    <input type="hidden" name="own:{{ r.id }}" value="{{ sent.own.get(r.id, [])|sort|join(' ') }}">
     {% macro bad(name) %}{% if r.errors.get(name) %} aria-invalid="true" aria-describedby="rn-{{ name }}-{{ r.id }}-error"{% endif %}{% endmacro %}
     {% macro why(name) %}{% if r.errors.get(name) %}<p class="field-error" id="rn-{{ name }}-{{ r.id }}-error">{{ _(r.errors[name]) }}</p>{% endif %}{% endmacro %}
     <div>
       <label class="label" for="rn-plan_id-{{ r.id }}">{{ _("membership.field.plan_id") }}</label>
-      <select class="input{% if r.errors.plan_id %} input-invalid{% endif %}" id="rn-plan_id-{{ r.id }}" name="plan_id:{{ r.id }}"{{ bad("plan_id") }}>
+      <select class="input{% if r.errors.plan_id %} input-invalid{% endif %}" id="rn-plan_id-{{ r.id }}" name="plan_id:{{ r.id }}"{{ bad("plan_id") }}{% if sent.edit == r.id %} autofocus{% endif %}>
         {% if not r.plan %}<option value="">{{ _("membership.renewals.choose_plan") }}</option>{% endif %}
         {% for p in plans %}<option value="{{ p.id }}"{% if p.id == v.plan_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
       </select>
