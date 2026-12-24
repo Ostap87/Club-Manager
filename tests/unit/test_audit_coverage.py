@@ -173,6 +173,7 @@ DIRECT_WRITES = {
     ("core/auth/sign_in_changes.py", "drop_old"): UNAUDITED["sign_in_change"],
     ("core/auth/sign_in_changes.py", "adopt"): UNAUDITED["sign_in_change"],
     ("core/auth/sign_in_changes.py", "undo"): RECORDED,
+    ("core/auth/sign_in_changes.py", "refuse"): UNAUDITED["sign_in_change"],
     ("core/auth/twofactor.py", "_store_codes"): CALLER,
     ("core/auth/twofactor.py", "_use_recovery_code"): RECORDED,
     ("core/auth/twofactor.py", "_clear"): CALLER,

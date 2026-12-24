@@ -71,6 +71,8 @@ def test_a_membership_row_opens_and_a_refused_payment_keeps_it_open(phone: Page)
     row = phone.locator("tr").filter(has=phone.locator(".row-toggle")).last
     pay = row.locator("[aria-haspopup=dialog]")
     expect(pay).to_be_hidden()
+    # A tap by coordinates does not scroll by itself (a notice above moves the list down).
+    row.locator(".row-head").evaluate("el => el.scrollIntoView({block: 'center'})")
     head = row.locator(".row-head").bounding_box()
     assert head is not None and head["height"] >= 44
     # The whole head opens the row, except the link of the name on a wide screen.

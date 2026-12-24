@@ -16,7 +16,7 @@ from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER
 pytestmark = pytest.mark.e2e
 
 COACH = "e2e-writer"
-PASSWORD = "Writer-Coach-Pass-2026"
+PASSWORD = "Vulyk-Kavun-Sosna-731"
 
 
 def _sign_in(page: Page, username: str, password: str) -> None:

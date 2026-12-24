@@ -23,7 +23,7 @@ pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
 USER = "mail-admin"
-PASSWORD = "Mail-E2e-Password-2026!"
+PASSWORD = "Lystok-Kavun-Sosna-731!"
 
 
 def _free_port() -> int:

@@ -15,8 +15,8 @@ from tests.e2e.test_smoke import login
 pytestmark = pytest.mark.e2e
 
 COACH = "e2e.today"
-TEMPORARY = "Temp-Today-pass-12345"
-PASSWORD = "Today-coach-pass-123456"
+TEMPORARY = "Hrushka-Vulyk-Sosna-731"
+PASSWORD = "Vulyk-Kavun-Sosna-731"
 GROUP = "Загальнорозвивальна-найпідготовчовигадана група"
 LONG = "Довгопрізвищенко-Найдовшевигаданська"
 
