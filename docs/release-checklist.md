@@ -95,6 +95,10 @@ repeated; the report gives the number of values changed and of those gone). They
 the way up only. What a downgrade cannot bring back fails its own parts until it is named
 with `--allow-downgrade-loss table.column` (or `table` for rows it adds).
 
+From 1.3.0 to 1.4.0 name `--allow-change user_profile.preferred_channel`: `profiles_0002`
+moves the one chosen way of contact into the ordered list `contact_ways`, and the downgrade
+brings it back.
+
 The report also names the old columns that had no value in any row (a loss there would go
 unnoticed), the old parts of tables the upgrade made different, new links that lead
 nowhere and old pages nothing links to any more. These are notes, not failures: read them.
