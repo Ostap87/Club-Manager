@@ -114,3 +114,58 @@ def test_scheduler_off_in_tests_and_started_otherwise(tmp_path: Path) -> None:
         assert job.coalesce is True and job.misfire_grace_time == 3600
     finally:
         jobs.stop_job_scheduler(scheduler)
+
+
+def test_a_marker_from_a_clock_that_was_ahead_counts_as_absent(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The job ran while the computer's clock was a month ahead; the clock was put right.
+    The scheduled runs go on, and the log says once why the marker was not believed."""
+    import time
+
+    calls: list[int] = []
+    job = jobs.ScheduledJob("t.ahead", lambda: calls.append(1), min_interval_seconds=1)
+    settings = _settings(tmp_path)
+    marker = tmp_path / "jobs" / "t.ahead.last"
+    marker.parent.mkdir(parents=True)
+    marker.write_text(str(time.time() + 30 * 86400), encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="scm.jobs"):
+        assert jobs.run_job(settings, job) is True
+        assert float(marker.read_text(encoding="utf-8")) <= time.time()
+        marker.write_text(str(time.time() - 5), encoding="utf-8")  # a run of five seconds ago
+        assert jobs.run_job(settings, job) is True
+    assert calls == [1, 1]
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "t.ahead" in warnings[0].getMessage()
+
+
+def test_a_marker_a_moment_ahead_is_another_worker(tmp_path: Path) -> None:
+    """Clocks of two readings differ by a moment: that is the other worker's tick."""
+    import time
+
+    job = jobs.ScheduledJob("t.moment", lambda: None, min_interval_seconds=600)
+    settings = _settings(tmp_path)
+    marker = tmp_path / "jobs" / "t.moment.last"
+    marker.parent.mkdir(parents=True)
+    marker.write_text(str(time.time() + 2), encoding="utf-8")
+    assert jobs.run_job(settings, job) is False
+
+
+def test_a_lock_from_a_clock_that_was_ahead_is_stale(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import os
+    import time
+
+    job = jobs.ScheduledJob("t.lock_ahead", lambda: None, min_interval_seconds=0)
+    settings = _settings(tmp_path)
+    lock = tmp_path / "jobs" / "t.lock_ahead.lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("1", encoding="utf-8")
+    ahead = time.time() + 30 * 86400
+    os.utime(lock, (ahead, ahead))
+    with caplog.at_level(logging.WARNING, logger="scm.jobs"):
+        assert jobs.run_job(settings, job) is True
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "t.lock_ahead" in warnings[0].getMessage()
+    assert not lock.exists()
