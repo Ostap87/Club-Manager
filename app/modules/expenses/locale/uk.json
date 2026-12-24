@@ -82,9 +82,9 @@
   "expenses.summary.shop": "Магазин",
   "expenses.summary.shop_hint": "Замовлення, оплачені цього місяця.",
   "expenses.summary.shop_line": "Магазин: {value} (місяцем раніше: {previous})",
-  "expenses.summary.shop_undated": "Оплачених замовлень без дати оплати: {n}. Їх позначено до оновлення, тому програма не знає, до якого місяця вони належать, і не додає їх до доходів. Дату можна вписати в замовленні.",
-  "expenses.summary.shop_foreign": "Замовлень, оплачених в іншій валюті: {n}. До суми їх не додано.",
-  "expenses.summary.shop_unpriced": "Оплачених замовлень без ціни: {n}. До суми їх не додано.",
+  "expenses.summary.shop_note.undated": "Оплачених замовлень без дати оплати: {n}. Їх позначено до оновлення, тому програма не знає, до якого місяця вони належать, і не додає їх до доходів. Дату можна вписати в замовленні.",
+  "expenses.summary.shop_note.foreign": "Замовлень, оплачених в іншій валюті: {n}. До суми їх не додано.",
+  "expenses.summary.shop_note.unpriced": "Оплачених замовлень без ціни: {n}. До суми їх не додано.",
   "expenses.summary.income_line": "Абонементи: {value} (місяцем раніше: {previous})",
   "expenses.summary.expenses_line": "Витрати: {value} (місяцем раніше: {previous})",
   "expenses.summary.balance_line": "Різниця: {value} (місяцем раніше: {previous})"
