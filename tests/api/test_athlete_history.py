@@ -84,18 +84,19 @@ class Life:
             **mine, membership_id=self.second.id, paid_on=date(2026, 3, 6), amount=Decimal("400")
         )
         self.entry = Registration(**mine, tournament_id=self.cup.id, **made(date(2026, 3, 10)))
+        self.pause = MembershipFreeze(
+            **base,
+            membership_id=self.first.id,
+            start_date=date(2026, 1, 15),
+            end_date=date(2026, 1, 19),
+        )
         belt = db.scalars(select(Rank).where(Rank.scale == "bjj")).first()
         assert belt is not None
         db.add_all(
             [
                 self.paid,
                 self.part,
-                MembershipFreeze(
-                    **base,
-                    membership_id=self.first.id,
-                    start_date=date(2026, 1, 15),
-                    end_date=date(2026, 1, 19),
-                ),
+                self.pause,
                 self.entry,
                 Result(
                     **mine,
@@ -153,7 +154,7 @@ def test_everything_that_happened_newest_first(
     a = athlete(admin_client, "Повний", north)
     life = Life(db, seed, a, north)
     out = told(admin_client, a)
-    assert out["lines"].pop(0)["text"] == "Прийшов у клуб"  # today, as every new athlete
+    assert out["lines"].pop(0)["text"] == "Початок занять у клубі"  # today, as every new athlete
     assert [(x["on"], x["kind"]) for x in out["lines"]] == [
         ("2026-03-10", "competition"),
         ("2026-03-06", "payment"),
@@ -179,7 +180,7 @@ def test_everything_that_happened_newest_first(
     assert said[5] == "Закінчився термін дії медичної довідки"
     assert said[7] == "Закінчився абонемент «Місячний»"  # five frozen days later
     assert said[8].endswith("пояс, смужок: 2")
-    assert said[10] == "Абонемент «Місячний» заморожено до 19.01.2026"
+    assert said[10] == "Абонемент «Місячний» заморожено по 19.01.2026"
     # Of the documents only that they are there.
     page = admin_client.get(f"/athletes/{a}/history").text
     for secret in ("Лікар Приклад", "таємна", "Страхова Приклад", "AB-77"):
@@ -210,9 +211,12 @@ def test_a_deleted_record_has_no_line_and_a_lost_page_no_link(
     plain = {x["text"] for x in out["lines"] if x["href"] is None}
     assert "Заявлено на турнір «Кубок весни», 05.04.2026" in plain
     assert "Додано до групи «Вечірня»" in plain
+    life.pause.end_date = None  # frozen until told otherwise: the last day is not known
     life.entry.deleted_at = gone
     db.commit()
     assert "Кубок весни" not in admin_client.get(f"/athletes/{a}/history").text
+    bought = told(admin_client, a, kind="membership")["lines"][-1]
+    assert bought["note"].startswith("Діє з 10.01.2026, дата закінчення")
 
 
 def test_a_coach_gets_what_the_rights_open(
@@ -322,7 +326,9 @@ def test_the_filter_and_the_portions(
     more = re.search(r'id="ev-more" href="([^"]+)"', piece.text)
     assert more and more[1].replace("&amp;", "&") == f"{url}?kind=payment&n=40"
     whole = admin_client.get(url, params={"kind": "payment", "n": "60"}).text
-    assert "<html" in whole and whole.count('data-event="') == 48 and "ev-more" not in whole
+    assert (
+        "<html" in whole and whole.count('data-event="') == 48 and 'id="ev-more" href' not in whole
+    )
     for odd in ("-1", "abc", "0", "9" * 40):
         assert admin_client.get(url, params={"n": odd, "kind": "<b>"}).text.count("<li ") >= 20
 

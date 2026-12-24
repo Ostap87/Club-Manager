@@ -64,7 +64,8 @@ def test_the_history_on_a_phone(page: Page, browser: Browser, base_url: str) -> 
         expect(lines.first).to_contain_text("Дуже довга назва")
         _fits(phone, "all")
         phone.locator("#ev-more").tap()
-        expect(phone.locator("#ev-more")).to_have_count(0)
+        expect(phone.locator("a#ev-more")).to_have_count(0)
+        expect(phone.locator("p#ev-more")).to_be_focused()
         assert lines.count() >= 23
         phone.locator("#ev-kind-competition").tap()
         expect(shown).to_have_attribute("data-events", "competition")

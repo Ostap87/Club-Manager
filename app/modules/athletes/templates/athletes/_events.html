@@ -26,7 +26,8 @@
     {% endfor %}
   </ol>
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
-    <p role="status">{{ _("athletes.history.shown", shown=events.lines|length, total=events.total) }}</p>
+    {# After the last portion the focus goes from the button to this line: HTMX looks for the id. #}
+    <p role="status"{% if not events.more %} id="ev-more" tabindex="-1"{% endif %}>{{ _("athletes.history.shown", shown=events.lines|length, total=events.total) }}</p>
     {% if events.more %}<a class="btn btn-secondary min-h-11 print:hidden" {{ go("more", events.kind, events.more) }}>{{ _("athletes.history.more") }}</a>{% endif %}
   </div>
   {% else %}

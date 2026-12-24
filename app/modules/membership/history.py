@@ -48,8 +48,11 @@ def terms(
             bought,
             "membership",
             t.gettext("membership.history.bought", plan=plan),
+            # With an open freeze the last day moves every day: it is not told.
             t.gettext(
-                "membership.history.term",
+                "membership.history.term_open"
+                if any(f.end_date is None for f in freezes.live(m))
+                else "membership.history.term",
                 first=f"{m.start_date:%d.%m.%Y}",
                 last=f"{end:%d.%m.%Y}",
             ),
