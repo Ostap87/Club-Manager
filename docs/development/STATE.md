@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | Release 1.4.0: everything is developed, see "Release 1.4.0" below. Next: the version tag (the owner's word), the update of the owner's GEEKOM by another AI, a check of its result. Live checks on the GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) are still open |
+| Task in progress | 1.4.0 is released (tag and image, 24.12.2026). 1.4.1 brings the fixes of an independent review of it, see "Release 1.4.1" below. Next: 1.5.0 (the owner's list of 24.12.2026). The owner's GEEKOM is updated by another AI, straight to 1.4.1; live checks there (club mail, Telegram, Google Drive, QR on a real phone) are still open |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.3.0` (23.12.2026); previously `v1.2.1` (22.12.2026) |
@@ -285,6 +285,26 @@ associations (11.x, 12.4) · 8 finance (8.x; plus N3 monthly summary) · 9 partn
 entries, CSV (13.x, 14.3) · 10 backups, storage, trash and mail retention of 90 days
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
 the stage starts.
+
+## Release 1.4.1
+
+Six reviewers who had not seen the code before went through 1.4.0 (attendance, cabinet,
+removal of data, backups and deployment, sign-in and rights, money). What they found is
+fixed here; the list is in CHANGELOG.md. Decisions worth keeping in mind:
+
+- A person's debt is the sum over all live memberships, per currency; income counts every
+  payment that is not itself deleted.
+- One rule (`retention.keep`) says whether an athlete's card may go for good, for the page
+  "Personal data", the trash and the daily job. A record with money stays.
+- One training is one sheet: the lock `lock_marks` and two partial unique indexes. Sheets
+  doubled before the update carry `twin` and are shown in "Needs attention".
+- "This was not me" about any new device puts back the address and the chat set from any
+  device nobody vouched for; a reset link never goes to such an address.
+- The program refuses to serve pages when the database is behind the code (503).
+
+New migrations: `core_0025`, `core_0026`, `attendance_0005`, `portal_0002`.
+Not done, for 1.5.0: a status for a membership that has not started; tests on a real
+PostgreSQL and with truly simultaneous requests; a check that an uploaded PDF opens.
 
 ## Release 1.4.0
 
