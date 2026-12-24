@@ -3,7 +3,6 @@
    No meaning by colour only: every bar has its number, every day its sign and its words. #}
 {% from "core/partials/_icons.html" import icon %}
 {% set p = picture %}{% set q = p.q %}{% set f = p.figures %}
-{% set not_counted = "paused" if p.pause_named else "not_counted" %}
 {% set signs = {"present": "check", "absent": "x", "excused": "clipboard", "paused": "clock"} %}
 {% set tones = {"present": "bg-success-soft text-success-fg", "absent": "bg-danger-soft text-danger-fg", "excused": "bg-warning-soft text-warning-fg", "paused": "bg-tint text-fg-on-tint"} %}
 {% macro month_name(d) %}{{ _("attendance.month." ~ d.month) }} {{ d.year }}{% endmacro %}
@@ -36,7 +35,7 @@
     {% if f.counted %}
     <p class="mt-1 flex flex-wrap items-baseline gap-x-2" data-attendance-head><span class="text-2xl font-semibold tabular-nums">{{ f.pct }}%</span><span class="font-medium">{{ ngettext("attendance.picture.head", f.counted, attended=f.attended) }}</span></p>
     {% endif %}
-    <p class="mt-1 text-sm">{% if p.last_visit %}{{ _("attendance.picture.last", date=fmt_date(p.last_visit)) }}{% elif not p.ever %}{{ _("attendance.picture.never") }}{% endif %}</p>
+    <p class="mt-1 text-sm">{% if p.last_visit %}{{ _("attendance.picture.last", date=fmt_date(p.last_visit)) }}{% elif not p.ever and not f.private %}{{ _("attendance.picture.never") }}{% endif %}</p>
     {% if q.period == "season" %}<p class="field-hint">{{ _("attendance.picture.season") }}</p>{% endif %}
     {% if q.cut %}<p class="field-hint" data-attendance-cut>{{ _("attendance.picture.cut", n=36) }}</p>{% endif %}
   </div>
@@ -68,7 +67,7 @@
             {% set n = b.figures %}
             {% if n.counted %}<span class="font-semibold">{{ _("attendance.picture.of", attended=n.attended, total=n.counted) }}</span>{% elif not (n.excused or n.paused or n.private) %}<span class="text-muted">—</span>{% endif %}
             {% if n.excused %}<span class="block text-xs text-muted">{{ _("attendance.picture.note.excused", n=n.excused) }}</span>{% endif %}
-            {% if n.paused %}<span class="block text-xs text-muted">{{ _("attendance.picture.note." ~ not_counted, n=n.paused) }}</span>{% endif %}
+            {% if n.paused %}<span class="block text-xs text-muted">{{ _("attendance.picture.note.paused", n=n.paused) }}</span>{% endif %}
             {% if n.private %}<span class="block text-xs text-muted">{{ _("attendance.picture.note.private", n=n.private) }}</span>{% endif %}
           </td>
         </tr>
@@ -82,10 +81,10 @@
   </div>
 
   {% elif q.view == "calendar" %}
-  {% macro words(d) %}{% if d.status %}{{ _("attendance.picture.day." ~ (not_counted if d.status == "paused" else d.status)) }}{% if d.trainings > 1 %}, {{ _("attendance.picture.day.trainings", n=d.trainings) }}{% endif %}{% endif %}{% if d.private %}{{ ", " if d.status }}{{ _("attendance.picture.day.private") }}{% endif %}{% endmacro %}
+  {% macro words(d) %}{% if d.status %}{{ _("attendance.picture.day." ~ d.status) }}{% if d.trainings > 1 %}, {{ _("attendance.picture.day.trainings", n=d.trainings) }}{% endif %}{% endif %}{% if d.private %}{{ ", " if d.status }}{{ _("attendance.picture.day.private") }}{% endif %}{% endmacro %}
   <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
     {% for s in ("present", "absent", "excused", "paused") if s in ("present", "absent") or f[s] %}
-    <li class="inline-flex items-center gap-1.5"><span class="grid size-5 place-items-center rounded {{ tones[s] }}">{{ icon(signs[s], "size-3.5") }}</span>{{ _("attendance.picture.day." ~ (not_counted if s == "paused" else s)) }}</li>
+    <li class="inline-flex items-center gap-1.5"><span class="grid size-5 place-items-center rounded {{ tones[s] }}">{{ icon(signs[s], "size-3.5") }}</span>{{ _("attendance.picture.day." ~ s) }}</li>
     {% endfor %}
     {% if f.private %}<li class="inline-flex items-center gap-1.5"><span class="grid size-5 place-items-center rounded ring-1 ring-line-strong">{{ icon("user", "size-3.5") }}</span>{{ _("attendance.picture.day.private") }}</li>{% endif %}
   </ul>
@@ -118,12 +117,12 @@
     {{ row(_("attendance.picture.n.attended"), f.attended) }}
     {{ row(_("attendance.picture.n.missed"), f.missed) }}
     {{ row(_("attendance.picture.n.excused"), f.excused) }}
-    {% if f.paused %}{{ row(_("attendance.picture.n." ~ not_counted), f.paused) }}{% endif %}
+    {% if f.paused %}{{ row(_("attendance.picture.n.paused"), f.paused) }}{% endif %}
     {{ row(_("attendance.picture.n.share"), "—" if f.pct is none else f.pct ~ "%") }}
     {{ row(_("attendance.picture.n.last"), fmt_date(p.last_visit) if p.last_visit else "—") }}
     {{ row(_("attendance.picture.n.trainings"), f.trainings) }}
     {% if f.private %}{{ row(_("attendance.picture.n.private"), f.private) }}{% endif %}
   </dl>
-  <p class="field-hint max-w-prose">{{ _("attendance.picture.how") }}{% if f.private %} {{ _("attendance.picture.how_private") }}{% endif %}</p>
+  <p class="field-hint max-w-prose">{{ _("attendance.picture.how") }}{% if f.paused %} {{ _("attendance.picture.how_paused") }}{% endif %}{% if f.private %} {{ _("attendance.picture.how_private") }}{% endif %}</p>
   {% endif %}
 </div>

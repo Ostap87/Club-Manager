@@ -50,7 +50,13 @@ def training_counts(
 
 
 def training_visits(
-    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, last: date
+    session: Session,
+    club_id: str,
+    athlete_ids: Sequence[str],
+    first: date,
+    last: date,
+    *,
+    only_private: bool = False,
 ) -> list[TrainingVisit] | None:
     """The trainings the athletes attended from ``first`` to ``last`` (both included),
     oldest first, for a module's own arithmetic (how many trainings a membership has
@@ -62,7 +68,9 @@ def training_visits(
     sources = [
         item
         for module, item in registry.extensions(TRAINING_VISITS)
-        if isinstance(item, VisitSource) and access.is_enabled(module)
+        if isinstance(item, VisitSource)
+        and access.is_enabled(module)
+        and (item.private or not only_private)
     ]
     if not sources:
         return None
@@ -124,7 +132,7 @@ def private_visits(
         shown = may_read_visits(session, viewer, perms, private=True)
     if not shown:
         return []
-    visits = training_visits(session, club_id, [athlete_id], first, last) or []
+    visits = training_visits(session, club_id, [athlete_id], first, last, only_private=True) or []
     return [
         v
         for v in visits
@@ -147,7 +155,8 @@ def pause_days(
 ) -> tuple[set[date], bool]:
     """The days the athlete did not have to come, and whether the viewer may be told that
     it was a pause (``viewer`` None: the cabinet). The days are the same for everybody, or
-    two people would see two different shares."""
+    two people would see two different shares; whom it may not be told, the caller shows
+    another word."""
     access = ModuleAccess(session, club_id)
     days: set[date] = set()
     named = True

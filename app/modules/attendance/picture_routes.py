@@ -5,7 +5,7 @@ place; without scripts they lead to a page of its own."""
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -37,6 +37,7 @@ def _cabinets_open(db: DbSession, ctx: ClubCtx) -> None:
 
 
 CABINET = [Depends(_cabinets_open)]
+Period = Literal["month", "quarter", "season", "year"]
 
 
 def _visible(db: Session, ctx: ClubContext, athlete_id: str, *, deleted: bool = False) -> Athlete:
@@ -130,7 +131,7 @@ def api_athlete(
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
-    period: str = "quarter",
+    period: Period = "quarter",
     first: date | None = None,
     last: date | None = None,
 ) -> AthleteAttendanceOut:
@@ -151,7 +152,7 @@ def api_my_attendance(
     athlete_id: str,
     db: DbSession,
     ctx: ClubCtx,
-    period: str = "quarter",
+    period: Period = "quarter",
     first: date | None = None,
     last: date | None = None,
 ) -> AthleteAttendanceOut:
