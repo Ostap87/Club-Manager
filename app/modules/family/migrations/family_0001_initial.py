@@ -70,6 +70,8 @@ def upgrade() -> None:
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("age_checked", sa.Boolean(), nullable=False),
+        sa.Column("child_alone", sa.Boolean(), nullable=False),
+        sa.Column("access_allowed", sa.Boolean(), nullable=False),
         sa.Column("access_link_id", sa.String(length=26), nullable=True),
         *_business(),
         _fk("family_relation", "athlete_id", "athlete", "CASCADE"),

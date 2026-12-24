@@ -21,6 +21,9 @@
   {% if offer.problem %}
   <div class="alert alert-warning" role="alert" data-family-problem>{{ icon("alert") }}<p>{{ _(offer.problem) }}</p></div>
   {% endif %}
+  {% if offer.problem == "family.error.same" %}
+  <div><a class="btn btn-secondary min-h-11" href="/my/family?a={{ offer.asker.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.family") }}</a></div>
+  {% else %}
   <form method="post" action="/my/family/join/{{ token }}" class="grid gap-4">
     {{ csrf() }}
     {% if not offer.problem %}
@@ -42,5 +45,6 @@
       <button class="btn btn-secondary min-h-11" type="submit" name="answer" value="refuse">{{ icon("x", "size-4") }}{{ _("family.join.refuse") }}</button>
     </div>
   </form>
+  {% endif %}
 </section>
 {% endblock %}

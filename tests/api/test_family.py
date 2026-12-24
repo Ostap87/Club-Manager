@@ -343,6 +343,116 @@ def test_access_follows_the_parents_card_to_the_trash_and_back(fam: Family) -> N
     assert sees(fam.dad, fam.son)
 
 
+def _born_as(fam: Family, athlete_id: str, years: int, c: TestClient | None = None) -> None:
+    body = {"birth_date": str(_born(years))}
+    r = (c or fam.admin).patch(f"/api/v1/athletes/{athlete_id}", json=body)
+    assert r.status_code == 200, r.text
+
+
+def _trash(fam: Family, athlete_id: str) -> None:
+    assert fam.admin.delete(f"/api/v1/athletes/{athlete_id}").status_code in (200, 204)
+
+
+def _restore(fam: Family, athlete_id: str) -> None:
+    r = fam.admin.post(f"/api/v1/athletes/{athlete_id}/restore")
+    assert r.status_code in (200, 204), r.text
+
+
+def _access(fam: Family) -> str:
+    [row] = fam.admin.get(f"/api/v1/athletes/{fam.son}/family").json()["relatives"]
+    return str(row["access"])
+
+
+def test_an_own_link_of_the_staff_closed_by_hand_stays_closed(fam: Family, db: Session) -> None:
+    dad = _user_id(db, "dad")
+    links = f"/api/v1/athletes/{fam.son}/account/links"
+    body = {"user_id": dad, "relation": "parent"}
+    assert fam.admin.post(links, json=body).status_code == 201
+    fam.confirmed()
+    _close_link(fam, next(x for x in _links(db, fam.son, "parent") if x.user_id == dad))
+    _trash(fam, fam.father)
+    _restore(fam, fam.father)
+    assert not sees(fam.dad, fam.son) and _access(fam) == "closed"
+    # Opened again by hand: the staff's word is yes again.
+    assert fam.admin.post(links, json=body).status_code == 201
+    assert sees(fam.dad, fam.son) and _access(fam) == "open"
+
+
+@pytest.mark.parametrize("father_first", [True, False])
+def test_both_cards_back_from_the_trash_in_any_order(fam: Family, father_first: bool) -> None:
+    fam.confirmed()
+    _trash(fam, fam.father)
+    _trash(fam, fam.son)
+    order = [fam.father, fam.son] if father_first else [fam.son, fam.father]
+    for athlete_id in order:
+        _restore(fam, athlete_id)
+    assert sees(fam.dad, fam.son) and _access(fam) == "open"
+
+
+def test_a_corrected_birth_date_gives_the_access(fam: Family) -> None:
+    rid = fam.pair()
+    _born_as(fam, fam.son, 20)
+    answer(fam.admin, fam.son, rid, "confirm")
+    assert not sees(fam.dad, fam.son)
+    _born_as(fam, fam.son, 12)
+    assert sees(fam.dad, fam.son) and _access(fam) == "open"
+
+
+def test_no_access_without_a_word_of_somebody_with_the_right(
+    fam: Family, coach_client: TestClient, seed: Seed
+) -> None:
+    rid = fam.pair()
+    assert set_level(fam.admin, seed, "athlete.core", "write") == 204
+    _born_as(fam, fam.son, 20)
+    answer(coach_client, fam.son, rid, "confirm")
+    _born_as(fam, fam.son, 12)
+    _trash(fam, fam.father)
+    _restore(fam, fam.father)
+    assert not sees(fam.dad, fam.son) and _access(fam) == "closed"
+
+
+def test_an_account_that_is_gone_is_no_open_access(fam: Family, db: Session) -> None:
+    from app.core.models import User
+
+    fam.confirmed()
+    user = db.get(User, _user_id(db, "dad"))
+    assert user is not None
+    user.deleted_at = utcnow()
+    db.commit()
+    assert _access(fam) == "no_account"
+
+
+def test_the_staff_sees_that_a_minor_spoke_alone(fam: Family) -> None:
+    teen, teens = fam.person("Підліток", 16)
+    rid = ask(fam.dad, fam.father, "child", teens, teen)
+    [row] = fam.admin.get(f"/api/v1/athletes/{teen}/family").json()["relatives"]
+    assert row["id"] == rid and row["child_alone"]
+    assert "data-family-child-alone" in fam.admin.get(f"/athletes/{teen}/family").text
+    fam.pair()
+    [row] = fam.admin.get(f"/api/v1/athletes/{fam.son}/family").json()["relatives"]
+    assert not row["child_alone"]  # the mother answered
+
+
+def test_the_own_code_is_not_refused(fam: Family) -> None:
+    url = code(fam.dad, fam.father, "child")
+    assert "family.error.same" in reply(fam.dad, url, agree=False, expect=422)
+    reply(fam.mum, url, fam.son)  # the code still works
+
+
+def test_the_log_hides_the_code_in_odd_addresses() -> None:
+    from app.modules.family.router import _TOKEN_IN_PATH
+
+    for path in (
+        "/my/family/join/SECRET",
+        "/my//family/join/SECRET",
+        "/my/family/join%2FSECRET",
+        "/my/family%2Fjoin/SECRET",
+        "/login?next=%2Fmy%2Ffamily%2Fjoin%2FSECRET",
+        "/login?next=%252Fmy%252Ffamily%252Fjoin%252FSECRET",
+    ):
+        assert "SECRET" not in _TOKEN_IN_PATH.sub(r"\1***", path), path
+
+
 def test_the_own_cabinet_comes_before_the_child_s(fam: Family, db: Session) -> None:
     row = db.get(Athlete, fam.son)
     assert row is not None
@@ -362,6 +472,7 @@ def test_a_corrected_card_that_breaks_the_rule_is_shown(fam: Family, db: Session
     row.birth_date = _born(20)
     db.commit()
     assert "data-family-doubt" in fam.admin.get(path).text
+    assert "#relation-" in fam.admin.get("/attention").text
 
 
 def test_who_left_the_club_is_not_confirmed(fam: Family, db: Session) -> None:
@@ -370,6 +481,8 @@ def test_who_left_the_club_is_not_confirmed(fam: Family, db: Session) -> None:
     assert row is not None
     row.status = "left"
     db.commit()
+    [row_] = fam.admin.get(f"/api/v1/athletes/{fam.son}/family").json()["relatives"]
+    assert row_["problem"] == "family.error.left"
     assert "family.error.left" in str(answer(fam.admin, fam.son, rid, "confirm", expect=422))
 
 

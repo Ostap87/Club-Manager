@@ -12,7 +12,7 @@ everything that knows about parents works as it is, and it ends on the 18th birt
 other. The relation remembers the link it made (``access_link_id``) and takes away that one
 only: an access the staff gave by hand is the staff's to close. ``sync_access`` is the one
 place that gives and takes; it runs when a relation changes and when an athlete's own
-account appears or goes (``portal.own_account``)."""
+account appears or goes (``portal.link``)."""
 
 from __future__ import annotations
 
@@ -21,12 +21,13 @@ import re
 import secrets
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import cast
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.clock import club_context, club_timezone
 from app.core.context import Actor, ClubContext
@@ -42,7 +43,7 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_request
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
-from app.modules.athletes.service import CORE, AthleteDeleted, AthleteRestored
+from app.modules.athletes.service import CORE, AthleteDeleted, AthleteRestored, AthleteUpdated
 from app.modules.family import rules
 from app.modules.family.events import FamilyAsked, FamilyDecided, FamilyInvited
 from app.modules.family.models import (
@@ -235,6 +236,7 @@ def _live_links(session: Session, club_id: str, **by: str) -> list[PortalLink]:
         PortalLink.club_id == club_id,
         PortalLink.deleted_at.is_(None),
         PortalLink.ended_at.is_(None),
+        PortalLink.user_id.in_(select(User.id).where(User.deleted_at.is_(None))),
     )
     for column, value in by.items():
         stmt = stmt.where(getattr(PortalLink, column) == value)
@@ -252,9 +254,9 @@ def _hold_parent(session: Session, athlete_id: str) -> None:
 
 def sync_access(session: Session, ctx: ClubContext, row: FamilyRelation) -> None:
     """Give the parent's own account the child's cabinet, or take it away, by what the
-    relation is now. While the relation stands, an access of it that the staff closed by
-    hand stays closed (the relation keeps the ended link), also for another account of
-    the same parent. A parent in the trash has no access. Does not commit."""
+    relation and the two cards are now. ``access_allowed`` is the staff's word on it: an
+    access they closed stays closed, also for another account of the same parent. A
+    parent in the trash has no access. Does not commit."""
     if row.kind not in rules.PARENTAL:
         return
     _hold_parent(session, row.other_id)
@@ -264,16 +266,18 @@ def sync_access(session: Session, ctx: ClubContext, row: FamilyRelation) -> None
         return
     given = session.get(PortalLink, row.access_link_id) if row.access_link_id else None
     if given is not None and (given.ended_at is not None or given.deleted_at is not None):
-        return
+        given = row.access_link_id = None
     links = _live_links(session, ctx.club_id, athlete_id=row.other_id, relation="self")
     own = links[0] if links else None
-    if row.status != CONFIRMED or parent.deleted_at is not None:
+    if row.status != CONFIRMED or parent.deleted_at is not None or not row.access_allowed:
         own = None
     if given is not None:
         if own is not None and own.user_id == given.user_id:
             return
+        allowed = row.access_allowed
         PortalService(session, ctx).end_link(child, given.id)
         row.access_link_id = None
+        row.access_allowed = allowed  # ended by the program, not by the staff's hand
     if own is None or child.deleted_at is not None or rules.is_adult(child, ctx.today()):
         return
     if _live_links(session, ctx.club_id, athlete_id=child.id, user_id=own.user_id):
@@ -291,37 +295,68 @@ def sync_access(session: Session, ctx: ClubContext, row: FamilyRelation) -> None
     sync_cabinet_role(session, ctx.club_id, own.user_id)
 
 
-def own_account_changed(session: Session, ctx: ClubContext, athlete_id: str) -> None:
-    """``portal.own_account``: an athlete got an own account or lost it (or the card went
-    to the trash or came back). The cabinets of the children come and go with it."""
-    _hold_parent(session, athlete_id)
-    rows = session.scalars(
+def _parental(session: Session, club_id: str, *where: ColumnElement[bool]) -> list[FamilyRelation]:
+    """Confirmed relations of a parent and a child, as they are now."""
+    stmt = (
         select(FamilyRelation)
         .where(
-            FamilyRelation.club_id == ctx.club_id,
-            FamilyRelation.other_id == athlete_id,
+            FamilyRelation.club_id == club_id,
             FamilyRelation.kind.in_(rules.PARENTAL),
             FamilyRelation.status == CONFIRMED,
             FamilyRelation.deleted_at.is_(None),
+            *where,
         )
+        .order_by(FamilyRelation.other_id, FamilyRelation.id)
         .execution_options(populate_existing=True)
-    ).all()
-    for row in rows:
-        sync_access(session, ctx, row)
+    )
+    return list(session.scalars(stmt))
 
 
-def _on_card(evt: AthleteDeleted | AthleteRestored) -> None:
+def link_changed(session: Session, ctx: ClubContext, link: PortalLink) -> None:
+    """``portal.link``: an account got a cabinet or lost it. With a parent's own account
+    the cabinets of the children come and go. A child's cabinet that the staff closed or
+    opened for the parent by hand is their word on the relation too."""
+    if link.relation == "self":
+        _hold_parent(session, link.athlete_id)
+        for row in _parental(session, ctx.club_id, FamilyRelation.other_id == link.athlete_id):
+            sync_access(session, ctx, row)
+        return
+    parents = select(PortalLink.athlete_id).where(
+        PortalLink.club_id == ctx.club_id,
+        PortalLink.user_id == link.user_id,
+        PortalLink.relation == "self",
+    )
+    for row in _parental(
+        session,
+        ctx.club_id,
+        FamilyRelation.athlete_id == link.athlete_id,
+        FamilyRelation.other_id.in_(parents),
+    ):
+        row.access_allowed = link.ended_at is None
+
+
+def _on_card(evt: AthleteDeleted | AthleteRestored | AthleteUpdated) -> None:
+    """A card went to the trash or came back, or its birth date was corrected."""
+    if isinstance(evt, AthleteUpdated) and "birth_date" not in evt.fields:
+        return
     with get_db().session() as session:
         begin_write(session)
         actor = Actor(evt.actor_id, None, evt.club_id, Role.ADMIN)
         ctx = club_context(session, evt.club_id, actor)
-        own_account_changed(session, ctx, evt.athlete_id)
+        either = or_(
+            FamilyRelation.other_id == evt.athlete_id, FamilyRelation.athlete_id == evt.athlete_id
+        )
+        for parent_id in {r.other_id: None for r in _parental(session, evt.club_id, either)}:
+            _hold_parent(session, parent_id)
+        for row in _parental(session, evt.club_id, either):
+            sync_access(session, ctx, row)
         session.commit()
 
 
 def on_startup() -> None:
     bus.subscribe(AthleteDeleted, _on_card)
     bus.subscribe(AthleteRestored, _on_card)
+    bus.subscribe(AthleteUpdated, _on_card)
 
 
 def _close(session: Session, ctx: ClubContext, row: FamilyRelation, status: str) -> None:
@@ -535,11 +570,15 @@ class CabinetFamily:
         if chosen is None:
             raise ValidationFailed({"athlete_id": "family.error.who"})
         offer.invite.status = AGREED
-        return self._asked(offer.invite.choice, offer.asker, chosen, offer.invite.author_name)
+        inv = offer.invite
+        return self._asked(inv.choice, offer.asker, chosen, inv.author_name, inv.created_by)
 
     def refuse(self, token: str) -> None:
         begin_write(self.session)
-        self.offer(token, hold=True).invite.status = REFUSED
+        offer = self.offer(token, hold=True)
+        if offer.problem == "family.error.same":  # one's own code: it is for somebody else
+            raise ValidationFailed({"_": offer.problem})
+        offer.invite.status = REFUSED
         self.session.flush()
 
     def pair_own(self, athlete_id: str, other_id: str, choice: str) -> FamilyRelation:
@@ -553,9 +592,21 @@ class CabinetFamily:
         if wrong is not None and wrong != rules.GUARDIAN_GAP:
             raise ValidationFailed({"_": wrong})
         name = (self.ctx.actor.display_name or "")[:200]
-        return self._asked(choice, mine.athlete, other.athlete, name)
+        return self._asked(choice, mine.athlete, other.athlete, name, self.ctx.actor.user_id)
 
-    def _asked(self, choice: str, asker: Athlete, other: Athlete, author: str) -> FamilyRelation:
+    def _alone(self, child: Athlete, user_id: str | None) -> bool:
+        """A child under 18 spoke for themselves, by an own account."""
+        if user_id is None or rules.is_adult(child, self.today):
+            return False
+        by = {"athlete_id": child.id, "user_id": user_id, "relation": "self"}
+        return bool(_live_links(self.session, self.ctx.club_id, **by))
+
+    def _asked(
+        self, choice: str, asker: Athlete, other: Athlete, author: str, author_id: str | None
+    ) -> FamilyRelation:
+        child = _sides(choice, asker, other)[0]
+        spoke = author_id if child.id == asker.id else self.ctx.actor.user_id
+        parental = rules.kind_of(choice, asker) in rules.PARENTAL
         row = _add(
             self.session,
             self.ctx,
@@ -564,6 +615,7 @@ class CabinetFamily:
             other,
             status=WAITING,
             asked_name=author,
+            child_alone=parental and self._alone(child, spoke),
             agreed_name=(self.ctx.actor.display_name or "")[:200],
         )
         bus.publish(
@@ -610,6 +662,14 @@ def _hold(session: Session, repo: _Relations, relation_id: str) -> FamilyRelatio
 # ---- the staff -------------------------------------------------------------------------------
 
 
+def _doubt(r: Relative, today: date) -> bool:
+    row = r.relation
+    if row.status != CONFIRMED or not r.parental:
+        return False
+    wrong = rules.problem(row.kind, r.child, r.parent, today)
+    return wrong is not None and not (wrong == rules.GUARDIAN_GAP and row.age_checked)
+
+
 @dataclass(frozen=True)
 class StaffRow:
     relative: Relative
@@ -620,6 +680,8 @@ class StaffRow:
     gives_access: bool
     # Why it cannot be confirmed (a message key); ``rules.GUARDIAN_GAP`` needs the tick.
     problem: str | None
+    # Confirmed, but the cards say otherwise now (a corrected birth date or sex).
+    doubt: bool
     # The child has another confirmed father (mother): worth a second look.
     second: bool
     # It opens a cabinet, and this person may not open cabinets.
@@ -662,6 +724,16 @@ class StaffFamily:
         given = _live_links(self.session, club_id, athlete_id=r.child.id, user_id=own[0].user_id)
         return "open" if given else "closed"
 
+    def _refusal(self, r: Relative) -> str | None:
+        if r.relation.status == WAITING and AthleteStatus.LEFT.value in (
+            r.athlete.status,
+            r.other.status,
+        ):
+            return "family.error.left"
+        if not r.parental:
+            return None
+        return rules.problem(r.relation.kind, r.child, r.parent, self.ctx.today())
+
     def _require(self) -> None:
         if not self.can_edit():
             raise PermissionDenied(EDIT)
@@ -691,7 +763,8 @@ class StaffFamily:
                     r,
                     r.other.id in seen,
                     self._gives_access(r.child, row.kind),
-                    rules.problem(row.kind, r.child, r.parent, today) if r.parental else None,
+                    self._refusal(r),
+                    _doubt(r, today),
                     row.kind in (rules.FATHER, rules.MOTHER)
                     and any(
                         p.relation.kind == row.kind
@@ -734,6 +807,18 @@ class StaffFamily:
                 out.append(r)
         return out
 
+    def doubtful(self) -> list[Relative]:
+        """Confirmed parents whom the cards no longer allow, each once."""
+        if not self.can_edit():
+            return []
+        rows = _parental(self.session, self.ctx.club_id)
+        seen = self._seen(i for r in rows for i in (r.athlete_id, r.other_id))
+        today, out = self.ctx.today(), {}
+        for r in _relatives(self.session, self.ctx.club_id, seen, (CONFIRMED,)):
+            if _doubt(r, today):
+                out.setdefault(r.relation.id, r)
+        return list(out.values())
+
     def _open(self, athlete_id: str, relation_id: str) -> tuple[Athlete, FamilyRelation]:
         self._require()
         begin_write(self.session)
@@ -767,6 +852,7 @@ class StaffFamily:
             raise ValidationFailed({"_": wrong})
         row.age_checked = wrong is not None
         row.status = CONFIRMED
+        row.access_allowed = can_manage(self.perms)
         self._decided(row)
         self.session.flush()
         sync_access(self.session, self.ctx, row)
@@ -826,6 +912,7 @@ class StaffFamily:
             other,
             status=CONFIRMED,
             age_checked=wrong is not None,
+            access_allowed=can_manage(self.perms),
         )
         self._decided(row)
         sync_access(self.session, self.ctx, row)

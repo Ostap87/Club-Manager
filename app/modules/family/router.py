@@ -83,7 +83,7 @@ CABINET = [Depends(_cabinets_open)]
 # ---- the token stays out of the access log --------------------------------------------------
 
 # Also inside ``/login?next=...``, plain or percent-encoded.
-_TOKEN_IN_PATH = re.compile(r"(/my/family/join/|%2Fmy%2Ffamily%2Fjoin%2F)[^/?#&\s\"]+", re.I)
+_TOKEN_IN_PATH = re.compile(r"(family(?:/|%(?:25)*2F)+join(?:/|%(?:25)*2F)+)[^/?#&\s\"]+", re.I)
 
 
 class MaskFamilyToken(logging.Filter):
@@ -520,6 +520,8 @@ def _staff_out(r: StaffRow, can_edit: bool, t: Translator) -> StaffRelativeOut:
         gives_access=r.gives_access,
         access=r.access,
         problem=r.problem,
+        child_alone=r.relation.child_alone,
+        doubt=r.doubt,
     )
 
 

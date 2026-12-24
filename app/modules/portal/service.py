@@ -49,16 +49,15 @@ RELATIONS = ("self", "parent")
 SELF_AGE = 15  # from this age the athlete can have an account of their own
 ADULT_AGE = 18  # a parent's access ends
 PORTAL = "portal"  # this module's name in the registry
-# Extension point ``portal.own_account``: ``(session, ctx, athlete id)`` is called when an
-# athlete got an own account or lost it, before the commit (the family module: the
-# cabinets of the children go with the parent's own account).
-OWN_ACCOUNT = "portal.own_account"
+# Extension point ``portal.link``: ``(session, ctx, link)`` is called when an account got an
+# athlete's cabinet or lost it (``link.ended_at``), before the commit (the family module:
+# the cabinets of the children go with the parent's own account).
+LINK_CHANGED = "portal.link"
 
 
-def _own_account_changed(session: Session, ctx: ClubContext, link: PortalLink) -> None:
-    if link.relation == "self":
-        for _module, changed in registry.extensions(OWN_ACCOUNT):
-            changed(session, ctx, link.athlete_id)
+def _link_changed(session: Session, ctx: ClubContext, link: PortalLink) -> None:
+    for _module, changed in registry.extensions(LINK_CHANGED):
+        changed(session, ctx, link)
 
 
 def cabinets_on(session: Session, club_id: str) -> bool:
@@ -406,7 +405,7 @@ class PortalService:
                 raise ValidationFailed({"relation": "portal.error.relation.self_taken"}) from exc
             raise ValidationFailed({"user_id": "portal.error.account"}) from exc
         sync_cabinet_role(self.session, self.ctx.club_id, user.id)
-        _own_account_changed(self.session, self.ctx, link)
+        _link_changed(self.session, self.ctx, link)
         return link
 
     def end_link(self, athlete: Athlete, link_id: str) -> None:
@@ -421,7 +420,7 @@ class PortalService:
         note = get_translator("uk").gettext("portal.requests.access_ended")
         selfedit.void_requests(self.session, self.ctx, athlete, link.user_id, note)
         self.session.flush()
-        _own_account_changed(self.session, self.ctx, link)
+        _link_changed(self.session, self.ctx, link)
 
     def waiting(self, athlete: Athlete, settings: Settings) -> list[Invitation]:
         """Invitations to this athlete's cabinet that nobody has used yet."""
@@ -565,7 +564,7 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
         raise InvitationGone("revoked") from exc
     sync_cabinet_role(session, club_id, user.id)
     actor = Actor(user.id, user.display_name, club_id, Role.ATHLETE)
-    _own_account_changed(session, club_context(session, club_id, actor), link)
+    _link_changed(session, club_context(session, club_id, actor), link)
 
 
 def _usable(session: Session, inv: Invitation) -> bool:

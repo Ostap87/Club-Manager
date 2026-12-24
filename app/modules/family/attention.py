@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from app.core.attention import WARNING, AttentionItem, AttentionQuery, AttentionSource
 from app.core.ui import blocked_path
 from app.modules.athletes.service import CORE
 from app.modules.family.models import WAITING
-from app.modules.family.service import EDIT, StaffFamily
+from app.modules.family.service import EDIT, Relative, StaffFamily
 
 
-def waiting(q: AttentionQuery) -> Iterator[AttentionItem]:
-    if blocked_path(q.session, q.ctx.actor, "/athletes"):
-        return
-    for r in StaffFamily(q.session, q.ctx, q.perms).waiting():
+def _items(
+    q: AttentionQuery, found: Iterable[Relative], occurrence: str
+) -> Iterator[AttentionItem]:
+    for r in found:
         yield AttentionItem(
             key=r.relation.id,
-            occurrence=WAITING,
+            occurrence=occurrence,
             title=q.t.gettext(
                 "family.attention.item", word=q.t.gettext(r.word), name=r.other.short_name
             ),
@@ -30,6 +30,17 @@ def waiting(q: AttentionQuery) -> Iterator[AttentionItem]:
         )
 
 
+def waiting(q: AttentionQuery) -> Iterator[AttentionItem]:
+    if not blocked_path(q.session, q.ctx.actor, "/athletes"):
+        yield from _items(q, StaffFamily(q.session, q.ctx, q.perms).waiting(), WAITING)
+
+
+def doubtful(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """Confirmed parents whom a corrected card no longer allows."""
+    if not blocked_path(q.session, q.ctx.actor, "/athletes"):
+        yield from _items(q, StaffFamily(q.session, q.ctx, q.perms).doubtful(), "doubt")
+
+
 SOURCES = [
     AttentionSource(
         "family.waiting",
@@ -39,5 +50,14 @@ SOURCES = [
         order=46,
         permissions=(CORE,),
         actions=(EDIT,),
-    )
+    ),
+    AttentionSource(
+        "family.doubt",
+        "family.doubt.title",
+        doubtful,
+        icon="users",
+        order=47,
+        permissions=(CORE,),
+        actions=(EDIT,),
+    ),
 ]

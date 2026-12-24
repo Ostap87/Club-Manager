@@ -31,6 +31,8 @@ class StaffRelativeOut(RelativeOut):
     )
     access: str = Field(description="open | closed (by the staff) | no_account | empty")
     problem: str | None = Field(description="Why it cannot be confirmed (a message key)")
+    child_alone: bool = Field(description="A child under 18 spoke by an own account, no parent")
+    doubt: bool = Field(description="Confirmed, but the cards no longer allow it")
 
 
 class FamilyOut(BaseModel):

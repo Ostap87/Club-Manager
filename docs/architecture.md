@@ -221,7 +221,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
-| `portal.own_account` | portal | a function `(session, ctx, athlete id)`, called before the commit when an athlete got an own account or lost it, whether the module is on or not | family: the cabinets of the children go with the parent's own account |
+| `portal.link` | portal | a function `(session, ctx, link)`, called before the commit when an account got an athlete's cabinet or lost it, whether the module is on or not | family: the cabinets of the children go with the parent's own account |
 | `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
 | `athlete.coach_contacts` | athletes | a function `(session, club id, user ids)` returning `CoachContact` by user id, only of those who agreed to be shown to families | the profiles; the cabinet asks through `family_contacts` ([contact-links.md](contact-links.md)) |
 | `athlete.family_coaches` | athletes | a function `(session, club id, today)` returning the ids of the coaches families would see | groups and private trainings: whom to remind |
@@ -1180,8 +1180,10 @@ parent and child, brother and sister, relatives.
   an ordinary `portal_link` of a parent, so the age rule and everything else about parents
   work as they are. `sync_access` is the one place that gives and takes; the relation
   remembers the link it made and never closes one the staff gave by hand. It also runs from
-  the portal's extension point `portal.own_account`, when an athlete gets an own account or
-  loses it.
+  the portal's extension point `portal.link`, when an account gets a cabinet or loses it,
+  and when a card goes to the trash, comes back or gets another birth date. The staff's
+  word is `access_allowed`: only somebody with the right to cabinets gives it, and closing
+  the cabinet by hand takes it back.
 - **Ending.** The parent, a child of age, or the staff; a child under 18 and another
   parent may not, for it would take the access away. A brother or a relative: either side.
 - **Events**: `FamilyInvited` and `FamilyAsked` (the parents hear what a minor does; those

@@ -59,7 +59,7 @@ class FamilyRelation(BusinessModel, Base):
             postgresql_where=text(LIVE_SQL),
         ),
     )
-    __audit_exclude__ = frozenset({"pair", "access_link_id"})
+    __audit_exclude__ = frozenset({"pair", "access_link_id", "access_allowed", "child_alone"})
 
     athlete_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("athlete.id", ondelete="CASCADE"), index=True
@@ -78,6 +78,11 @@ class FamilyRelation(BusinessModel, Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # A guardian less than 16 years older: the staff said that it is so.
     age_checked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # A child under 18 asked or agreed by an own account: no parent of theirs spoke.
+    child_alone: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The staff's word on the child's cabinet: yes from whoever confirmed with the right to
+    # open cabinets; no once it was closed by hand.
+    access_allowed: Mapped[bool] = mapped_column(Boolean, default=False)
     # The access to the child's cabinet that this relation gave (and takes away). Empty:
     # none was given, or the parent had it already.
     access_link_id: Mapped[str | None] = mapped_column(

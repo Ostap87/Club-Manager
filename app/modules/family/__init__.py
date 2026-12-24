@@ -24,8 +24,8 @@ from app.modules.family.router import (
     profile_context,
     web,
 )
-from app.modules.family.service import MODULE, on_startup, own_account_changed
-from app.modules.portal.service import OWN_ACCOUNT
+from app.modules.family.service import MODULE, link_changed, on_startup
+from app.modules.portal.service import LINK_CHANGED
 
 
 def _on_startup() -> None:
@@ -58,7 +58,7 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
-        OWN_ACCOUNT: [own_account_changed],
+        LINK_CHANGED: [link_changed],
         PROFILE_SECTION: [
             ProfileSection(
                 key="family",
