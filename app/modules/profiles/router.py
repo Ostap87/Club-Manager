@@ -151,6 +151,7 @@ def _me_page(
         photo=photo_url(ctx.actor.user_id or "", profile),
         families=families.asked(db, ctx, profile),
         family_state=families.state_of(profile).value,
+        families_every_club=families.in_several_clubs(db, ctx),
         first=page.request.query_params.get("first") == "1",
         tabs=profile_tabs(db, ctx.actor, page.request.url.path),
     )
