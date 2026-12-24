@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -31,6 +31,7 @@ from app.core.auth.deps import (
     set_session_cookie,
 )
 from app.core.auth.devices import DEVICE_COOKIE, signed_in
+from app.core.auth.reset import restored_letters, send_letters
 from app.core.auth.service import AuthError, AuthService, ResolvedSession
 from app.core.auth.twofactor import TwoFactorError, TwoFactorService
 from app.core.config import Settings
@@ -402,14 +403,34 @@ def admin_2fa(page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminA
 
 @web.post("/admin/2fa/{user_id}/reset", dependencies=[AdminArea])
 def admin_2fa_reset(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
+    user_id: str,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    tasks: BackgroundTasks,
+    _confirmed: Confirmed,
 ) -> Response:
     target = _reset_target(db, actor, user_id)
+    svc = TwoFactorService(db, settings)
     try:
-        TwoFactorService(db, settings).reset(actor, target)
+        svc.reset(actor, target)
     except TwoFactorError as e:
         return redirect("/admin/2fa", flash=("error", e.key))
+    if _told_restored(db, settings, tasks, svc, target):
+        # The page of the person shows the address the account has now.
+        return redirect(f"/admin/users/{user_id}", flash=("warning", "auth.2fa.reset_ways_back"))
     return redirect("/admin/2fa", flash=("success", "auth.2fa.reset_done"))
+
+
+def _told_restored(
+    db: Session, settings: Settings, tasks: BackgroundTasks, svc: TwoFactorService, target: User
+) -> bool:
+    """The reset put back an address or a chat that a new device had set: both addresses
+    are told. True when something went back."""
+    letters = restored_letters(db, settings, target, svc.restored)
+    if letters:
+        tasks.add_task(send_letters, letters, settings)
+    return svc.restored is not None and svc.restored.any
 
 
 # ---- JSON API -------------------------------------------------------------------------------
@@ -594,11 +615,18 @@ def api_users(db: DbSession, settings: SettingsDep, actor: AdminActor) -> list[U
     dependencies=[AdminArea],
 )
 def api_reset(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
+    user_id: str,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    tasks: BackgroundTasks,
+    _confirmed: Confirmed,
 ) -> Response:
     target = _reset_target(db, actor, user_id)
+    svc = TwoFactorService(db, settings)
     try:
-        TwoFactorService(db, settings).reset(actor, target)
+        svc.reset(actor, target)
     except TwoFactorError as e:
         return JSONResponse({"detail": "forbidden", "message": e.key}, status_code=403)
+    _told_restored(db, settings, tasks, svc, target)
     return Response(status_code=204)

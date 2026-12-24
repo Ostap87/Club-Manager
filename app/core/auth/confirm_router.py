@@ -38,7 +38,7 @@ from app.core.auth.deps import (
     safe_next,
 )
 from app.core.auth.reset import send_letters
-from app.core.auth.service import ResolvedSession
+from app.core.auth.service import LOCKED, AuthService, ResolvedSession
 from app.core.config import Settings
 from app.core.db import get_db
 from app.core.i18n import get_translator
@@ -102,8 +102,17 @@ async def confirmation_response(
             again=[] if files else again,
             files=files,
             error=exc.error,
+            error_text=_locked_text(page, exc.error),
             back=_back(request),
         )
+
+
+def _locked_text(page: Page, error: str | None) -> str | None:
+    """The lock after wrong answers says how long it holds, as the sign-in does."""
+    if error != LOCKED or page.auth is None:
+        return None
+    minutes = AuthService(page.db, page.settings).confirm_lock_minutes(page.auth.session)
+    return page.t.gettext("auth.login.locked_for", minutes=minutes)
 
 
 def _here(request: Request) -> str:
@@ -138,6 +147,7 @@ def _confirm_page(page: Page, next_url: str, error: str | None = None) -> Respon
         secret_name="secret",  # noqa: S106 - the name of the field
         fields=[("next", next_url)],
         error=error,
+        error_text=_locked_text(page, error),
         back=_back(page.request),
     )
 

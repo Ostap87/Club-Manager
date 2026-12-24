@@ -363,8 +363,8 @@ def test_after_a_reset_by_somebody_else_an_old_letter_does_nothing(
         assert guest.get(path).status_code == 404
         assert guest.post(path, data={"csrf_token": page_csrf(guest)}).status_code == 404
     coach = _coach(db, seed)
-    # The password just given still works, and the address did not move back.
-    assert coach.password_hash == stored and coach.email == "other@example.net"
+    # The password just given still works; the address went back with the reset itself.
+    assert coach.password_hash == stored and coach.email == "coach@example.com"
     assert db.scalar(select(func.count()).select_from(SignInChange)) == 0
 
 

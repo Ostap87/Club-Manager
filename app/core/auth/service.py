@@ -42,6 +42,7 @@ from app.core.db import begin_write, lately, utcnow
 from app.core.errors import NotAuthenticated
 from app.core.models import (
     ClubRole,
+    DevicePass,
     KnownDevice,
     LoginAttempt,
     PasswordReset,
@@ -61,6 +62,21 @@ SETUP_PENDING_MINUTES = 30
 LOCKED = "auth.login.locked"
 
 
+@dataclass(frozen=True)
+class Restored:
+    """What a reset by somebody else put back (``AuthService.forget_answers``)."""
+
+    email: str | None  # the address the account has now
+    was: str | None = None  # the address it had, when the address went back
+    address_back: bool = False
+    channels: tuple[str, ...] = ()  # other ways that went back (their keys)
+    lost: tuple[str, ...] = ()  # of them, those that could not be linked again
+
+    @property
+    def any(self) -> bool:
+        return self.address_back or bool(self.channels)
+
+
 class AuthError(Exception):
     """A sign-in that is refused. ``key``: the i18n key and the code the API answers;
     ``params``: what its text names (``minutes`` to wait); ``letters``: messages to send
@@ -71,6 +87,9 @@ class AuthError(Exception):
         self.key = key
         self.params = params
         self.letters = list(letters)
+        # The day's limit of new devices refused the browser: the token for its cookie
+        # when it may ask for a link (``app.core.auth.device_pass``); False: no limit.
+        self.new_device: str | bool | None = False
 
     def text(self, gettext: Callable[..., str]) -> str:
         if self.key == LOCKED and "minutes" in self.params:
@@ -487,6 +506,17 @@ class AuthService:
         # As ``lately``: a try written by a clock that was far ahead does not hold.
         return bool(row[0] >= limit and now - window <= _aware(row[1]) <= now + window)
 
+    def confirm_lock_minutes(self, session: UserSession) -> int:
+        """How long the lock of a session's wrong answers (``too_many_tries``) still holds
+        when nobody tries again, in whole minutes."""
+        window = timedelta(minutes=self.settings.login_lockout_minutes)
+        at = self.db.scalar(
+            select(UserSession.failed_confirm_at).where(UserSession.id == session.id)
+        )
+        left = _aware(at) + window - utcnow() if at is not None else window
+        minutes = -(-left // timedelta(minutes=1))
+        return int(min(max(minutes, 1), self.settings.login_lockout_minutes))
+
     def prove(
         self,
         user: User,
@@ -611,22 +641,59 @@ class AuthService:
             record(self.db, "session_revoked", "user", user.id, summary=f"others={full}")
         return full
 
-    def forget_answers(self, user_id: str) -> None:
+    def forget_answers(self, user: User, *, put_back: bool = True) -> Restored:
         """Somebody else has just reset a credential of the account (a temporary password,
-        two-step sign-in switched off, the sign-in renewed): the links «Це не я» sent
-        before stop working and the notes of what was changed are dropped
-        (``app.core.auth.sign_in_changes``), so a letter from before brings nothing of the
-        old sign-in back and shuts nothing the person was just given. The caller holds the
-        account. Not committed."""
+        two-step sign-in switched off, the sign-in renewed). First the address and the
+        channels that a new device nobody vouched for set go back, as «Це не я» puts them
+        back (``sign_in_changes.put_ways_back``): what the person is given next must not
+        be told to a stranger's mailbox. A value the administrator set stays: it is not
+        such a change. Then the links «Це не я» sent before stop working and the notes of
+        what was changed are dropped, so a letter from before brings nothing of the old
+        sign-in back and shuts nothing the person was just given. ``put_back=False``: the
+        administrator confirmed the address the account has. Returns what went back, for
+        whoever resets to be told. The caller holds the account. Not committed."""
+        from app.core.auth import sign_in_changes
+
+        before = user.email
+        club_id = self.actor_club(user)
+        undone = sign_in_changes.put_ways_back(self.db, user, club_id) if put_back else None
         self.db.execute(
             update(KnownDevice)
-            .where(KnownDevice.user_id == user_id)
+            .where(KnownDevice.user_id == user.id)
             .values(alarm_hash=None, alarm_expires_at=None)
             .execution_options(synchronize_session=False)
         )
         self.db.execute(
             delete(SignInChange)
-            .where(SignInChange.user_id == user_id)
+            .where(SignInChange.user_id == user.id)
+            .execution_options(synchronize_session=False)
+        )
+        if undone is None or not undone.kinds:
+            return Restored(user.email)
+        return Restored(
+            user.email,
+            before if before != user.email else None,
+            before != user.email,
+            tuple(k for k in undone.kinds if k != sign_in_changes.EMAIL),
+            undone.lost,
+        )
+
+    def actor_club(self, user: User) -> str | None:
+        """Where an entry about the account goes when nobody is signed in (the command on
+        the computer): its first club. None inside a request, which has its own."""
+        from app.core.audit.service import actor_for
+
+        if actor_for(self.db).club_id is not None:
+            return None
+        return user.memberships[0].club_id if user.memberships else None
+
+    def end_answer_links(self, user_id: str) -> None:
+        """The links «Це не я» sent to the account before stop working; the notices in the
+        program stay. Not committed."""
+        self.db.execute(
+            update(KnownDevice)
+            .where(KnownDevice.user_id == user_id)
+            .values(alarm_hash=None, alarm_expires_at=None)
             .execution_options(synchronize_session=False)
         )
 
@@ -643,6 +710,14 @@ class AuthService:
                 PasswordReset.cancelled_at.is_(None),
             )
             .values(cancelled_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        # Nor does a link that lets a new browser in (``app.core.auth.device_pass``). The
+        # rows stay for the day: they are the count of such letters.
+        self.db.execute(
+            update(DevicePass)
+            .where(DevicePass.user_id == user_id, DevicePass.used_at.is_(None))
+            .values(link_hash=None, used_at=utcnow())
             .execution_options(synchronize_session=False)
         )
 
@@ -662,7 +737,8 @@ class AuthService:
         self.cancel_resets(user.id)
         forget_channels(self.db, user.id)
         # Nor does a link «Це не я» sent before bring anything of the old sign-in back.
-        self.forget_answers(user.id)
+        # The administrator confirmed the address the account has: it stays.
+        self.forget_answers(user, put_back=False)
         record(self.db, "sign_in_renewed", "user", user.id)
 
     def clear_lockout(self, username: str) -> None:

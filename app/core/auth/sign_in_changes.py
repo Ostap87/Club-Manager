@@ -180,6 +180,95 @@ class Undone:
     kept: frozenset[str] = frozenset()
 
 
+def _recent(db: Session, user_id: str) -> list[SignInChange]:
+    """The changes ``undo`` looks at, the newest first."""
+    return list(
+        db.scalars(
+            select(SignInChange)
+            .where(
+                SignInChange.user_id == user_id,
+                SignInChange.created_at >= utcnow() - timedelta(days=KEEP_DAYS),
+            )
+            .order_by(SignInChange.created_at.desc(), SignInChange.id.desc())
+        )
+    )
+
+
+def _unvouched(db: Session, user_id: str) -> Callable[[SignInChange], bool]:
+    """Was the change made from a new device nobody has vouched for, whichever it is."""
+    devices = {
+        d.id: d for d in db.scalars(select(KnownDevice).where(KnownDevice.user_id == user_id))
+    }
+
+    def way(row: SignInChange) -> bool:
+        if row.device_id == REFUSED:
+            return True
+        if row.device_id is None:
+            return False  # a session from before the devices were remembered
+        other = devices.get(row.device_id)
+        return other is None or other.waiting
+
+    return way
+
+
+def _ways_back(
+    db: Session, user: User, rows: list[SignInChange], way: Callable[[SignInChange], bool]
+) -> tuple[list[str], list[str], list[SignInChange]]:
+    """The address and the channels go back over the changes ``way`` doubts: what was put
+    back (kinds), the channels that could not be linked again, and the notes that went."""
+    done: list[str] = []
+    gone: list[SignInChange] = []
+    email, run = _back([r for r in rows if r.kind == EMAIL], user.email, way)
+    gone += run
+    if email != user.email:
+        user.email = email
+        done.append(EMAIL)
+    lost: list[str] = []
+    for channel in linked_channels():
+        notes = [r for r in rows if r.kind == channel.key]
+        if not notes:
+            continue
+        if way(notes[0]):
+            channel.stop_linking(db, user.id)
+        now = channel.linked(db, user.id)
+        # A code nobody used changed nothing.
+        notes = [r for r in notes if r.before != r.after]
+        address, run = _back(notes, now, way)
+        gone += run
+        if address != now:
+            done.append(channel.key)
+            if not channel.put_back(db, user.id, address):
+                lost.append(channel.key)
+                # Nothing is linked now. The change before goes on from there, so an
+                # answer about it still finds the way to what was linked earlier.
+                earlier = next(iter(notes[len(run) :]), None)
+                if earlier is not None and earlier.after == address:
+                    earlier.after = None
+    return done, lost, gone
+
+
+def standing_email(db: Session, user: User) -> str | None:
+    """The address the account stands by: the one it has, unless a new device nobody has
+    vouched for set it; then the last one before such changes. Changes nothing."""
+    notes = [r for r in _recent(db, user.id) if r.kind == EMAIL]
+    return _back(notes, user.email, _unvouched(db, user.id))[0]
+
+
+def put_ways_back(db: Session, user: User, club_id: str | None = None) -> Undone:
+    """Somebody else resets a credential of the account (``AuthService.forget_answers``):
+    the address and the channels that new devices nobody has vouched for set go back, by
+    the rule of «Це не я», so what the person is given next is not told to a stranger.
+    Two-step sign-in is not touched. The caller holds the account. Not committed."""
+    done, lost, gone = _ways_back(db, user, _recent(db, user.id), _unvouched(db, user.id))
+    if done:
+        # ``club_id``: the command on the computer has no session to take the club from.
+        record(db, "sign_in_restored", "user", user.id, summary=", ".join(done), club_id=club_id)
+    for row in gone:
+        db.delete(row)
+    db.flush()
+    return Undone(tuple(done), tuple(lost))
+
+
 def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> Undone:
     """Put back what was changed from ``device`` (see above); returns what was. The caller
     holds the account and ends the sessions. Not committed."""
@@ -229,34 +318,7 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
             return True
         return not link_works(other) and other.refused_at is None
 
-    done: list[str] = []
-    gone: list[SignInChange] = []
-    email, run = _back(of(EMAIL), user.email, way)
-    gone += run
-    if email != user.email:
-        user.email = email
-        done.append(EMAIL)
-    lost: list[str] = []
-    for channel in linked_channels():
-        notes = of(channel.key)
-        if not notes:
-            continue
-        if way(notes[0]):
-            channel.stop_linking(db, user.id)
-        now = channel.linked(db, user.id)
-        # A code nobody used changed nothing.
-        notes = [r for r in notes if r.before != r.after]
-        address, run = _back(notes, now, way)
-        gone += run
-        if address != now:
-            done.append(channel.key)
-            if not channel.put_back(db, user.id, address):
-                lost.append(channel.key)
-                # Nothing is linked now. The change before goes on from there, so an
-                # answer about it still finds the way to what was linked earlier.
-                earlier = next(iter(notes[len(run) :]), None)
-                if earlier is not None and earlier.after == address:
-                    earlier.after = None
+    done, lost, gone = _ways_back(db, user, rows, way)
     newest = next(iter(of(SECOND_STEP, CODES)), None)
     key, run = _back(of(SECOND_STEP), key_of(user), narrow)
     gone += run
@@ -303,7 +365,9 @@ __all__ = [
     "link_made",
     "link_works",
     "note",
+    "put_ways_back",
     "refuse",
+    "standing_email",
     "undo",
     "vouch",
 ]

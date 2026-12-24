@@ -103,6 +103,7 @@ def _new_today(db: Session, user_id: str, now: datetime) -> int:
         .where(
             KnownDevice.user_id == user_id,
             KnownDevice.noticed_at.is_not(None),
+            KnownDevice.counted.is_(True),
             lately(KnownDevice.created_at, DAY, now),
         )
     )
@@ -110,11 +111,18 @@ def _new_today(db: Session, user_id: str, now: datetime) -> int:
 
 
 def admit(request: Request, db: Session, settings: Settings, user: User) -> None:
-    """Call it after the right password, with the account held, before a session is made.
-    A browser the account has seen passes. A new one passes while fewer than
-    ``new_devices_per_day`` new ones signed in during the last day; the next one gets
-    ``AuthError`` with the message for the person (one a day, by every way that reaches
-    the account), to send after answering. The right password is no wrong try."""
+    """Call it after the right password of an account that has no second step to pass,
+    with the account held, before a session is made. A browser the account has seen
+    passes. A new one passes while fewer than ``new_devices_per_day`` new ones signed in
+    during the last day (those that passed two-step sign-in are not counted, nor those
+    from before «Це не я» of a known device), and so does one that the link of a letter
+    let in (:mod:`app.core.auth.device_pass`). The next one gets ``AuthError`` with the
+    message for the person (one a day, by every way that reaches the account), to send
+    after answering, and with ``new_device``: the token for the cookie of a browser that
+    may ask for such a link, or None when there is nobody to send it to. The right
+    password is no wrong try."""
+    from app.core.auth import device_pass
+
     sent = request.cookies.get(DEVICE_COOKIE) or ""
     if _TOKEN.fullmatch(sent):
         seen = select(KnownDevice.id).where(
@@ -125,6 +133,13 @@ def admit(request: Request, db: Session, settings: Settings, user: User) -> None
     now = utcnow()
     count = _new_today(db, user.id, now)
     if count < settings.new_devices_per_day:
+        return
+    club_id = user.memberships[0].club_id
+    ip = request.client.host if request.client else "unknown"
+    who = Actor(user.id, user.display_name, club_id, None, ip=ip)
+    if device_pass.leave(db, user, request.cookies.get(device_pass.PASS_COOKIE)):
+        with acting_as(who):
+            record(db, "login_new_device", "user", user.id, summary="link used")
         return
     told = db.scalar(
         select(func.count())
@@ -137,13 +152,20 @@ def admit(request: Request, db: Session, settings: Settings, user: User) -> None
             lately(AuditLog.created_at, DAY, now),
         )
     )
-    club_id = user.memberships[0].club_id
-    ip = request.client.host if request.client else "unknown"
-    with acting_as(Actor(user.id, user.display_name, club_id, None, ip=ip)):
+    with acting_as(who):
         record(db, "login_locked", "user", user.id, summary=TOO_MANY)
+    offered = device_pass.offer(
+        db,
+        settings,
+        user,
+        request.headers.get("user-agent", ""),
+        request.cookies.get(device_pass.PASS_COOKIE),
+    )
     db.commit()  # with the try, which was right
     letters = [] if told else _limit_letters(db, settings, user, count, now)
-    raise AuthError("auth.login.too_many_devices", letters=letters)
+    error = AuthError("auth.login.too_many_devices", letters=letters)
+    error.new_device = offered
+    raise error
 
 
 def _limit_letters(
@@ -232,6 +254,8 @@ def _remember(db: Session, settings: Settings, auth: ResolvedSession, token: str
     kind = describe_user_agent(session.user_agent)[:60]
     row = KnownDevice(user_id=user.id, token_hash=hashed, kind=kind, created_at=now)
     row.last_seen_at = now
+    # A sign-in that passed two-step sign-in takes none of the day's places.
+    row.counted = not user.totp_enabled
     db.add(row)
     alarm = None
     if known or elsewhere:
@@ -457,6 +481,13 @@ def not_mine(
         db, user, row, by_letter=False, second_step=auth.session.device_id is not None
     )
     waiting = still_waiting(db, user.id, row.id)
+    # The password is new: the day's places for new devices are free again.
+    db.execute(
+        update(KnownDevice)
+        .where(KnownDevice.user_id == user.id)
+        .values(counted=False)
+        .execution_options(synchronize_session=False)
+    )
     user.password_hash = hashed
     user.must_change_password = False
     auth.session.confirmed_at = utcnow()

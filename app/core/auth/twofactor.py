@@ -14,7 +14,7 @@ from app.core.audit.service import record
 from app.core.auth import second_step, totp
 from app.core.auth.account_lock import hold_account, hold_own_account, let_go_on_refusal
 from app.core.auth.passwords import verify_password
-from app.core.auth.service import Accept, AuthError, AuthService
+from app.core.auth.service import Accept, AuthError, AuthService, Restored
 from app.core.auth.sign_in_changes import CODES, SECOND_STEP, key_of, note
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
@@ -66,6 +66,8 @@ class TwoFactorService:
         self.settings = settings
         # Other sessions that ended when ``confirm`` switched two-step sign-in on.
         self.sessions_ended = 0
+        # What ``reset`` put back: an address or a chat that a new device had set.
+        self.restored: Restored | None = None
 
     # ---- helpers ----------------------------------------------------------------------
     def _key(self) -> str:
@@ -423,7 +425,7 @@ class TwoFactorService:
             member = actor.club_id is not None and target.role_in(actor.club_id) is not None
             raise TwoFactorError(MESSAGE if member else "error.forbidden")
         self._clear(target)
-        AuthService(self.db, self.settings).forget_answers(target.id)
+        self.restored = AuthService(self.db, self.settings).forget_answers(target)
         record(self.db, "2fa_reset", "user", target.id)
         self.db.commit()
 
@@ -436,7 +438,7 @@ class TwoFactorService:
         self._clear(target)
         auth = AuthService(self.db, self.settings)
         auth.revoke_all(target.id)
-        auth.forget_answers(target.id)
+        self.restored = auth.forget_answers(target)
         auth.clear_lockout(target.username)
         club_id = target.memberships[0].club_id if target.memberships else None
         record(self.db, "2fa_reset", "user", target.id, summary="cli", club_id=club_id)

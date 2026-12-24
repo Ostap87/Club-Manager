@@ -14,7 +14,7 @@ from app.core.audit.service import record
 from app.core.auth.account_lock import hold_account, let_go_on_refusal
 from app.core.auth.passwords import hash_password, password_policy_errors
 from app.core.auth.reset import PasswordResetService, ResetRoute, ResetSent
-from app.core.auth.service import AuthService, normalize_username
+from app.core.auth.service import AuthService, Restored, normalize_username
 from app.core.auth.sign_in_changes import EMAIL, note
 from app.core.auth.weak_passwords import guessable_names
 from app.core.config import Settings
@@ -114,6 +114,10 @@ class UserAdminService:
         self.renewed = False
         # set_email() changed the address, also from none: both addresses are told.
         self.address_changed = False
+        # set_email() changed somebody else's address: all their sessions ended.
+        self.sessions_ended = False
+        # reset_password() put back an address or a chat that a new device had set.
+        self.restored: Restored | None = None
 
     def roles(self) -> list[str]:
         """The staff roles this administrator may give: an administrator is made only by
@@ -399,8 +403,9 @@ class UserAdminService:
         auth = AuthService(self.db, self.settings)
         auth.revoke_all(row.user.id)
         auth.cancel_resets(row.user.id)
-        # A letter «Це не я» from before must not shut the password just given.
-        auth.forget_answers(row.user.id)
+        # A letter «Це не я» from before must not shut the password just given, and the
+        # password is not to be told to an address a new device set: that goes back.
+        self.restored = auth.forget_answers(row.user)
         record(self.db, "password_reset", "user", row.user.id)
         self.db.commit()
 
@@ -454,7 +459,15 @@ class UserAdminService:
         note(self.db, row.user, EMAIL, old, email)  # their own address, changed from here
         if email is None:
             self._emails_removed.add(row.user.id)
-        AuthService(self.db, self.settings).cancel_resets(row.user.id)
+        auth = AuthService(self.db, self.settings)
+        auth.cancel_resets(row.user.id)
+        if row.user.id != self.actor.user_id:
+            # Whoever is signed in there may be the one the old address belonged to: every
+            # session of the person ends, and so do the links «Це не я» sent before.
+            auth.revoke_all(row.user.id)
+            auth.end_answer_links(row.user.id)
+            record(self.db, "session_revoked", "user", row.user.id)
+            self.sessions_ended = True
         if commit:
             self.db.commit()
         return old

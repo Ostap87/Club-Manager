@@ -450,6 +450,26 @@ def _add_reset_2fa_parser(sub: Any) -> None:
     r2.add_argument("--username", required=True)
 
 
+def _address_lines(db: Any, settings: Settings, user: User, restored: Any) -> str:
+    """After a reset on the computer: the address the account has now, and whether the
+    reset put it (or a linked chat) back, so the new password is told to its owner. The
+    letters about an address that went back are sent here."""
+    from app.core.auth.reset import restored_letters, send_letters
+
+    lines = [f"Address of the account now: {restored.email or 'none'}."]
+    if restored.address_back:
+        lines.append(
+            "It was put back: the address had been changed from a new device that nobody"
+            " vouched for. Both addresses are told."
+        )
+    if restored.channels:
+        lines.append("Put back as well, for the same reason: " + ", ".join(restored.channels) + ".")
+    letters = restored_letters(db, settings, user, restored)
+    if letters:
+        send_letters(letters, settings)
+    return "\n".join(lines)
+
+
 def cmd_reset_2fa(settings: Settings, args: argparse.Namespace) -> None:
     from app.core.auth.twofactor import TwoFactorService
 
@@ -462,12 +482,15 @@ def cmd_reset_2fa(settings: Settings, args: argparse.Namespace) -> None:
         if user is None:
             raise SystemExit(f"No user {args.username!r}.")
         was_enabled = user.totp_enabled
-        TwoFactorService(db, settings).reset_by_cli(user)
+        svc = TwoFactorService(db, settings)
+        svc.reset_by_cli(user)
+        told = _address_lines(db, settings, user, svc.restored)
     print(
         f"2FA reset for {user.username}. They can sign in with the password and set it up again."
         if was_enabled
         else f"{user.username} had no 2FA; cleared any unfinished setup."
     )
+    print(told)
 
 
 # ---- reset-password (lost password, no mail; e.g. the only super-admin) --------------------
@@ -501,14 +524,16 @@ def cmd_reset_password(settings: Settings, args: argparse.Namespace) -> None:
         auth.revoke_all(user.id)
         auth.cancel_resets(user.id)
         # A letter «Це не я» from before must not shut the password just given.
-        auth.forget_answers(user.id)
+        restored = auth.forget_answers(user)
         auth.clear_lockout(user.username)  # the locked-out administrator can sign in now
         club_id = user.memberships[0].club_id if user.memberships else None
         record(db, "password_reset", "user", user.id, summary="cli", club_id=club_id)
         db.commit()
         username = user.username
+        told = _address_lines(db, settings, user, restored)
     print(f"Temporary password for {username} (shown once, they must change it):")
     print(password)
+    print(told)
 
 
 def main(argv: list[str] | None = None) -> None:

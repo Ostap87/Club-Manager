@@ -39,7 +39,7 @@ from app.core.auth.account_lock import hold_account
 from app.core.auth.email import InvalidEmail, looks_like_email, normalize_email
 from app.core.auth.passwords import hash_password, unknown_password_hash
 from app.core.auth.reset_channels import ResetChannel, channel_by_key, channels_for, reaching
-from app.core.auth.service import AuthService, hash_token, normalize_username
+from app.core.auth.service import AuthService, Restored, hash_token, normalize_username
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import lately, utcnow
@@ -629,6 +629,17 @@ def email_letters(
     return out
 
 
+def restored_letters(
+    db: Session, settings: Settings, user: User, restored: Restored | None
+) -> list[OutgoingMail]:
+    """A reset by somebody else put the account's address back
+    (``AuthService.forget_answers``): both addresses are told, as after «Це не я»."""
+    if restored is None or not restored.address_back or not user.memberships:
+        return []
+    club_id = user.memberships[0].club_id
+    return email_letters(db, settings, user, restored.was, club_id, returned=True)
+
+
 def channel_linked_letter(
     db: Session, settings: Settings, user: User, channel: str
 ) -> OutgoingMail | None:
@@ -727,5 +738,6 @@ __all__ = [
     "channel_linked_letter",
     "deliver",
     "email_letters",
+    "restored_letters",
     "send_letters",
 ]
