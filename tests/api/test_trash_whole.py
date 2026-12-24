@@ -100,7 +100,7 @@ def test_records_corrected_meanwhile_keep_their_tournament(
 
 
 def test_a_deleted_tournament_is_not_given_to_a_new_record(admin_client: TestClient) -> None:
-    t, a, _ids = _with_everything(admin_client)
+    t, _a, _ids = _with_everything(admin_client)
     other = athlete(admin_client, "Інший", None)
     assert admin_client.delete(f"/api/v1/tournaments/{t['id']}").status_code == 204
     body = {"tournament_id": t["id"], "event_name": "X", "event_date": PAST, "place": 1}
