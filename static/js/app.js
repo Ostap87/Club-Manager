@@ -83,10 +83,13 @@
   // ---- <details data-fold-narrow="1">: open on a wide screen, folded on a phone --------
 // (the choice above the attendance sheet, once a training is chosen).
 document.addEventListener("DOMContentLoaded", function () {
-  if (!window.matchMedia("(max-width: 639px)").matches) return;
-  document.querySelectorAll('details[data-fold-narrow="1"]').forEach(function (el) {
-    el.open = false;
-  });
+  var narrow = window.matchMedia("(max-width: 639px)");
+  function set(open) {
+    document.querySelectorAll('details[data-fold-narrow="1"]').forEach(function (el) { el.open = open; });
+  }
+  if (narrow.matches) set(false);
+  // A phone turned on its side has no line to open them with: they are shown.
+  narrow.addEventListener("change", function () { if (!narrow.matches) set(true); });
 });
 
   // ---- <details class="fold">: the row the address names opens by itself -----------------
@@ -108,18 +111,44 @@ document.addEventListener("DOMContentLoaded", function () {
   }
   document.addEventListener("DOMContentLoaded", openFold);
   window.addEventListener("hashchange", openFold);
+  // The same link again, after the row was closed: the address does not change.
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest && e.target.closest("a[href^='#']");
+    if (link && link.hash && link.hash === location.hash) openFold();
+  });
 
   // A field the browser refuses (too short, required) inside a closed row: the row opens, or
   // the browser has nowhere to show the reason and the button seems to do nothing.
-  document.addEventListener("invalid", function (e) {
-    for (var el = e.target.parentElement; el; el = el.parentElement) {
+  function openAround(field) {
+    for (var el = field.parentElement; el; el = el.parentElement) {
       if (el.tagName === "DETAILS") el.open = true;
       if (el.matches(".row-list > tbody > tr, .phone-fold")) {
         var handle = el.querySelector(".row-toggle");
         if (handle) handle.open = true;
       }
     }
-  }, true);
+  }
+  document.addEventListener("invalid", function (e) { openAround(e.target); }, true);
+
+  // A closed row of a form says whether it holds something: [data-fold-filled] in its line
+  // is true to the fields while they are filled, and when the browser's Back brings them back.
+  function tellFilled(fold) {
+    var mark = fold && fold.querySelector(":scope > summary [data-fold-filled]");
+    if (!mark || fold.querySelector("[data-fold-holds]")) return; // a scan that is already kept
+    mark.hidden = !Array.prototype.some.call(fold.querySelectorAll("input, select, textarea"), function (el) {
+      if (el.type === "hidden") return false;
+      if (el.type === "checkbox" || el.type === "radio") return el.checked;
+      return el.value.trim() !== (el.getAttribute("data-fold-default") || "");
+    });
+  }
+  ["input", "change"].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      if (e.target.closest) tellFilled(e.target.closest("details.fold-item"));
+    });
+  });
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("details.fold-item").forEach(tellFilled);
+  });
 
   // ---- What is ticked now: <section data-ticks> ------------------------------------------
   // data-ticks-count="name": how many boxes of that name are ticked in the section;
@@ -564,6 +593,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!field) return;
     e.preventDefault();
     revealInTabs(field);
+    openAround(field); // its section may have been closed since
     focusInView(field);
   });
 
