@@ -74,6 +74,7 @@ def test_the_picture_changes_with_a_tap(page: Page, browser: Browser, base_url: 
         phone.locator("#att-show").tap()
         expect(shown.locator("[data-attendance-day]")).to_have_count(0)
         phone.locator("#att-period-year").tap()
+        expect(phone.locator("#att-period-year")).to_have_attribute("aria-current", "true")
         phone.locator("#att-view-numbers").tap()
         expect(shown.locator("[data-attendance-numbers]")).to_be_visible()
         _fits(phone, "numbers")
