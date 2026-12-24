@@ -14,9 +14,9 @@ from app.core.web.templating import visible_nav_items
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import CONTACTS
-from app.modules.attendance.charts import bar_chart
 from app.modules.attendance.models import AttendanceSession
-from app.modules.attendance.service import AttendanceService, attended_since, club_scope, took_place
+from app.modules.attendance.picture import ask, picture
+from app.modules.attendance.service import attended_since, club_scope, took_place
 
 ABSENT_DAYS = 30
 
@@ -73,15 +73,12 @@ def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
 
 
 def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
-    svc = AttendanceService(db, ctx, PermissionService(db, ctx.actor))
-    today = ctx.today()
-    stats = svc.athlete_stats(athlete.id, today)
+    contacts = PermissionService(db, ctx.actor).can_read(CONTACTS)
     return {
-        "stats": stats,
-        "chart": bar_chart(stats.months),
-        "recent": svc.recent_sessions(athlete.id, 6),
+        "picture": picture(db, ctx.club_id, athlete.id, ask({}, ctx.today()), ctx),
+        "base": f"/attendance/athletes/{athlete.id}",
         # The athlete's QR card, for those who may also read contacts (it names the person).
-        "code_href": f"/attendance/codes/{athlete.id}" if svc.perms.can_read(CONTACTS) else "",
+        "code_href": f"/attendance/codes/{athlete.id}" if contacts else "",
     }
 
 

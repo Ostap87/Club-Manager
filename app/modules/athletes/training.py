@@ -1,5 +1,5 @@
-"""Collects ``athlete.training_count`` and ``athlete.training_visits`` from the enabled
-modules."""
+"""Collects ``athlete.training_count``, ``athlete.training_visits`` and ``athlete.pauses``
+from the enabled modules."""
 
 from __future__ import annotations
 
@@ -9,12 +9,15 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.ui import module_hidden
 from app.modules.athletes.extensions import (
+    PAUSES,
     TRAINING_COUNT,
     TRAINING_VISITS,
+    PauseSource,
     TrainingCounter,
     TrainingVisit,
     VisitSource,
@@ -47,7 +50,13 @@ def training_counts(
 
 
 def training_visits(
-    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, last: date
+    session: Session,
+    club_id: str,
+    athlete_ids: Sequence[str],
+    first: date,
+    last: date,
+    *,
+    only_private: bool = False,
 ) -> list[TrainingVisit] | None:
     """The trainings the athletes attended from ``first`` to ``last`` (both included),
     oldest first, for a module's own arithmetic (how many trainings a membership has
@@ -59,7 +68,9 @@ def training_visits(
     sources = [
         item
         for module, item in registry.extensions(TRAINING_VISITS)
-        if isinstance(item, VisitSource) and access.is_enabled(module)
+        if isinstance(item, VisitSource)
+        and access.is_enabled(module)
+        and (item.private or not only_private)
     ]
     if not sources:
         return None
@@ -97,3 +108,72 @@ def may_read_visits(
         and perms.can_read(item.resource)
         for module, item in registry.extensions(TRAINING_VISITS)
     )
+
+
+def private_visits(
+    session: Session,
+    club_id: str,
+    viewer: ClubContext | None,
+    athlete_id: str,
+    first: date,
+    last: date,
+) -> list[TrainingVisit]:
+    """The private trainings one athlete attended, as far as the viewer may see them: an
+    administrator all, a coach the own ones. ``viewer`` None: the athlete's cabinet, whose
+    owner has all of them on the card of the private trainings."""
+    if viewer is None:
+        access = ModuleAccess(session, club_id)
+        shown = any(
+            isinstance(item, VisitSource) and item.private and access.is_enabled(m, Role.ATHLETE)
+            for m, item in registry.extensions(TRAINING_VISITS)
+        )
+    else:
+        perms = PermissionService(session, viewer.actor)
+        shown = may_read_visits(session, viewer, perms, private=True)
+    if not shown:
+        return []
+    visits = training_visits(session, club_id, [athlete_id], first, last, only_private=True) or []
+    return [
+        v
+        for v in visits
+        if v.private
+        and (
+            viewer is None
+            or viewer.actor.is_admin
+            or (v.coach_user_id and v.coach_user_id == viewer.actor.user_id)
+        )
+    ]
+
+
+def pause_days(
+    session: Session,
+    club_id: str,
+    viewer: ClubContext | None,
+    athlete_id: str,
+    first: date,
+    last: date,
+) -> tuple[set[date], bool]:
+    """The days the athlete did not have to come, and whether the viewer may be told that
+    it was a pause (``viewer`` None: the cabinet). The days are the same for everybody, or
+    two people would see two different shares; whom it may not be told, the caller shows
+    another word."""
+    access = ModuleAccess(session, club_id)
+    days: set[date] = set()
+    named = True
+    for module, item in registry.extensions(PAUSES):
+        if not isinstance(item, PauseSource) or not access.is_enabled(module):
+            continue
+        found = item.days(session, club_id, athlete_id, first, last)
+        if not found:
+            continue
+        days |= found
+        if viewer is None:
+            named = named and access.is_enabled(module, Role.ATHLETE)
+        else:
+            named = (
+                named
+                and access.is_enabled(module, viewer.actor.role)
+                and not module_hidden(session, viewer.actor, module)
+                and PermissionService(session, viewer.actor).can_read(item.resource)
+            )
+    return days, named
