@@ -472,7 +472,8 @@ def test_a_membership_ends_with_the_clubs_day(
 
     assert pay(paid_on=eve.iso()).status_code == 201
     assert pay(paid_on=eve.iso(1)).status_code == 422
-    assert pay().json()["paid_on"] == eve.iso()
+    # (Another sum: the same sum on the same day is asked about first.)
+    assert pay(amount="150").json()["paid_on"] == eve.iso()
     fresh = admin_client.post(
         "/api/v1/membership",
         json={"athlete_id": _born(admin_client, "Новий", eve.years_ago(20), home), "plan_id": plan},
@@ -783,7 +784,12 @@ def test_a_reminder_counts_its_days_from_the_clubs_day(
     """ "In three days" by the club's calendar, for every kind of reminder: the scan run
     by the scheduler (its own clock, no time handed in)."""
     _occasion(admin_client, db, seed, kind, eve.day(3), "Вчасно")
-    _occasion(admin_client, db, seed, kind, eve.wrong + timedelta(days=3), "Не сьогодні")
+    other = eve.wrong
+    if kind == "membership_debt" and other < eve.today:
+        # A debt is told on its day and, when that day was missed, on the days after:
+        # "not today" is a day that has not come yet.
+        other = eve.day(1)
+    _occasion(admin_client, db, seed, kind, other + timedelta(days=3), "Не сьогодні")
     _rule(db, seed, kind=kind, days_before=3, send_time="00:00", user_ids=[seed.admin.id])
     assert delivery.daily_scan(db) == 1
     queued = db.scalars(select(Delivery)).all()

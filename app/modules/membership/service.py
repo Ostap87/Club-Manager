@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import date, timedelta
+from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -13,10 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
-from app.core.errors import ValidationFailed
+from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
+from app.core.money import CURRENCIES
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -40,6 +42,12 @@ SESSIONS_TAB = "used_up"  # offered only in a club that counts trainings
 METHODS = tuple(m.value for m in PaymentMethod)
 
 
+OVERLAP = "membership_overlap"  # ``detail`` of the 409: the term shares days with another
+OVER_DEBT = "payment_over_debt"  # the sum is more than is owed for the membership
+DUPLICATE = "payment_duplicate"  # the same sum for the same membership on the same day
+ERR_DAY = "membership.error.day"
+
+
 def parse_date(raw: Any) -> date | None:
     try:
         return date.fromisoformat(str(raw).strip()) if raw else None
@@ -47,12 +55,31 @@ def parse_date(raw: Any) -> date | None:
         return None
 
 
-def visible_athletes(ctx: ClubContext) -> Select[Any]:
-    """Ids of athletes the actor may see (coach scope via athletes.queries.scoped)."""
-    return scoped(
-        select(Athlete.id).where(Athlete.club_id == ctx.club_id, Athlete.deleted_at.is_(None)),
-        ctx,
-    )
+def typed_day(raw: Any, errors: dict[str, str], name: str, kept: date | None = None) -> date | None:
+    """A date somebody typed or sent: None when it is empty; when it cannot be read or
+    lies outside the years the module takes (``domain.in_range``), the error is noted
+    under ``name`` and None returned. ``kept``: the date the record has already; sent
+    again unchanged it passes, so a record from before the range was checked can still
+    be opened and saved."""
+    if raw in (None, ""):
+        return None
+    day = parse_date(raw)
+    if day is None:
+        errors[name] = ERR_DAY
+    elif not domain.in_range(day) and day != kept:
+        errors[name] = domain.OUT_OF_RANGE
+        return None
+    return day
+
+
+def visible_athletes(ctx: ClubContext, *, in_trash: bool = False) -> Select[Any]:
+    """Ids of athletes the actor may see (coach scope via athletes.queries.scoped).
+    ``in_trash``: with the cards in the trash, for what must not change when a card goes
+    there (the income of a month)."""
+    stmt = select(Athlete.id).where(Athlete.club_id == ctx.club_id)
+    if not in_trash:
+        stmt = stmt.where(Athlete.deleted_at.is_(None))
+    return scoped(stmt, ctx)
 
 
 class PlanRepository(TenantRepository[MembershipPlan]):
@@ -74,6 +101,55 @@ class PaymentRepository(TenantRepository[Payment]):
         stmt = super().query(include_deleted=include_deleted)
         return stmt.where(Payment.athlete_id.in_(visible_athletes(self.ctx)))
 
+    def income(self) -> Select[tuple[Payment]]:
+        """The payments that are income: every payment that is not deleted itself, of
+        the athletes in the actor's scope. What happened afterwards to the membership or
+        to the athlete's card (deleted, in the trash) does not take money already
+        received out of a month."""
+        stmt = super().query()
+        return stmt.where(Payment.athlete_id.in_(visible_athletes(self.ctx, in_trash=True)))
+
+
+# A debt: the membership it is for and the sum still to pay.
+Debt = tuple[Membership, Decimal]
+
+
+def debts_by_athlete(memberships: Iterable[Membership]) -> dict[str, list[Debt]]:
+    """What every person owes: each live (not deleted) membership that is not paid in
+    full, the latest first. A debt does not go away when a newer membership is issued."""
+    out: dict[str, list[Debt]] = {}
+    for m in memberships:
+        if m.deleted_at is not None:
+            continue
+        owed = domain.debt(m)
+        if owed > 0:
+            out.setdefault(m.athlete_id, []).append((m, owed))
+    for found in out.values():
+        found.sort(key=lambda d: (d[0].start_date, d[0].id), reverse=True)
+    return out
+
+
+def totals(debts: Iterable[Debt]) -> dict[str, Decimal]:
+    """The sums by currency: money of different currencies is never added up."""
+    out: dict[str, Decimal] = {}
+    for m, owed in debts:
+        out[m.currency] = out.get(m.currency, Decimal("0")) + owed
+    return out
+
+
+def money_text(sums: Mapping[str, Decimal], first: str = "") -> str:
+    """ "1 200 ₴ + 50 €": a sum per currency, ``first`` (the club's) in front."""
+    order = sorted(sums, key=lambda c: (c != first, c))
+    return " + ".join(domain.fmt_money(sums[c], c) for c in order if sums[c] > 0)
+
+
+def debt_number(sums: Mapping[str, Decimal], prefer: str) -> Decimal:
+    """One number for a column that has no room for currencies: the debt in ``prefer``,
+    or else in the first other currency somebody owes in."""
+    if sums.get(prefer):
+        return sums[prefer]
+    return next((sums[c] for c in sorted(sums) if sums[c] > 0), Decimal("0"))
+
 
 @dataclass
 class Row:
@@ -83,12 +159,54 @@ class Row:
     membership: Membership
     status: Status
     paid: Decimal
-    debt: Decimal
+    debt: Decimal  # of the current membership alone
     usage: Usage | None = None  # the trainings; None: a membership by time only
     # The last day with the freeze periods (``membership.end_date`` is what was entered)
     # and how many frozen days make the difference.
     ends: date = date.min
     frozen_days: int = 0
+    # What is still owed for the person's other memberships (the earlier ones).
+    earlier: list[Debt] = field(default_factory=list)
+    left: bool = False  # the athlete left the club; listed only while they owe
+
+    @property
+    def debts(self) -> list[Debt]:
+        """Every debt of the person: the current membership's first."""
+        own: list[Debt] = [(self.membership, self.debt)] if self.debt > 0 else []
+        return own + self.earlier
+
+    @property
+    def owes(self) -> bool:
+        return self.debt > 0 or bool(self.earlier)
+
+    @property
+    def owed(self) -> dict[str, Decimal]:
+        return totals(self.debts)
+
+    @property
+    def owed_text(self) -> str:
+        return money_text(self.owed, self.membership.currency)
+
+
+class Question(NeedsConfirmation):
+    """Valid input a person must look at once more before it is saved: a second
+    membership for the same days, a payment above the debt, a payment that is already
+    there. The API answers 409 with ``detail`` (the first reason) and ``reasons``, and
+    takes ``confirm: true``; a form shows the text and sends ``token`` back."""
+
+    def __init__(self, reasons: Mapping[str, str], payload: Mapping[str, Any]) -> None:
+        codes = list(reasons)
+        shown = ",".join(codes) + ":" + ",".join(str(v) for v in payload.get("ids", ()))
+        super().__init__(
+            codes[0],
+            {"reasons": codes, **payload},
+            # What the person was asked about: another question is asked anew.
+            token=hashlib.sha256(shown.encode()).hexdigest()[:32],
+            template="",
+            errors={"_": reasons[codes[0]]},
+        )
+        self.reasons = dict(reasons)
+        self.found: list[Membership] = []  # the memberships in the way, for a page
 
 
 @dataclass
@@ -144,7 +262,9 @@ class PlanService:
             stmt = stmt.where(MembershipPlan.is_active.is_(True))
         return self.repo.list(stmt.order_by(MembershipPlan.sort_order, MembershipPlan.name))
 
-    def clean(self, raw: Mapping[str, Any], default_currency: str) -> dict[str, Any]:
+    def clean(
+        self, raw: Mapping[str, Any], default_currency: str, kept_currency: str = ""
+    ) -> dict[str, Any]:
         errors: dict[str, str] = {}
         name = " ".join(str(raw.get("name") or "").split())
         if not name:
@@ -162,7 +282,10 @@ class PlanService:
             errors["sessions_count"] = "membership.error.sessions"
         if months is None and sessions is None and "duration_months" not in errors:
             errors["duration_months"] = "membership.error.duration"
-        currency = str(raw.get("currency") or default_currency).upper()[:3]
+        currency = str(raw.get("currency") or kept_currency or default_currency).strip().upper()
+        # The currencies the shop takes; a plan keeps the one it has.
+        if currency not in CURRENCIES and currency != kept_currency:
+            errors["currency"] = "membership.error.currency"
         if errors:
             raise ValidationFailed(errors)
         # Not sent: a client that does not know the field must not switch it off.
@@ -265,20 +388,28 @@ class MembershipService:
         tab: str = "all",
         member_club_id: str = "",
         plan_id: str = "",
+        with_left: bool = False,
     ) -> list[Row]:
-        """Current membership per visible athlete (athletes who left are skipped)."""
-        stmt = self.repo.query()
-        if plan_id:
-            stmt = stmt.where(Membership.plan_id == plan_id)
-        current = current_by_athlete(self.repo.list(stmt))
+        """Current membership per visible athlete, with what the person still owes for
+        the earlier ones (``Row.earlier``). Athletes who left are skipped, except those
+        who owe: they are among the debtors (``tab="debtors"``, or ``with_left`` for a
+        caller that counts the debts itself) and marked ``left``. Everything comes from
+        one read of the memberships: no query per athlete."""
+        live = list(self.repo.list(self.repo.query()))
+        current = current_by_athlete(m for m in live if not plan_id or m.plan_id == plan_id)
         if not current:
             return []
-        astmt = select(Athlete).where(
-            Athlete.id.in_(list(current)), Athlete.status != AthleteStatus.LEFT.value
-        )
+        debts = debts_by_athlete(live)
+        astmt = select(Athlete).where(Athlete.id.in_(list(current)))
         if member_club_id:
             astmt = astmt.where(Athlete.member_club_id == member_club_id)
-        athletes = list(self.session.scalars(astmt))
+        gone = AthleteStatus.LEFT.value
+        keep_left = with_left or tab == "debtors"
+        athletes = [
+            a
+            for a in self.session.scalars(astmt)
+            if a.status != gone or (keep_left and a.id in debts)
+        ]
         usage = self.usage(current[a.id] for a in athletes)
         rows = []
         for a in athletes:
@@ -295,6 +426,8 @@ class MembershipService:
                     u,
                     ends,
                     (ends - m.end_date).days,
+                    [d for d in debts.get(a.id, []) if d[0].id != m.id],
+                    a.status == gone,
                 )
             )
         rows = [r for r in rows if _in_tab(r, tab)]
@@ -323,7 +456,7 @@ class MembershipService:
         freeze nobody has ended, so the start proposed here moves by a day every day."""
         plan = m.plan
         today = today or self.ctx.today()
-        start = domain.ends_on(m, today) + timedelta(days=1)
+        start = domain.shift(domain.ends_on(m, today), 1)
         usage = self.usage([m]).get(m.id)
         early = False
         if usage is not None and usage.spent:
@@ -364,17 +497,20 @@ class MembershipService:
         plan = next((p for p in self.plans.all() if p.id == plan_id), None)
         if plan is None:
             errors["plan_id"] = "membership.error.plan"
-        start = parse_date(raw.get("start_date")) or (existing.start_date if existing else None)
-        if start is None and existing is None and not raw.get("start_date"):
-            start = self.ctx.today()
-        if start is None:
-            errors["start_date"] = "membership.error.date"
-        end = parse_date(raw.get("end_date"))
+        if existing is not None and plan is not None and plan.id != existing.plan_id:
+            raw = self._other_plan(raw, existing, plan, errors)
+        kept = (existing.start_date, existing.end_date) if existing else (None, None)
+        start = typed_day(raw.get("start_date"), errors, "start_date", kept[0])
+        if start is None and "start_date" not in errors:
+            start = existing.start_date if existing else self.ctx.today()
+        end = typed_day(raw.get("end_date"), errors, "end_date", kept[1])
         if end is None and existing is not None and "end_date" not in raw:
             end = existing.end_date
-        if end is None and start is not None and plan is not None:
+        if end is None and start is not None and plan is not None and "end_date" not in errors:
             end = domain.period_end(start, plan.duration_months)
-        if start and end and end < start:
+        if "start_date" in errors or "end_date" in errors:
+            pass
+        elif start and end and end < start:
             errors["end_date"] = "membership.error.period"
         elif (
             existing is not None
@@ -411,6 +547,32 @@ class MembershipService:
             "sessions_before": before,
             "note": note,
         }
+
+    @staticmethod
+    def _other_plan(
+        raw: Mapping[str, Any],
+        existing: Membership,
+        plan: MembershipPlan,
+        errors: dict[str, str],
+    ) -> Mapping[str, Any]:
+        """A membership moved to a plan in another currency takes the currency with the
+        price: 50 euros must not stay as 50 hryvnias. Refused once money in the old
+        currency was paid for it (the payments would change their currency too), and
+        with a discount given as a sum (a sum is in one currency). A price that was not
+        changed in the same request becomes the plan's price."""
+        if plan.currency == existing.currency:
+            return raw
+        if any(p.deleted_at is None for p in existing.payments):
+            errors["plan_id"] = "membership.error.currency_paid"
+            return raw
+        if existing.discount_amount > 0 and existing.discount_percent is None:
+            errors["plan_id"] = "membership.error.plan_currency"
+            return raw
+        sent = {k: domain.parse_money(raw[k]) for k in ("price", "base_price") if raw.get(k)}
+        if any(v != getattr(existing, k) for k, v in sent.items()):
+            return raw
+        rest = {k: v for k, v in raw.items() if k not in ("price", "base_price")}
+        return {**rest, "base_price": str(plan.price)}
 
     def _clean_sessions(
         self,
@@ -466,12 +628,70 @@ class MembershipService:
                 errors["sessions_total"] = "membership.error.sessions_below_used"
         return total, before
 
-    def save(self, raw: Mapping[str, Any], existing: Membership | None = None) -> SaveResult:
+    def overlapping(self, data: Mapping[str, Any], existing: Membership | None) -> list[Membership]:
+        """The athlete's other live memberships that share a day with this term, the
+        latest first. One whose trainings are all used is over whatever its dates say
+        (the next one is issued from that day on), so it is not in the way."""
+        start = date.fromisoformat(data["start_date"])
+        end = date.fromisoformat(data["end_date"])
+        found = [
+            m
+            for m in self.history(data["athlete_id"])
+            if (existing is None or m.id != existing.id)
+            and m.start_date <= end
+            and domain.last_day(m) >= start
+        ]
+        usage = self.usage(found)
+        return [m for m in found if not (m.id in usage and usage[m.id].spent)]
+
+    def _ask_overlap(
+        self, data: Mapping[str, Any], existing: Membership | None, confirm: bool | str
+    ) -> None:
+        """Two memberships for the same days can be right (two sections, a gift), and
+        can be the same one entered twice: the person is asked, with the other one named.
+        A correction that leaves the term where it was asks nothing."""
+        if existing is not None and (data["start_date"], data["end_date"]) == (
+            existing.start_date.isoformat(),
+            existing.end_date.isoformat(),
+        ):
+            return
+        found = self.overlapping(data, existing)
+        if not found:
+            return
+        question = Question(
+            {OVERLAP: "membership.error.overlap"},
+            {
+                "ids": [m.id for m in found],
+                "memberships": [
+                    {
+                        "id": m.id,
+                        "plan_name": m.plan.name,
+                        "start_date": m.start_date.isoformat(),
+                        "end_date": domain.last_day(m).isoformat(),
+                    }
+                    for m in found
+                ],
+            },
+        )
+        question.found = found
+        if not question.accepts(confirm):
+            raise question
+
+    def save(
+        self,
+        raw: Mapping[str, Any],
+        existing: Membership | None = None,
+        *,
+        confirm: bool | str = False,
+    ) -> SaveResult:
+        """``confirm``: the answer to a ``Question`` (True, or the token a form was
+        shown): a second membership for days the athlete already has one for."""
         action = "update" if existing else "create"
         decision = self.perms.decision(f"{MEMBERSHIP}.{action}")
         if decision == Decision.DENY:
             raise PermissionDenied(f"{MEMBERSHIP}.{action}")
         data = self.clean(raw, existing)
+        self._ask_overlap(data, existing, confirm)
         if decision == Decision.PROPOSE:
             before = snapshot(existing)
             payload = {k: v for k, v in data.items() if before.get(k) != v} if existing else data
@@ -504,11 +724,19 @@ class MembershipService:
             m = Membership(athlete_id=data["athlete_id"], currency=plan.currency, **values)
             self.repo.add(m)
         else:
+            if plan.id != existing.plan_id:
+                values["currency"] = plan.currency  # with the price (``_other_plan``)
             m = self.repo.update(existing, values)
         self.session.flush()
         return m
 
     def delete(self, m: Membership) -> None:
+        """Refused while the membership has payments: deleting it would take money
+        already received out of its month. The payments are deleted first, on purpose,
+        each one by itself."""
+        if any(p.deleted_at is None for p in m.payments):
+            self.repo._require_admin("delete")
+            raise ValidationFailed({"_": "membership.error.has_payments"})
         self.repo.soft_delete(m)
 
     def restore(self, m: Membership) -> None:
@@ -516,14 +744,29 @@ class MembershipService:
 
     # ---- payments -----------------------------------------------------------------------
 
-    def record_payment(self, m: Membership, raw: Mapping[str, Any], today: date) -> Payment:
+    def record_payment(
+        self,
+        m: Membership,
+        raw: Mapping[str, Any],
+        today: date,
+        *,
+        confirm: bool | str = False,
+    ) -> Payment:
+        """``confirm``: the answer to a ``Question`` (True, or the token a form was
+        shown). Asked, not refused: a sum above what is owed for the membership (a
+        slip of a digit, or money taken in advance) and a payment like one already
+        there (the same membership, sum and day: two people recording the same cash,
+        or two real payments)."""
         self.perms.require(f"{PAYMENT}.create")
         errors: dict[str, str] = {}
         amount = domain.parse_money(raw.get("amount"))
         if amount is None or amount <= 0 or amount > Decimal("1000000"):
             errors["amount"] = "membership.error.amount"
-        paid_on = parse_date(raw.get("paid_on")) or today
-        if paid_on > today:
+        # No date: today. A date that cannot be read is an error, not today.
+        paid_on = typed_day(raw.get("paid_on"), errors, "paid_on")
+        if paid_on is None and "paid_on" not in errors:
+            paid_on = today
+        if paid_on is not None and paid_on > today:
             errors["paid_on"] = "membership.error.future"
         method = str(raw.get("method") or PaymentMethod.CASH.value)
         if method not in METHODS:
@@ -532,7 +775,21 @@ class MembershipService:
             errors["_"] = "membership.error.deleted"
         if errors:
             raise ValidationFailed(errors)
-        assert amount is not None
+        assert amount is not None and paid_on is not None
+        reasons: dict[str, str] = {}
+        live = [p for p in m.payments if p.deleted_at is None]
+        same = [p.id for p in live if p.amount == amount and p.paid_on == paid_on]
+        if amount > domain.debt(m):
+            reasons[OVER_DEBT] = "membership.error.pay_over_debt"
+        if same:
+            reasons[DUPLICATE] = "membership.error.pay_duplicate"
+        if reasons:
+            question = Question(
+                reasons,
+                {"ids": same, "debt": f"{domain.debt(m):.2f}", "currency": m.currency},
+            )
+            if not question.accepts(confirm):
+                raise question
         p = Payment(
             membership_id=m.id,
             athlete_id=m.athlete_id,
@@ -575,7 +832,7 @@ def _in_tab(r: Row, tab: str) -> bool:
     if tab == "used_up":
         return r.status == Status.USED_UP
     if tab == "debtors":
-        return r.debt > 0
+        return r.owes
     return True
 
 
@@ -585,7 +842,8 @@ def _in_tab(r: Row, tab: str) -> bool:
 def debt_flags(
     session: Session, ctx: ClubContext, athlete_ids: list[str], t: Translator, day: date
 ) -> dict[str, list[AthleteFlag]]:
-    """``athlete.flags`` of the page "Today": who owes for the current membership, for
+    """``athlete.flags`` of the page "Today": who owes for a membership (the current one
+    or an earlier one: the sum of all that is not paid, by currency), for
     those who may read payments (``FlagProvider.resource``). The administrator who hid the
     list of debtors from a coach hid this as well."""
     if not shown(session, ctx.actor, UI_DEBTORS):
@@ -600,9 +858,7 @@ def debt_flags(
             )
         )
     out: dict[str, list[AthleteFlag]] = {}
-    for athlete_id, m in current_by_athlete(found).items():
-        owed = domain.debt(m)
-        if owed > 0:
-            text = t.gettext("membership.flag.debt", sum=domain.fmt_money(owed, m.currency))
-            out[athlete_id] = [AthleteFlag(text, "amber", icon="wallet")]
+    for athlete_id, debts in debts_by_athlete(found).items():
+        text = t.gettext("membership.flag.debt", sum=money_text(totals(debts)))
+        out[athlete_id] = [AthleteFlag(text, "amber", icon="wallet")]
     return out

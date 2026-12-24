@@ -2,8 +2,9 @@
 
 Imported only while the membership module is installed and switched on. Nothing is
 summed here: the figures come from ``membership.summary.build`` (payments the viewer
-may see, so a coach gets those of his member clubs) and its debt (``domain.debt`` of
-every current membership), the same numbers as the page «Оплати за місяць».
+may see, so a coach gets those of his member clubs) and its debt (what is owed for
+every live membership, the earlier ones too), the same numbers as the page «Оплати за
+місяць».
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ def build(session: Session, ctx: ClubContext, first: date) -> SectionData | None
         "change": str(s.change),
         "trend": s.trend,
         "debt": str(s.debt),
-        "payments": len([line for line in s.lines if line.membership.currency == s.currency]),
+        "payments": s.counted,
         "payers": s.payers,
         "display": {
             "received": fmt_money(s.received, s.currency),

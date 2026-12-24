@@ -23,6 +23,12 @@
         <div class="stat"><span class="stat-label">{{ _("membership.field.debt") }}</span><span class="font-semibold tabular-nums {{ 'text-rose-600 dark:text-rose-400' if debt > 0 else 'text-emerald-600 dark:text-emerald-400' }}">{{ money(debt, m.currency) }}</span></div>
         {% endif %}
       </div>
+      {% if other_debts %}
+      <div class="mt-3 text-sm" data-other-debts>
+        <p class="font-medium text-rose-600 dark:text-rose-400">{{ _("membership.debt.other") }}</p>
+        <ul>{% for dm, owed in other_debts %}<li><a class="underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=money(owed, dm.currency)) }}</a></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
       {% if m.discount_amount > 0 %}
       <p class="mt-3 text-sm tabular-nums break-words" data-discount-stored>{{ _("membership.field.discount_name") }} «{{ m.discount_name }}»{% if m.discount_people %} ({{ ngettext("membership.discount.people", m.discount_people) }}){% endif %}: {{ money(m.base_price, m.currency) }} − {{ money(m.discount_amount, m.currency) }}{% if m.discount_percent is not none %} ({{ percent(m.discount_percent) }}){% endif %} = {{ money(m.price, m.currency) }}</p>
       {% endif %}
@@ -109,9 +115,10 @@
         {% for name in errors %}{% if name not in ("_", "form") %}{% set _x = labels.update({name: _("membership.field." ~ name)}) %}{% endif %}{% endfor %}
         {{ error_summary(errors, labels, {"plan_id": "ms-plan", "start_date": "ms-start", "end_date": "ms-end", "price": "ms-price", "base_price": "ms-price", "sessions_total": "ms-sessions", "sessions_before": "ms-before", "note": "ms-note"}) }}
         {% endif %}
+        {% if question %}{% include "membership/_overlap.html" %}{% endif %}
         {% include "membership/_fields.html" %}
         {% if will_propose %}<p class="text-xs text-amber-700 dark:text-amber-400">{{ _("membership.form.will_propose") }}</p>{% endif %}
-        <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("membership.overlap.save") if question else _("common.save") }}</button>
       </form>
     </section>
     {% endif %}

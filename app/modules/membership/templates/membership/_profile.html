@@ -19,6 +19,12 @@
       {% endif %}
     </dl>
   </a>
+  {% if ctx.earlier %}
+  <div class="text-sm" data-debt-earlier>
+    <p class="font-semibold text-rose-600 dark:text-rose-400">{{ _("membership.debt.earlier") }}</p>
+    <ul>{% for dm, owed in ctx.earlier %}<li><a class="underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=owed) }}</a></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
   {% if ctx.can_pay %}
   <div>
     <h3 class="mb-2 text-sm font-semibold">{{ _("membership.payment.history") }}</h3>

@@ -14,7 +14,12 @@
   </div>
   <div>
     <label class="label" for="{{ prefix }}-cur">{{ _("membership.plans.currency") }}</label>
-    <input class="input uppercase" id="{{ prefix }}-cur" name="currency" maxlength="3" value="{{ p.currency if p else (v.get('currency') or settings.currency) }}">
+    {# The currencies the shop takes; a plan keeps the one it has. #}
+    {% set cur = p.currency if p else (v.get('currency') or settings.currency) %}
+    <select class="input" id="{{ prefix }}-cur" name="currency">
+      {% for c in currencies %}<option value="{{ c }}"{% if c == cur %} selected{% endif %}>{{ c }}</option>{% endfor %}
+      {% if cur not in currencies %}<option value="{{ cur }}" selected>{{ cur }}</option>{% endif %}
+    </select>
   </div>
   <div>
     <label class="label" for="{{ prefix }}-months">{{ _("membership.plans.months") }}</label>

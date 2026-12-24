@@ -66,6 +66,10 @@ class MembershipIn(BaseModel):
     sessions_total: int | None = None
     sessions_before: int | None = None
     note: str | None = Field(default=None, max_length=500)
+    # The athlete already has a live membership for some of these days: 409 with
+    # ``detail: "membership_overlap"`` and ``memberships`` (the other ones). It can be
+    # right (two sections): send ``confirm: true`` to save all the same.
+    confirm: bool = False
 
 
 class FreezeIn(BaseModel):
@@ -97,6 +101,12 @@ class PaymentIn(BaseModel):
     paid_on: date | None = None
     method: PaymentMethod = PaymentMethod.CASH
     note: str | None = Field(default=None, max_length=300)
+    # A sum above what is owed for the membership, or a payment like one already
+    # recorded (the same membership, sum and day), is asked about: 409 with ``detail``
+    # ``payment_over_debt`` or ``payment_duplicate`` (``reasons`` has both when both
+    # apply; ``debt`` is what is owed, ``ids`` the payments like this one). Send
+    # ``confirm: true`` to record it all the same.
+    confirm: bool = False
 
 
 class PaymentOut(BaseModel):
@@ -108,6 +118,13 @@ class PaymentOut(BaseModel):
     method: PaymentMethod
     note: str | None
     deleted: bool
+
+
+class EarlierDebt(BaseModel):
+    membership_id: str
+    plan_name: str
+    debt: Decimal
+    currency: str
 
 
 class MembershipOut(BaseModel):
@@ -147,8 +164,15 @@ class MembershipOut(BaseModel):
     sessions_left: int | None = None
     sessions_over: int | None = None
     # Money details need the membership.payment read permission (null otherwise).
+    # ``debt`` is what is owed for this membership. ``debt_earlier`` (in the list only,
+    # null elsewhere) is what the athlete still owes for the other live memberships:
+    # a debt stays when a newer membership is issued, and the athlete is among the
+    # debtors (``tab=debtors``) while any of them is not paid, also after leaving the
+    # club (``athlete_left``).
     paid: Decimal | None
     debt: Decimal | None
+    debt_earlier: list[EarlierDebt] | None = None
+    athlete_left: bool = False
     deleted: bool
     payments: list[PaymentOut] | None = None
     # The freeze periods, the earliest first (null in lists: ask for the membership).
@@ -165,20 +189,35 @@ class SummaryPart(BaseModel):
     amount: Decimal
 
 
+class SummaryDebt(BaseModel):
+    membership_id: str
+    debt: Decimal
+    earlier: bool  # not the athlete's current membership
+
+
 class SummaryDebtor(BaseModel):
+    """What one athlete owes in one currency, over every live membership that is not
+    paid (``memberships``; ``membership_id`` is the first of them, the one to open).
+    ``left``: the athlete left the club and still owes."""
+
     athlete_id: str
     athlete_name: str
     membership_id: str
     debt: Decimal
     currency: str
+    left: bool = False
+    memberships: list[SummaryDebt] = Field(default_factory=list)
 
 
 class SummaryOut(BaseModel):
     """Payments received in one month and the debt outstanding today.
 
-    Sums are in ``currency``. ``foreign`` counts the month's payments made in another
-    currency: they are in ``payments`` but in none of the sums. ``debtors`` is empty
-    when the administrator hid the list of debtors from the user.
+    Sums are in ``currency``. ``payments`` counts the payments the sums are made of;
+    ``foreign`` the month's payments in another currency, which are in none of the
+    sums. A payment counts whatever happened to its membership or the athlete's card
+    afterwards. ``debt`` is everything owed in ``currency`` for the live memberships,
+    the earlier ones included. ``debtors`` is empty when the administrator hid the list
+    of debtors from the user.
     """
 
     month: str
