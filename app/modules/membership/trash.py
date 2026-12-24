@@ -13,6 +13,7 @@ from app.core.purge import PurgeKept, purge_kind
 from app.core.trash import TrashKind, day, join
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.trash import athlete_name
+from app.modules.membership.audit import group_title
 from app.modules.membership.freezes import restore as restore_freeze
 from app.modules.membership.models import (
     DiscountGroup,
@@ -151,7 +152,7 @@ KINDS = [
         "membership_discount_group",
         DiscountGroup,
         "membership.trash.discount_group",
-        lambda _session, group: str(group.name),
+        lambda session, group: group_title(session, group.id) or str(group.name),
         purge=purge_kind("membership_discount_member", children=lambda _s, g: g.member_rows),
         order=76,
     ),

@@ -12,13 +12,20 @@ from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.retention import RETENTION_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
-from app.modules.athletes.extensions import ATHLETE_FILES, PORTAL_CARD, ProfileSection
+from app.modules.athletes.extensions import (
+    ATHLETE_FILES,
+    PORTAL_CARD,
+    TIMELINE,
+    ProfileSection,
+    TimelineProvider,
+)
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.competitions.service import RegistrationCheck
 from app.modules.insurance.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.insurance.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.insurance.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.insurance.files import FILES
+from app.modules.insurance.history import entries as history
 from app.modules.insurance.portal import CARD as PORTAL
 from app.modules.insurance.reports import EXTENSION
 from app.modules.insurance.reports import KINDS as REPORT_KINDS
@@ -72,6 +79,7 @@ module = ModuleSpec(
     depends_on=["athletes", "competitions", "portal"],
     seed=seed,
     extensions={
+        TIMELINE: [TimelineProvider(INSURANCE, history, "document")],
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,

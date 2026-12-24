@@ -45,6 +45,7 @@ log = logging.getLogger(__name__)
 
 HOME = "/my"
 PROFILE = "/my/profile"
+HISTORY = "/my/history"
 ICONS = {
     PORTAL_TRAINING: "calendar",
     PORTAL_PAYMENT: "wallet",

@@ -5,6 +5,8 @@ offer made when a membership is issued and the snapshot kept in the membership.
   family: athletes tied by their parents (:mod:`app.modules.athletes.family`) or joined
   by an administrator. A rule of the basis ``group`` counts a group joined by an
   administrator. The athlete counts too; people who left the club do not.
+* **The discount of one family** (:mod:`app.modules.membership.family_discount`): a percent
+  given to it by the staff, offered beside the rules.
 * **One discount.** Discounts never add up: of the rules that apply, the one that takes
   off the largest sum of this very price is offered.
 * **Rounding.** A percentage is worked out in ``Decimal`` and the *discount* is rounded
@@ -28,15 +30,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.money import CENT, CURRENCIES, parse_money
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.tenancy import TenantRepository
-from app.modules.athletes.family import families, family_links, present_athletes
+from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.family import present_athletes
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
-from app.modules.athletes.service import CONTACTS
-from app.modules.membership import domain
+from app.modules.membership import domain, family_discount
+from app.modules.membership.family_discount import fmt_percent as fmt_percent
 from app.modules.membership.models import (
     DiscountBasis,
     DiscountGroup,
@@ -80,12 +83,6 @@ def discount_of(rule: DiscountRule, base: Decimal) -> Decimal:
     if rule.kind == DiscountKind.PERCENT.value:
         return percent_of(base, Decimal(rule.value))
     return min(Decimal(rule.value), base)
-
-
-def fmt_percent(value: Decimal) -> str:
-    text = f"{Decimal(value):f}"
-    text = text.rstrip("0").rstrip(".") if "." in text else text
-    return f"{text.replace('.', ',')}\u00a0%"
 
 
 def applies(rule: DiscountRule, *, people: int, plan_id: str, currency: str, start: date) -> bool:
@@ -338,12 +335,14 @@ class DiscountService:
             # Whoever is counted: spares the families of a club without a rule for this.
             if applies(r, people=MAX_PEOPLE, plan_id=plan.id, currency=plan.currency, start=start)
         ]
+        given, sharing = self._given(athlete_id)
+        rules += [given] if given is not None else []
         if not rules:
             return None
         people = self._people(athlete_id, {r.basis for r in rules})
         fitting = []
         for rule in rules:
-            count = len(people.get(rule.basis, ()))
+            count = len(sharing if rule is given else people.get(rule.basis, ()))
             amount = discount_of(rule, base)
             if amount > 0 and count >= rule.min_people:
                 fitting.append((amount, rule, count))
@@ -352,29 +351,56 @@ class DiscountService:
         # Equal sums: the older rule, so that the answer does not change by itself.
         amount, rule, count = min(fitting, key=lambda x: (-x[0], x[1].id))
         percent = Decimal(rule.value) if rule.kind == DiscountKind.PERCENT.value else None
+        counted = sharing if rule is given else people[rule.basis]
         return Offer(
             athlete_id,
             rule,
             Money(base, amount, rule.name, percent, count),
             plan.currency,
             count,
-            self._named(rule.basis, people[rule.basis] - {athlete_id})
-            if self._memo is None
-            else [],
+            self._named(rule.basis, counted - {athlete_id}) if self._memo is None else [],
         )
+
+    def _given(self, athlete_id: str) -> tuple[DiscountRule | None, frozenset[str]]:
+        """The discount given to the athlete's own family, as a rule for it alone (never
+        stored; its id is the id of the group that holds the percent), and who shares it."""
+        groups = self._groups()
+        if not any(g.percent for g in groups):
+            return None, frozenset()  # no need to look for the families of the club
+        family = next((f for f in self._known_families() if athlete_id in f), frozenset())
+        group = family_discount.in_force(groups, family, athlete_id)
+        if group is None:
+            return None, frozenset()
+        rule = DiscountRule(
+            id=group.id,
+            name=group.name,
+            basis=DiscountBasis.FAMILY.value,
+            min_people=2,
+            kind=DiscountKind.PERCENT.value,
+            value=group.percent,
+        )
+        return rule, family & group.people
+
+    def _present(self) -> set[str]:
+        return self._once("present", lambda: present_athletes(self.session, self.ctx.club_id))
+
+    def _groups(self) -> list[DiscountGroup]:
+        return self._once(
+            "groups", lambda: list(self.groups.list(self.groups.query(include_deleted=False)))
+        )
+
+    def _known_families(self) -> list[frozenset[str]]:
+        return self._once("families", lambda: self._families(self._present(), self._groups()))
 
     def _people(self, athlete_id: str, bases: set[str]) -> dict[str, frozenset[str]]:
         """By basis: the people counted with the athlete, the athlete included."""
-        known = self._once("present", lambda: present_athletes(self.session, self.ctx.club_id))
+        known, groups = self._present(), self._groups()
         present = known | {athlete_id}
-        groups = self._once(
-            "groups", lambda: self.groups.list(self.groups.query(include_deleted=False))
-        )
         alone = frozenset({athlete_id})
         out: dict[str, frozenset[str]] = {}
         if DiscountBasis.FAMILY.value in bases:
             if athlete_id in known:
-                found = self._once("families", lambda: self._families(known, groups))
+                found = self._known_families()
             else:
                 found = self._families(present, groups)
             out[DiscountBasis.FAMILY.value] = next((f for f in found if athlete_id in f), alone)
@@ -388,18 +414,11 @@ class DiscountService:
         return out
 
     def _families(self, present: set[str], groups: Iterable[DiscountGroup]) -> list[frozenset[str]]:
-        links = family_links(self.session, self.ctx.club_id)
-        links += [
-            (athlete_id, f"joined:{g.id}")
-            for g in groups
-            if g.basis == DiscountBasis.FAMILY.value
-            for athlete_id in g.athlete_ids
-        ]
-        return families(links, present)
+        return family_discount.club_families(self.session, self.ctx.club_id, present, groups)
 
     def _named(self, basis: str, ids: Iterable[str]) -> list[Athlete]:
-        if basis == DiscountBasis.FAMILY.value and not self.perms.can_read(CONTACTS):
-            return []
+        if basis == DiscountBasis.FAMILY.value:
+            return family_discount.named(self.session, self.ctx, self.perms, ids)
         stmt = select(Athlete).where(
             Athlete.club_id == self.ctx.club_id,
             Athlete.deleted_at.is_(None),
@@ -606,9 +625,12 @@ class GroupService:
         self.repo = GroupRepository(session, ctx)
         self.members = MemberRepository(session, ctx)
 
-    def all(self) -> Sequence[DiscountGroup]:
+    def all(self, *, given: bool = False) -> Sequence[DiscountGroup]:
+        """The people joined by hand; ``given``: the discounts of families instead."""
         _admin(self.ctx)
-        stmt = self.repo.query(include_deleted=False)
+        stmt = self.repo.query(include_deleted=False).where(
+            DiscountGroup.percent.is_not(None) if given else DiscountGroup.percent.is_(None)
+        )
         return self.repo.list(stmt.order_by(DiscountGroup.name, DiscountGroup.id))
 
     def get(self, group_id: str) -> DiscountGroup:
@@ -639,6 +661,8 @@ class GroupService:
 
     def save(self, raw: Mapping[str, Any], existing: DiscountGroup | None = None) -> DiscountGroup:
         _admin(self.ctx)
+        if existing is not None and existing.percent is not None:
+            raise NotFound(f"DiscountGroup {existing.id}")  # its people are the family's
         errors: dict[str, str] = {}
         name, basis = _name(raw, errors), _basis(raw, errors)
         ids = list(dict.fromkeys(str(i) for i in raw.get("athlete_ids") or () if i))
@@ -675,4 +699,14 @@ class GroupService:
         return group
 
     def delete(self, group: DiscountGroup) -> None:
+        _admin(self.ctx)
+        if group.percent is not None:
+            club_id = self.ctx.club_id
+            groups = family_discount.live_groups(self.session, club_id)
+            present = present_athletes(self.session, club_id)
+            families = family_discount.club_families(self.session, club_id, present, groups)
+            if group.id in family_discount.shown_in_settings(groups, families)[1]:
+                # The decision stays, as a refusal: an older one must not take its place.
+                self.repo.update(group, {"percent": Decimal(0), "decided_at": utcnow()})
+                return
         self.repo.soft_delete(group)

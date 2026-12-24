@@ -55,7 +55,7 @@ def test_block_order_and_open_state(admin_client: TestClient) -> None:
     sport = BLOCK.findall(_panel(html, "sport"))
     assert sport == ["federations", "regalia", "achievements", "weight"]
     assert BLOCK.findall(_panel(html, "competitions")) == ["registrations", "teams", "results"]
-    assert BLOCK.findall(_panel(html, "history"))[0] == "progress"
+    assert BLOCK.findall(_panel(html, "history"))[:2] == ["events", "progress"]
     assert BLOCK.findall(_panel(html, "history"))[-1] == "changes"
     # Closed by default: medical, insurance, weight, changes; restrictions with none active.
     for key in ("medical", "insurance", "weight", "changes", "restrictions"):

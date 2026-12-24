@@ -17,8 +17,10 @@ from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PROFILE_SECTION,
     SHEET_SECTION,
+    TIMELINE,
     FlagProvider,
     ProfileSection,
+    TimelineProvider,
 )
 from app.modules.medical import widgets
 from app.modules.medical.attention import SOURCES as ATTENTION_SOURCES
@@ -27,6 +29,7 @@ from app.modules.medical.events import MedicalCertExpiring
 from app.modules.medical.exchange import HANDLER as EXCHANGE_HANDLER
 from app.modules.medical.files import FILES
 from app.modules.medical.handlers import MedicalChangeHandler
+from app.modules.medical.history import entries as history
 from app.modules.medical.jobs import daily_check
 from app.modules.medical.portal import CARD as PORTAL
 from app.modules.medical.reports import EXTENSION
@@ -82,6 +85,9 @@ module = ModuleSpec(
     models="app.modules.medical.models",
     seed=seed,
     extensions={
+        TIMELINE: [
+            TimelineProvider(MEDICAL, history, "document"),
+        ],
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
