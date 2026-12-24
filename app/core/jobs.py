@@ -60,7 +60,7 @@ log = logging.getLogger("scm.jobs")
 
 JOB_EXTENSION_POINT = "scheduler.job"
 JOBS_DIR_NAME = "jobs"
-LOCK_STALE_SECONDS = 2 * 3600
+LOCK_STALE_SECONDS = 30 * 60
 # Two readings of one clock may differ by a moment (the file system's time and the
 # program's); more than this ahead of now is a clock that was ahead.
 CLOCK_SLACK_SECONDS = 60

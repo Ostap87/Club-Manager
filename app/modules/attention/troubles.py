@@ -19,7 +19,8 @@ application always (written at once, so also when the queue itself does not work
 the channels each has set up for himself (``notifications.delivery``: retries, the check
 right before sending, the log). A problem of a channel is not sent by that channel, and a
 beginning still waiting for its next try is taken back when the problem is over. What
-concerns the whole installation is told once, in the first club that can tell it. The page
+concerns the whole installation is told once, in the first club that can tell it; its notice
+in the application is in every club of the owner, whose bell shows one club at a time. The page
 «Потребує уваги» switched off for the club changes nothing here: it is a list, this is an
 alarm.
 
@@ -138,6 +139,22 @@ def _outside(session: Session, user: User) -> list[tuple[str, str]]:
     return [(c, address) for c, address in user_channels(pref_of(session, user.id)) if address]
 
 
+def _bells(session: Session, row: AttentionTrouble, user: User) -> list[str]:
+    """The clubs whose bell shows the notice to the person."""
+    if not row.installation:
+        return [row.club_id]
+    clubs = session.scalars(
+        select(UserClub.club_id)
+        .where(
+            UserClub.user_id == user.id,
+            UserClub.role == Role.ADMIN.value,
+            UserClub.club_id != row.club_id,
+        )
+        .order_by(UserClub.club_id)
+    )
+    return [row.club_id, *(c for c in clubs if _can_tell(session, c))]
+
+
 def _send(
     session: Session,
     row: AttentionTrouble,
@@ -158,17 +175,18 @@ def _send(
 
     title = title[:TEXT_MAX]
     for user in people:
-        session.add(
-            Notification(
-                club_id=row.club_id,
-                user_id=user.id,
-                kind=KIND,
-                title=title,
-                body=body,
-                link=path,
-                created_at=now,
+        for club_id in _bells(session, row, user):
+            session.add(
+                Notification(
+                    club_id=club_id,
+                    user_id=user.id,
+                    kind=KIND,
+                    title=title,
+                    body=body,
+                    link=path,
+                    created_at=now,
+                )
             )
-        )
         for channel, address in _outside(session, user):
             if channel == without or (channel, address) in not_to:
                 continue
@@ -266,6 +284,37 @@ def _gone(
     return True
 
 
+def _take_over(
+    session: Session, club_id: str, own: AttentionTrouble | None, source: str, key: str
+) -> AttentionTrouble | None:
+    """The row of a problem of the installation, wherever it was told until now (that club's
+    notifications were switched off, or on again in one before it): it goes on here, so that
+    it neither begins a second time nor seems to be over there."""
+    others = list(
+        session.scalars(
+            select(AttentionTrouble)
+            .where(
+                AttentionTrouble.source == source,
+                AttentionTrouble.item == key,
+                AttentionTrouble.club_id != club_id,
+                AttentionTrouble.installation.is_(True),
+                AttentionTrouble.ended_at.is_(None),
+            )
+            .order_by(AttentionTrouble.told.desc(), AttentionTrouble.since)
+        )
+    )
+    if not others:
+        return own
+    # The one here only when it is the one that was told.
+    row = own if own and own.ended_at is None and own.told else others[0]
+    for other in [own, *others]:
+        if other is not None and other is not row:
+            session.delete(other)
+    session.flush()
+    row.club_id = club_id
+    return row
+
+
 def _tell_club(
     session: Session, club_id: str, people: list[User], t: Translator, now: datetime, told_of: _Done
 ) -> int:
@@ -283,6 +332,8 @@ def _tell_club(
     told = 0
     for (source, key), item in found.items.items():
         row = rows.get((source, key))
+        if item.installation:
+            row = _take_over(session, club_id, row, source, key)
         if item.channel in channels and not item.installation and not (row and row.told):
             continue
         if row is None:
@@ -293,11 +344,13 @@ def _tell_club(
                 subject="",
                 title="",
                 since=now,
+                installation=item.installation,
                 told=False,
                 told_urgent=False,
             )
             session.add(row)
             session.flush()  # its id is in the keys of the notices
+        row.installation = item.installation
         told += _here(session, row, item, people, now, t)
     for (source, key), row in rows.items():
         if row.ended_at is None and source in found.asked and (source, key) not in found.items:

@@ -407,12 +407,21 @@ def test_a_later_success_says_the_channel_works(
     assert _tell(db) == 0
 
 
+def _makes_backups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """They are switched off in the tests."""
+    from app.modules.attention import sources
+
+    job = jobs.ScheduledJob("core.backup", lambda: None, {"hour": 3, "minute": 0})
+    monkeypatch.setattr(sources, "backup_job", lambda _s: job)
+
+
 def test_a_failed_backup(
     admin_client: TestClient, db: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.core.backup import service
 
     monkeypatch.setattr(backup, "_settings", settings)
+    _makes_backups(monkeypatch)
     service._write_status(
         settings,
         attempt=NOW,
@@ -436,6 +445,7 @@ def test_a_new_program_is_not_a_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(backup, "_settings", settings)
+    _makes_backups(monkeypatch)
     seed.club.created_at = utcnow() - timedelta(hours=2)
     db.commit()
     assert _tell(db) == 0
@@ -453,8 +463,11 @@ def test_the_installation_is_told_of_once_for_all_clubs(
     db.add(UserClub(user_id=seed.admin.id, club_id=second.id, role=Role.ADMIN.value))
     db.commit()
     _break()
+    _pref(db, seed, "email")
     assert _tell(db) == 1
-    assert [d.club_id for d in _told(db)] == [seed.club.id]
+    # The bell shows one club at a time; outside the program it is one message.
+    assert {d.club_id for d in _told(db)} == {seed.club.id, second.id} and len(_told(db)) == 2
+    assert [d.club_id for d in _outside(db)] == [seed.club.id]
 
 
 def test_another_club_tells_when_the_first_cannot(
@@ -545,3 +558,71 @@ def test_only_the_program_itself_is_told_of() -> None:
         "telegram_hub.failure",
     }
     assert {s.key for s in CORE_SOURCES if s.troubles} <= found
+
+
+@pytest.mark.parametrize("first_tells", [True, False])
+def test_another_club_goes_on_with_it(
+    admin_client: TestClient, db: Session, seed: Seed, first_tells: bool
+) -> None:
+    """Notifications switched on or off in the club that comes first: the problem lasts, so
+    it neither begins again nor is over."""
+    second = Club(name="Другий клуб", slug="second", created_at=utcnow())
+    db.add(second)
+    db.flush()
+    db.add(UserClub(user_id=seed.admin.id, club_id=second.id, role=Role.ADMIN.value))
+    db.commit()
+
+    def switch(on: bool) -> None:
+        data = {"module": "notifications", "role": "*", "enabled": on}
+        assert admin_client.put("/api/v1/admin/modules", json=data).status_code == 204
+
+    failed = _break()
+    switch(first_tells)
+    assert _tell(db) == 1
+    switch(not first_tells)
+    for i in range(1, 9):
+        assert troubles.tell(db, NOW + i * STEP) == 0, i
+    failed.unlink()
+    assert [troubles.tell(db, NOW + i * STEP) for i in range(9, 15)].count(1) == 1
+
+
+def test_the_owners_notices_in_the_delivery_log(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """An administrator of the club who may read the log sees neither them nor the address."""
+    from app.core.context import Actor, ClubContext
+    from app.modules.notifications.service import DeliveryLog, NotFound
+
+    _pref(db, seed, "email")
+    _break()
+    _tell(db)
+    (d,) = _outside(db)
+    for owner in (True, False):
+        ctx = ClubContext(seed.club.id, Actor(seed.admin.id, "A", seed.club.id, Role.ADMIN, owner))
+        log = DeliveryLog(db, ctx)
+        assert len(log.list()) == len(log.counts()) == int(owner)
+        if owner:
+            assert log.get(d.id).id == d.id
+        else:
+            with pytest.raises(NotFound):
+                log.retry(d.id)
+
+
+def test_two_refused_letters_of_a_batch_that_arrived(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """They are tried again after the others arrived, which is no failure of the mail."""
+    now = utcnow()
+    for i, status in enumerate(["sent", "failed", "failed"]):
+        _delivery(
+            db,
+            seed,
+            f"b{i}",
+            timedelta(hours=5),
+            status=status,
+            recipient=f"p{i}@example.com",
+            updated_at=now,  # tried again a moment ago
+            sent_at=now - timedelta(hours=4) if status == "sent" else None,
+            last_error=None if status == "sent" else "SMTP smtp 554",
+        )
+    assert _tell(db) == 0

@@ -58,6 +58,8 @@ class AttentionTrouble(IdMixin, TimestampMixin, Base):
     subject: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(String(200))
     since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Of the whole program, not of the club: one row for all clubs, in the one that tells it.
+    installation: Mapped[bool] = mapped_column(Boolean, default=False)
     # Not seen since; ``ended_at``: for long enough to be over.
     gone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -21,6 +21,7 @@ from app.core.db import utcnow
 from app.core.models import AuditLog
 from app.modules.notifications.guard import INTERRUPTED
 from app.modules.notifications.models import Channel, Delivery, DeliveryStatus
+from app.modules.notifications.service import not_the_owners
 
 DELAYED_AFTER = timedelta(hours=1)
 # How the errors of :mod:`.channels` begin that are the channel's own: one is enough.
@@ -78,6 +79,7 @@ def _items(
             Delivery.club_id == q.ctx.club_id,
             Delivery.channel.in_(CHANNELS),
             Delivery.created_at >= utcnow() - FAILURES_SHOWN,
+            not_the_owners(q.ctx.actor),
             cond,
         )
         .group_by(Delivery.channel)
@@ -145,9 +147,13 @@ def channels_down(q: AttentionQuery) -> Iterator[AttentionItem]:
             Delivery.last_error.is_not(None),
             *(Delivery.last_error.not_like(f"{error}%") for error in OF_ONE_ADDRESS),
         )
-        if arrived is not None:
-            failed = failed.where(Delivery.updated_at > arrived)
         its_own = or_(*(Delivery.last_error.like(f"{error}%") for error in OF_THE_CHANNEL))
+        if arrived is not None:
+            # A letter refused for its words is tried again after the others have arrived:
+            # only one written since then says something about the channel.
+            failed = failed.where(
+                Delivery.updated_at > arrived, or_(its_own, Delivery.created_at > arrived)
+            )
         since = q.session.scalar(failed.order_by(Delivery.created_at).limit(1))
         if since is None:
             continue
