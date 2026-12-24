@@ -31,6 +31,7 @@ from tests.api.test_attendance_qr import Hall as QrHall
 from tests.api.test_attendance_qr import _at, _fresh_limiter, _scan  # noqa: F401
 from tests.api.test_attendance_sheet import PAST, Hall, _key, _marks, _tap
 from tests.api.test_attention import _of
+from tests.api.test_groups import _group, _members, _slot
 from tests.api.test_membership_sessions import _membership, _numbers, _plan
 from tests.api.test_session_changes import _cancel, _slot_id
 from tests.conftest import Seed, club_day
@@ -361,6 +362,51 @@ def test_the_rest_present_skips_who_is_present_elsewhere_until_confirmed(
     r = admin_client.post(f"{API}/rest", json=body)
     assert r.status_code == 200 and r.json()["skipped"] == []
     assert here() == {hall.a: "present", hall.b: "present", hall.c: "present"}
+
+
+def _later(admin: TestClient, db: Session, hall: Hall, group_id: str) -> dict[str, str]:
+    """A training of ``group_id`` at 20:00 of the day the hall trained; its key."""
+    from app.modules.groups.models import TrainingGroupMember
+
+    since = (PAST - timedelta(days=30)).isoformat()
+    _slot(admin, group_id, weekday=PAST.isoweekday(), start="20:00", end="21:00", started_on=since)
+    for m in db.scalars(select(TrainingGroupMember)):
+        m.joined_on = PAST - timedelta(days=30)
+    db.commit()
+    return {"source": f"group:{group_id}", "time": "20:00", "day": PAST.isoformat()}
+
+
+def test_another_hour_of_the_same_group_is_told_and_not_asked_about(
+    admin_client: TestClient, hall: Hall, db: Session
+) -> None:
+    """Two trainings of one group in a day are real: the row says where the athlete was,
+    «Решта присутні» marks everybody and the page has no box to tick."""
+    assert _tap(admin_client, hall, hall.a, "present").status_code == 200
+    key = _later(admin_client, db, hall, hall.group_id)
+    assert _rows(admin_client, key)[hall.a]["elsewhere"] == "18:00, Вечірня"
+    web = {"source": key["source"], "time": "20:00", "date": PAST.isoformat()}
+    page = admin_client.get("/attendance", params=web).text
+    assert page.count("data-elsewhere") == 1
+    assert 'name="twice"' not in page and "data-left=" not in page
+    r = admin_client.post(f"{API}/rest", json={**key, "status": "present"})
+    assert r.status_code == 200 and r.json()["skipped"] == []
+    assert r.json()["present"] == 3 and r.json()["unmarked"] == 0
+
+
+def test_another_group_is_asked_about(admin_client: TestClient, hall: Hall, db: Session) -> None:
+    assert _tap(admin_client, hall, hall.a, "present").status_code == 200
+    other = _group(admin_client, hall.club, "Друга")
+    _members(admin_client, other["id"], hall.a, hall.b)
+    key = _later(admin_client, db, hall, other["id"])
+    assert _rows(admin_client, key)[hall.a]["elsewhere"] == "18:00, Вечірня"
+    web = {"source": key["source"], "time": "20:00", "date": PAST.isoformat()}
+    page = admin_client.get("/attendance", params=web).text
+    assert 'name="twice"' in page and f'data-left="{hall.a}"' in page
+    r = admin_client.post(f"{API}/rest", json={**key, "status": "present"})
+    assert r.status_code == 200 and [s["id"] for s in r.json()["skipped"]] == [hall.a]
+    assert r.json()["present"] == 1 and r.json()["unmarked"] == 1
+    r = admin_client.post(f"{API}/rest", json={**key, "status": "present", "twice": True})
+    assert r.status_code == 200 and r.json()["skipped"] == [] and r.json()["present"] == 2
 
 
 def test_the_rest_absent_does_not_ask_about_another_sheet(

@@ -151,7 +151,8 @@ class Row:
     notice: str = ""
     # Whom «the rest are present» does not decide about: ``HELD_NOTICE`` (nor does «the
     # rest are absent»), ``HELD_TRAINING`` (that one gives a valid reason) or
-    # ``HELD_ELSEWHERE`` (unless the coach says to mark them too). ``why`` may be empty
+    # ``HELD_ELSEWHERE`` (present on a sheet of another group or of the member club
+    # that day, unless the coach says to mark them too). ``why`` may be empty
     # when the viewer has no right to the reason.
     held: str = ""
     why: str = ""
@@ -305,14 +306,22 @@ class MarkingService:
                 out.update({i: reason for i, reason in found.items() if i in ids})
         return out
 
-    def _elsewhere(self, target: _Target, ids: list[str], t: Any) -> dict[str, str]:
+    def _elsewhere(
+        self, target: _Target, ids: list[str], t: Any
+    ) -> tuple[dict[str, str], set[str]]:
         """Who of ``ids`` is marked present on another sheet of the same day, and where:
         "18:00, <the group>" or the list of a member club. The door's scanner marks the
         group's sheet and a coach may mark the same child on the list of the club: each
         mark uses up a training. One query for the whole sheet, and the name of each
-        other sheet is looked up once."""
+        other sheet is looked up once.
+
+        The second value: whom «the rest are present» asks about. Not those whose other
+        mark is on another hour of this very group: two trainings of one group in a day
+        are real, and a question asked every time is answered without reading. Only a
+        sheet of another source (another group, the list of a member club) may be the
+        same visit written twice."""
         if not ids:
-            return {}
+            return {}, set()
         stmt = (
             select(
                 AttendanceMark.athlete_id,
@@ -334,11 +343,14 @@ class MarkingService:
         wanted = set(ids)
         found = [row for row in self.session.execute(stmt) if row[0] in wanted]
         if not found:
-            return {}
+            return {}, set()
         clubs = {c.id: c.label for c in self.attendance.clubs()}
         names: dict[tuple[str | None, str], str] = {}
         out: dict[str, list[str]] = {}
+        asked: set[str] = set()
         for athlete_id, start, source, club_id in found:
+            if not source or source != target.source:
+                asked.add(athlete_id)
             if (source, club_id) not in names:
                 listed = self.attendance.source_roster(source, target.day) if source else None
                 # A group or a member club the viewer has no access to is not named.
@@ -351,7 +363,7 @@ class MarkingService:
                 )
             where = ", ".join(p for p in (_hhmm(start), names[source, club_id]) if p)
             out.setdefault(athlete_id, []).append(where)
-        return {athlete_id: "; ".join(places) for athlete_id, places in out.items()}
+        return {athlete_id: "; ".join(places) for athlete_id, places in out.items()}, asked
 
     def sheet(
         self, key: SheetKey, t: Any, *, training: Training | None = None, today: bool = False
@@ -377,7 +389,7 @@ class MarkingService:
         )
         notices = self._notices(target, ids)
         stay = held(self.session, self.ctx, self.perms, ids, t, day)
-        elsewhere = self._elsewhere(target, ids, t)
+        elsewhere, asked = self._elsewhere(target, ids, t)
         rows = []
         for a in athletes:
             mark = marks.get(a.id)
@@ -396,7 +408,7 @@ class MarkingService:
                         else HELD_TRAINING
                         if a.id in stay
                         else HELD_ELSEWHERE
-                        if other
+                        if a.id in asked
                         else ""
                     ),
                     why=(
@@ -405,7 +417,7 @@ class MarkingService:
                         else stay[a.id]
                         if a.id in stay
                         else t.gettext("attendance.elsewhere", where=other)
-                        if other
+                        if a.id in asked
                         else ""
                     ),
                     elsewhere=other,
@@ -477,7 +489,7 @@ class MarkingService:
             told = self._notices(target, ids)
             stay = held(self.session, self.ctx, self.perms, ids, t, target.day)
             ask = status == MarkStatus.PRESENT.value and not twice
-            elsewhere = self._elsewhere(target, ids, t) if ask else {}
+            elsewhere, asked = self._elsewhere(target, ids, t) if ask else ({}, set())
             marks: dict[str, str] = {}
             for i in ids:
                 if i in told:
@@ -488,7 +500,7 @@ class MarkingService:
                 elif i in stay and status == MarkStatus.ABSENT.value:
                     done.excused.append((i, stay[i]))
                     marks[i] = MarkStatus.EXCUSED.value
-                elif i in elsewhere:
+                elif i in asked:
                     why = t.gettext("attendance.elsewhere", where=elsewhere[i])
                     done.left.append((i, why))
                 else:

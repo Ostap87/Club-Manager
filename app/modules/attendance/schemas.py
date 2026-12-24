@@ -127,9 +127,9 @@ class SheetMarkIn(KeyIn, TapIn):
 
 
 TWICE = (
-    "With `present`: also mark whoever is present on another sheet of the same day "
-    "(`elsewhere`). Without it they are left for the coach (`skipped`): a second mark "
-    "uses up a second training of the membership"
+    "With `present`: also mark whoever is present that day on a sheet of another group "
+    "or of the member club. Without it they are left for the coach (`skipped`): it may "
+    "be the same visit written twice. Another hour of the same group is never asked about"
 )
 
 

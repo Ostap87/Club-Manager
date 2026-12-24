@@ -216,10 +216,6 @@ def test_a_coach_marks_five_athletes_on_a_phone(browser: Browser, base_url: str)
     network = phone.new_cdp_session(page)
     network.send("Network.enable")
     network.send("Network.emulateNetworkConditions", slow)
-    # Four of them were present at the first training of the day: the second "present"
-    # is the coach's to confirm, or «Решта присутні» would leave them out.
-    expect(page.locator("[data-elsewhere]")).to_have_count(4)
-    page.locator("[data-rest-twice]").check()
     page.locator(f"#m-excused-{ids[1]}").tap()
     page.locator("[data-sheet-rest] button[value=present]").tap()
     present = page.locator("[data-row][data-status=present]")
