@@ -14,12 +14,21 @@ sessions shows ("Chrome, Windows").
 
 The message has a link «Це не я». Opening it only shows a page; its button (POST, with
 the CSRF token) ends every session, forgets the device, puts back the address and the
-channels changed from it (:mod:`app.core.auth.sign_in_changes`) and sends a link for a new
-password by the account's own ways. Two-step sign-in and the recovery codes it never touches:
-whoever still reads a former mailbox must not take the protection away. They go back by the
-answer inside the program, given from a session on a known device. The link works once, for
-``ALARM_DAYS`` days, and gives nothing to a stranger who gets hold of it: the page never
-shows the link for the new password, and a browser where somebody else is signed in is refused.
+channels changed from any new device nobody has vouched for
+(:mod:`app.core.auth.sign_in_changes`) and sends a link for a new password by the account's
+own ways, never to an address or a chat such a device set. Two-step sign-in and the recovery
+codes it never touches: whoever still reads a former mailbox must not take the protection
+away. They go back by the answer inside the program, given from a session on a known device.
+The link works once, for ``ALARM_DAYS`` days, and gives nothing to a stranger who gets hold
+of it: the page never shows the link for the new password, and a browser where somebody
+else is signed in is refused. The other new devices keep their notices, and the page and
+the message name them: each is answered about by itself.
+
+The list of an account's devices is short (``MAX_DEVICES``). New devices nobody has vouched
+for go first; one the account knows (``KnownDevice.trusted``) is never dropped while such
+a device is there, so many new browsers cannot push the person's own one out. No more than
+``Settings.new_devices_per_day`` new browsers sign in to one account in a day: the next one
+is refused and the person is told once.
 """
 
 from __future__ import annotations
@@ -48,11 +57,18 @@ from app.core.auth.reset import (
     email_letters,
     send_letters,
 )
-from app.core.auth.service import AuthService, ResolvedSession, describe_user_agent, hash_token
+from app.core.auth.service import (
+    AuthError,
+    AuthService,
+    ResolvedSession,
+    describe_user_agent,
+    device_hash,
+    hash_token,
+)
 from app.core.config import Settings
 from app.core.context import Actor, acting_as
 from app.core.db import lately, utcnow
-from app.core.models import KnownDevice, User, UserSession
+from app.core.models import AuditLog, KnownDevice, User, UserSession
 
 log = logging.getLogger("scm.auth")
 
@@ -63,7 +79,10 @@ ALARM_DAYS = 7
 # How long the notice stands in the program when nobody answers it.
 NOTICE_DAYS = 30
 MAX_MESSAGES = 3  # a day, for one account
-MAX_DEVICES = 30  # of one account; the ones that never came back go first
+MAX_DEVICES = 30  # of one account; new ones nobody vouched for go first
+DAY = timedelta(days=1)
+# The summary of the entry «Вхід заблоковано» of a new browser over the day's limit.
+TOO_MANY = "new devices"
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 Letters = list[OutgoingMail | OutgoingNotice]
@@ -73,11 +92,86 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-def device_hash(user_id: str, token: str) -> str:
-    return hash_token(f"{user_id}:{token}")
-
-
 # ---- signing in ------------------------------------------------------------------------------
+
+
+def _new_today(db: Session, user_id: str, now: datetime) -> int:
+    """New devices of the last day that somebody was asked about."""
+    found = db.scalar(
+        select(func.count())
+        .select_from(KnownDevice)
+        .where(
+            KnownDevice.user_id == user_id,
+            KnownDevice.noticed_at.is_not(None),
+            lately(KnownDevice.created_at, DAY, now),
+        )
+    )
+    return int(found or 0)
+
+
+def admit(request: Request, db: Session, settings: Settings, user: User) -> None:
+    """Call it after the right password, with the account held, before a session is made.
+    A browser the account has seen passes. A new one passes while fewer than
+    ``new_devices_per_day`` new ones signed in during the last day; the next one gets
+    ``AuthError`` with the message for the person (one a day, by every way that reaches
+    the account), to send after answering. The right password is no wrong try."""
+    sent = request.cookies.get(DEVICE_COOKIE) or ""
+    if _TOKEN.fullmatch(sent):
+        seen = select(KnownDevice.id).where(
+            KnownDevice.user_id == user.id, KnownDevice.token_hash == device_hash(user.id, sent)
+        )
+        if db.scalar(seen) is not None:
+            return
+    now = utcnow()
+    count = _new_today(db, user.id, now)
+    if count < settings.new_devices_per_day:
+        return
+    told = db.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(
+            AuditLog.action == "login_locked",
+            AuditLog.entity_type == "user",
+            AuditLog.entity_id == user.id,
+            AuditLog.summary == TOO_MANY,
+            lately(AuditLog.created_at, DAY, now),
+        )
+    )
+    club_id = user.memberships[0].club_id
+    ip = request.client.host if request.client else "unknown"
+    with acting_as(Actor(user.id, user.display_name, club_id, None, ip=ip)):
+        record(db, "login_locked", "user", user.id, summary=TOO_MANY)
+    db.commit()  # with the try, which was right
+    letters = [] if told else _limit_letters(db, settings, user, count, now)
+    raise AuthError("auth.login.too_many_devices", letters=letters)
+
+
+def _limit_letters(
+    db: Session, settings: Settings, user: User, count: int, when: datetime
+) -> Letters:
+    svc = PasswordResetService(db, settings)
+    t = svc.t
+
+    def text(club_id: str) -> str:
+        return "\n".join(
+            [
+                t.gettext("auth.reset.mail.greeting"),
+                "",
+                t.gettext(
+                    "auth.device.limit_mail.body",
+                    username=user.username,
+                    club=svc.club_name(club_id),
+                    at=svc.local_time(when, club_id),
+                    n=count,
+                ),
+                "",
+                t.gettext("auth.device.limit_mail.you"),
+                "",
+                t.gettext("auth.device.limit_mail.not_you"),
+            ]
+        )
+
+    return svc.messages(user, "auth.device.limit_mail.subject", text)
 
 
 def signed_in(
@@ -172,23 +266,38 @@ def _actor(auth: ResolvedSession) -> Actor:
 
 
 def _forget_surplus(db: Session, user_id: str, *, keep: str) -> None:
-    """A program that signs in without keeping its cookies makes a device each time: the
-    oldest nobody answered about go first, the browsers people really use last. A device
-    whose link «Це не я» still works is never dropped; there are few of them, as only
-    ``MAX_MESSAGES`` links a day are made and each works for ``ALARM_DAYS`` days."""
+    """A program that signs in without keeping its cookies makes a device each time. New
+    devices nobody has vouched for go first, the longest unseen first, however often they
+    came back; what was changed from them stays in doubt. Not one whose link «Це не я»
+    still works (there are few of them: ``MAX_MESSAGES`` a day, ``ALARM_DAYS`` days each),
+    nor one of the last day, which the day's limit counts. A device the account knows goes
+    only when every device is known: then the one used least. So the list may be longer
+    than ``MAX_DEVICES`` for a while, by no more than the links and the day's limit."""
     rows = db.scalars(select(KnownDevice).where(KnownDevice.user_id == user_id)).all()
     surplus = len(rows) - MAX_DEVICES
-    if surplus > 0:
-        others = [r for r in rows if r.id != keep and not sign_in_changes.link_works(r)]
-        others.sort(
-            key=lambda r: (
-                not (_fresh(r) and r.sign_ins == 1),
-                r.sign_ins > 1,
-                _aware(r.last_seen_at),
-            )
-        )
-        for row in others[:surplus]:
+    if surplus <= 0:
+        return
+    if any(not r.trusted for r in rows):
+        day = utcnow() - DAY
+        new = [
+            r
+            for r in rows
+            if not r.trusted
+            and r.id != keep
+            and not sign_in_changes.link_works(r)
+            and _aware(r.created_at) < day
+        ]
+        new.sort(key=lambda r: _aware(r.last_seen_at))
+        for row in new[:surplus]:
+            sign_in_changes.refuse(db, row)
             db.delete(row)
+        return
+    known = sorted(
+        (r for r in rows if r.id != keep), key=lambda r: (r.sign_ins > 1, _aware(r.last_seen_at))
+    )
+    for row in known[:surplus]:
+        sign_in_changes.vouch(db, row)
+        db.delete(row)
 
 
 def _letters(
@@ -270,6 +379,15 @@ def asked(db: Session, auth: ResolvedSession, device_id: str) -> KnownDevice:
 
 
 @dataclass(frozen=True)
+class Waiting:
+    """A new device that still waits for its own answer."""
+
+    id: str
+    kind: str
+    at: datetime
+
+
+@dataclass(frozen=True)
 class Answer:
     """What came of «Це не я»."""
 
@@ -283,6 +401,8 @@ class Answer:
     second_step_kept: bool = False
     # To send after answering: the address went back, told to both addresses.
     letters: tuple[OutgoingMail, ...] = ()
+    # The other new devices nobody has answered about, the newest first.
+    waiting: tuple[Waiting, ...] = ()
 
 
 def mine(db: Session, auth: ResolvedSession, device_id: str) -> None:
@@ -333,8 +453,10 @@ def not_mine(
     service.revoke_all(user.id, except_session=auth.session.id)
     service.cancel_resets(user.id)
     address = user.email
-    undone = sign_in_changes.undo(db, user, row, second_step=auth.session.device_id is not None)
-    _settle(db, row, undone.kept)
+    undone = turn_down(
+        db, user, row, by_letter=False, second_step=auth.session.device_id is not None
+    )
+    waiting = still_waiting(db, user.id, row.id)
     user.password_hash = hashed
     user.must_change_password = False
     auth.session.confirmed_at = utcnow()
@@ -345,6 +467,7 @@ def not_mine(
         lost=undone.lost,
         second_step_kept=bool(undone.kept),
         letters=_moved(db, settings, user, address, auth.session.club_id),
+        waiting=waiting,
     )
 
 
@@ -356,23 +479,64 @@ def _moved(
     return tuple(email_letters(db, settings, user, address, club_id, returned=True))
 
 
+def turn_down(
+    db: Session, user: User, row: KnownDevice, *, by_letter: bool, second_step: bool
+) -> sign_in_changes.Undone:
+    """«Це не я» about ``row``, whichever way it came: what new devices changed goes back
+    (``sign_in_changes.undo``) and the devices are settled. ``by_letter``: the link is used
+    up and the device remembers that a letter refused it. The caller holds the account and
+    ends the sessions. Not committed."""
+    if by_letter:
+        row.alarm_hash = row.alarm_expires_at = None
+        row.refused_at = utcnow()
+        db.flush()
+    undone = sign_in_changes.undo(db, user, row, second_step=second_step)
+    _settle(db, row, undone.kept)
+    db.flush()
+    return undone
+
+
+def still_waiting(db: Session, user_id: str, but: str) -> tuple[Waiting, ...]:
+    """The new devices of the account nobody has answered about and whose notice still
+    stands in the program, without ``but``."""
+    rows = db.scalars(
+        select(KnownDevice)
+        .where(
+            KnownDevice.user_id == user_id,
+            KnownDevice.id != but,
+            KnownDevice.noticed_at.is_not(None),
+            KnownDevice.answered_at.is_(None),
+        )
+        .order_by(KnownDevice.created_at.desc())
+    )
+    return tuple(Waiting(r.id, r.kind, r.created_at) for r in rows if _fresh(r))
+
+
 def _settle(db: Session, row: KnownDevice, kept: frozenset[str]) -> None:
-    """The device is forgotten, and so is every later one nobody has vouched for: whoever
-    comes back is new again. The row of a later one stays while its own link works, since
-    what was changed from there goes back by that link; its cookie is worth nothing. So does
-    the row of a device whose change of the second step stays (``kept``), with its notice:
-    a session on a known device can still answer about it. What a forgotten one changed
-    stays in doubt (``sign_in_changes.refuse``)."""
-    later = db.scalars(
+    """The device is forgotten. The cookie of every other new device nobody has vouched
+    for is worth nothing from now on: whoever comes back is new again. A later one is
+    forgotten too, with what it changed left in doubt (``sign_in_changes.refuse``), unless
+    it has a notice to be answered by: its own link works, a letter refused it already, or
+    its change of the second step stays (``kept``). An earlier one keeps its notice. So
+    does the device itself when its change of the second step stays: a session on a known
+    device can still answer about it."""
+    others = db.scalars(
         select(KnownDevice).where(
             KnownDevice.user_id == row.user_id,
             KnownDevice.id != row.id,
-            KnownDevice.created_at >= _aware(row.created_at),
+            KnownDevice.noticed_at.is_not(None),
             KnownDevice.answered_at.is_(None),
         )
     ).all()
-    for other in later:
-        if sign_in_changes.link_works(other) or other.id in kept:
+    came = _aware(row.created_at)
+    for other in others:
+        stays = (
+            _aware(other.created_at) < came
+            or sign_in_changes.link_works(other)
+            or other.refused_at is not None
+            or other.id in kept
+        )
+        if stays:
             other.token_hash = hash_token(secrets.token_urlsafe(32))
         else:
             sign_in_changes.refuse(db, other)
@@ -386,6 +550,29 @@ def _settle(db: Session, row: KnownDevice, kept: frozenset[str]) -> None:
         .where(KnownDevice.id == row.id)
         .execution_options(synchronize_session=False)
     )
+
+
+def _trace(db: Session, row: KnownDevice) -> str | None:
+    """The account has no device left after the answer: the refused one stays as a row
+    nobody can sign in with, so the next sign-in is a new device and not the first one,
+    which is remembered in silence. Returns its id. Not committed."""
+    db.flush()
+    left = select(func.count()).select_from(KnownDevice).where(KnownDevice.user_id == row.user_id)
+    if db.scalar(left):
+        return None
+    now = utcnow()
+    trace = KnownDevice(
+        user_id=row.user_id,
+        token_hash=hash_token(secrets.token_urlsafe(32)),
+        kind=row.kind,
+        created_at=row.created_at,
+    )
+    trace.last_seen_at = row.last_seen_at
+    trace.noticed_at = row.noticed_at or now
+    trace.answered_at = trace.refused_at = now
+    db.add(trace)
+    db.flush()
+    return trace.id
 
 
 # ---- the link in the message -------------------------------------------------------------------
@@ -428,18 +615,30 @@ def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> Answer 
     club_id = user.memberships[0].club_id
     with acting_as(Actor(None, None, club_id, None, ip=ip)):
         address = user.email
-        undone = sign_in_changes.undo(db, user, row, second_step=False)
-        _settle(db, row, undone.kept)
+        db.refresh(row)
+        undone = turn_down(db, user, row, by_letter=True, second_step=False)
+        waiting = still_waiting(db, user.id, row.id)
+        trace = _trace(db, row)
         record(db, "login_not_mine", "user", user.id, club_id=club_id)
         resets = PasswordResetService(db, settings)
-        link = resets.shut_after_alarm(user, ip)
+        link = resets.shut_after_alarm(user, ip, waiting=[(w.kind, w.at) for w in waiting])
         db.commit()
         sent = link is not None and resets.send_after_alarm(user, link)
+        if sent and trace is not None:
+            # The new password comes by the link, to a way nobody doubts: whoever sets it
+            # is the first device again.
+            db.execute(
+                delete(KnownDevice)
+                .where(KnownDevice.id == trace)
+                .execution_options(synchronize_session=False)
+            )
+            db.commit()
         return Answer(
             sent=sent,
             lost=undone.lost,
             second_step_kept=bool(undone.kept),
             letters=_moved(db, settings, user, address, club_id),
+            waiting=waiting,
         )
 
 
@@ -447,11 +646,16 @@ __all__ = [
     "ALARM_PATH",
     "DEVICE_COOKIE",
     "Answer",
+    "Waiting",
+    "admit",
     "asked",
+    "device_hash",
     "find_alarm",
     "mine",
     "not_mine",
     "notices",
     "raise_alarm",
     "signed_in",
+    "still_waiting",
+    "turn_down",
 ]

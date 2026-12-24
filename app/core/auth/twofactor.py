@@ -64,6 +64,8 @@ class TwoFactorService:
     def __init__(self, db: Session, settings: Settings) -> None:
         self.db = db
         self.settings = settings
+        # Other sessions that ended when ``confirm`` switched two-step sign-in on.
+        self.sessions_ended = 0
 
     # ---- helpers ----------------------------------------------------------------------
     def _key(self) -> str:
@@ -208,7 +210,9 @@ class TwoFactorService:
         """The first right code switches two-step sign-in on, or moves it to the next phone:
         only now the old key and the old recovery codes stop working. With two-step sign-in
         on the tries are counted (``AuthService.prove``); the first setup shows its key to
-        the very person who types the code, so there is nothing to guess."""
+        the very person who types the code, so there is nothing to guess. Switching it on
+        ends the other sessions of the account (``AuthService.end_other_sessions``): they
+        began with the password alone."""
         hold_own_account(self.db, user)
         moving = user.totp_enabled
         stored = user.totp_next_secret if moving else user.totp_secret
@@ -264,6 +268,9 @@ class TwoFactorService:
         self._store_codes(user, codes)
         note(self.db, user, SECOND_STEP, before, stored)
         record(self.db, "2fa_replaced" if before else "2fa_enabled", "user", user.id)
+        if not moving:
+            auth = AuthService(self.db, self.settings)
+            self.sessions_ended = auth.end_other_sessions(user, session)
         self.db.commit()
         return codes.plain
 
@@ -352,19 +359,24 @@ class TwoFactorService:
             self.db.rollback()
             raise NotAuthenticated()
 
-    def complete_login(self, pending: UserSession, user: User, code: str, ip: str) -> str:
+    def complete_login(
+        self, pending: UserSession, user: User, code: str, ip: str, device: str | None = None
+    ) -> str:
         """Second login step. On success the pending session is replaced by a new one
-        (new id and cookie), so a token seen before the second step is worthless."""
+        (new id and cookie), so a token seen before the second step is worthless.
+        ``device``: the known device of the browser (``AuthService.trusted_device``), by
+        whose own wrong tries it is judged."""
         self._hold_pending(pending, user)
         auth = AuthService(self.db, self.settings)
-        if auth.is_locked(user.username, ip):
+        if auth.is_locked(user.username, ip, device):
+            refusal = auth.locked(user.username, ip, device)
             with acting_as(Actor(user.id, user.display_name, None, None, ip=ip)):
                 record(self.db, "login_locked", "user", user.id)
             self.db.commit()
-            raise AuthError("auth.login.locked")
+            raise refusal
         # Counted first, checked with nothing held, accepted with the account held again:
         # the order of ``AuthService.prove``.
-        tried = auth.begin_try(user, ip)
+        tried = auth.begin_try(user, ip, device=device)
         use = self.find_second_factor(user, code)
         ok = False
         if use is not None:
@@ -377,15 +389,21 @@ class TwoFactorService:
         auth.take_back(tried)
         club_id, agent = pending.club_id, pending.user_agent or ""
         auth.drop_session(pending.id)
-        return auth.create_session(user, club_id, ip, pending=False, user_agent=agent)
+        return auth.create_session(
+            user, club_id, ip, pending=False, user_agent=agent, device=device
+        )
 
-    def finish_forced_setup(self, pending: UserSession, user: User, ip: str) -> str:
+    def finish_forced_setup(
+        self, pending: UserSession, user: User, ip: str, device: str | None = None
+    ) -> str:
         """After an admin set up 2FA from a pending session: issue a full session."""
         self._hold_pending(pending, user)
         auth = AuthService(self.db, self.settings)
         club_id, agent = pending.club_id, pending.user_agent or ""
         auth.drop_session(pending.id)
-        return auth.create_session(user, club_id, ip, pending=False, user_agent=agent)
+        return auth.create_session(
+            user, club_id, ip, pending=False, user_agent=agent, device=device
+        )
 
     # ---- administration ---------------------------------------------------------------
     def can_reset(self, actor: Actor, target: User) -> bool:
@@ -405,6 +423,7 @@ class TwoFactorService:
             member = actor.club_id is not None and target.role_in(actor.club_id) is not None
             raise TwoFactorError(MESSAGE if member else "error.forbidden")
         self._clear(target)
+        AuthService(self.db, self.settings).forget_answers(target.id)
         record(self.db, "2fa_reset", "user", target.id)
         self.db.commit()
 
@@ -417,6 +436,7 @@ class TwoFactorService:
         self._clear(target)
         auth = AuthService(self.db, self.settings)
         auth.revoke_all(target.id)
+        auth.forget_answers(target.id)
         auth.clear_lockout(target.username)
         club_id = target.memberships[0].club_id if target.memberships else None
         record(self.db, "2fa_reset", "user", target.id, summary="cli", club_id=club_id)

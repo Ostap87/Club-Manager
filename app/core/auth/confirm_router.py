@@ -226,13 +226,22 @@ def device_not_mine(
         return _not_mine_page(page, auth, row, list(answer.errors))
     if answer.letters:
         tasks.add_task(send_letters, answer.letters, settings)
-    if answer.second_step_kept and answer.lost:
-        return redirect("/", flash=("warning", "auth.device.not_mine_done_kept_chat_lost"))
-    if answer.second_step_kept:
-        return redirect("/", flash=("warning", "auth.device.not_mine_done_kept"))
-    if answer.lost:
-        return redirect("/", flash=("warning", "auth.device.not_mine_done_chat_lost"))
-    return redirect("/", flash=("success", "auth.device.not_mine_done"))
+    # The start page shows the notice of the next device that waits; the message says so.
+    kept, lost, more = answer.second_step_kept, bool(answer.lost), bool(answer.waiting)
+    if kept:  # its text speaks of the other notices already
+        key = (
+            "auth.device.not_mine_done_kept_chat_lost" if lost else "auth.device.not_mine_done_kept"
+        )
+    elif lost and more:
+        key = "auth.device.not_mine_done_chat_lost_more"
+    elif lost:
+        key = "auth.device.not_mine_done_chat_lost"
+    elif more:
+        key = "auth.device.not_mine_done_more"
+    else:
+        key = "auth.device.not_mine_done"
+    level = "warning" if kept or lost or more else "success"
+    return redirect("/", flash=(level, key))
 
 
 # ---- web: the link «Це не я» ---------------------------------------------------------------------
@@ -277,7 +286,13 @@ def alarm_submit(
         return _alarm_page(page, "gone", 404)
     if answer.letters:
         tasks.add_task(send_letters, answer.letters, settings)
-    return _alarm_page(page, "sent" if answer.sent else "change", 200, lost=bool(answer.lost))
+    return _alarm_page(
+        page,
+        "sent" if answer.sent else "change",
+        200,
+        lost=bool(answer.lost),
+        waiting=answer.waiting,
+    )
 
 
 # ---- API ----------------------------------------------------------------------------------------
@@ -355,6 +370,10 @@ class NotMineOut(BaseModel):
     second_step_kept: bool = Field(
         description="Two-step sign-in or the recovery codes were changed from the device and stay"
     )
+    still_waiting: list[DeviceOut] = Field(
+        default_factory=list,
+        description="The other new devices nobody has answered about: each has its own answer",
+    )
 
 
 @api.post("/devices/{device_id}/not-mine", response_model=NotMineOut, responses={400: {}, 404: {}})
@@ -387,4 +406,10 @@ def api_device_not_mine(
         return JSONResponse(body_out, status_code=400)
     if answer.letters:
         tasks.add_task(send_letters, answer.letters, settings)
-    return NotMineOut(channels_lost=list(answer.lost), second_step_kept=answer.second_step_kept)
+    return NotMineOut(
+        channels_lost=list(answer.lost),
+        second_step_kept=answer.second_step_kept,
+        still_waiting=[
+            DeviceOut(id=w.id, device=w.kind, signed_in_at=w.at) for w in answer.waiting
+        ],
+    )

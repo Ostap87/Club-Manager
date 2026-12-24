@@ -30,7 +30,8 @@ from app.core.auth.reset import (
 from app.core.auth.service import AuthService
 from app.core.auth.sign_in_changes import EMAIL, note
 from app.core.config import Settings
-from app.core.models import Role, User, UserSession
+from app.core.models import User, UserSession
+from app.core.rbac.account_scope import is_protected
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -129,28 +130,45 @@ def change_email(
 ) -> tuple[dict[str, str], list[OutgoingMail]]:
     """Set the account's address after checking the current password. Returns field
     errors and, when mail is set up, the letters to the old and the new address."""
+    errors, letters, _ended = _change_email(db, settings, user, club_id, current, raw, ip, session)
+    return errors, letters
+
+
+def _change_email(
+    db: Session,
+    settings: Settings,
+    user: User,
+    club_id: str,
+    current: str,
+    raw: str,
+    ip: str,
+    session: UserSession | None,
+) -> tuple[dict[str, str], list[OutgoingMail], int]:
+    """:func:`change_email`, and how many other sessions of the account ended: links for a
+    new password go to the address, so whoever is signed in elsewhere signs in again
+    (``AuthService.end_other_sessions``)."""
     service = AuthService(db, settings)
     if problem := service.ask_password(user, current, ip, session):
-        return {"current_password": problem}, []
+        return {"current_password": problem}, [], 0
     try:
         email = normalize_email(raw)
     except InvalidEmail:
         let_go(db)
-        return {"email": "auth.email.invalid"}, []
+        return {"email": "auth.email.invalid"}, [], 0
     old = user.email
     if email == old:
         let_go(db)
-        return {}, []
-    if email is None and (
-        user.is_superadmin or any(m.role == Role.ADMIN.value for m in user.memberships)
-    ):
+        return {}, [], 0
+    if email is None and is_protected(user):
+        # Also a coach with the administrator's powers: the address is the way back.
         let_go(db)
-        return {"email": "auth.email.required_admin"}, []
+        return {"email": "auth.email.required_admin"}, [], 0
     user.email = email
     note(db, user, EMAIL, old, email)
     service.cancel_resets(user.id)
+    ended = service.end_other_sessions(user, session)
     db.commit()
-    return {}, email_letters(db, settings, user, old, club_id)
+    return {}, email_letters(db, settings, user, old, club_id), ended
 
 
 @web.post("/account/email")
@@ -166,7 +184,7 @@ def email_submit(
     current_password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     assert actor.club_id is not None
-    errors, letters = change_email(
+    errors, letters, ended = _change_email(
         db,
         settings,
         auth.user,
@@ -184,7 +202,8 @@ def email_submit(
         )
     if letters:
         tasks.add_task(send_letters, letters, settings)
-    return redirect("/account/password", flash=("success", "auth.email.saved"))
+    saved = "auth.email.saved_sessions_ended" if ended else "auth.email.saved"
+    return redirect("/account/password", flash=("success", saved))
 
 
 # ---- API --------------------------------------------------------------------------------
@@ -248,7 +267,7 @@ def api_email(
     tasks: BackgroundTasks,
 ) -> Response:
     assert actor.club_id is not None
-    errors, letters = change_email(
+    errors, letters, ended = _change_email(
         db,
         settings,
         auth.user,
@@ -262,4 +281,5 @@ def api_email(
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
     if letters:
         tasks.add_task(send_letters, letters, settings)
-    return JSONResponse({"email": auth.user.email})
+    # ``sessions_ended``: the other sessions of the account, which sign in again.
+    return JSONResponse({"email": auth.user.email, "sessions_ended": ended})

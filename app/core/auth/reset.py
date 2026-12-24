@@ -357,7 +357,9 @@ class PasswordResetService:
             self._drop(token, user.id, club_id)
         return result
 
-    def shut_after_alarm(self, user: User, ip: str) -> AlarmLink | None:
+    def shut_after_alarm(
+        self, user: User, ip: str, waiting: Sequence[tuple[str, datetime]] = ()
+    ) -> AlarmLink | None:
         """«Це не я» (``app.core.auth.devices``): a link for a new password, and the old
         password stops working at once, so nobody signs in with it while the message is on
         its way. None: this installation makes no links. When no way reaches the account the
@@ -365,7 +367,10 @@ class PasswordResetService:
         holds the account, has ended its sessions, commits, and then calls
         ``send_after_alarm``. Stopped in between, the account has a password nobody knows:
         "forgot password" uses the same ways. No limit is counted against the person: the
-        alarm works once."""
+        alarm works once. The link goes by the ways the account has after the caller put
+        back what new devices changed, so never to an address or a chat such a device set.
+        ``waiting``: the other new devices nobody has answered about (their kind and when
+        they signed in); the message names them."""
         if not self.settings.public_url:
             return None
         self.db.flush()  # the ways to the account are the ones just put back
@@ -374,24 +379,33 @@ class PasswordResetService:
         t = self.t
 
         def text(club: str) -> str:
-            return "\n".join(
-                [
-                    t.gettext("auth.reset.mail.greeting"),
-                    "",
-                    t.gettext(
-                        "auth.device.alarm_mail.body",
-                        club=self._club_name(club),
-                        at=self._local_time(now, club),
-                    ),
-                    "",
-                    t.gettext("auth.reset.mail.account", username=user.username),
-                    self.link(token),
-                    "",
-                    t.gettext(
-                        "auth.reset.mail.valid", minutes=self.settings.password_reset_minutes
-                    ),
+            lines = [
+                t.gettext("auth.reset.mail.greeting"),
+                "",
+                t.gettext(
+                    "auth.device.alarm_mail.body",
+                    club=self._club_name(club),
+                    at=self._local_time(now, club),
+                ),
+                "",
+                t.gettext("auth.reset.mail.account", username=user.username),
+                self.link(token),
+                "",
+                t.gettext("auth.reset.mail.valid", minutes=self.settings.password_reset_minutes),
+            ]
+            if waiting:
+                lines += ["", t.gettext("auth.device.alarm_mail.waiting")]
+                lines += [
+                    "- "
+                    + t.gettext(
+                        "auth.device.waiting_item",
+                        device=kind or t.gettext("auth.sessions.unknown_device"),
+                        at=self._local_time(at, club),
+                    )
+                    for kind, at in waiting
                 ]
-            )
+                lines.append(t.gettext("auth.device.alarm_mail.waiting_what"))
+            return "\n".join(lines)
 
         club_id = self._mail_club(user) or self._clubs(user)[0]
         letters = self.messages(user, "auth.reset.mail.subject", text)

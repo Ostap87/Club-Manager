@@ -12,18 +12,24 @@ question and nothing was changed since. So what the person did from a device of 
 stays: an old link can end sessions, but not undo a later protection.
 
 * The address and the channels decide where the link for a new password goes. They go back
-  also when the change came from a later device nobody has vouched for: a stranger who
-  signs in twice is two devices.
+  when the change came from any new device nobody has vouched for, whichever of them the
+  answer is about: a stranger who signs in twice is two devices, and the person may see
+  the notice of the later one only. So the link never goes where such a device pointed.
 * Two-step sign-in and the recovery codes go back only for an answer inside the program
   (``second_step``): the link of a letter may be read by whoever has a former mailbox. They
-  go back for the very device the person answers about, and for a later one whose own link
-  does not work (``link_works``). A later device whose link works has its own notice.
+  go back for the very device the person answers about, and for a later one that has no
+  notice of its own to be answered by: its link does not work and it was not refused by a
+  letter (``KnownDevice.refused_at``). A later device with a link, or one refused by a
+  letter already, keeps its notice, and its second step waits for the answer about itself.
 
 What stands after all the answers does not depend on their order. A change that was put back
 is forgotten, so the one before it is the newest again; the other changes of a refused device
 are marked ``REFUSED`` and stay in doubt for every later answer, also when the device itself
 is forgotten. The second step is marked only by an answer inside the program: after the link
-of a letter its changes stay with the device, whose notice can still be answered.
+of a letter its changes stay with the device, whose notice can still be answered. That a
+letter refused a device is written on the device and not read from its link, which stops
+working with the very answer: an answer about another device, before or after, finds the
+same.
 """
 
 from __future__ import annotations
@@ -130,12 +136,24 @@ def adopt(db: Session, user_id: str, device_id: str) -> None:
 
 
 def refuse(db: Session, device: KnownDevice) -> None:
-    """The device is forgotten without an answer of its own, together with an earlier one:
-    its changes stay in doubt. Not committed."""
+    """The device is forgotten without an answer of its own (together with an earlier one,
+    or as one too many): its changes stay in doubt. Not committed."""
     db.execute(
         update(SignInChange)
         .where(SignInChange.user_id == device.user_id, SignInChange.device_id == device.id)
         .values(device_id=REFUSED)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def vouch(db: Session, device: KnownDevice) -> None:
+    """A device the account knows is forgotten as one too many: what was changed from it
+    stays out of doubt, like a change from before the devices were remembered. Not
+    committed."""
+    db.execute(
+        update(SignInChange)
+        .where(SignInChange.user_id == device.user_id, SignInChange.device_id == device.id)
+        .values(device_id=None)
         .execution_options(synchronize_session=False)
     )
 
@@ -183,25 +201,37 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
     def of(*kinds: str) -> list[SignInChange]:
         return [r for r in rows if r.kind in kinds]
 
-    def wide(row: SignInChange) -> bool:
+    def way(row: SignInChange) -> bool:
+        """For the address and the channels: made from a device nobody has vouched for."""
         if row.device_id in (device.id, REFUSED):
             return True
         if row.device_id is None:
             return False  # a session from before the devices were remembered
         other = devices.get(row.device_id)
+        return other is None or other.waiting
+
+    def later(row: SignInChange) -> bool:
+        """For the second step: this device, or one that came after it."""
+        if row.device_id in (device.id, REFUSED):
+            return True
+        if row.device_id is None:
+            return False
+        other = devices.get(row.device_id)
         if other is None:
             return _aware(row.created_at) >= came
-        return other.answered_at is None and _aware(other.created_at) > came
+        return other.waiting and _aware(other.created_at) > came
 
     def narrow(row: SignInChange) -> bool:
-        if not second_step or not wide(row):
+        if not second_step or not later(row):
             return False
         other = devices.get(row.device_id or "")
-        return row.device_id == device.id or other is None or not link_works(other)
+        if row.device_id == device.id or other is None:
+            return True
+        return not link_works(other) and other.refused_at is None
 
     done: list[str] = []
     gone: list[SignInChange] = []
-    email, run = _back(of(EMAIL), user.email, wide)
+    email, run = _back(of(EMAIL), user.email, way)
     gone += run
     if email != user.email:
         user.email = email
@@ -211,12 +241,12 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
         notes = of(channel.key)
         if not notes:
             continue
-        if wide(notes[0]):
+        if way(notes[0]):
             channel.stop_linking(db, user.id)
         now = channel.linked(db, user.id)
         # A code nobody used changed nothing.
         notes = [r for r in notes if r.before != r.after]
-        address, run = _back(notes, now, wide)
+        address, run = _back(notes, now, way)
         gone += run
         if address != now:
             done.append(channel.key)
@@ -236,9 +266,9 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
         user.totp_enabled = key is not None
         user.totp_last_step = totp.current_step() if key else None
         done.append(SECOND_STEP)
-    # The codes go with the key they belong to, also when a later device made them.
-    if newest is not None and (narrow(newest) or (moved and wide(newest))):
-        gone += [r for r in of(CODES) if narrow(r) or (moved and wide(r))]
+    # The codes go with the key they belong to, whichever new device made them.
+    if newest is not None and (narrow(newest) or (moved and way(newest))):
+        gone += [r for r in of(CODES) if narrow(r) or (moved and way(r))]
         db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
         done.append(CODES)
     # A key somebody was shown but nobody confirmed is worth nothing any more.
@@ -250,7 +280,7 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
     kept = {
         r.device_id
         for r in of(SECOND_STEP, CODES)
-        if r not in gone and wide(r) and not narrow(r) and r.device_id and r.device_id != REFUSED
+        if r not in gone and way(r) and not narrow(r) and r.device_id and r.device_id != REFUSED
     }
     left = [r for r in rows if r not in gone]
     for row in gone:
@@ -275,4 +305,5 @@ __all__ = [
     "note",
     "refuse",
     "undo",
+    "vouch",
 ]

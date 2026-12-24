@@ -1,13 +1,25 @@
-"""Authentication: credential checks, login throttling, server-side sessions."""
+"""Authentication: credential checks, login throttling, server-side sessions.
+
+Wrong tries of a sign-in are counted in two ways. A browser that shows the cookie of a
+device the account knows (``KnownDevice.trusted``) is judged by the tries made with that
+cookie alone, so whoever knows only the login name cannot keep its owner out by guessing.
+Every other try, with no cookie or with one of a new device nobody vouched for, counts for
+the login name as before, wherever it came from. Neither way gives a guesser more tries:
+without the cookie there are as many as there were, and a copied cookie adds its own
+``login_max_attempts`` and no more. A sign-in that is complete (the password, and the code
+where one is asked) clears the wrong tries of its own count: of the device, or of the login
+name from the same network address.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.orm import Session
@@ -46,10 +58,24 @@ PENDING_MINUTES = 5
 SETUP_PENDING_MINUTES = 30
 
 
+LOCKED = "auth.login.locked"
+
+
 class AuthError(Exception):
-    def __init__(self, key: str) -> None:
+    """A sign-in that is refused. ``key``: the i18n key and the code the API answers;
+    ``params``: what its text names (``minutes`` to wait); ``letters``: messages to send
+    after answering."""
+
+    def __init__(self, key: str, *, letters: Sequence[Any] = (), **params: Any) -> None:
         super().__init__(key)
         self.key = key
+        self.params = params
+        self.letters = list(letters)
+
+    def text(self, gettext: Callable[..., str]) -> str:
+        if self.key == LOCKED and "minutes" in self.params:
+            return gettext("auth.login.locked_for", **self.params)
+        return gettext(self.key, **self.params)
 
 
 def _aware(dt: datetime) -> datetime:
@@ -58,6 +84,12 @@ def _aware(dt: datetime) -> datetime:
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def device_hash(user_id: str, token: str) -> str:
+    """What is kept of the cookie of a device (``app.core.auth.devices``): bound to the
+    account, so two accounts of one browser cannot be told to share it."""
+    return hash_token(f"{user_id}:{token}")
 
 
 def normalize_username(username: str) -> str:
@@ -119,30 +151,105 @@ class AuthService:
         self.settings = settings
 
     # ---- throttling -------------------------------------------------------------------
-    def _recent_failures(self, *, username: str | None = None, ip: str | None = None) -> int:
+    def _failures(
+        self, *, username: str | None = None, ip: str | None = None, device: str | None = None
+    ) -> list[Any]:
+        """The condition of the wrong tries of the last ``login_lockout_minutes``: of a
+        device, of a login name (without the tries of its known devices), of an address."""
         window = timedelta(minutes=self.settings.login_lockout_minutes)
-        stmt = (
-            select(func.count())
-            .select_from(LoginAttempt)
-            .where(
-                lately(LoginAttempt.created_at, window, utcnow()), LoginAttempt.success.is_(False)
-            )
-        )
+        found: list[Any] = [
+            lately(LoginAttempt.created_at, window, utcnow()),
+            LoginAttempt.success.is_(False),
+        ]
+        if device is not None:
+            found.append(LoginAttempt.device_id == device)
         if username is not None:
-            stmt = stmt.where(LoginAttempt.username == username)
+            found += [LoginAttempt.username == username, LoginAttempt.device_id.is_(None)]
         if ip is not None:
-            stmt = stmt.where(LoginAttempt.ip == ip)
+            found.append(LoginAttempt.ip == ip)
+        return found
+
+    def _recent_failures(self, **whose: str | None) -> int:
+        stmt = select(func.count()).select_from(LoginAttempt).where(*self._failures(**whose))
         return int(self.db.scalar(stmt) or 0)
 
-    def is_locked(self, username: str, ip: str) -> bool:
+    def trusted_device(self, user: User | None, token: str | None) -> str | None:
+        """The device of this account whose cookie the browser shows, when the account
+        knows it: remembered in silence or vouched for, never refused. None for a new
+        device nobody has vouched for, for a cookie of another account and for no cookie."""
+        if user is None or not token or len(token) > 128:
+            return None
+        row = self.db.scalar(
+            select(KnownDevice).where(
+                KnownDevice.user_id == user.id,
+                KnownDevice.token_hash == device_hash(user.id, token),
+            )
+        )
+        return row.id if row is not None and row.trusted else None
+
+    def is_locked(self, username: str, ip: str, device: str | None = None) -> bool:
+        """``device`` (``trusted_device``): only the tries made with its cookie count."""
         limit = self.settings.login_max_attempts
+        if device is not None:
+            return self._recent_failures(device=device) >= limit
         return (
             self._recent_failures(username=username) >= limit
             or self._recent_failures(ip=ip) >= limit * 4
         )
 
+    def lock_minutes(self, username: str, ip: str, device: str | None = None) -> int:
+        """How long the lock still holds when nobody tries again, in whole minutes."""
+        limit = self.settings.login_max_attempts
+        counts: list[tuple[dict[str, str | None], int]] = (
+            [({"device": device}, limit)]
+            if device is not None
+            else [({"username": username}, limit), ({"ip": ip}, limit * 4)]
+        )
+        window = timedelta(minutes=self.settings.login_lockout_minutes)
+        now = utcnow()
+        left = timedelta(0)
+        for whose, most in counts:
+            # The lock ends when the try that filled the count is older than the window.
+            at = self.db.scalar(
+                select(LoginAttempt.created_at)
+                .where(*self._failures(**whose))
+                .order_by(LoginAttempt.created_at.desc())
+                .offset(most - 1)
+                .limit(1)
+            )
+            if at is not None:
+                left = max(left, _aware(at) + window - now)
+        minutes = -(-left // timedelta(minutes=1))
+        return int(min(max(minutes, 1), self.settings.login_lockout_minutes))
+
+    def locked(self, username: str, ip: str, device: str | None = None) -> AuthError:
+        """The refusal of a locked sign-in, with the minutes to wait."""
+        return AuthError(LOCKED, minutes=self.lock_minutes(username, ip, device))
+
+    def clear_tries(self, username: str, ip: str, device: str | None) -> None:
+        """A sign-in is complete: the wrong tries of its own count are forgotten, those of
+        the device or those of the login name from this address. The tries from other
+        addresses stay, so nobody gets more of them by another person's sign-in. Not
+        committed."""
+        whose = (
+            LoginAttempt.device_id == device
+            if device is not None
+            else (LoginAttempt.username == username)
+            & LoginAttempt.device_id.is_(None)
+            & (LoginAttempt.ip == ip)
+        )
+        self.db.execute(
+            delete(LoginAttempt)
+            .where(LoginAttempt.success.is_(False), whose)
+            .execution_options(synchronize_session=False)
+        )
+
     # ---- login ------------------------------------------------------------------------
-    def authenticate(self, username: str, password: str, ip: str) -> User:
+    def authenticate(
+        self, username: str, password: str, ip: str, device_token: str | None = None
+    ) -> tuple[User, str | None]:
+        """The account of a right password, held, and the known device the browser showed
+        the cookie of (``trusted_device``). ``AuthError`` otherwise."""
         uname = normalize_username(username)[:64]
         # The try is counted before the password is looked at, so many at the same moment
         # get no more of them than the limit. The account is not held meanwhile: checking
@@ -151,14 +258,20 @@ class AuthService:
         user = self.db.scalar(
             select(User).where(User.username == uname, User.deleted_at.is_(None)).with_for_update()
         )
-        if self.is_locked(uname, ip):
+        device = self.trusted_device(user, device_token)
+        if self.is_locked(uname, ip, device):
+            refusal = self.locked(uname, ip, device)
             with acting_as(Actor(None, None, None, None, ip=ip)):
                 record(self.db, "login_locked", "user", None, summary=uname)
             self.db.commit()
-            raise AuthError("auth.login.locked")
-        attempt = LoginAttempt(username=uname, ip=ip, success=False)
+            raise refusal
+        attempt = LoginAttempt(username=uname, ip=ip, success=False, device_id=device)
         self.db.add(attempt)
+        self.db.flush()
+        tried = attempt.id
         self.db.commit()
+        # Another sign-in that ends meanwhile may clear this try away (``clear_tries``).
+        self.db.expunge(attempt)
 
         ok = verify_password(user.password_hash if user else None, password)
         if user is None or not ok or not user.is_active or not user.memberships:
@@ -174,8 +287,13 @@ class AuthService:
             raise AuthError("auth.login.invalid")
         if better is not None:
             user.password_hash = better
-        attempt.success = True
-        return user
+        self.db.execute(
+            update(LoginAttempt)
+            .where(LoginAttempt.id == tried)
+            .values(success=True)
+            .execution_options(synchronize_session=False)
+        )
+        return user, device
 
     def second_step_required(self, user: User, club_id: str) -> bool:
         """After the password: a code is due (2FA on), or setting it up is (``second_step``)."""
@@ -200,12 +318,18 @@ class AuthService:
         *,
         pending: bool | None = None,
         user_agent: str = "",
+        device: str | None = None,
     ) -> str:
         """Create a session. A pending session (``pending_2fa``) counts as anonymous
-        everywhere except the second login step / forced 2FA setup and expires soon."""
+        everywhere except the second login step / forced 2FA setup and expires soon.
+        A full one ends the sign-in: the wrong tries of its count are forgotten
+        (``clear_tries``; ``device``: the known device of the browser). Not a pending
+        one, or a right password would give new tries for the code."""
         hold_own_account(self.db, user)
         if pending is None:
             pending = self.second_step_required(user, club_id)
+        if not pending:
+            self.clear_tries(user.username, ip, device)
         token = secrets.token_urlsafe(32)
         now = utcnow()
         if pending:
@@ -281,10 +405,18 @@ class AuthService:
             sess.expires_at = now + timedelta(hours=self.settings.session_ttl_hours)
             self.db.commit()
 
-    def begin_try(self, user: User, ip: str, session: UserSession | None = None) -> Try:
+    def begin_try(
+        self,
+        user: User,
+        ip: str,
+        session: UserSession | None = None,
+        *,
+        device: str | None = None,
+    ) -> Try:
         """Count a try before the answer is known; the caller holds the account and has
         looked at the limit. Commits: the slow check that follows keeps nobody waiting.
-        ``session``: it was typed inside this one, which counts its own too."""
+        ``session``: it was typed inside this one, which counts its own too. ``device``:
+        the known device of a sign-in, whose count the try belongs to."""
         now = utcnow()
         before: datetime | None = None
         if session is not None:
@@ -302,7 +434,7 @@ class AuthService:
                 )
                 .execution_options(synchronize_session=False)
             )
-        attempt = LoginAttempt(username=user.username, ip=ip, success=False)
+        attempt = LoginAttempt(username=user.username, ip=ip, success=False, device_id=device)
         self.db.add(attempt)
         self.db.commit()
         return Try(attempt.id, session.id if session is not None else None, now, before)
@@ -453,6 +585,51 @@ class AuthService:
             stmt = stmt.where(UserSession.id != except_session)
         self.db.execute(stmt)
 
+    def end_other_sessions(self, user: User, keep: UserSession | None) -> int:
+        """The person changed the sign-in data of their own account in the session
+        ``keep`` (the address, two-step sign-in switched on): every other session of the
+        account ends and signs in again; returns how many. A change made from a new device
+        nobody has vouched for ends only the sessions of such devices: the sessions on the
+        devices the account knows are the ones that can still answer «Це не я» about it.
+        Not committed."""
+        stmt = select(UserSession).where(UserSession.user_id == user.id)
+        if keep is not None:
+            stmt = stmt.where(UserSession.id != keep.id)
+        rows = list(self.db.scalars(stmt))
+        own = self.db.get(KnownDevice, keep.device_id) if keep and keep.device_id else None
+        if own is not None and own.waiting:
+            new = {
+                d.id
+                for d in self.db.scalars(select(KnownDevice).where(KnownDevice.user_id == user.id))
+                if d.waiting
+            }
+            rows = [s for s in rows if s.device_id in new]
+        for row in rows:
+            self.db.delete(row)
+        full = sum(1 for s in rows if not s.pending_2fa)
+        if full:
+            record(self.db, "session_revoked", "user", user.id, summary=f"others={full}")
+        return full
+
+    def forget_answers(self, user_id: str) -> None:
+        """Somebody else has just reset a credential of the account (a temporary password,
+        two-step sign-in switched off, the sign-in renewed): the links «Це не я» sent
+        before stop working and the notes of what was changed are dropped
+        (``app.core.auth.sign_in_changes``), so a letter from before brings nothing of the
+        old sign-in back and shuts nothing the person was just given. The caller holds the
+        account. Not committed."""
+        self.db.execute(
+            update(KnownDevice)
+            .where(KnownDevice.user_id == user_id)
+            .values(alarm_hash=None, alarm_expires_at=None)
+            .execution_options(synchronize_session=False)
+        )
+        self.db.execute(
+            delete(SignInChange)
+            .where(SignInChange.user_id == user_id)
+            .execution_options(synchronize_session=False)
+        )
+
     def cancel_resets(self, user_id: str) -> None:
         """Password reset links of the account that still wait stop working. Called on
         every change of a credential (password, address, a temporary password, the
@@ -485,17 +662,7 @@ class AuthService:
         self.cancel_resets(user.id)
         forget_channels(self.db, user.id)
         # Nor does a link «Це не я» sent before bring anything of the old sign-in back.
-        self.db.execute(
-            update(KnownDevice)
-            .where(KnownDevice.user_id == user.id)
-            .values(alarm_hash=None, alarm_expires_at=None)
-            .execution_options(synchronize_session=False)
-        )
-        self.db.execute(
-            delete(SignInChange)
-            .where(SignInChange.user_id == user.id)
-            .execution_options(synchronize_session=False)
-        )
+        self.forget_answers(user.id)
         record(self.db, "sign_in_renewed", "user", user.id)
 
     def clear_lockout(self, username: str) -> None:
