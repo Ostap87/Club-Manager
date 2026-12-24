@@ -198,11 +198,10 @@ class FamilyDiscountService:
         return held(groups, found.family), found.family
 
     def give(self, athlete_id: str, raw: Any) -> Decimal:
+        have, family = self._hold(athlete_id)  # first whether they may, then what they typed
         value = parse_money(raw)
         if value is None or not 0 < value <= 100:
-            self.perms.require(RIGHT)
             raise ValidationFailed({"percent": ERR_PERCENT})
-        have, family = self._hold(athlete_id)
         if len(family) < 2:
             raise ValidationFailed({"percent": ERR_ALONE})
         # One that also serves people who are no longer of this family stays with them.
