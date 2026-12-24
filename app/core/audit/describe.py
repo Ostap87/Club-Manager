@@ -29,6 +29,7 @@ from app.core.audit.labels import (
     entities,
     exists,
     field_key,
+    gone_title,
     keyed_record,
     mapper_of,
     module_of,
@@ -251,7 +252,11 @@ class AuditDescriber:
         if key not in self._titles:
             found = self.entity(entity_type)
             try:
-                if found is not None and found.title is not None:
+                # Of a record removed for good: what the entry of its removal kept.
+                text = gone_title(self.db, entity_type, entity_id)
+                if text is not None:
+                    pass
+                elif found is not None and found.title is not None:
                     text = found.title(self.db, entity_id)
                 else:
                     text = default_title(self.db, entity_type, entity_id)
