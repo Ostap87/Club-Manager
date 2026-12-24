@@ -22,7 +22,7 @@ names its kind («меню», «блок», «частина сторінки»)
   - **Спортсмени:**
     - the member-club tabs;
     - the filter panel as a whole, or any of its filters: disciplines, attire, age group,
-      minors, status, weight, missing consent. Hiding the panel also takes away the chips
+      minors, status, weight, missing consent, age, birth date, birthday, sex. Hiding the panel also takes away the chips
       of the chosen filters and the filters other modules add to it (the membership
       state).
   - **Абонементи:**
@@ -156,12 +156,14 @@ module)` when showing another module's contribution on your page.
 
 The athlete pages share a few pieces a module reuses rather than draws again:
 
-- **Filters of a list:** `filter_group`, `filter_pill`, `filter_segment`,
-  `filter_select` and `filter_range` in `athletes/_filters.html`. Pills and segments are
-  real checkboxes and radios; a checked pill is solid accent with a check icon. Every
-  chosen value gets a chip in the row «Активні фільтри» with its own remove link and
-  «Скинути все»; a module's filter gets its panel group and chip by
-  `ReportFilter(..., list_filter=True)` (see [adding-a-module.md](adding-a-module.md)).
+- **Filters of a list:** every list has the same bar, `core/partials/_filter_bar.html` over
+  `app.core.filters.FilterBar`: one search line, two or three quick filters
+  (`place="quick"`), the rest in the folds of «Більше фільтрів» (`SECTIONS`), a chip for
+  every chosen value with its own remove link, «Скинути все» and the number found. Pills
+  and segments are real checkboxes and radios; a checked pill is solid accent with a check
+  icon. A page offers only what the viewer has the right to and what has something to
+  choose from. How to put it on a page: [adding-a-module.md](adding-a-module.md), «The
+  filters of a list».
 - **Blocks of the profile:** `block(key, title, icon, collapsible, open, summary)` in
   `athletes/_block.html`; a `ProfileSection` gets it without asking. A collapsible block
   folds to its one-line summary, its status and «На схваленні: N» badges stay visible.

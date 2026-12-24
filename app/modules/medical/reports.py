@@ -13,6 +13,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import somebody_has
 from app.modules.medical import domain
 from app.modules.medical.domain import STATUSES, Status
 from app.modules.medical.models import MedicalCertificate
@@ -32,6 +33,11 @@ def _current(session: Session, club_id: str) -> dict[str, MedicalCertificate]:
 
 def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str]]:
     return [(s, t.gettext(f"medical.status.{s}")) for s in STATUSES]
+
+
+def _list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """Nothing to choose while the club keeps no certificates."""
+    return _options(s, c, t) if somebody_has(s, c, MedicalCertificate) else []
 
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
@@ -74,6 +80,9 @@ EXTENSION = DatasetExtension(
             _options,
             GROUP,
             order=400,
+            list_filter=True,
+            section="papers",
+            list_options=_list_options,
         )
     ],
     columns=[

@@ -36,6 +36,7 @@ from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
 from app.core.modules.registry import registry
+from app.core.names import fold_name, sort_key
 from app.core.purge import PurgeKept
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
@@ -48,7 +49,6 @@ from app.modules.athletes.disciplines import VARIANT_PARENTS
 from app.modules.athletes.domain import (
     AGE_GROUPS,
     AgeGroup,
-    fold,
     is_minor,
     normalize_email,
     normalize_phone,
@@ -494,12 +494,12 @@ def search_names(
 ) -> str:
     """What the text search looks in: the names only. Phones and e-mails are matched
     apart, for viewers who may read contacts (``queries.search``)."""
-    return fold(" ".join(p or "" for p in (last, first, patronymic, nickname)))[:800]
+    return fold_name(" ".join(p or "" for p in (last, first, patronymic, nickname)))[:800]
 
 
 def rebuild_search(a: Athlete) -> None:
     a.search_text = search_names(a.last_name, a.first_name, a.patronymic, a.nickname)
-    a.sort_name = fold(f"{a.last_name} {a.first_name} {a.patronymic or ''}")[:300]
+    a.sort_name = sort_key(f"{a.last_name} {a.first_name} {a.patronymic or ''}")[:300]
 
 
 @dataclass

@@ -3,44 +3,33 @@
 {% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "membership/_macros.html" import next_line, pay_dialog, state_badge with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
 {% block title %}{{ _("nav.membership") }}{% endblock %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block heading %}{{ _("nav.membership") }}{% endblock %}
 {% block actions %}
 {% if can_pay_read %}<a class="btn btn-secondary" href="/membership/summary" data-summary-link>{{ icon("chart", "size-4") }}{{ _("membership.summary.link") }}</a>{% endif %}
-{% if can_create and renew_all %}<a class="btn btn-secondary" href="/membership/renewals?{{ asked.query }}" data-renew-all>{{ icon("restore", "size-4") }}{{ _("membership.renewals.open", n=renew_all) }}</a>{% endif %}
 {% if can_create %}<a class="btn btn-primary" href="/membership/new">{{ icon("plus", "size-4") }}{{ _("membership.new") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 {% macro usage_compact(u) %}{% if u and u.counted %}<span class="block text-xs tabular-nums {{ 'text-rose-600 dark:text-rose-400' if u.left == 0 else ('text-amber-700 dark:text-amber-300' if u.low else 'text-muted') }}">{{ _("membership.sessions.short", left=u.left, total=u.total) }}{% if u.left == 0 %} · {{ _("membership.sessions.none_left") }}{% elif u.low %} · {{ _("membership.sessions.low") }}{% endif %}</span>{% if u.over %}<span class="block text-xs tabular-nums text-rose-600 dark:text-rose-400" data-over-compact>{{ ngettext("membership.sessions.over", u.over) }}</span>{% endif %}{% endif %}{% endmacro %}
-<div class="mb-4 flex flex-wrap items-center gap-3">
-  <nav class="tabs" aria-label="{{ _('membership.tabs') }}">
-    {% for t in tabs %}
-    <a class="tab{% if t == tab %} tab-active{% endif %}" href="/membership?tab={{ t }}{% if club_id %}&amp;club={{ club_id }}{% endif %}{% if plan_id %}&amp;plan={{ plan_id }}{% endif %}"{% if t == tab %} aria-current="page"{% endif %}>{{ _("membership.tab." ~ t) }}</a>
-    {% endfor %}
-  </nav>
-  <form method="get" action="/membership" class="ml-auto flex flex-wrap gap-2" x-data @change="$el.requestSubmit()">
-    <input type="hidden" name="tab" value="{{ tab }}">
-    {% if "ui:membership.filter.club" not in ui_hidden %}
-    <label class="sr-only" for="m-club">{{ _("membership.filter.club") }}</label>
-    <select class="input w-auto" id="m-club" name="club">
-      <option value="">{{ _("membership.filter.all_clubs") }}</option>
-      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
-    </select>
-    {% endif %}
-    {% if "ui:membership.filter.plan" not in ui_hidden %}
-    <label class="sr-only" for="m-plan">{{ _("membership.field.plan_id") }}</label>
-    <select class="input w-auto" id="m-plan" name="plan">
-      <option value="">{{ _("membership.filter.all_plans") }}</option>
-      {% for p in plans %}<option value="{{ p.id }}"{% if p.id == plan_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
-    </select>
-    {% endif %}
-    <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
-  </form>
-</div>
+{{ filter_bar(bar, total) }}
 {% if no_pay_details %}
 <p class="mb-4 text-sm text-muted" data-pay-details-invite>{{ _("membership.pay.invite") }} <a class="text-link hit-area" href="{{ pay_details_url }}">{{ _("membership.pay.invite_link") }}</a></p>
 {% endif %}
 
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+<nav class="tabs mb-3" aria-label="{{ _('membership.tabs') }}">
+  {% for t in tabs %}
+  <a class="tab{% if t == tab %} tab-active{% endif %}" href="{{ bar.address(tab=t) }}"{% if t == tab %} aria-current="page"{% endif %}>{{ _("membership.tab." ~ t) }}</a>
+  {% endfor %}
+</nav>
+{{ filter_chips(bar) }}
+<div class="flex flex-wrap items-center justify-between gap-x-3">
+{{ filter_found(total) }}
+{# With the results: the filters change them without the rest of the page. #}
+{% if can_create and renew_all %}<a class="btn btn-secondary btn-sm mb-3" href="/membership/renewals?{{ asked.query }}" data-renew-all>{{ icon("restore", "size-4") }}{{ _("membership.renewals.open", n=renew_all) }}</a>{% endif %}
+</div>
 {% if rows %}
 <div class="card table-scroll p-0">
   <table class="table table-sticky row-list" data-memberships>
@@ -114,14 +103,15 @@
 <div class="card empty-state">
   {{ icon("wallet") }}<p>{{ _("membership.empty") }}</p>
   {# No filter and nothing current: most likely nothing was issued yet. #}
-  {% if club_id or plan_id %}
-  <a class="btn btn-secondary mt-2" href="/membership?tab={{ tab }}" data-filter-reset>{{ _("membership.filter.reset") }}</a>
+  {% if bar.narrowed %}
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset>{{ _("membership.filter.reset") }}</a>
   {% elif tab in ("active", "all") %}
   <p class="text-sm">{{ _("membership.empty_hint") }}</p>
   {% if can_create %}<a class="btn btn-primary mt-2" href="/membership/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("membership.new") }}</a>{% endif %}
   {% else %}
-  <a class="btn btn-secondary mt-2" href="/membership" data-filter-reset>{{ _("membership.filter.show_active") }}</a>
+  <a class="btn btn-secondary mt-2" href="/membership" data-filter-reset data-filter-go>{{ _("membership.filter.show_active") }}</a>
   {% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

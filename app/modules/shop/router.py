@@ -15,10 +15,9 @@ from app.core.money import CURRENCIES, fmt_money
 from app.core.storage import StorageDep, file_response
 from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
-from app.modules.shop.models import ShopItem
-from app.modules.shop.schemas import ItemIn, ItemOut, OrderIn, OrderOut, OrderPatch
+from app.modules.shop.models import OUT, ShopItem, ShopSize
+from app.modules.shop.schemas import ItemIn, ItemOut, OrderIn, OrderOut, OrderPatch, SizeOut
 from app.modules.shop.service import (
-    AVAILABILITY,
     CATEGORIES,
     ITEM,
     ORDER,
@@ -27,6 +26,7 @@ from app.modules.shop.service import (
     OrderRow,
     ShopService,
 )
+from app.modules.shop.stock import CHART, clean_names, size_views
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["shop"])
@@ -41,8 +41,17 @@ ITEM_FIELDS = (
     "currency",
     "sizes",
     "availability",
+    "expected_on",
     "sort_order",
 )
+# One question of the form, two columns: the number decides, or the club says it itself.
+AVAILABILITY_CHOICES = {
+    "count": (True, "in_stock"),
+    "count_to_order": (True, "to_order"),
+    "in_stock": (False, "in_stock"),
+    "to_order": (False, "to_order"),
+    "out": (False, "out"),
+}
 ORDER_FIELDS = ("athlete_id", "customer", "size", "quantity", "note")
 ORDER_TABS = ("open", *STATUSES, "all")
 AVAILABILITY_BADGE = {"in_stock": "badge-success", "to_order": "badge-accent", "out": "badge-muted"}
@@ -80,6 +89,11 @@ def photo_url(item: ShopItem, size: str = "") -> str | None:
     # The key changes with every upload: the address does too, so browsers reload it.
     version = (item.photo_thumb_key or item.photo_key).rsplit("/", 1)[-1].split(".")[0][-8:]
     return f"/shop/items/{item.id}/photo?v={version}" + ("&size=thumb" if size else "")
+
+
+def chart_columns(item: ShopItem) -> list[str]:
+    """The columns of the table of sizes that say something."""
+    return [c for c in CHART if any(getattr(s, c) for s in item.size_rows)]
 
 
 def _common(svc: ShopService) -> dict[str, Any]:
@@ -124,6 +138,7 @@ def catalogue(
         categories=svc.categories(include_inactive=show_all),
         category=category,
         show_all=show_all,
+        today=page.today(),
         **_common(svc),
     )
 
@@ -135,10 +150,10 @@ def _item_form(
         "shop/form.html",
         status_code=422 if errors else 200,
         item=item,
+        seen=_seen(item) if item is not None else "",
         v=values,
         errors=errors,
         categories=CATEGORIES,
-        availabilities=AVAILABILITY,
         currencies=CURRENCIES,
         **_common(svc),
     )
@@ -148,6 +163,9 @@ def _item_values(item: ShopItem) -> dict[str, Any]:
     values: dict[str, Any] = {k: getattr(item, k) for k in ITEM_FIELDS}
     values["price"] = "" if item.price is None else f"{item.price:.2f}".replace(".", ",")
     values["is_active"] = item.is_active
+    values["expected_on"] = item.expected_on.isoformat() if item.expected_on else ""
+    if item.count_stock:
+        values["availability"] = "count_to_order" if item.availability == "to_order" else "count"
     return values
 
 
@@ -158,6 +176,18 @@ def item_new(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respon
     return _item_form(page, _svc(db, ctx, perms), None, start, {})
 
 
+def _seen(item: ShopItem) -> str:
+    """What the stock page may change while this form is open, as the form was made with it."""
+    return "|".join(
+        [
+            str(int(item.count_stock)),
+            item.availability,
+            item.expected_on.isoformat() if item.expected_on else "",
+            item.sizes or "",
+        ]
+    )
+
+
 async def _save_item(
     request: Request, svc: ShopService, item: ShopItem | None
 ) -> tuple[ShopItem | None, dict[str, Any], dict[str, str]]:
@@ -165,9 +195,25 @@ async def _save_item(
     raw: dict[str, Any] = {k: str(form.get(k) or "") for k in ITEM_FIELDS}
     if item is not None:
         raw["is_active"] = bool(form.get("is_active"))
+    if item is not None:
+        svc.stock.lock(item.id)
+        if form.get("seen") not in (None, _seen(item)):
+            # Somebody counted, received or renamed meanwhile: what this form says of it is
+            # old. The rest stays as it was typed.
+            now = _item_values(item)
+            raw |= {k: now[k] for k in ("availability", "expected_on", "sizes")}
+            return None, raw, {"availability": "shop.error.item_changed"}
+        try:
+            lost = svc.stock.loses(item, clean_names(raw["sizes"]))
+        except ValueError:
+            lost = []  # told below
+        if lost and form.get("sizes_drop") != "1":
+            raw["sizes_lost"] = ", ".join(lost)
+            return None, raw, {"sizes": "shop.error.sizes_lost"}
+    counted, said = AVAILABILITY_CHOICES.get(raw["availability"], (False, raw["availability"]))
     try:
         saved = svc.save_item(
-            raw,
+            {**raw, "count_stock": counted, "availability": said},
             item,
             photo=await _file(form, "photo"),
             remove_photo=form.get("photo_remove") == "1",
@@ -194,19 +240,24 @@ async def item_create(
         db.rollback()
         return _item_form(page, svc, None, raw, errors)
     db.commit()
+    if saved.count_stock:  # the numbers come next
+        url = f"/shop/items/{saved.id}/stock"
+        return redirect(url, flash=("success", "shop.flash.item_created_count"))
     return redirect(f"/shop/items/{saved.id}", flash=("success", "shop.flash.item_created"))
 
 
 def _item_page(
     page: Any, svc: ShopService, item: ShopItem, values: dict[str, Any], errors: dict
 ) -> Response:
-    can_order = svc.can_order() and item.is_active and item.availability != "out"
+    can_order = svc.can_order() and item.is_active and item.state != OUT
     return page.render(  # type: ignore[no-any-return]
         "shop/item.html",
         status_code=422 if errors else 200,
         item=item,
         athletes=svc.athletes() if can_order else [],
         orderable=can_order,
+        sizes=size_views(item, page.today()),
+        chart=chart_columns(item),
         v=values,
         errors=errors,
         **_common(svc),
@@ -328,7 +379,12 @@ async def order_update(
     number = str(form.get("page") or "")
     if number == "all" or (number.isascii() and number.isdigit() and len(number) < 10):
         back += f"&page={number}"
-    raw = {"status": form.get("status"), "paid": bool(form.get("paid")), "note": form.get("note")}
+    raw = {
+        "status": form.get("status"),
+        "was": form.get("was"),
+        "paid": bool(form.get("paid")),
+        "note": form.get("note"),
+    }
     try:
         svc.update_order(order, raw)
     except ValidationFailed as exc:
@@ -341,6 +397,20 @@ async def order_update(
 # ---- API ------------------------------------------------------------------------------
 
 
+def size_out(item: ShopItem, size: ShopSize) -> SizeOut:
+    return SizeOut(
+        id=size.id,
+        name=size.name,
+        availability=size.state(item),
+        availability_set=size.availability,
+        stock=size.stock if item.count_stock else None,
+        expected_on=size.expected(item),
+        height=size.height,
+        weight=size.weight,
+        ounces=size.ounces,
+    )
+
+
 def _item_out(item: ShopItem) -> ItemOut:
     return ItemOut(
         id=item.id,
@@ -351,7 +421,12 @@ def _item_out(item: ShopItem) -> ItemOut:
         price=item.price,
         currency=item.currency,
         sizes=item.size_list,
-        availability=item.availability,
+        size_rows=[size_out(item, s) for s in item.size_rows],
+        count_stock=item.count_stock,
+        stock=item.stock,
+        availability=item.state,
+        availability_set=item.availability,
+        expected_on=item.expected_on,
         is_active=item.is_active,
         sort_order=item.sort_order,
         photo_url=photo_url(item),

@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -30,8 +30,9 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
 from app.modules.portal.service import Mine, PortalService
 from app.modules.shop.events import OrderRequested
-from app.modules.shop.models import ShopItem, ShopOrder
+from app.modules.shop.models import OUT, ShopItem, ShopOrder
 from app.modules.shop.service import CATEGORIES, NOTE_MAX, OPEN, can_be_ordered_for
+from app.modules.shop.stock import choice_errors, row_named
 
 QUANTITY_MAX = 5
 OPEN_MAX = 10  # open requests per account
@@ -144,14 +145,9 @@ class CabinetShop:
             athlete_id = mine[0].athlete.id
         if athlete_id not in {m.athlete.id for m in mine}:
             errors["athlete_id"] = "shop.error.athlete"
-        if not item.is_active or item.availability == "out":
+        if not item.is_active or item.state == OUT:
             errors["item_id"] = "shop.error.unavailable"
         size = " ".join(str(raw.get("size") or "").split())
-        options = item.size_list
-        if options and size not in options:
-            errors["size"] = "shop.error.size"
-        elif not options and size:
-            errors["size"] = "shop.error.no_sizes"
         asked = raw.get("quantity")
         try:
             quantity = 1 if asked in (None, "") else int(str(asked))
@@ -159,6 +155,8 @@ class CabinetShop:
             quantity = 0
         if not 1 <= quantity <= QUANTITY_MAX:
             errors["quantity"] = "shop.cabinet.error.quantity"
+        if "item_id" not in errors:
+            errors = {**choice_errors(item, size, quantity), **errors}
         note = str(raw.get("note") or "").strip()
         if len(note) > NOTE_MAX:
             errors["note"] = "shop.error.note_long"
@@ -171,7 +169,11 @@ class CabinetShop:
                 self._own().where(
                     ShopOrder.item_id == item.id,
                     ShopOrder.athlete_id == athlete_id,
-                    ShopOrder.size == size if size else ShopOrder.size.is_(None),
+                    # Its name may be another one by now.
+                    or_(
+                        ShopOrder.size_id == getattr(row_named(item, size), "id", ""),
+                        ShopOrder.size == size if size else ShopOrder.size.is_(None),
+                    ),
                     ShopOrder.status == "new",
                 )
             ):
@@ -184,6 +186,7 @@ class CabinetShop:
                 item_name=item.name,
                 athlete_id=athlete_id,
                 size=size or None,
+                size_id=getattr(row_named(item, size), "id", None),
                 quantity=quantity,
                 price=item.price,
                 currency=item.currency,

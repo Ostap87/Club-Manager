@@ -17,6 +17,7 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import multi_params
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess
 from app.core.money import CURRENCIES
@@ -218,7 +219,7 @@ def list_page(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     q = request.query_params
-    asked = listing.asked(db, ctx, perms, svc, q.get("tab"), q.get("club"), q.get("plan"))
+    asked = listing.opened(db, ctx, perms, svc, page.t, multi_params(q.multi_items()))
     today = page.today()
     rows = asked.rows(svc, today)
     caps = _caps(perms)
@@ -240,16 +241,14 @@ def list_page(
         "membership/list.html",
         rows=rows,
         pager=pager,
+        bar=asked.bar,
+        total=pager.total,
         has_sessions=asked.has_sessions,
         tab=asked.tab,
         tabs=asked.tabs,
-        club_id=asked.club_id,
-        plan_id=asked.plan_id,
         # Those of the whole list who need the next one: all at once.
         renew_all=renewable if asked.tab in RENEWABLE else 0,
         asked=asked,
-        clubs=svc.clubs(),
-        plans=svc.plans.all(),
         badge=domain.STATUS_BADGE,
         money=domain.fmt_money,
         methods=METHODS,

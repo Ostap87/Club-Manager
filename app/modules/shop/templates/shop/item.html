@@ -1,11 +1,13 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "shop/_sizes.html" import state_text, size_table, size_options with context %}
 {% block title %}{{ item.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
 {% block heading %}{{ item.name }}{% endblock %}
 {% block actions %}
-{% if can_manage %}<a class="btn btn-secondary" href="/shop/items/{{ item.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
+{% if can_manage %}<a class="btn btn-secondary" href="/shop/items/{{ item.id }}/stock" data-stock-link>{{ icon("package", "size-4") }}{{ _("shop.stock.title") }}</a>
+<a class="btn btn-secondary" href="/shop/items/{{ item.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 <div class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
@@ -16,14 +18,20 @@
     <section class="card p-5" aria-label="{{ _('shop.item.about') }}">
       <div class="flex flex-wrap items-center gap-2">
         <span class="chip chip-slate">{{ _("shop.category." ~ item.category) }}</span>
-        <span class="badge {{ availability_badge[item.availability] }}">{{ _("shop.availability." ~ item.availability) }}</span>
+        <span class="badge {{ availability_badge[item.state] }}">{{ _("shop.availability." ~ item.state) }}</span>
         {% if not item.is_active %}<span class="badge badge-muted">{{ _("shop.item.inactive") }}</span>{% endif %}
       </div>
       <p class="mt-3 text-2xl font-semibold tabular-nums" data-price>{% if item.price is not none %}{{ money(item.price, item.currency) }}{% else %}<span class="text-base font-normal text-muted">{{ _("shop.price.ask") }}</span>{% endif %}</p>
-      {% if item.size_list %}<p class="mt-2 text-sm"><span class="text-muted">{{ _("shop.field.sizes") }}:</span> {{ item.size_list|join(", ") }}</p>{% endif %}
+      {% if not item.size_list and sizes and sizes[0].expected %}<p class="mt-2 text-sm" data-expected>{{ state_text("to_order", sizes[0].expected) }}</p>{% endif %}
+      {% if not item.size_list and item.count_stock %}<p class="mt-2 text-sm" data-stock="{{ item.stock }}">{{ _("shop.stock.total", n=item.stock) }}</p>{% endif %}
       {% if item.description %}<p class="mt-3 whitespace-pre-line text-sm">{{ item.description }}</p>{% endif %}
+      {% if item.size_list %}{{ size_table(sizes, chart, availability_badge, item.count_stock) }}{% endif %}
     </section>
 
+    {% set late = sizes|selectattr("late")|list %}
+    {% if can_manage and late %}
+    <p class="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm" data-late><span>{{ _("shop.stock.late", day=fmt_date(late|map(attribute="late")|min)) }}{% if item.size_list %} ({{ late|map(attribute="name")|join(", ") }}){% endif %}. {{ _("shop.stock.late_hint") }}</span><a class="btn btn-secondary btn-sm" href="/shop/items/{{ item.id }}/stock">{{ _("shop.attention.action") }}</a></p>
+    {% endif %}
     {% if orderable %}
     <section class="card p-5" aria-labelledby="order-h">
       <h2 id="order-h" class="card-title mb-1">{{ icon("clipboard", "size-5") }}{{ _("shop.order.title") }}</h2>
@@ -48,8 +56,7 @@
           <div>
             <label class="label" for="o-size">{{ _("shop.field.size") }}</label>
             <select class="input{% if errors.size %} input-invalid{% endif %}" id="o-size" name="size" required>
-              <option value="">{{ _("shop.order.choose_size") }}</option>
-              {% for s in item.size_list %}<option value="{{ s }}"{% if v.get("size") == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+              {{ size_options(sizes, v.get("size"), item.count_stock) }}
             </select>
             {{ field_error(errors, "size") }}
           </div>
@@ -68,7 +75,7 @@
         <div><button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("shop.order.submit") }}</button></div>
       </form>
     </section>
-    {% elif item.availability == "out" and item.is_active %}
+    {% elif item.state == "out" and item.is_active %}
     <p class="card p-5 text-sm text-muted">{{ _("shop.order.out") }}</p>
     {% endif %}
   </div>

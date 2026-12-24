@@ -20,6 +20,7 @@ from app.core.reports import (
     RunContext,
 )
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import somebody_has
 from app.modules.athletes.reports import DATASET
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.insurance.service import (
@@ -72,6 +73,11 @@ def _options(_s: Session, _c: ClubContext, t: Translator) -> list[tuple[str, str
     ]
 
 
+def _list_options(s: Session, c: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """Nothing to choose while the club keeps no policies."""
+    return _options(s, c, t) if somebody_has(s, c, InsurancePolicy) else []
+
+
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     today = rc.today
     covering = select(InsurancePolicy.athlete_id).where(
@@ -103,7 +109,10 @@ EXTENSION = DatasetExtension(
             _filter,
             _options,
             GROUP,
-            10,
+            order=10,
+            list_filter=True,
+            section="papers",
+            list_options=_list_options,
         ),
     ],
     columns=[

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,9 +25,31 @@ class ItemIn(BaseModel):
     )
     currency: str | None = Field(default=None, description="UAH | EUR | USD")
     sizes: list[str] | None = Field(default=None, description="What can be chosen: S, M, L")
-    availability: str | None = Field(default=None, description="in_stock | to_order | out")
+    count_stock: bool | None = Field(
+        default=None, description="true: the number left of each size decides what can be had"
+    )
+    availability: str | None = Field(
+        default=None,
+        description="in_stock | to_order | out. Of an item that counts: to_order goes on "
+        "taking requests after the last one, anything else does not",
+    )
+    expected_on: date | str | None = Field(
+        default=None, description='About when it should arrive (to_order); "" clears it'
+    )
     is_active: bool | None = Field(default=None, description="false: off the catalogue")
     sort_order: int | None = None
+
+
+class SizeOut(BaseModel):
+    id: str
+    name: str = Field(description='"": the item has no sizes')
+    availability: str = Field(description="What can be had now: in_stock | to_order | out")
+    availability_set: str | None = Field(description="Apart from the item; null: as the item says")
+    stock: int | None = Field(description="How many are left; null: nobody counts")
+    expected_on: date | None
+    height: str | None
+    weight: str | None
+    ounces: str | None
 
 
 class ItemOut(BaseModel):
@@ -39,7 +61,12 @@ class ItemOut(BaseModel):
     price: Decimal | None
     currency: str
     sizes: list[str]
-    availability: str
+    size_rows: list[SizeOut]
+    count_stock: bool
+    stock: int | None = Field(description="How many are left in all sizes; null: nobody counts")
+    availability: str = Field(description="What can be had now: in_stock | to_order | out")
+    availability_set: str = Field(description="As it was set on the item")
+    expected_on: date | None
     is_active: bool
     sort_order: int
     photo_url: str | None

@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
+from app.core.filters import multi_params
 from app.core.rbac.service import PermissionService
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.basket import chosen_ids
@@ -72,11 +73,16 @@ class _Sent:
     blocked: set[str] = field(default_factory=set)  # rows that could not be ticked
     none: list[str] = field(default_factory=list)  # athletes without a membership
     instead: dict[str, str] = field(default_factory=dict)
-    back: dict[str, str] = field(default_factory=dict)  # the list it was opened from
+    back: str = ""  # the list it was opened from: the part of its address after "?"
 
     @property
-    def query(self) -> str:
-        return urlencode({k: v for k, v in self.back.items() if v})
+    def listed(self) -> bool:
+        """Opened from a list of memberships, not from the choice among the athletes."""
+        return "tab=" in self.back
+
+    @property
+    def back_url(self) -> str:
+        return f"/membership?{self.back}" if self.listed else "/athletes"
 
 
 def _sent(form: Any) -> _Sent:
@@ -88,7 +94,7 @@ def _sent(form: Any) -> _Sent:
         ids=text("ids").split(),
         blocked={v for v in form.getlist("blocked") if isinstance(v, str)},
         none=text("none").split(),
-        back={k: text(k) for k in ("tab", "club", "plan", "from")},
+        back=urlencode(parse_qsl(text("back"))),
     )
     for value in form.getlist("keep"):
         if isinstance(value, str):
@@ -182,22 +188,24 @@ def renewals_page(
     perms: Perms,
     settings: SettingsDep,
 ) -> Response:
-    """The people of a list (``tab``, ``club``, ``plan``) or those chosen among the athletes
-    (``from=selected``), with the next membership of each. Changes nothing."""
+    """The people of a list (its tab, search and filters: ``listing.opened``) or those
+    chosen among the athletes (``from=selected``), with the next membership of each.
+    Changes nothing."""
     svc = _service(db, ctx, perms, settings)
     q = request.query_params
     if q.get("from") == SELECTED:
         ids = chosen_ids(db, ctx, perms)
         if not ids:
             return redirect("/athletes", flash=("error", "athletes.bulk.empty"))
-        return _page(page, svc, svc.of_athlete_ids(ids), _Sent(back={"from": SELECTED}))
+        return _page(page, svc, svc.of_athlete_ids(ids), _Sent())
     tab = q.get("tab") or RENEWABLE[0]
     if tab not in RENEWABLE:
         return redirect("/membership")
-    asked = listing.asked(db, ctx, perms, svc.svc, tab, q.get("club"), q.get("plan"))
+    params = {**multi_params(q.multi_items()), "tab": [tab]}
+    asked = listing.opened(db, ctx, perms, svc.svc, page.t, params)
     if asked.tab != tab:  # hidden from this person: never another list instead of it
         return redirect("/membership")
-    return _page(page, svc, svc.of_rows(asked.rows(svc.svc, svc.today)), _Sent(back=asked.params))
+    return _page(page, svc, svc.of_rows(asked.rows(svc.svc, svc.today)), _Sent(back=asked.query))
 
 
 @web.post(f"{PAGE}/selected")
@@ -296,7 +304,7 @@ def _saved(page: Page, db: Session, svc: RenewalService, sent: _Sent) -> Respons
     return page.render(
         "membership/renewals_done.html",
         done=done,
-        back=f"/membership?{sent.query}" if sent.back.get("tab") else "/athletes",
+        back=sent.back_url,
         **_context(svc, sent),
     )
 

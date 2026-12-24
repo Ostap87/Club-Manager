@@ -14,6 +14,7 @@ from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import somebody_has
 from app.modules.membership import domain
 from app.modules.membership.models import Membership
 from app.modules.membership.service import (
@@ -38,9 +39,17 @@ def _live(session: Session, ctx: ClubContext) -> Sequence[Membership]:
     ).all()
 
 
-def _current(session: Session, ctx: ClubContext, today: date) -> dict[str, Standing]:
+def _read(rc: RunContext) -> Sequence[Membership]:
+    """The live memberships, read once for all the filters of a run."""
+    if "membership_live" not in rc.data:
+        rc.data["membership_live"] = _live(rc.session, rc.ctx)
+    live: Sequence[Membership] = rc.data["membership_live"]
+    return live
+
+
+def _current(rc: RunContext) -> dict[str, Standing]:
     """The current membership of every athlete, and the next one."""
-    return standings(session, ctx.club_id, _live(session, ctx), today)
+    return standings(rc.session, rc.ctx.club_id, _read(rc), rc.today)
 
 
 def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
@@ -51,8 +60,38 @@ def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[st
     ]
 
 
+def _list_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """In a list who owes is a filter of its own (``_owes``): a debt and a state are chosen
+    together. Nothing to choose while the club issues no memberships."""
+    if not _issued(session, ctx):
+        return []
+    return [o for o in _options(session, ctx, t) if o[0] != "debtors"]
+
+
+def _issued(session: Session, ctx: ClubContext) -> bool:
+    return somebody_has(session, ctx, Membership)
+
+
+def _debt_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return [
+        ("yes", t.gettext("membership.filter.owes.yes")),
+        ("no", t.gettext("membership.filter.owes.no")),
+    ]
+
+
+def _debt_list_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    return _debt_options(session, ctx, t) if _issued(session, ctx) else []
+
+
+def _owes(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
+    ids = list(debts_by_athlete(_read(rc)))
+    if value == "yes":
+        return stmt.where(Athlete.id.in_(ids))
+    return stmt.where(Athlete.id.not_in(ids)) if value == "no" else stmt
+
+
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
-    current = _current(rc.session, rc.ctx, rc.today)
+    current = _current(rc)
     if value == "none":
         return stmt.where(Athlete.id.not_in(list(current)))
     if value == "debtors":
@@ -60,7 +99,7 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
         if not rc.can_read(PAYMENT):
             return stmt.where(false())
         # Who owes for any live membership, an earlier one too.
-        ids = list(debts_by_athlete(_live(rc.session, rc.ctx)))
+        ids = list(debts_by_athlete(_read(rc)))
     elif value == "upcoming":
         # As the tab of the list: whose membership has not begun, and who has the next one.
         ids = [a for a, s in current.items() if s.status == value or s.next is not None]
@@ -145,7 +184,22 @@ EXTENSION = DatasetExtension(
             GROUP,
             order=300,
             list_filter=True,
-        )
+            section="money",
+            list_options=_list_options,
+        ),
+        ReportFilter(
+            "owes",
+            "membership.filter.owes",
+            "choice",
+            PAYMENT,
+            _owes,
+            _debt_options,
+            GROUP,
+            order=301,
+            list_filter=True,
+            section="money",
+            list_options=_debt_list_options,
+        ),
     ],
     columns=[
         ReportColumn(

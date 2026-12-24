@@ -294,6 +294,34 @@ def test_the_page_from_the_list_to_the_result(
     assert _count(db) == before
 
 
+def test_the_whole_list_is_what_its_filters_show(
+    admin_client: TestClient, three: dict[str, str], db: Session
+) -> None:
+    """The search and the filters of the list go along: nobody hidden by them is renewed."""
+    for query, people in ((f"ends.min={d(4)}", 0), ("q=Бета", 1), (f"ends.max={d(3)}", 3)):
+        page = admin_client.get(f"/membership?tab=expiring&{query}").text
+        link = re.search(r'href="([^"]+)" data-renew-all', page)
+        assert (link is not None) == bool(people), query
+        if link is None:
+            assert not _form(admin_client.get(f"{PAGE}?tab=expiring&{query}").text)["ids"]
+            continue
+        # The button comes with the results, which the filters replace on their own.
+        assert page.index('id="results"') < link.start()
+        assert f"Продовжити всіх ({people})" in _text(page)
+        sent = _form(admin_client.get(unescape(link.group(1))).text)
+        assert len(sent["ids"].split()) == len(sent["keep"]) == people, query
+    sent = _form(admin_client.get(f"{PAGE}?tab=expiring&q=Бета").text)
+    assert sent["ids"] == three["mb"]
+    again = _form(admin_client.post(f"{PAGE}/preview", data=sent).text)
+    assert again["back"] == sent["back"]
+    done = admin_client.post(PAGE, data=sent).text
+    assert "Створено абонементів: 1" in _text(done)
+    back = re.search(r'href="(/membership\?tab=expiring[^"]*q=[^"]+)"', done)
+    assert back and "Бета" not in _text(admin_client.get(unescape(back.group(1))).text).split(
+        "Знайдено"
+    )[-1].replace("«Бета»", "")
+
+
 def test_a_row_is_opened_and_changed_on_the_page(
     admin_client: TestClient, three: dict[str, str]
 ) -> None:

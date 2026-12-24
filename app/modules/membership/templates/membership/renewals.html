@@ -1,9 +1,9 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% set back = "/membership?" ~ sent.query if sent.back.get("tab") else "/athletes" %}
+{% set back = sent.back_url %}
 {% block title %}{{ _("membership.renewals.title") }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership" if sent.back.get("tab") else "nav.athletes") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership" if sent.listed else "nav.athletes") }}</a>{% endblock %}
 {% block heading %}{{ _("membership.renewals.title") }}{% endblock %}
 {% block content %}
 {# Everybody who gets the next membership, as it will be made; one confirmation. #}
@@ -13,7 +13,7 @@
   <button type="submit" class="hidden" formaction="/membership/renewals/preview" formnovalidate tabindex="-1" aria-hidden="true"></button>
   <input type="hidden" name="ids" value="{{ seen.ids|join(' ') }}">
   <input type="hidden" name="none" value="{{ nobody|join(' ') }}">
-  {% for k, v in sent.back.items() if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <input type="hidden" name="back" value="{{ sent.back }}">
   {% if stale %}
   <div class="alert alert-warning" role="alert" data-renewals-stale="{{ stale }}">{{ icon("alert") }}<p>{{ _("membership.renewals." ~ stale) }}</p></div>
   {% elif error %}
