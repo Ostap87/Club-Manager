@@ -923,6 +923,9 @@ GET /login yes yes yes yes yes
 POST /login form form form form form
 GET /login/2fa login login login login login
 POST /login/2fa login login login login login
+POST /login/new-device none none none none none
+GET /login/new-device/{token} none none none none none
+POST /login/new-device/{token} none none none none none
 GET /mail login no no yes yes
 GET /mail/attachments/{attachment_id} login no no none none
 GET /mail/compose login no no yes yes
