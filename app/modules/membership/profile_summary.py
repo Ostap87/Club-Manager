@@ -15,7 +15,7 @@ def summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary:
     text = t.gettext("membership.summary", plan=m.plan.name, date=fmt_date(ctx["fz"].end))
     usage = ctx.get("usage")
     if usage is not None and usage.counted:
-        text += " ? " + t.gettext("membership.portal.left", left=usage.left, total=usage.total)
+        text += " · " + t.gettext("membership.portal.left", left=usage.left, total=usage.total)
     status = str(ctx["status"])
     tone = ctx["badge"].get(ctx["status"], "badge-muted").removeprefix("badge-")
     return BlockSummary(text, BlockStatus(t.gettext(f"membership.status.{status}"), tone))
