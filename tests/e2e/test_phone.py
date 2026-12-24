@@ -52,7 +52,8 @@ def test_phone_navigation_and_offline_page(browser: Browser, base_url: str) -> N
     # filters are on, without a reload; a chip above the list says which.
     filters = page.locator("[data-filter-panel]")
     count = page.locator("#filter-count-all")
-    expect(filters.locator("input[name=status]").first).not_to_be_visible()
+    more = filters.locator("[data-filter-section]").first
+    expect(more).not_to_be_visible()
     expect(count).not_to_be_visible()
     page.locator("[data-filter-toggle]").tap()
     expect(filters).to_have_class(re.compile(r"\bis-open\b"))
