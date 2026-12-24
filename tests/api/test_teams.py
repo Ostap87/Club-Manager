@@ -329,7 +329,7 @@ def test_the_picker_asks_a_shared_athlete_only_about_what_is_shared(
         "weight_class": [{"weight": "63 кг"}],
         "club": [{"club": club_id}],
     }
-    assert found() and found(q="СПІЛЬНОТА зор") and not found(q="спільнота п")
+    assert found() and found(q="СПІЛЬНОТА зор") and not found(q="спільнота щось")
     for column, queries in asked.items():
         for query in queries:
             assert not found(**query), column

@@ -374,7 +374,7 @@ def test_policies_are_found(
     assert names(admin_client, "q=мар’ян") == {one_}
     assert names(admin_client, f"club={away}") == {"Чужинець"}
     page = admin_client.get("/insurance").text
-    [insurer] = re.findall(r'<option value="(оберіг)"', page, re.IGNORECASE)  # one choice
+    [insurer] = re.findall(r'name="insurer" value="(оберіг)"', page, re.IGNORECASE)  # one choice
     assert names(admin_client, f"insurer={insurer}") == {one_, "Бойко"}
     until = TODAY + timedelta(days=50)
     assert names(admin_client, f"until.max={until}") == {"Бойко"}
