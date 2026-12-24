@@ -51,8 +51,9 @@ attendance on a real phone) follow the release. Before tagging, all migrations,
 `create-club`, `create-admin` and `seed-demo` were run against PostgreSQL 16 and 300 pages
 were crawled with no errors.
 
-The compose file defaults to `:latest`, which the image workflow publishes for version
-tags (`v*`). To test `main` between releases set
+The compose file defaults to `:latest`, which the image workflow publishes for the version
+tag (`v*`) with the highest number: a fix of an older line (`v1.3.1` after `v1.4.0`) gets
+`1.3.1` and `1.3` only (`scripts/release_tags.py`). To test `main` between releases set
 `SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`. A tag is published only after the full suite
 has passed on the same files (job `tested` of the workflow "Docker image"). If that job
 fails, look at the run of CI for the tag first, then use "Re-run failed jobs".
