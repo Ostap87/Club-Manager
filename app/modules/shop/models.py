@@ -91,6 +91,12 @@ class ShopItem(BusinessModel, Base):
     )
 
     @property
+    def photo_marks(self) -> set[str]:
+        """The marks of all its photos: the same file is told by them."""
+        main = {self.photo_sha256} if self.photo_key and self.photo_sha256 else set()
+        return main | {p.photo_sha256 for p in self.more_photos}
+
+    @property
     def size_list(self) -> list[str]:
         """The names to choose from; empty: one size."""
         return [s.name for s in self.size_rows if s.name]
@@ -129,7 +135,7 @@ class ShopPhoto(BusinessModel, Base):
     """One more photo of an item; the main one, shown in the catalogue, is on the item."""
 
     __tablename__ = "shop_photo"
-    __audit_exclude__ = frozenset({"photo_thumb_key"})
+    __audit_exclude__ = frozenset({"photo_thumb_key", "photo_sha256"})
 
     item_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("shop_item.id", ondelete="CASCADE"), index=True

@@ -22,16 +22,18 @@ from app.core.errors import ValidationFailed
 from app.core.models import Role
 from app.modules.notifications import cabinet
 from app.modules.notifications.models import Delivery
+from app.modules.shop.basket import clean_quantity
 from app.modules.shop.models import ShopBasketLine, ShopItem, ShopOrder, ShopPhoto
 from app.modules.shop.service import shop_service
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin import set_level
 from tests.api.test_cabinet_minor import Teen, _told, teen  # noqa: F401  (a fixture)
+from tests.api.test_portal import _account
 from tests.api.test_shop import _item, _order
 from tests.api.test_shop_cabinet import _ask, _family
-from tests.api.test_shop_import import _png
+from tests.api.test_shop_import import _api, _csv, _png, _zip
 from tests.api.test_shop_stock import _counted, _left
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
 TOGETHER = "/api/v1/shop/orders/together"
 MINE = "/api/v1/my/shop/orders"
@@ -116,7 +118,7 @@ def test_basket_of_the_staff(admin_client: TestClient, db: Session) -> None:
 
     # Not paid: the day and the way that stand on the form say nothing.
     post(f"/shop/items/{cap['id']}/order", quantity="1", to_basket="1")
-    today = date.today().isoformat()
+    today = club_day().isoformat()
     r = post("/shop/basket", customer="Гість", paid_on=today, paid_method="cash")
     assert r.status_code == 303
     last = admin_client.get("/api/v1/shop/orders").json()[0]
@@ -192,7 +194,8 @@ def test_a_step_that_cannot_be_made_changes_nothing(admin_client: TestClient) ->
     glv = _counted(admin_client, {"S": 1}, name="Рукавиці")
     tee = _item(admin_client, "Футболка", sizes=[], availability="to_order")
     first, second = _place(admin_client, _line(tee), _line(glv, "S"))
-    _patch(admin_client, _order(admin_client, glv["id"], size="S")["id"], status="ready")
+    taken = _order(admin_client, glv["id"], customer="Гість", size="S")
+    _patch(admin_client, taken["id"], status="ready")
     r = _step(admin_client, first["id"], 422, status="ready")
     assert r["errors"] == {"status": "shop.error.stock_short_one"}
     rows = {o["id"]: o["status"] for o in admin_client.get("/api/v1/shop/orders").json()}
@@ -221,7 +224,7 @@ def test_two_orders_of_the_same_things_at_once(admin_client: TestClient, seed: S
         _place(admin_client, *lines)[0]["id"]
         for lines in ((_line(a, "S"), _line(b, "S")), (_line(b, "S"), _line(a, "S")))
     ]
-    actor = Actor(seed.admin.id, seed.admin.username, Role.ADMIN)
+    actor = Actor(seed.admin.id, None, seed.club.id, Role.ADMIN)
     start, results = threading.Barrier(2), []
 
     def ready(order_id: str) -> None:
@@ -268,7 +271,7 @@ def test_what_the_coach_sees_of_a_shared_order(
 
 
 def test_payment_of_an_order(admin_client: TestClient, db: Session) -> None:
-    today = date.today()
+    today = club_day()
     item = _item(admin_client, sizes=[])
     order = _order(admin_client, item["id"], customer="Гість")
     paid = _patch(admin_client, order["id"], paid=True)
@@ -299,7 +302,7 @@ def test_payment_of_an_order(admin_client: TestClient, db: Session) -> None:
 
 
 def _field(html: str, name: str) -> str:
-    found = re.search(rf'name="{re.escape(name)}" value="([^"]*)"', html)
+    found = re.search(rf'name="{re.escape(name)}"[^>]* value="([^"]*)"', html)
     assert found, name
     return found.group(1)
 
@@ -331,7 +334,7 @@ def test_an_order_paid_in_part_says_what_is_due(
     a = _item(admin_client, "Дорога", sizes=[], price="500")
     b = _item(admin_client, "Дешева", sizes=[], price="300")
     rows = _place(parent, _line(a), _line(b), url=f"{MINE}/together", athlete_id=first)
-    early = (date.today() - timedelta(days=5)).isoformat()
+    early = (club_day() - timedelta(days=5)).isoformat()
     _patch(admin_client, rows[0]["id"], paid=True, paid_on=early, paid_method="cash")
     page = admin_client.get("/shop/orders").text
     assert page.count("data-line-paid") == 1 and "Залишилося сплатити" in page
@@ -348,7 +351,7 @@ def test_an_order_paid_in_part_says_what_is_due(
 def test_payment_of_several_things(admin_client: TestClient) -> None:
     item = _item(admin_client, sizes=[])
     first, second, third = _place(admin_client, *[_line(item)] * 3)
-    early = (date.today() - timedelta(days=5)).isoformat()
+    early = (club_day() - timedelta(days=5)).isoformat()
     _patch(admin_client, first["id"], paid=True, paid_on=early, paid_method="cash")
     _patch(admin_client, third["id"], status="cancelled")
     rows = {o["id"]: o for o in _step(admin_client, second["id"], paid=True, paid_method="card")}
@@ -367,7 +370,7 @@ def _card(client: TestClient, month: str) -> dict[str, Any] | None:
 
 
 def test_income_of_the_shop(admin_client: TestClient, db: Session) -> None:
-    today = date.today()
+    today = club_day()
     month, before = today.strftime("%Y-%m"), today.replace(day=1) - timedelta(days=1)
     assert _card(admin_client, month) is None
     item = _item(admin_client, sizes=[], price="100")
@@ -398,10 +401,11 @@ def test_income_of_the_shop(admin_client: TestClient, db: Session) -> None:
 def test_income_of_the_shop_is_not_the_coachs(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
-    for resource in ("shop.item", "shop.order", "summary", "expense"):
+    for resource in ("shop.item", "shop.order", "expense"):
         assert set_level(admin_client, seed, resource, "write") == 204
+    assert set_level(admin_client, seed, "summary", "read") == 204
     _place(admin_client, _line(_item(admin_client, sizes=[])), paid=True)
-    month = date.today().strftime("%Y-%m")
+    month = club_day().strftime("%Y-%m")
     assert _card(admin_client, month) is not None
     card = _card(coach_client, month)
     assert card is None or card["shop"] is None
@@ -464,7 +468,7 @@ def test_a_basket_sent_twice_at_once(admin_client: TestClient, seed: Seed, db: S
     item = _counted(admin_client, {"S": 5})
     data = {"csrf_token": page_csrf(admin_client, "/shop"), "size": "S", "to_basket": "1"}
     admin_client.post(f"/shop/items/{item['id']}/order", data=data)
-    actor = Actor(seed.admin.id, seed.admin.username, Role.ADMIN)
+    actor = Actor(seed.admin.id, None, seed.club.id, Role.ADMIN)
     start, results = threading.Barrier(2), []
 
     def send() -> None:
@@ -681,3 +685,121 @@ def test_odd_quantities(app: FastAPI, admin_client: TestClient, db: Session, raw
     item = _item(admin_client, sizes=[])
     data = {"csrf_token": page_csrf(parent, "/my/shop"), "quantity": raw, "to_basket": "1"}
     assert parent.post(f"/my/shop/items/{item['id']}/order", data=data).status_code == 422
+
+
+# ---- what an independent check found -------------------------------------------------
+
+
+def _close(client: TestClient, athlete_id: str, relation: str) -> None:
+    links = [x for x in _account(client, athlete_id)["links"] if x["relation"] == relation]
+    url = f"/api/v1/athletes/{athlete_id}/account/links/{links[0]['id']}"
+    assert client.delete(url).status_code == 204
+
+
+def test_ready_is_told_to_the_parents_when_the_child_has_no_account_now(
+    admin_client: TestClient,
+    teen: Teen,  # noqa: F811
+    db: Session,
+) -> None:
+    teen.parent()
+    order = teen.order(teen.me)
+    _close(admin_client, teen.id, "self")
+    _patch(admin_client, order, status="ready")
+    assert len(_texts(db, "mum")) == 1
+
+
+def test_a_notice_of_what_was_handed_over_is_not_sent(
+    admin_client: TestClient,
+    teen: Teen,  # noqa: F811
+    db: Session,
+) -> None:
+    teen.parent()
+    bag, cap = _item(admin_client, "Сумка", sizes=[]), _item(admin_client, "Капа", sizes=[])
+    a, b = _place(admin_client, _line(bag), _line(cap), athlete_id=teen.id)
+    _patch(admin_client, a["id"], status="ready")
+    _patch(admin_client, a["id"], status="issued")
+    _patch(admin_client, b["id"], status="ready")
+    (text,) = _texts(db, "mum")
+    assert "Капа" in text and "Сумка" not in text
+
+
+def test_a_minor_is_not_shown_the_payments(
+    admin_client: TestClient,
+    teen: Teen,  # noqa: F811
+    db: Session,
+) -> None:
+    mum = teen.parent()
+    bag = _item(admin_client, "Сумка", sizes=[], price="500")
+    cap = _item(admin_client, "Капа", sizes=[], price="300")
+    rows = _place(teen.me, _line(bag), _line(cap), url=f"{MINE}/together", athlete_id=teen.id)
+    _patch(admin_client, rows[0]["id"], paid=True)
+    assert "data-due" in mum.get("/my/shop/orders").text
+    html = teen.me.get("/my/shop/orders").text
+    assert "Сумка" in html and "data-due" not in html and "плачено" not in html
+
+
+def test_an_import_keeps_the_photo_chosen_as_the_main(
+    admin_client: TestClient, db: Session
+) -> None:
+    red, green = _png((200, 0, 0)), _png((0, 200, 0))
+    row = _csv("BAG;Сумка;merch;100;UAH;;in_stock;;bag.png;yes")
+    _api(admin_client, row, _zip({"bag.png": red}), dry_run=False)
+    item = admin_client.get("/api/v1/shop/items").json()[0]
+    api = f"/api/v1/shop/items/{item['id']}"
+    r = admin_client.post(f"{api}/photos", files={"file": ("b.png", green, "image/png")})
+    page = f"/shop/items/{item['id']}/photos"
+    form = {"csrf_token": page_csrf(admin_client, page)}
+    admin_client.post(f"{page}/{r.json()['photos'][0]['id']}/main", data=form)
+
+    def marks() -> list[str | None]:
+        db.expire_all()
+        row = db.get(ShopItem, item["id"])
+        assert row is not None
+        return [row.photo_sha256, *(p.photo_sha256 for p in row.more_photos)]
+
+    before = marks()
+    report = _api(admin_client, row, _zip({"bag.png": red}), dry_run=False)
+    assert report["rows"][0]["photo_state"] == "same" and marks() == before
+    # Chosen by hand as the main one, a photo is not among the others as well.
+    r = admin_client.put(f"{api}/photo", files={"file": ("a.png", red, "image/png")})
+    assert r.status_code == 200 and marks() == [before[1]]
+
+
+def test_the_price_the_day_and_the_sum_of_one_thing(admin_client: TestClient) -> None:
+    bag = _item(admin_client, "Сумка", sizes=[], price="500")
+    cap = _item(admin_client, "Капа", sizes=[], price=None)
+    a, b = _place(admin_client, _line(bag), _line(cap))
+    _patch(admin_client, a["id"], paid=True, paid_method="cash")
+    page = admin_client.get("/shop/orders").text
+    assert "data-unpriced" in page and "Ще не оплачено товар без ціни" in page
+    # The day of the one that is paid, on its own form.
+    early = (club_day() - timedelta(days=3)).isoformat()
+    form = {
+        "csrf_token": page_csrf(admin_client, "/shop/orders"),
+        "status": "new",
+        "was": "new",
+        "paid": "1",
+        "paid_was": "1",
+        "paid_on": early,
+        "paid_on_was": club_day().isoformat(),
+        "paid_method": "card",
+        "paid_method_was": "cash",
+        "price": "",
+        "price_was": "500,00",
+    }
+    assert 'name="paid_on_was"' in page and 'name="paid_method_was"' in page
+    admin_client.post(f"/shop/orders/{a['id']}", data=form)
+    rows = {o["id"]: o for o in admin_client.get("/api/v1/shop/orders").json()}
+    assert (rows[a["id"]]["paid_on"], rows[a["id"]]["paid_method"]) == (early, "card")
+    assert rows[a["id"]]["price"] is None and rows[b["id"]]["paid"] is False
+
+
+def test_odd_numbers_and_the_address_of_a_counted_page(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    parent, _first, _second = _family(app, admin_client, db)
+    for client, home in ((admin_client, "/shop/basket"), (parent, "/my/shop/basket")):
+        r = client.get(f"{home}/lines", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == home
+    assert {clean_quantity(x, 99) for x in ("1_0", "٣", "+2", "0", "100", "a")} == {None}
+    assert [clean_quantity(x, 99) for x in (" 4 ", 7, "", None)] == [4, 7, 1, 1]

@@ -195,6 +195,15 @@ class OrderGroup:
         return totals([(o.total, o.currency) for o in self.live if not o.paid])
 
     @property
+    def unpriced(self) -> bool:
+        """Something in it has no price: the sum is not all of it."""
+        return any(o.total is None for o in self.live)
+
+    @property
+    def due_unpriced(self) -> bool:
+        return any(o.total is None for o in self.live if not o.paid)
+
+    @property
     def paid_apart(self) -> bool:
         """Its things were not paid all at once and the same way: each says its own."""
         return len({(o.paid, o.paid_on, o.paid_method) for o in self.live}) > 1
@@ -406,6 +415,10 @@ class ShopService:
             thumb = new_key(self.ctx.club_id, "shop", "jpg")
             if existing is not None:
                 old_files = [existing.photo_key, existing.photo_thumb_key]
+                for twin in existing.more_photos:  # it was among the others: not twice
+                    if twin.photo_sha256 == prepared.sha256:
+                        old_files += [twin.photo_key, twin.photo_thumb_key]
+                        twin.deleted_at, twin.deleted_by = utcnow(), self.ctx.actor.user_id
             values["photo_key"], values["photo_thumb_key"] = full, thumb
             values["photo_sha256"] = prepared.sha256
             # The new files must not outlive a failure: not one here (the second file,
@@ -682,9 +695,10 @@ class ShopService:
                 raise ValidationFailed({"status": "shop.error.status"})
             values["status"] = status
         values |= clean_payment(raw, order, self.ctx.today())
-        if raw.get("price") not in (None, ""):  # agreed since, or never known before
-            price = parse_money(raw["price"])
-            if price is None or not 0 <= price <= PRICE_MAX:
+        if raw.get("price") is not None:  # agreed since; "": not known (yet)
+            blank = str(raw["price"]).strip() == ""
+            price = None if blank else parse_money(raw["price"])
+            if not blank and (price is None or not 0 <= price <= PRICE_MAX):
                 raise ValidationFailed({"price": "shop.error.price"})
             values["price"] = price
         if raw.get("note") is not None:

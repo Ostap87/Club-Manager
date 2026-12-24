@@ -33,7 +33,7 @@ from app.core.ids import new_id
 from app.core.models import Role, UserClub
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
-from app.modules.portal.minors import own_minor
+from app.modules.portal.minors import own_minor, parents_pay
 from app.modules.portal.models import PortalLink
 from app.modules.portal.service import Mine, PortalService
 from app.modules.shop.basket import LINES_MAX, Asked, Basket, clean_quantity, order_row, problems
@@ -75,6 +75,10 @@ class CabinetShop:
     def athlete(self, athlete_id: str) -> Athlete:
         """One of the account's athletes today; NotFound for any other."""
         return self.portal.my_athlete(athlete_id, self.today).athlete
+
+    def parents_pay(self) -> set[str]:
+        """The athletes whose payments this account is not shown: the parents see them."""
+        return {m.athlete.id for m in self.mine() if parents_pay(self.session, m, self.today)}
 
     def for_whom(self) -> list[Mine]:
         """The account's athletes a request can be made for: the staff's own rule (an

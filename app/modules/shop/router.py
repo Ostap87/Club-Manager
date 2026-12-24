@@ -433,7 +433,13 @@ async def order_update(
     # Only what was changed on the form: somebody may have written the payment or the price
     # while the page was open.
     paid = bool(form.get("paid"))
+    changed = {
+        key: form.get(key)
+        for key in ("paid_on", "paid_method")
+        if paid and form.get(key) != form.get(f"{key}_was")
+    }
     raw = {
+        **changed,
         "status": form.get("status"),
         "was": form.get("was"),
         "paid": None if form.get("paid_was") == ("1" if paid else "0") else paid,

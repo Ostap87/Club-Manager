@@ -651,7 +651,7 @@ GET /api/v1/shop/items/{item_id}/stock login no no none no
 POST /api/v1/shop/items/{item_id}/stock/receive login no no none no
 GET /api/v1/shop/orders login no no yes yes
 POST /api/v1/shop/orders login no no none no
-POST /api/v1/shop/orders/together login no no form form
+POST /api/v1/shop/orders/together login no no none no
 PATCH /api/v1/shop/orders/{order_id} login no no none no
 PATCH /api/v1/shop/orders/{order_id}/together login no no none no
 GET /api/v1/storage login no no no no
@@ -1044,6 +1044,7 @@ GET /my/results login yes yes yes yes
 GET /my/shop login yes none none none
 GET /my/shop/basket login yes none none none
 POST /my/shop/basket login form none none none
+GET /my/shop/basket/lines login yes none none none
 POST /my/shop/basket/lines login yes none none none
 POST /my/shop/basket/lines/{line_id}/remove login none none none none
 GET /my/shop/items/{item_id} login none none none none
@@ -1129,6 +1130,7 @@ POST /sharing/{share_id}/toggle login no none none none
 GET /shop login no no yes yes
 GET /shop/basket login no no yes no
 POST /shop/basket login no no form no
+GET /shop/basket/lines login no no yes no
 POST /shop/basket/lines login no no yes no
 POST /shop/basket/lines/{line_id}/remove login no no none no
 GET /shop/import login no no yes no

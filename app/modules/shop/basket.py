@@ -21,7 +21,7 @@ from app.core.db import begin_write, savepoint
 from app.core.errors import ValidationFailed
 from app.core.tenancy import NotFound
 from app.modules.shop.models import OUT, ShopBasketLine, ShopItem, ShopOrder, ShopSize
-from app.modules.shop.stock import choice_errors, row_named
+from app.modules.shop.stock import choice_errors, clean_number, row_named
 
 LINES_MAX = 10
 QUANTITY = "quantity."  # the fields of the page of a basket: + the id of the line
@@ -55,11 +55,7 @@ class BasketLine:
 
 def clean_quantity(raw: Any, most: int) -> int | None:
     """From 1 to ``most``; empty: one. None when it is no such number."""
-    try:
-        quantity = 1 if raw in (None, "") else int(str(raw))
-    except ValueError:
-        return None
-    return quantity if 1 <= quantity <= most else None
+    return 1 if raw in (None, "") else clean_number(raw, most) or None
 
 
 def problems(item: ShopItem, size: str, quantity: int | None, bad_quantity: str) -> dict[str, str]:

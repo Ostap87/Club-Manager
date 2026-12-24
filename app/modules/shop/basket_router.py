@@ -82,6 +82,13 @@ async def basket_place(
     return redirect(back, flash=("success", done))
 
 
+@web.get("/shop/basket/lines")
+def basket_lines_again(perms: Perms) -> Response:
+    """The address a counted page was left at: opened again it is the basket."""
+    _orders_access(perms, "create")
+    return redirect(PAGE)
+
+
 @web.post("/shop/basket/lines")
 async def basket_lines(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms

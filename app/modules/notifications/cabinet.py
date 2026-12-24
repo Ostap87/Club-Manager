@@ -877,6 +877,18 @@ def _ready_owners(
         return [author]
     if author is not None:
         return [author, *elders]
+    from app.modules.portal.models import PortalLink
+
+    childs = session.scalar(  # the child's own account, closed since
+        select(PortalLink.id).where(
+            PortalLink.club_id == club_id,
+            PortalLink.user_id == order.created_by,
+            PortalLink.athlete_id == order.athlete_id,
+            PortalLink.relation == "self",
+        )
+    )
+    if childs:
+        return elders
     by_cabinet = session.scalar(
         select(UserClub.role).where(
             UserClub.user_id == order.created_by,
@@ -906,17 +918,17 @@ def on_orders_ready(
 
     named = ShopOrder.id.in_(list(order_ids))
     baskets = select(ShopOrder.basket_id).where(named, ShopOrder.basket_id.is_not(None))
-    orders = session.scalars(
+    whole = session.scalars(
         select(ShopOrder)
         .where(
             ShopOrder.club_id == club_id,
             or_(named, ShopOrder.basket_id.in_(baskets)),
             ShopOrder.athlete_id == athlete_id,
-            ShopOrder.status == "ready",
             ShopOrder.deleted_at.is_(None),
         )
         .order_by(ShopOrder.id)
     ).all()
+    orders = [o for o in whole if o.status == "ready"]
     if not orders:
         return 0
     today = club_today(session, club_id)
@@ -930,7 +942,9 @@ def on_orders_ready(
         .where(
             Delivery.club_id == club_id,
             Delivery.athlete_id == athlete_id,
-            Delivery.link.in_([f"{ORDER_AT}{o.id}" for o in orders]),
+            Delivery.link.in_(
+                [f"{ORDER_AT}{o.id}" for o in whole]
+            ),  # also what was handed over since
             Delivery.status == DeliveryStatus.QUEUED.value,
         )
         .values(status=DeliveryStatus.CANCELLED.value, last_error="Replaced by a newer notice")

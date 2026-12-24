@@ -200,6 +200,12 @@ async def my_basket_place(request: Request, page: PageDep, db: DbSession, ctx: C
     return redirect("/my/shop/orders", flash=("success", "shop.cabinet.flash.requested"))
 
 
+@web.get("/my/shop/basket/lines", dependencies=CABINET)
+def my_basket_lines_again() -> Response:
+    """The address a counted page was left at: opened again it is the basket."""
+    return redirect(BASKET)
+
+
 @web.post("/my/shop/basket/lines", dependencies=CABINET)
 async def my_basket_lines(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     """Count the sum again with the numbers typed; the rest of the form stays as typed."""
@@ -232,6 +238,7 @@ def my_orders(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
         "shop/my_orders.html",
         groups=groups,
         is_own=shop.is_own,
+        parents_pay=shop.parents_pay(),
         sums=lambda rows: totals([(o.total, o.currency) for o in rows]),
         names=names,
         open_max=OPEN_MAX,
