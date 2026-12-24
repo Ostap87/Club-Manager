@@ -138,5 +138,6 @@
   "insurance.portal.brief.photo_declined": "Фото поліса не підійшло: надішліть інше",
   "insurance.portal.brief.none": "Немає страхування",
   "insurance.portal.brief.expired": "Страхування закінчилося {date}",
-  "insurance.portal.brief.expiring": "Страхування діє до {date}"
+  "insurance.portal.brief.expiring": "Страхування діє до {date}",
+  "insurance.file.scan": "Страховий поліс"
 }

@@ -185,6 +185,7 @@
   "attendance.sessions.empty_hint": "Тренування з'являється тут, щойно для нього збережено відмітки відвідуваності.",
   "attendance.portal.title": "Відвідуваність",
   "attendance.trash.session": "Тренування",
+  "attendance.trash.session_note": "Разом із ним зникнуть відмітки спортсменів.",
   "attendance.summary": "Відвідано днів: {n} · {pct}% · останній візит {date}",
 
   "entity.attendance_code": "QR-код спортсмена",

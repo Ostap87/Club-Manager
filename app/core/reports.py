@@ -503,6 +503,11 @@ def csv_safe(text: str) -> str:
     return text
 
 
+def csv_plain(text: str) -> str:
+    """The cell as it was before :func:`csv_safe`, for a file that comes back."""
+    return text[1:] if text.startswith("'") and text[1:].startswith(_FORMULA_START) else text
+
+
 def _looks_numeric(text: str) -> bool:
     try:
         float(text.replace(",", "."))

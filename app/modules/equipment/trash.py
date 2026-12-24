@@ -51,6 +51,7 @@ KINDS = [
         _item,
         # Its history of issues goes with it (a thing that is issued cannot be deleted).
         purge=purge_kind("equipment_issue"),
+        purge_note=lambda _s, _ctx, _row, t: str(t.gettext("equipment.trash.item_note")),
         order=70,
     ),
     TrashKind(

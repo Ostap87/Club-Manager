@@ -58,6 +58,7 @@ KINDS = [
         # Its registrations and the requests of the cabinets go with it; results,
         # policies and teams keep their place.
         purge=purge_kind("tournament_registration", "tournament_request"),
+        purge_note=lambda _s, _ctx, _row, t: str(t.gettext("competitions.trash.tournament_note")),
         order=40,
     ),
     # A result outlives its tournament (the event's name and date are kept in the result),

@@ -6,10 +6,9 @@ after the commit (:func:`worker.kick`)."""
 from __future__ import annotations
 
 import contextlib
-import re
 from datetime import datetime
 from typing import Annotated, Any
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
@@ -25,6 +24,7 @@ from app.core.i18n import get_translator
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.admin_rights import has_admin_right
 from app.core.storage import StorageDep
+from app.core.storage.names import content_disposition
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.settings import get_notify_settings
@@ -109,13 +109,11 @@ async def _upload(form: Any) -> Upload | None:
 
 
 def _file_response(data: bytes, filename: str) -> Response:
-    ascii_name = re.sub(r"[^\w.\-]+", "_", filename, flags=re.ASCII).strip("_") or "file"
     return Response(
         data,
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="{ascii_name}"; '
-            f"filename*=UTF-8''{quote(filename)}",
+            "Content-Disposition": content_disposition(filename),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
             "Content-Security-Policy": "default-src 'none'; sandbox",

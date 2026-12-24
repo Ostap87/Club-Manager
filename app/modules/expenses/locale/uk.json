@@ -81,5 +81,6 @@
   "expenses.summary.open": "Відкрити «Витрати клубу»",
   "expenses.summary.income_line": "Доходи: {value} (місяцем раніше: {previous})",
   "expenses.summary.expenses_line": "Витрати: {value} (місяцем раніше: {previous})",
-  "expenses.summary.balance_line": "Різниця: {value} (місяцем раніше: {previous})"
+  "expenses.summary.balance_line": "Різниця: {value} (місяцем раніше: {previous})",
+  "expenses.file.receipt": "Чек"
 }

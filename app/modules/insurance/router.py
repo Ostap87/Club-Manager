@@ -17,6 +17,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.storage import StorageDep, file_response
+from app.core.storage.names import document_name
 from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteStatus
@@ -251,7 +252,12 @@ def insurance_scan_download(
     svc.perms.require(f"{INSURANCE}.read")
     obj = svc.get(record_id, svc.athlete(athlete_id))
     ext = (obj.scan_key or "").rsplit(".", 1)[-1]
-    response = file_response(storage, obj.scan_key, download_name=f"insurance-{obj.id}.{ext}")
+    response = file_response(
+        storage,
+        obj.scan_key,
+        download_name=document_name(obj.scan_key, "insurance.file.scan", obj.athlete.full_name),
+        plain_name=f"insurance-{obj.id}.{ext}",
+    )
     return record_download(db, request, response, "insurance_policy", obj.id)
 
 

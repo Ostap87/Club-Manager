@@ -688,5 +688,6 @@
   "athletes.report.kind.contacts.about": "Телефони й пошта спортсменів та їхніх батьків.",
   "athletes.report.kind.documents": "Документи та згоди",
   "athletes.report.kind.documents.about": "Хто з неповнолітніх без згоди, які документи внесено.",
-  "athletes.flag.birthday": "День народження"
+  "athletes.flag.birthday": "День народження",
+  "athletes.file.consent": "Згода"
 }

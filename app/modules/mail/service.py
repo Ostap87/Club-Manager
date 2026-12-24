@@ -40,6 +40,7 @@ from app.core.models import Role, User, UserClub
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, current_storage, delete_after_commit, new_key, put_for_row
+from app.core.storage.names import clean_name
 from app.core.tenancy import NotFound
 from app.modules.athletes.domain import normalize_email
 from app.modules.athletes.models import Athlete
@@ -743,7 +744,7 @@ class MailService:
             put_for_row(self.session, storage, key, up.data)
             files.append(
                 {
-                    "name": up.filename[:255],
+                    "name": clean_name(up.filename),
                     "key": key,
                     "type": up.content_type[:127] or "application/octet-stream",
                     "size": len(up.data),

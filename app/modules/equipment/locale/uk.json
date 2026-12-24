@@ -7,6 +7,7 @@
   "entity.equipment_item": "Річ зі спорядження",
   "entity.equipment_issue": "Видача спорядження",
   "equipment.trash.item": "Спорядження",
+  "equipment.trash.item_note": "Разом із ним зникне історія його видач і застав.",
   "equipment.trash.issue": "Видача спорядження",
 
   "equipment.lead": "Речі клубу: які вільні, які видано і кому.",

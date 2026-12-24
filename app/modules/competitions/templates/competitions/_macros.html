@@ -20,6 +20,7 @@
     <select class="input" id="{{ prefix }}-t" name="tournament_id">
       <option value="">{{ _("competitions.form.no_tournament") }}</option>
       {% for t in c.tournaments %}<option value="{{ t.id }}"{% if r and r.tournament_id == t.id %} selected{% endif %}>{{ t.name }} · {{ fmt_date(t.starts_on) }}</option>{% endfor %}
+      {% if r and r.tournament and r.tournament not in c.tournaments %}<option value="{{ r.tournament_id }}" selected>{{ r.tournament.name }}</option>{% endif %}
     </select>
   </div>
   <div>

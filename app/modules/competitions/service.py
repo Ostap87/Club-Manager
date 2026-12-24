@@ -284,6 +284,27 @@ class TournamentService:
         return {f: getattr(obj, f) for f in self.fields}
 
 
+def kept_tournament(
+    session: Session, model: Any, athlete: Athlete, raw: Mapping[str, Any]
+) -> Tournament | None:
+    """The deleted tournament ``raw`` names, when a live record (``model``) of this athlete
+    has it already. Such a record is still corrected while its tournament is in the trash
+    and keeps the link, so that a restored tournament has everything it had."""
+    found: Tournament | None = session.scalar(
+        select(Tournament)
+        .join(model, model.tournament_id == Tournament.id)
+        .where(
+            Tournament.id == str(raw.get("tournament_id") or ""),
+            Tournament.club_id == athlete.club_id,
+            Tournament.deleted_at.is_not(None),
+            model.athlete_id == athlete.id,
+            model.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    return found
+
+
 # ---- registrations --------------------------------------------------------------------
 
 
@@ -430,6 +451,9 @@ class ResultService(RecordService[Result]):
         }
         disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
         ranks = set(RankService(self.session, self.ctx).by_id())
+        kept = kept_tournament(self.session, Result, athlete, raw)
+        if kept is not None:
+            tournaments[kept.id] = kept
         tid = c.choice("tournament_id", set(tournaments))
         t = tournaments.get(tid) if tid else None
         name = c.text("event_name", 200) or (t.name if t else None)

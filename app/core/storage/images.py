@@ -100,9 +100,11 @@ def _decode(data: bytes, field: str) -> tuple[Image.Image, float]:
         src.load()
     except Image.DecompressionBombError as e:
         raise ValidationFailed({field: "error.upload.too_many_pixels"}) from e
-    except (UnidentifiedImageError, OSError, ValueError) as e:
-        # ValueError: Pillow's own limits on the text and colour-profile chunks of a PNG.
+    except ValueError as e:
+        # Pillow's own limits on the text and colour-profile chunks of a PNG.
         raise ValidationFailed({field: "error.upload.not_image"}) from e
+    except (UnidentifiedImageError, OSError) as e:  # it began as a picture
+        raise ValidationFailed({field: "error.upload.damaged"}) from e
     img: Image.Image = ImageOps.exif_transpose(src) or src
     return img, scale
 
@@ -154,6 +156,13 @@ def square_photo(
     return ProcessedImage(full=_encode(full), thumb=_encode(small, 82))
 
 
+def _whole_pdf(data: bytes) -> bool:
+    """A PDF ends with ``%%EOF``: one cut short on its way (a download that stopped, a
+    message that lost its end) does not, and opens as an empty page or not at all. Some
+    programs add a little after the mark; what is inside is not judged."""
+    return b"%%EOF" in data.rstrip(b"\0\t\r\n ")[-4096:]
+
+
 def document(data: bytes, *, max_mb: int = 15, field: str = "file") -> tuple[bytes, str]:
     """Validate a scanned document. Images are re-encoded (EXIF stripped); PDFs are kept.
 
@@ -164,6 +173,8 @@ def document(data: bytes, *, max_mb: int = 15, field: str = "file") -> tuple[byt
     if mime not in DOCUMENT_TYPES:
         raise ValidationFailed({field: "error.upload.bad_type"})
     if mime == "application/pdf":
+        if not _whole_pdf(data):
+            raise ValidationFailed({field: "error.upload.damaged"})
         return data, "pdf"
     img, _scale = _open(data, field)
     img.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
