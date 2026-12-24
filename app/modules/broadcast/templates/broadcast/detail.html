@@ -18,15 +18,15 @@
       {% if visible and counts.total %}{{ filter_bar(bar, pager.total) }}{% endif %}
     </div>
     <div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
-    <div class="grid gap-3 px-5 pb-3 empty:hidden">
-      {% if visible and counts.total %}
+    {% if visible and counts.total %}
+    <div class="grid gap-3 px-5 pb-3">
       <nav class="flex flex-wrap gap-2" aria-label="{{ _('broadcast.filter') }}">
         <a class="btn btn-sm {{ 'btn-secondary' if not status else 'btn-ghost' }}" href="{{ bar.address(status=none) }}"{% if not status %} aria-current="true"{% endif %}>{{ _("broadcast.filter.all") }}</a>
         {% for s in statuses if counts.of(s) %}<a class="btn btn-sm {{ 'btn-secondary' if status == s else 'btn-ghost' }}" href="{{ bar.address(status=s) }}"{% if status == s %} aria-current="true"{% endif %}>{{ _("broadcast.recipient." ~ s) }} <span class="tabular-nums">{{ counts.of(s) }}</span></a>{% endfor %}
       </nav>
       {% if bar.narrowed %}<div>{{ filter_chips(bar) }}{{ filter_found(pager.total) }}</div>{% endif %}
-      {% endif %}
     </div>
+    {% endif %}
     {% if not visible %}
     <p class="px-5 pb-5 text-sm text-muted" data-people-hidden>{{ _("broadcast.people_hidden") }}</p>
     {% elif rows %}
@@ -60,7 +60,7 @@
     <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("users") }}<p>{{ _("broadcast.no_recipients") }}</p></div>
     {% endif %}
     {% if hidden %}<p class="px-5 py-3 text-sm text-muted" data-hidden-people>{{ ngettext("broadcast.hidden", hidden) }}</p>{% endif %}
-    <div class="px-5 pb-5 empty:hidden">{{ pager_nav(pager) }}</div>
+    {% if pager.pages > 1 %}<div class="px-5 pb-5">{{ pager_nav(pager) }}</div>{% endif %}
     </div>
   </section>
 
