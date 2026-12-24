@@ -11,7 +11,13 @@ from fastapi import APIRouter
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
-from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec, NavItem
+from app.core.modules.registry import (
+    AdminTab,
+    BodyLimit,
+    DashboardWidget,
+    ModuleSpec,
+    NavItem,
+)
 from app.core.rbac.permissions import Resource
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.notifications.telegram import TELEGRAM_CHAT_CLOSED, TELEGRAM_UPDATE_HANDLER
@@ -21,6 +27,7 @@ from app.modules.telegram_hub.jobs import JOBS
 from app.modules.telegram_hub.router import api, profile_section, web, widget_context
 from app.modules.telegram_hub.seed import seed
 from app.modules.telegram_hub.service import RESOURCE
+from app.modules.telegram_hub.settings import hub_settings
 from app.modules.telegram_hub.updates import HANDLER, chat_blocked, on_startup
 
 api_router = APIRouter()
@@ -30,6 +37,8 @@ module = ModuleSpec(
     name="telegram_hub",
     label_key="module.telegram_hub",
     package_dir=Path(__file__).parent,
+    # A post with a photo or a document (SCM_TELEGRAM_HUB_MAX_UPLOAD_MB).
+    body_limits=(BodyLimit("/telegram/posts", lambda _settings: hub_settings().max_upload_mb),),
     # Needs notifications (bot token, update loop), checked at run time instead of
     # ``depends_on``: an installation may leave notifications out of SCM_MODULES.
     resources=[

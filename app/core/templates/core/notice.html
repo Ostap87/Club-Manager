@@ -1,0 +1,27 @@
+<!doctype html>
+{# A page that asks nothing of the database and knows nobody: the program is being
+   updated (app.core.migrate), or a request was too large to be read at all
+   (app.core.web.body_limit). Only the files of the interface are used. #}
+<html lang="{{ lang }}" class="h-full" data-theme="" data-style="classic">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>{{ title }} · {{ _("app.name") }}</title>
+  <link rel="icon" href="{{ static('img/favicon-32.png') }}" sizes="32x32" type="image/png">
+  <link rel="icon" href="{{ static('img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ static('css/app.css') }}">
+  <script src="{{ static('js/theme-init.js') }}"></script>
+</head>
+<body class="app-bg h-full text-ink-900 antialiased dark:text-ink-100">
+<main id="main" class="grid min-h-full place-items-center px-4 py-10 sm:py-12">
+  <div class="w-full min-w-0 max-w-md">
+    <div class="card animate-rise p-7 text-center" data-notice="{{ kind }}">
+      <h1 class="text-gradient max-w-full break-words text-2xl font-bold tracking-tight">{{ title }}</h1>
+      <p class="mt-3 text-sm text-muted">{{ text }}</p>
+      {% if link %}<a href="{{ link.href }}" class="btn btn-primary mt-6">{{ link.label }}</a>{% endif %}
+    </div>
+  </div>
+</main>
+</body>
+</html>

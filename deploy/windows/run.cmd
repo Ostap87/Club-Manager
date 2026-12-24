@@ -2,15 +2,27 @@
 rem Club-Manager on Windows without Docker: apply migrations, then serve on 127.0.0.1:8100.
 rem Started at system startup by the scheduled task "ClubManager" (docs/deployment.md,
 rem "Windows PC with Tailscale Funnel"). Copy deploy\windows\*.cmd to %OPS% first.
+rem
+rem When the migrations fail the server is NOT started: the code would run on a database
+rem of another version. The task tries again every minute, so each try leaves one line in
+rem server.log; what the migrations said is in upgrade.log, written anew by every try.
 if not defined SCM_APP set SCM_APP=%USERPROFILE%\club-manager
 if not defined SCM_OPS set SCM_OPS=%USERPROFILE%\club-manager-ops
 if not defined SCM_PORT set SCM_PORT=8100
 set LOG=%SCM_OPS%\logs\server.log
+set UPLOG=%SCM_OPS%\logs\upgrade.log
 set PATH=%USERPROFILE%\.local\bin;%PATH%
 if not exist "%SCM_OPS%\logs" mkdir "%SCM_OPS%\logs"
 cd /d "%SCM_APP%" || exit /b 1
 rem Keep one previous log once the current one passes 20 MB.
 if exist "%LOG%" for %%F in ("%LOG%") do if %%~zF GTR 20000000 move /y "%LOG%" "%SCM_OPS%\logs\server.prev.log" >nul
+uv run --no-dev python -m app.cli db upgrade > "%UPLOG%" 2>&1
+if errorlevel 1 goto upgrade_failed
 echo ===== %DATE% %TIME% start >> "%LOG%"
-uv run --no-dev python -m app.cli db upgrade >> "%LOG%" 2>&1
+type "%UPLOG%" >> "%LOG%"
 uv run --no-dev uvicorn app.main:create_app --factory --host 127.0.0.1 --port %SCM_PORT% --proxy-headers --forwarded-allow-ips=127.0.0.1 >> "%LOG%" 2>&1
+exit /b %ERRORLEVEL%
+
+:upgrade_failed
+echo ===== %DATE% %TIME% NOT STARTED: the migrations failed (db upgrade), see %UPLOG% >> "%LOG%"
+exit /b 1

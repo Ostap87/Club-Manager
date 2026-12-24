@@ -8,12 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.context import Actor
-from app.core.modules.registry import AdminTab, ModuleSpec, NavItem
+from app.core.modules.registry import AdminTab, BodyLimit, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.rbac.service import PermissionService
 from app.modules.exchange.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.exchange.router import api, web
 from app.modules.exchange.service import RESOURCE
+from app.modules.exchange.settings import ExchangeSettings
 
 
 def _useful(_db: Session, _actor: Actor, perms: PermissionService, _access: object) -> bool:
@@ -21,10 +22,20 @@ def _useful(_db: Session, _actor: Actor, perms: PermissionService, _access: obje
     return perms.can(f"{RESOURCE}.export") or perms.can(f"{RESOURCE}.create")
 
 
+def _package_mb(_settings: object) -> float:
+    return ExchangeSettings().max_package_mb
+
+
 module = ModuleSpec(
     name="exchange",
     label_key="module.exchange",
     package_dir=Path(__file__).parent,
+    # A package is the one large file of the program (SCM_EXCHANGE_MAX_PACKAGE_MB); the
+    # shipped reverse proxy lets it through on the same two paths (deploy/Caddyfile).
+    body_limits=(
+        BodyLimit("/exchange/import", _package_mb),
+        BodyLimit("/api/v1/exchange/import/preview", _package_mb),
+    ),
     depends_on=["athletes"],
     resources=[
         Resource(

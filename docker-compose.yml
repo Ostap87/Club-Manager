@@ -28,7 +28,8 @@ services:
     # privileges of the system.
     read_only: true
     tmpfs:
-      # Uploads on their way in; in memory. An exchange package may have 200 MB.
+      # Uploads on their way in; in memory. An exchange package may have 200 MB
+      # (SCM_EXCHANGE_MAX_PACKAGE_MB): raise TMP_SIZE with it.
       - /tmp:size=${TMP_SIZE:-512m},mode=1777,noexec,nosuid,nodev
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
@@ -41,6 +42,8 @@ services:
       - app
     environment:
       SCM_DOMAIN: ${SCM_DOMAIN:-localhost}
+      # The cap of the proxy on an exchange package: the number the app has (.env).
+      SCM_EXCHANGE_MAX_PACKAGE_MB: ${SCM_EXCHANGE_MAX_PACKAGE_MB:-200}
     ports:
       - "80:80"
       - "443:443"

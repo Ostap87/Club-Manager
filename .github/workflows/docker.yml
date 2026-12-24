@@ -64,11 +64,22 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # "latest" is the highest release, not the last one built: a fix of an older line
+      # (v1.3.1 after v1.4.0) keeps its own tags and leaves "latest" where it is. The
+      # action would give "latest" to every version tag (flavor latest=auto), so it is
+      # told true or false: scripts/release_tags.py compares the tag with all the others.
+      - id: newest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_tags.py
+
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.IMAGE }}
-          # v1.2.3 -> 1.2.3, 1.2, latest; main -> edge
+          # v1.2.3 -> 1.2.3, 1.2 and, for the highest release, latest; main -> edge
+          flavor: |
+            latest=${{ steps.newest.outputs.latest }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

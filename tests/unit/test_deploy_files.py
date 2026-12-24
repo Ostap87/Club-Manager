@@ -148,3 +148,95 @@ def test_the_proxy_keeps_the_headers_of_the_app() -> None:
     assert "Content-Security-Policy" not in caddy
     # The guide shows the file as it is.
     assert caddy[caddy.index("{$SCM_DOMAIN}") :] in _read("docs/deployment.md")
+
+
+def test_the_proxy_lets_a_package_through_and_nothing_else_that_large() -> None:
+    """One number for the size of an exchange package: the app's setting, which compose
+    hands to Caddy; on every other path Caddy keeps its 25 MB."""
+    from app.modules.exchange.settings import ExchangeSettings
+    from app.modules.exchange.spec import module
+
+    caddy = _read("deploy/Caddyfile")
+    default = ExchangeSettings.model_fields["max_package_mb"].default
+    paths = " ".join(limit.path for limit in module.body_limits)
+    assert paths == "/exchange/import /api/v1/exchange/import/preview"
+    # The two caps exclude each other: both would apply otherwise, and the smaller wins.
+    assert f"\t@package path {paths}\n\trequest_body @package {{\n" in caddy
+    assert f"\t@other not path {paths}\n\trequest_body @other {{\n\t\tmax_size 25MB\n" in caddy
+    assert f"\t\tmax_size {{$SCM_EXCHANGE_MAX_PACKAGE_MB:{default}}}MiB\n" in caddy
+    assert caddy.count("request_body") == 2 and caddy.count("max_size") == 2
+    variable = f"      SCM_EXCHANGE_MAX_PACKAGE_MB: ${{SCM_EXCHANGE_MAX_PACKAGE_MB:-{default}}}\n"
+    assert variable in _service("caddy")
+    assert f"An exchange package may have {default} MB" in _service("app")
+
+
+def _sections(script: str) -> dict[str, str]:
+    """The lines of a batch file by the label they stand under ("" before the first)."""
+    out: dict[str, list[str]] = {"": []}
+    name = ""
+    for line in script.splitlines():
+        if line.startswith(":") and not line.startswith("::"):
+            name = line[1:].strip()
+            out[name] = []
+        elif not line.lower().startswith("rem"):
+            out[name].append(line)
+    return {key: "\n".join(lines) for key, lines in out.items()}
+
+
+def test_the_windows_update_never_calls_a_failure_fine() -> None:
+    parts = _sections(_read("deploy/windows/update.cmd"))
+    main = parts[""]
+    # The commit that was running is remembered before anything changes.
+    assert main.index("git rev-parse HEAD") < main.index("backup create") < main.index("git pull")
+    # No step falls through to the start: each failure has its own way out.
+    for step, where in (
+        ("backup create", "backup_failed"),
+        ("git pull --ff-only", "pull_failed"),
+        ("uv sync --no-dev", "back"),
+        ("tailwind.py build", "back"),
+        ("db upgrade", "migration_failed"),
+    ):
+        after = main[main.index(step) :].splitlines()[1]
+        assert after == f"if errorlevel 1 goto {where}", step
+    assert "||" not in main.partition("[1/6]")[2]
+    # "Server is up" is said on the way that installed what was meant, and only there.
+    assert main.rstrip().endswith("exit /b 0") and main.count("exit /b 0") == 1
+    assert all("Server is up" not in text for name, text in parts.items() if name)
+    failures = set(parts) - {"", "start"}
+    assert failures >= {"pull_failed", "back", "back_failed", "migration_failed", "new_silent"}
+    for name in failures:
+        assert parts[name].rstrip().endswith("exit /b 1"), name
+        assert "exit /b 0" not in parts[name], name
+    # Dependencies or CSS: the code goes back, its dependencies with it, then the start.
+    back = parts["back"]
+    assert (
+        back.index("git reset --keep %OLD%")
+        < back.index("uv sync --no-dev")
+        < back.index("tailwind.py build")
+        < back.index("call :start")
+    )
+    # Migrations: nothing is started; the backup and the way back are only printed.
+    failed = parts["migration_failed"]
+    commands = [line for line in failed.splitlines() if not line.startswith(("echo", "exit"))]
+    assert commands == []
+    assert "%BACKUP%" in failed and 'backup restore "%BACKUP%" --yes' in failed
+    assert "git reset --keep %OLD%" in failed and "NOT started" in failed
+    # Ready means /healthz says 200: the server runs on a database of its own version.
+    assert "/healthz" in parts["start"] and "-eq 200" in parts["start"]
+
+
+def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
+    parts = _sections(_read("deploy/windows/run.cmd"))
+    main = parts[""]
+    upgrade = main.index("db upgrade")
+    assert main[upgrade:].splitlines()[1] == "if errorlevel 1 goto upgrade_failed"
+    assert upgrade < main.index("uvicorn")
+    # What the migrations said goes to a file of its own, written anew by every try; the
+    # log that grows gets one line per try (the task tries again every minute).
+    assert 'db upgrade > "%UPLOG%" 2>&1' in main
+    failed = parts["upgrade_failed"].splitlines()
+    assert len(failed) == 2 and failed[0].startswith("echo ") and failed[0].endswith('>> "%LOG%"')
+    assert failed[1] == "exit /b 1"
+    # The guide says that the copies outside the checkout must be made again.
+    guide = _read("docs/deployment.md")
+    assert "The scripts changed" in guide and "upgrade.log" in guide

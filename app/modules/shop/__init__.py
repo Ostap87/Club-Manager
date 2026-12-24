@@ -7,7 +7,7 @@ from fastapi import APIRouter
 
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob
-from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
+from app.core.modules.registry import BodyLimit, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.retention import KEEP_EXTENSION_POINT
 from app.modules.shop.audit import ENTITIES as AUDIT_ENTITIES
@@ -15,6 +15,8 @@ from app.modules.shop.cabinet_router import api as cabinet_api
 from app.modules.shop.cabinet_router import web as cabinet_web
 from app.modules.shop.import_router import api as import_api
 from app.modules.shop.import_router import web as import_web
+from app.modules.shop.importer import MAX_CSV_BYTES
+from app.modules.shop.photos import MB, ZIP_MAX_BYTES
 from app.modules.shop.retention import KEEP
 from app.modules.shop.router import api, web
 from app.modules.shop.seed import seed
@@ -31,10 +33,17 @@ web_router.include_router(web)
 web_router.include_router(import_web)
 web_router.include_router(cabinet_web)
 
+# The table and the archive of photos of one import.
+_IMPORT_MB = (MAX_CSV_BYTES + ZIP_MAX_BYTES) / MB
+
 module = ModuleSpec(
     name="shop",
     label_key="module.shop",
     package_dir=Path(__file__).parent,
+    body_limits=(
+        BodyLimit("/shop/import", lambda _settings: _IMPORT_MB),
+        BodyLimit("/api/v1/shop/import", lambda _settings: _IMPORT_MB),
+    ),
     tours=list(TOURS),
     resources=[
         Resource(ITEM, "perm.shop.item", "shop", supports_propose=False),
