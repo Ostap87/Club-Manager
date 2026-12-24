@@ -45,7 +45,7 @@ def _coach(page: Page) -> str:
         "username": name,
         "display_name": f"Тренер {name}",
         "role": "coach",
-        "password": "Rights-Coach-Pass-2026!",
+        "password": "Vulyk-Kavun-Sosna-731!",
     }
     r = page.request.post("/api/v1/admin/users", data=body, headers={"X-CSRF-Token": token})
     assert r.ok, (r.status, r.text())

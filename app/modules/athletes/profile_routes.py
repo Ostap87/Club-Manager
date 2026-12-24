@@ -27,6 +27,7 @@ from app.core.rbac.admin_rights import DENIED_MESSAGE, has_admin_right
 from app.core.rbac.permissions import Level
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep, file_response
+from app.core.watch import count_card
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import documents
 from app.modules.athletes.basket import basket_state
@@ -366,7 +367,7 @@ def athlete_profile(
     tabs = [t for t in PROFILE_TABS if shown[t[0]]]
     tab_keys = [t[0] for t in tabs]
     kept = svc.documents(a) if a.deleted_at else []
-    return page.render(
+    response: Response = page.render(
         "athletes/profile.html",
         v=view,
         a=a,
@@ -398,6 +399,8 @@ def athlete_profile(
         can_purge=has_admin_right(db, ctx.actor, "admin.purge", Level.WRITE),
         **basket_state(db, ctx, perms, a.id),
     )
+    count_card(db, athlete_id)
+    return response
 
 
 @web.get("/athletes/{athlete_id}/photo")

@@ -33,7 +33,7 @@ def test_admin_creates_coach_with_temporary_password(admin_client: TestClient) -
             "username": "Coach.Ivan",
             "display_name": "Іван",
             "role": "coach",
-            "password": "Temp-Pass-12345",
+            "password": "Lelek-Chaika-58",
         },
     )
     assert r.status_code == 201, r.text
@@ -180,7 +180,7 @@ def test_login_and_user_creation_are_audited(admin_client: TestClient, seed: See
             "username": "olena",
             "display_name": "Олена",
             "role": "coach",
-            "password": "Temp-Pass-12345",
+            "password": "Lelek-Chaika-58",
         },
     )
     rows = admin_client.get("/api/v1/admin/audit").json()

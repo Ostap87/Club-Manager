@@ -35,6 +35,7 @@ from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import csv_safe
 from app.core.tenancy import NotFound
+from app.core.watch import count_export
 from app.modules.athletes.domain import format_phone, normalize_email, normalize_phone
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import search as athlete_search
@@ -494,4 +495,5 @@ class HelperService:
                 ]
             )
         record(self.session, "export", "helper", None, summary=f"helpers.csv rows={len(rows)}")
+        count_export(self.session, len(rows))
         return ("\ufeff" + buf.getvalue()).encode("utf-8"), len(rows)

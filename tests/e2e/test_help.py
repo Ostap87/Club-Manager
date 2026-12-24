@@ -43,7 +43,7 @@ def test_from_a_page_to_its_chapter_and_around(page: Page, base_url: str) -> Non
     page.fill("main input[name=q]", "резервні коди")
     page.keyboard.press("Enter")
     expect(page).to_have_url(re.compile(r"/help\?q="))
-    expect(page.locator("[data-manual-hits] a[href='/help/account']")).to_be_visible()
+    expect(page.locator("[data-manual-hits] a[href='/help/sign-in-protection']")).to_be_visible()
 
     # Everything on one page for paper: every chapter of the contents, once.
     page.goto("/help")

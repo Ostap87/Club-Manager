@@ -19,6 +19,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -32,6 +33,7 @@ from app.core.reports import (
     to_csv,
 )
 from app.core.tenancy import NotFound
+from app.core.watch import count_export
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import bulk_actions, selection_links
 from app.modules.athletes.models import Athlete, AthleteBasketItem
@@ -198,6 +200,7 @@ def _csv_response(
         result.rows[0][0].id if single and result.rows else None,
         summary=f"athletes-selection.csv rows={result.total} columns={len(result.columns)}",
     )
+    count_export(session, len(result.rows))
     session.commit()
     stamp = today.strftime("%Y%m%d")
     name = f"athlete-{stamp}.csv" if single else f"athletes-selection-{stamp}.csv"
@@ -271,7 +274,12 @@ def csv_page(
 
 @web.post("/athletes/csv")
 async def csv_download(
-    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    _confirmed: Confirmed,
 ) -> Response:
     form = await request.form()
     athlete_id = str(form.get("a") or "")
@@ -433,6 +441,7 @@ def api_selection_csv(
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
+    _confirmed: Confirmed,
     columns: Annotated[list[str] | None, Query()] = None,
     athlete_id: Annotated[str, Query()] = "",
 ) -> Response:

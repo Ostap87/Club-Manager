@@ -9,6 +9,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from app.core.auth.confirm_router import api as protection_api
+from app.core.auth.confirm_router import web as protection_web
 from app.core.auth.deps import (
     SESSION_COOKIE,
     ActorDep,
@@ -21,6 +23,7 @@ from app.core.auth.deps import (
     safe_next,
     set_session_cookie,
 )
+from app.core.auth.devices import signed_in
 from app.core.auth.reset import PasswordResetService
 from app.core.auth.reset_router import api as reset_api
 from app.core.auth.reset_router import web as reset_web
@@ -105,6 +108,7 @@ def login_submit(
         )
     response = redirect(_after_password(safe_next(next), db, token, settings), htmx=page.is_htmx)
     set_session_cookie(response, token, settings)
+    signed_in(request, response, db, settings, token)
     return response
 
 
@@ -164,7 +168,11 @@ def password_submit(
         errors = ["auth.password.mismatch"]
     else:
         errors = AuthService(db, settings).change_password(
-            auth.user, current_password, new_password, keep_session=auth.session.id
+            auth.user,
+            current_password,
+            new_password,
+            keep_session=auth.session.id,
+            ip=client_ip(request),
         )
     if errors:
         return password_page_response(page, db, settings, auth, errors)
@@ -230,6 +238,7 @@ def api_login(request: Request, body: LoginIn, db: DbSession, settings: Settings
         }
     )
     set_session_cookie(response, token, settings)
+    signed_in(request, response, db, settings, token)
     return response
 
 
@@ -248,11 +257,20 @@ def api_me(db: DbSession, auth: Auth, actor: ActorDep, perms: Perms) -> MeOut:
 
 @api.post("/password", status_code=204, responses={400: {}})
 def api_password(
-    body: PasswordChangeIn, db: DbSession, settings: SettingsDep, auth: Auth, actor: ActorDep
+    request: Request,
+    body: PasswordChangeIn,
+    db: DbSession,
+    settings: SettingsDep,
+    auth: Auth,
+    actor: ActorDep,
 ) -> Response:
     user: User = auth.user
     errors = AuthService(db, settings).change_password(
-        user, body.current_password, body.new_password, keep_session=auth.session.id
+        user,
+        body.current_password,
+        body.new_password,
+        keep_session=auth.session.id,
+        ip=client_ip(request),
     )
     if errors:
         return JSONResponse({"detail": "invalid", "errors": errors}, status_code=400)
@@ -300,4 +318,6 @@ def api_session_revoke(
 web.include_router(twofactor_web)
 api.include_router(twofactor_api)
 web.include_router(reset_web)
+web.include_router(protection_web)
+api.include_router(protection_api)
 api.include_router(reset_api)

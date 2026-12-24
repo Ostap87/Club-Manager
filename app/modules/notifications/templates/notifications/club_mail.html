@@ -47,7 +47,7 @@
       <dd class="mb-3 min-w-0 break-words sm:mb-0">{{ v.sender_name or "—" }}</dd>
     </dl>
     {% else %}
-    <form method="post" action="/admin/club-mail" class="mt-4 space-y-4" x-data="{ preset: '{{ v.preset if v.preset in presets else 'gmail' }}' }" novalidate>
+    <form method="post" action="/admin/club-mail" data-confirm-again class="mt-4 space-y-4" x-data="{ preset: '{{ v.preset if v.preset in presets else 'gmail' }}' }" novalidate>
       {{ csrf() }}
       <div>
         <label class="label" for="f-preset">{{ _("notifications.mail.preset") }}</label>

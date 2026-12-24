@@ -8,11 +8,13 @@ from fastapi import APIRouter
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, ModuleSpec
 from app.core.rbac.permissions import Resource
+from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.sport.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.sport.reports import EXTENSION
 from app.modules.sport.reports import KINDS as REPORT_KINDS
+from app.modules.sport.retention import KEEP as RETENTION_KEEP
 from app.modules.sport.router import api, web
 from app.modules.sport.seed import seed
 from app.modules.sport.service import (
@@ -76,6 +78,7 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
+        KEEP_EXTENSION_POINT: RETENTION_KEEP,
         "athlete.sheet_section": [SHEET],
         "change.handler": [
             SavedRecordChangeHandler(

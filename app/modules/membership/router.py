@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDep, safe_next
 from app.core.config import Settings
 from app.core.context import ClubContext
@@ -521,6 +522,7 @@ def summary_csv(
     perms: Perms,
     settings: SettingsDep,
     _admin: AdminActor,
+    _confirmed: Confirmed,
     month: str = "",
 ) -> Response:
     data = _summary(db, ctx, perms, settings, page, month)

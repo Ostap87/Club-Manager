@@ -1,12 +1,22 @@
-{# One roster row with inline edits (HTMX). Context: team, r (RosterRow), row_cells, roster, can_edit, member_statuses, member_roles, is_admin. #}
+{# One roster row with inline edits (HTMX). Context: team, r (RosterRow), row_cells, roster, can_edit, member_statuses, member_roles, is_admin,
+   row_open. On a phone the row is the name and the status, the rest opens by a tap (core/partials/_rows.html). #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "core/partials/_phone.html" import phone_value with context %}
 {% from "teams/_macros.html" import member_badge with context %}
 {% set m = r.member %}
+{% set head = "last_name" if "last_name" in roster.columns|map(attribute="key") else "no" %}
+{% set flags = (aflags or {}).get(m.athlete_id, []) %}
 <tr id="m-{{ m.id }}" data-member="{{ m.id }}"{% if can_edit %} hx-post="/teams/{{ team.id }}/members/{{ m.id }}" hx-trigger="change" hx-include="this" hx-target="this" hx-swap="outerHTML"{% endif %}>
   {% for c in roster.columns %}{% set cell = row_cells[c.key] %}
-  <td class="{{ 'text-right tabular-nums whitespace-nowrap' if c.kind == 'number' else '' }}{{ ' whitespace-nowrap' if c.kind == 'date' else '' }}">
+  {% set box = can_edit and c.key in ("travels", "needs_accommodation") %}
+  <td class="{{ 'text-right tabular-nums whitespace-nowrap' if c.kind == 'number' else '' }}{{ ' whitespace-nowrap' if c.kind == 'date' else '' }}{{ ' relative' if box else '' }}{{ ' row-wide' if c.key in ('role', 'status') else '' }}{{ ' row-head' if c.key == head else ' cell-empty' if c.key in ('no', 'first_name') or (cell.kind == 'empty' and not can_edit) else '' }}" data-label="{{ _(c.label_key) if c.key != head else '' }}">
+    {% if c.key == head %}
+    <span class="font-medium sm:hidden">{{ r.name }}</span>
+    <span class="flex flex-wrap items-center gap-1 sm:hidden">{{ member_badge(m.status) }}{% for f in flags %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}">{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}</span>
+    {{ row_toggle(r.name, open=row_open) }}
+    {% endif %}
     {% if can_edit and c.key == "status" %}
       <select class="input input-sm text-sm" name="status" aria-label="{{ _('teams.col.status') }}: {{ r.name }}">
         {% for s in member_statuses %}<option value="{{ s }}"{% if m.status == s %} selected{% endif %}>{{ _("teams.member_status." ~ s) }}</option>{% endfor %}
@@ -16,24 +26,26 @@
         {% for s in member_roles %}<option value="{{ s }}"{% if m.role == s %} selected{% endif %}>{{ _("teams.member_role." ~ s) }}</option>{% endfor %}
       </select>
     {% elif can_edit and c.key in ("weight_class", "age_category") %}
-      <input class="input input-sm w-28 text-sm" name="{{ c.key }}" value="{{ m[c.key] or '' }}" maxlength="60" aria-label="{{ _(c.label_key) }}: {{ r.name }}">
-    {% elif can_edit and c.key in ("travels", "needs_accommodation") %}
-      <input type="checkbox" class="checkbox" name="{{ c.key }}" value="1"{% if m[c.key] %} checked{% endif %} aria-label="{{ _(c.label_key) }}: {{ r.name }}">
+      <input class="input input-sm w-28 text-sm max-sm:w-full" name="{{ c.key }}" value="{{ m[c.key] or '' }}" maxlength="60" aria-label="{{ _(c.label_key) }}: {{ r.name }}">
+    {% elif box %}
+      {# The whole cell ticks the box: the empty span of the label lies over it. #}
+      <label class="flex min-h-11 min-w-11 cursor-pointer items-center" data-cell-box><input type="checkbox" class="checkbox" name="{{ c.key }}" value="1"{% if m[c.key] %} checked{% endif %} aria-label="{{ _(c.label_key) }}: {{ r.name }}"><span class="absolute inset-0" aria-hidden="true"></span></label>
     {% elif c.key == "status" %}{{ member_badge(m.status) }}
-    {% elif c.key == "last_name" and loop.index0 == 1 %}<span class="font-medium">{{ cell.label if cell.kind != "empty" else "—" }}</span>
+    {% elif c.key == "last_name" and loop.index0 == 1 %}<span class="font-medium max-sm:hidden">{{ cell.label if cell.kind != "empty" else "—" }}</span>
     {% elif cell.kind == "empty" %}<span class="text-fg-faint">&mdash;</span>
     {% elif c.key == "phone" %}{{ phone_value(cell.label, _(c.label_key) ~ ": " ~ r.name) }}
     {% elif cell.kind == "chips" %}{% for ch in cell.chips %}<span class="chip chip-{{ ch.color }}">{{ ch.label }}</span> {% endfor %}
     {% elif cell.kind == "bool" %}{% if cell.value %}{{ icon("check", "size-4") }}<span class="sr-only">{{ _("common.yes") }}</span>{% else %}<span class="text-fg-faint" aria-hidden="true">&mdash;</span><span class="sr-only">{{ _("common.no") }}</span>{% endif %}
+    {% elif c.key == head %}<span class="max-sm:hidden">{{ cell.label }}</span>
     {% else %}{{ cell.label }}{% endif %}
   </td>
   {% endfor %}
-  <td class="whitespace-nowrap text-right">
+  <td class="row-wide whitespace-nowrap text-right{% if not (is_admin or proposed) %} cell-empty{% endif %}">
     {% if can_edit %}<input type="hidden" name="flags" value="1">{% endif %}
-    {% for f in (aflags or {}).get(m.athlete_id, []) %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}
+    {% for f in flags %}<span class="chip chip-{{ f.color }} max-sm:hidden" title="{{ f.title }}" data-athlete-flag>{{ icon("alert", "size-3.5") }}{{ f.label }}</span>{% endfor %}
     {% if proposed %}<span class="badge badge-warning">{{ _("teams.proposed_note") }}</span>{% endif %}
     {% if is_admin %}
-    <form method="post" action="/teams/{{ team.id }}/members/{{ m.id }}/delete" class="inline" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-icon-sm" type="submit" title="{{ _('teams.remove') }}" aria-label="{{ _('teams.remove') }}: {{ r.name }}">{{ icon("trash", "size-4") }}</button></form>
+    <form method="post" action="/teams/{{ team.id }}/members/{{ m.id }}/delete" class="inline" data-confirm="{{ _('teams.remove_confirm') }}">{{ csrf() }}<button class="btn btn-ghost btn-icon-sm max-sm:inline-flex max-sm:w-auto max-sm:gap-2 max-sm:px-3" type="submit" title="{{ _('teams.remove') }}" aria-label="{{ _('teams.remove') }}: {{ r.name }}">{{ icon("trash", "size-4") }}<span class="sm:hidden">{{ _("teams.remove") }}</span></button></form>
     {% endif %}
   </td>
 </tr>

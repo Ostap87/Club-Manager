@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
+from app.core.web.templating import visible_nav_items
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import CONTACTS
@@ -57,11 +58,15 @@ def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
     week_start = today - timedelta(days=today.weekday())
     absent = absent_athletes(db, ctx, today)
     count = int(db.scalar(select(func.count()).select_from(absent.subquery())) or 0)
+    # The list is a report: who may not open reports sees the number without a link.
+    perms = PermissionService(db, ctx.actor)
+    reports = bool(visible_nav_items(db, ctx.actor, perms, only="/reports"))
     return {
         "today": _sessions_since(db, ctx, today, today),
         "week": _sessions_since(db, ctx, week_start, today),
         "absent": count,
         "absent_days": ABSENT_DAYS,
+        "absent_list": reports,
         "date": today.isoformat(),
         "week_start": week_start.isoformat(),
     }

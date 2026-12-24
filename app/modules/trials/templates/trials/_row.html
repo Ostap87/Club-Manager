@@ -46,7 +46,10 @@
       {{ csrf() }}
       <input type="hidden" name="back" value="{{ back }}">
       <label class="sr-only" for="st-{{ t.id }}">{{ _("trials.change_status") }}</label>
-      <select class="input py-1 text-sm" id="st-{{ t.id }}" name="status">
+      <select class="input py-1 text-sm" id="st-{{ t.id }}" name="status" required>
+        {# A status the program sets itself («Купив абонемент»): the first of the list would
+           look like the present one, and a tap on the button would undo it. #}
+        {% if t.status not in manual %}<option value="" selected disabled>{{ _("trials.status." ~ t.status) }}</option>{% endif %}
         {% for s in manual %}<option value="{{ s }}"{% if s == t.status %} selected{% endif %}>{{ _("trials.status." ~ s) }}</option>{% endfor %}
       </select>
       <button class="btn btn-secondary btn-sm" type="submit">{{ _("trials.change") }}</button>

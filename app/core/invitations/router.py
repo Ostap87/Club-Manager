@@ -6,22 +6,25 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core import styles
 from app.core.admin.router import render_users
+from app.core.auth.confirm import check_confirmed, ensure_confirmed
 from app.core.auth.deps import (
     AdminActor,
     AdminArea,
+    Auth,
     DbSession,
     OptionalAuth,
     SettingsDep,
     client_ip,
     set_session_cookie,
 )
+from app.core.auth.devices import signed_in
 from app.core.auth.service import AuthService
 from app.core.auth.twofactor_router import pending_target
 from app.core.config import Settings
@@ -34,7 +37,7 @@ from app.core.invitations.service import (
     option_values,
     state_of,
 )
-from app.core.models import Club, Invitation
+from app.core.models import Club, ClubRole, Invitation, Role
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -54,9 +57,31 @@ def _show_link(settings: Settings, inv: Invitation, token: str) -> Response:
     return response
 
 
+def for_staff(role: str) -> bool:
+    """Whether the invitation gives rights in the club: then the inviter confirms who
+    they are (``app.core.auth.confirm``). Inviting parents and athletes asks nothing."""
+    try:
+        return ClubRole(role).tier != Role.ATHLETE
+    except ValueError:
+        return False  # refused by the service
+
+
+async def _confirm_renewal(
+    invitation_id: str, request: Request, db: DbSession, settings: SettingsDep, auth: Auth
+) -> None:
+    inv = db.get(Invitation, invitation_id)
+    if inv is not None and inv.club_id == auth.session.club_id and inv.role != Role.ATHLETE.value:
+        await check_confirmed(request, db, settings, auth)
+
+
 @web.post("/admin/invitations", dependencies=[AdminArea])
 async def invitation_create(
-    request: Request, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    auth: Auth,
 ) -> Response:
     form = await request.form()
 
@@ -64,6 +89,8 @@ async def invitation_create(
         value = form.get(name)
         return value if isinstance(value, str) else ""
 
+    if for_staff(text("role")):
+        await check_confirmed(request, db, settings, auth)
     values = {"display_name": text("display_name"), "role": text("role"), "preset": text("preset")}
     try:
         inv, token = InvitationService(db, settings).create(
@@ -88,7 +115,10 @@ async def invitation_create(
     return _show_link(settings, inv, token)
 
 
-@web.post("/admin/invitations/{invitation_id}/renew", dependencies=[AdminArea])
+@web.post(
+    "/admin/invitations/{invitation_id}/renew",
+    dependencies=[AdminArea, Depends(_confirm_renewal)],
+)
 def invitation_renew(
     invitation_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
 ) -> Response:
@@ -204,6 +234,7 @@ def invite_accept(
     target = pending_target(AuthService(db, settings).resolve(session_token))
     response = redirect(target or svc.first_step(user) or "/", flash=("success", "invite.welcome"))
     set_session_cookie(response, session_token, settings)
+    signed_in(request, response, db, settings, session_token)
     response.headers.update(PRIVATE)
     return response
 
@@ -310,8 +341,15 @@ def api_invitations(db: DbSession, settings: SettingsDep, actor: AdminActor) -> 
     dependencies=[AdminArea],
 )
 def api_invitation_create(
-    body: InvitationIn, request: Request, db: DbSession, settings: SettingsDep, actor: AdminActor
+    body: InvitationIn,
+    request: Request,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    auth: Auth,
 ) -> Response:
+    if for_staff(body.role):
+        ensure_confirmed(auth)
     try:
         inv, token = InvitationService(db, settings).create(
             actor,
@@ -331,7 +369,7 @@ def api_invitation_create(
     response_model=InvitationCreatedOut,
     status_code=201,
     responses={404: {}},
-    dependencies=[AdminArea],
+    dependencies=[AdminArea, Depends(_confirm_renewal)],
 )
 def api_invitation_renew(
     invitation_id: str, request: Request, db: DbSession, settings: SettingsDep, actor: AdminActor
@@ -418,4 +456,5 @@ def api_invitation_accept(
     )
     response = JSONResponse(out.model_dump(mode="json"), status_code=201, headers=PRIVATE)
     set_session_cookie(response, session_token, settings)
+    signed_in(request, response, db, settings, session_token)
     return response

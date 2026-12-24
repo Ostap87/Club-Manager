@@ -29,6 +29,7 @@ from app.core.storage import StorageDep, file_response
 from app.core.storage.images import CropBox
 from app.core.tenancy import NotFound
 from app.core.vcard import Contact
+from app.core.watch import count_export
 from app.core.web.contacts import (
     CONTACT_RESPONSES,
     ContactFormat,
@@ -277,6 +278,7 @@ def _coach_contact(
         email=card.profile.public_email or "",
     )
     record(db, "export", "user_profile", card.profile.id, summary=f"contact {what}")
+    count_export(db, 1)
     db.commit()
     return contact
 

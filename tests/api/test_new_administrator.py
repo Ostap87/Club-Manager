@@ -306,7 +306,7 @@ def test_a_request_begun_before_does_not_undo_the_change(
     for step in (
         lambda: auth.change_password(user, COACH_PASSWORD, NEW_PASSWORD, keep_session=None),
         lambda: change_email(
-            late, settings, user, seed.club.id, COACH_PASSWORD, "late@example.com"
+            late, settings, user, seed.club.id, COACH_PASSWORD, "late@example.com", "127.0.0.1"
         ),
         lambda: auth.create_session(user, seed.club.id, "127.0.0.1"),
         lambda: TwoFactorService(late, settings).setup_info(user),
@@ -349,7 +349,13 @@ def test_a_refusal_lets_the_account_go_at_once(
     service = UserAdminService(late, actor, settings)
     refusals = (
         lambda: auth.change_password(user, "wrong", NEW_PASSWORD, keep_session=None),
-        lambda: change_email(late, settings, user, seed.club.id, "wrong", "x@example.com"),
+        lambda: change_email(
+            late, settings, user, seed.club.id, "wrong", "x@example.com", "127.0.0.1"
+        ),
+        lambda: auth.change_password(
+            user, "wrong", NEW_PASSWORD, keep_session=None, ip="127.0.0.1"
+        ),
+        lambda: TwoFactorService(late, settings).disable(user, "wrong", "000000", "127.0.0.1"),
         lambda: TwoFactorService(late, settings).confirm(user, "000000"),
         lambda: service.reset_password(user.id, "short"),
         lambda: service.set_email(user.id, "nonsense"),

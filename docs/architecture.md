@@ -73,7 +73,53 @@ flowchart LR
    `audit_log`, and queued domain events are dispatched.
 
 Web routes and the JSON API call the same services, so everything the UI does is also
-available through `/api/v1` (OpenAPI at `/api/docs`).
+available through `/api/v1` (OpenAPI at `/api/docs`, off in production unless `SCM_API_DOCS_ENABLED=true`).
+
+### The protection of the sign-in
+
+All in `app/core/auth/`; the tables come with `core_0023`.
+
+- `second_step.py`: who must use two-step sign-in (administrators always, the staff when
+  the club option `core.staff_second_step` is on) and from when: 14 days after the row
+  `second_step` of `installation_mark`, or after the option was switched on. `get_actor`
+  raises `SecondStepRequired` when the days are over: the pages lead to `/account/2fa`,
+  the API answers 403 `two_factor_setup_required`. Without the row the days begin anew.
+- `confirm.py`: `Confirmed` as the last parameter of a route asks for the password or a
+  code once more unless the session confirmed it in the last 10 minutes
+  (`user_session.confirmed_at`). Put it on whatever changes rights or sign-in data of
+  others, downloads personal data of many people or touches backups and payment details.
+  Mark the form or the link with `data-confirm-again`, and the dialog asks before
+  anything is sent (`static/js/confirm-again.js`); HTMX requests need no mark. Without
+  scripts the refused form comes back inside a page that asks and sends it again, so a
+  form that carries files needs the mark (its page asks to choose the file again); fields
+  with passwords or keys are asked again, never written into the page (by the field's name:
+  `passw`, `secret`, `api_key`). Setting two-step sign-in up
+  in an open session is confirmed too. Wrong answers are limited per
+  session; `AuthService.prove` (`ask_password` for the password alone) is the check with that
+  limit for any other route: it counts the try while the account is held, compares the hashes with
+  nothing held, and takes the try back once the answer is right, whatever is refused afterwards, so requests at the same moment get no
+  more tries than the limit and nobody waits for the hashing. In a test sign in first, or set `confirmed_at`.
+- `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
+  remembers the browser by a hash of a random cookie and tells the person about a new
+  one. The link «Це не я» acts by POST only, once, and never shows the link for the new
+  password. In the program it takes the new password in the same step.
+- `sign_in_changes.py`: whatever changes a way into the account (address, two-step
+  sign-in, recovery codes, a linked chat) calls `note(...)`, which keeps the value before
+  and after with the device of the session. «Це не я» puts back what was changed from that
+  device; a later change from a known device stays. A new way into the account needs a kind
+  of its own there. A reset channel does it with `LinkedChannel` (`reset_channels.py`): the
+  earlier chat is linked again unless the bot is known to be blocked there, and then the page
+  says so. The link of a letter never touches the second step or the recovery codes: only an
+  answer in the program from a session on a known device puts them back. A change put back is
+  forgotten and the others of a refused device are marked (`REFUSED`), so what stands after
+  several answers does not depend on their order. The link stops the old password in the same
+  commit that ends the sessions (`shut_after_alarm`); it works again only when no channel took
+  the letter. The job
+  `core.sign_in_changes` drops notes older than 30 days.
+- `twofactor.py`: a new phone has its key in `user.totp_next_secret` until its first right
+  code. A code refused at the setup because of a wrong clock says by how much it is wrong.
+- `weak_passwords.py` with `common_passwords.txt`: passwords made of common words and of
+  the names of the club and the person are refused; nothing leaves the computer.
 
 ### The user manual
 
@@ -200,6 +246,8 @@ non-admin users in *Settings → Система → Що бачать трене
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`, a `purge` for every kind (`app/core/purge.py`); `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
 | `attention.source` | core attention | `AttentionSource` (key, label, `items(query)` returning `AttentionItem`s, `permissions`, `actions`, `admin_right`, `superadmin_only`; `app/core/attention.py`) | debts and memberships that run out, medical certificates, insurance policies, equipment not returned in time, letters, notices, Telegram, cabinet messages and trial requests without an answer, the cloud, disk space on «Потребує уваги»; the attention module brings the core's backups (see "What needs attention") |
+| `retention.kind` | core retention | `RetentionKind` (key, label, months until the club chooses, `rows(session, ctx, before)`, `remove(session, ctx, id)` = the module's own deletion into the trash; `app/core/retention.py`) | athletes who left, expired certificates and policies, old trials on «Особисті дані» |
+| `retention.keep` | core retention | `RetentionKeep` (reason, `athletes(session, club_id, ids)`): whose card must stay | memberships and payments, federation fees, equipment, shop orders (open or unpaid), trials (open or newer than their period) |
 | `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Система → Загальні налаштування*, such as a switch of a module's function |
 
 Consumers call `registry.extensions(point)` and filter the result by module toggle and
@@ -474,6 +522,28 @@ The trials module reads memberships without depending on the membership module
 the club, from its table as the loaded metadata describes it. It publishes
 `TrialRequested` and `TrialStatusChanged`.
 
+### Personal data: periods and unusual access
+
+`/admin/personal-data` (the super-administrator's alone; API `/api/v1/admin/personal-data`)
+has two halves. Their numbers are in `Club.settings["personal_data"]`.
+
+- **Periods** (`app/core/retention.py`). A module names what grows old (`retention.kind`)
+  and what must outlive a card (`retention.keep`). The page counts and lists; nothing goes
+  by itself. A removal names its records, needs the tick "I have looked at the list", is
+  checked against a fresh list, all or none, and is the module's ordinary deletion: into
+  the trash, where the trash's own days, notice and hold apply. A kind can keep a record
+  itself (`RetentionRow.kept_key`): the certificate and the policy that count for an
+  athlete who has not left, because the reminder rests on them.
+- **Unusual access** (`app/core/watch.py`). `count_card` (a card opened),
+  `count_cards` (an answer of the API with the contacts of many; the web list does not count) and
+  `count_export(session, people)` (next to every `record(session, "export", ...)` that
+  lets people's data out; `tests/unit/test_watch.py`) add to `access_tally`: numbers per
+  account and hour, never whose cards, for 14 days. Over the club's limit: an item of
+  "Needs attention" and one letter a day (`core.watch`). It warns and never blocks, and a
+  number that cannot be written never breaks the page or the export. Which cards were opened
+  within the hour is known to the memory of one process only: after a restart, or with
+  several workers, a card opened again may count once more. The numbers are common.
+
 ### Deleted records: retention and removal for good
 
 `app/core/trash.py` lists and restores what the modules name through `trash.kind`; it
@@ -676,8 +746,9 @@ access rules.
 ## Scheduled jobs
 
 `app/core/jobs.py` runs core's own jobs (`core_jobs()`: `core.trash_retention`, the
-removal for good of old deleted records, and `core.held_uploads`, hourly, the removal of
-files a form kept while it was shown again with errors, see "Files" below) and the `ScheduledJob` contributions of all
+removal for good of old deleted records, `core.held_uploads`, hourly, the removal of
+files a form kept while it was shown again with errors, see "Files" below, and
+`core.sign_in_changes`, daily, the notes of old changes of the sign-in data) and the `ScheduledJob` contributions of all
 installed modules (extension point `scheduler.job`) in one APScheduler background scheduler, using cron
 fields in `SCM_TIMEZONE` (the installation's zone; what "today" is inside a job is each
 club's own, see "Time: the club's today"). A job does not run twice at once:

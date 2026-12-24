@@ -209,7 +209,7 @@ def test_without_a_running_application(
 
     disk = tmp_path / "cli-disk"
     disk.mkdir()
-    with mirror._session(settings) as session:
+    with mirror.open_session(settings) as session:
         club = Club(name="CLI Club", slug="cli-club")
         session.add(club)
         session.flush()

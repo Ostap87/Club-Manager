@@ -16,6 +16,7 @@ from app.core.backup.service import (
     create_backup,
     list_backups,
     sqlite_path,
+    sweep_leftovers,
 )
 from app.core.config import Settings
 from app.core.db import utcnow
@@ -44,6 +45,8 @@ def run_scheduled_backup(settings: Settings) -> None:
 
 def start_backup_scheduler(settings: Settings) -> BackgroundScheduler | None:
     """Start the daily job unless disabled, in tests, or on a non-SQLite database."""
+    if settings.env != "test":
+        sweep_leftovers(settings)
     if not settings.backup_enabled or settings.env == "test":
         return None
     try:

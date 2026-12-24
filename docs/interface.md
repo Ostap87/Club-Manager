@@ -310,6 +310,9 @@ only `{% block settings_content %}`.
     by `#fragment` in `app.js`, whether the fragment is the row or anything inside it;
   - what would change a decision (switched off, a price, how many are hidden) stays on the
     closed row, in `before` or `after`.
+  - the rows of one form (the athlete's: `part` in `athletes/form.html`) are sent also when they
+    are closed; `data-fold-filled` in the line says that the row holds something, and a row
+    with an error or with fields required now is open.
 - **A long table on a phone** (`core/partials/_rows.html`, `static/src/rows.css`). One markup
   for every width; under 640 px `<table class="table row-list">` shows a row as its
   `td.row-head` (the name and the one state that matters, in `sm:hidden`), and a tap on it
@@ -320,6 +323,8 @@ only `{% block settings_content %}`.
   - the opening handle covers the head, links included: a link of the head is repeated in the
     opened row (`<td class="row-wide sm:hidden">`, `data-open-row`);
   - `cell-empty` leaves out a cell that has nothing to say;
+  - a row that HTMX replaces after a change comes back open (`teams/_member_row.html`);
+  - a table of a few short cells without headings is `table-stacked`: nothing is hidden;
   - a part of a page (a day of the schedule, the filters) folds the same way:
     `phone-fold`, `phone-fold-head`, `phone-fold-body`; the day or part a link names is open.
   The tables of the reports do it in one place (`reports/_preview.html`).

@@ -21,16 +21,16 @@
   {% endif %}
 </div>
 {% if items %}
-<ul class="card divide-y divide-tint overflow-hidden">
+<ul class="card divide-y divide-tint overflow-hidden p-0">
   {% for n in items %}
-  <li class="flex items-start gap-3 p-4{% if n.read_at is none %} bg-accent-500/5{% endif %}">
+  <li class="flex items-start gap-x-3 gap-y-1 p-4 max-sm:flex-wrap{% if n.read_at is none %} bg-accent-500/5{% endif %}">
     <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl {{ 'bg-accent-500/15 text-accent-700 dark:text-accent-300' if n.read_at is none else 'bg-tint text-fg-on-tint' }}">{{ icon("bell", "size-4") }}</span>
-    <div class="min-w-0 flex-1">
+    <div class="min-w-0 flex-1 break-words" data-notice-text>
       <p class="text-sm {{ 'font-semibold' if n.read_at is none else 'font-medium' }}">{% if n.read_at is none %}<span class="badge badge-accent mr-1.5 align-middle" data-unread-badge>{{ _("notifications.status.unread") }}</span>{% endif %}{{ n.title }}</p>
       {% if n.body %}<p class="mt-0.5 whitespace-pre-line text-sm text-ink-600 dark:text-ink-300">{{ n.body }}</p>{% endif %}
       <p class="mt-1 text-xs text-muted">{{ _("notifications.kind." ~ n.kind) if has_t("notifications.kind." ~ n.kind) else n.kind }} · {{ fmt_dt(n.created_at) }}</p>
     </div>
-    <form method="post" action="/notifications/{{ n.id }}/read" class="shrink-0">{{ csrf() }}
+    <form method="post" action="/notifications/{{ n.id }}/read" class="shrink-0 max-sm:ml-auto max-sm:basis-full max-sm:text-right">{{ csrf() }}
       {% if n.link %}
       <button class="btn btn-ghost btn-sm" type="submit">{{ icon("external", "size-4") }}{{ _("notifications.open") }}</button>
       {% elif n.read_at is none %}

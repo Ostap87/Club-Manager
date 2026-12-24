@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.core import backup
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
+from app.core.backup import keys, mirror
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.rbac.service import PermissionDenied
@@ -40,6 +42,9 @@ class BackupOut(BaseModel):
     name: str
     size: int
     created_at: datetime
+    encrypted: bool = False
+    key_number: str | None = None  # of the recovery key an encrypted one needs
+    damaged: bool = False  # named as encrypted, but no key opens it
 
 
 class BackupStatusOut(BaseModel):
@@ -56,6 +61,17 @@ class BackupStatusOut(BaseModel):
 class BackupListOut(BaseModel):
     status: BackupStatusOut
     backups: list[BackupOut]
+
+
+def _backup_out(info: backup.BackupInfo) -> BackupOut:
+    return BackupOut(
+        name=info.name,
+        size=info.size,
+        created_at=info.created_at,
+        encrypted=info.encrypted,
+        key_number=backup.needed_key(info.path) if info.encrypted else None,
+        damaged=backup.is_damaged(info.path),
+    )
 
 
 def _audit(db: Session, event: str, name: str) -> None:
@@ -85,20 +101,25 @@ def _download(db: Session, settings: Settings, name: str) -> Response:
     if info is None:
         raise HTTPException(404)
     _audit(db, "downloaded", info.name)
-    return FileResponse(info.path, media_type="application/zip", filename=info.name)
+    media_type = "application/octet-stream" if info.encrypted else "application/zip"
+    return FileResponse(info.path, media_type=media_type, filename=info.name)
 
 
 # ---- web --------------------------------------------------------------------------------
 
 
 @web.get("")
-def backups_page(page: PageDep, settings: SettingsDep, actor: SuperAdminActor) -> Response:
+def backups_page(
+    page: PageDep, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+) -> Response:
     health = backup.get_health(settings)
     return page.render(
         "core/admin/backups.html",
         health=health,
-        backups=backup.list_backups(settings),
+        backups=(listed := backup.list_backups(settings)),
+        damaged={b.name for b in listed if backup.is_damaged(b.path)},
         retention=settings.backup_retention_count,
+        encryption=keys.state(keys.load(settings), mirror.primary_club(db)),
         tab="backups",
     )
 
@@ -117,7 +138,7 @@ def backups_create(db: DbSession, settings: SettingsDep, actor: SuperAdminActor)
 
 @web.get("/{name}/download")
 def backups_download(
-    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> Response:
     return _download(db, settings, name)
 
@@ -129,10 +150,7 @@ def backups_download(
 def api_backups(settings: SettingsDep, actor: SuperAdminActor) -> BackupListOut:
     return BackupListOut(
         status=_status_out(settings),
-        backups=[
-            BackupOut(name=b.name, size=b.size, created_at=b.created_at)
-            for b in backup.list_backups(settings)
-        ],
+        backups=[_backup_out(b) for b in backup.list_backups(settings)],
     )
 
 
@@ -147,12 +165,11 @@ def api_backup_create(db: DbSession, settings: SettingsDep, actor: SuperAdminAct
     except backup.BackupError:
         return JSONResponse({"detail": "backup_failed"}, status_code=500)
     _audit(db, "created", info.name)
-    out = BackupOut(name=info.name, size=info.size, created_at=info.created_at)
-    return JSONResponse(out.model_dump(mode="json"), status_code=201)
+    return JSONResponse(_backup_out(info).model_dump(mode="json"), status_code=201)
 
 
 @api.get("/{name}/download")
 def api_backup_download(
-    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor
+    name: str, db: DbSession, settings: SettingsDep, actor: SuperAdminActor, _confirmed: Confirmed
 ) -> Response:
     return _download(db, settings, name)

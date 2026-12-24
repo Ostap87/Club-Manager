@@ -305,6 +305,9 @@ def _audit_note_important(session: Session, club_id: str, t: Translator) -> str:
     return retention.pending_text(session, club_id, t, important=True)
 
 
+# Two-step sign-in obligatory for the staff too (``app.core.auth.second_step``).
+STAFF_SECOND_STEP = "core.staff_second_step"
+
 CORE_OPTIONS: list[ClubOption] = [
     ClubOption(
         key=TIMEZONE,
@@ -381,6 +384,16 @@ CORE_OPTIONS: list[ClubOption] = [
         head_only=True,
         check=_audit_check_important,
         note=_audit_note_important,
+    ),
+    ClubOption(
+        key=STAFF_SECOND_STEP,
+        kind=OptionKind.BOOL,
+        default=False,
+        label_key="auth.option.staff_second_step.label",
+        hint_key="auth.option.staff_second_step.hint",
+        affects=("coaches",),
+        group="auth.option.group",
+        order=80,
     ),
 ]
 

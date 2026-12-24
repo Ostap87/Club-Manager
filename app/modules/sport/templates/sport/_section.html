@@ -70,7 +70,7 @@ x-data="{ busy: false, failed: false }" x-on:htmx:before-request="busy = true; f
       <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
         <span class="pill min-w-14 justify-center font-semibold">{{ m.federation.short_name }}</span>
         <span class="tabular-nums text-sm text-ink-500">{{ m.season }}</span>
-        <span class="min-w-0 flex-1 truncate text-sm">{% set bits = [] %}{% if m.discipline %}{% set _x = bits.append(m.discipline.name) %}{% endif %}{% if m.weight_category %}{% set _x = bits.append((m.weight_category.age_group ~ " · " if m.weight_category.age_group else "") ~ category_text(m.weight_category)) %}{% endif %}{% if m.member_number %}{% set _x = bits.append("№ " ~ m.member_number) %}{% endif %}{{ bits|join(" · ") }}</span>
+        <span class="min-w-0 flex-1 break-words sm:truncate text-sm">{% set bits = [] %}{% if m.discipline %}{% set _x = bits.append(m.discipline.name) %}{% endif %}{% if m.weight_category %}{% set _x = bits.append((m.weight_category.age_group ~ " · " if m.weight_category.age_group else "") ~ category_text(m.weight_category)) %}{% endif %}{% if m.member_number %}{% set _x = bits.append("№ " ~ m.member_number) %}{% endif %}{{ bits|join(" · ") }}</span>
         <span class="badge {{ ctx.badges[state] }}">{{ _("sport.fee." ~ state) }}{% if m.fee_paid_on and state == "paid" %} · {{ fmt_date(m.fee_paid_on) }}{% endif %}</span>
         {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
       </summary>

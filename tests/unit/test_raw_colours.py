@@ -53,12 +53,10 @@ _ON_ACCENT_600 = (
     "text on a fixed bg-accent-600 fill; --color-on-accent belongs to the accent token "
     "and other styles make it dark"
 )
-_PRINT = "the printed A4 team sheet is always light, whatever the theme or style"
 _CONV_ROW = (
     "conversation list hover / active row (black @4 %, white @5 % / @8 %): kept raw so "
     "the hover and the active state stay one family (QA)"
 )
-_PRINT_SHEET = "an A4 print sheet: white paper with fixed ink colours in every style and mode"
 _PRINT_TOOLBAR = (
     "toolbar over the fixed-white print sheet: white @80 % / surface-900 @80 %, "
     "no token at that opacity (card is 70 % in dark)"
@@ -152,7 +150,8 @@ CLASS_ALLOW: dict[tuple[str, str], str] = {
     ),
 }
 
-# (file, hex colour, lower case) -> why it stays.
+# (file, hex colour, lower case) -> why it stays. The sheets for printing have their fixed
+# colours in static/print/*.css.
 HEX_ALLOW: dict[tuple[str, str], str] = {
     **{
         ("app/core/templates/core/offline.html", colour): _OFFLINE
@@ -168,31 +167,6 @@ HEX_ALLOW: dict[tuple[str, str], str] = {
             "#ec4899",
             "#fff",  # text on the brand gradient
         )
-    },
-    **{
-        ("app/modules/teams/templates/teams/print.html", colour): _PRINT
-        for colour in (
-            "#fff",
-            "#0f172a",
-            "#4f46e5",
-            "#475569",
-            "#334155",
-            "#e2e8f0",
-            "#cbd5e1",
-            "#64748b",
-            "#94a3b8",
-        )
-    },
-    **{
-        (f"{_ATHLETES}/sheet.html", colour): _PRINT_SHEET
-        for colour in (
-            *("#fff", "#0f172a", "#4f46e5", "#e2e8f0", "#475569"),
-            *("#cbd5e1", "#334155", "#64748b", "#94a3b8"),
-        )
-    },
-    **{
-        (f"{_ATHLETES}/consent_form.html", colour): _PRINT_SHEET
-        for colour in ("#fff", "#0f172a", "#4f46e5", "#cbd5e1", "#64748b", "#475569", "#94a3b8")
     },
 }
 

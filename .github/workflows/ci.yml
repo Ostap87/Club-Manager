@@ -15,13 +15,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # How much this commit needs: "full", "light" (only documents and deployment files) or
+  # "done" (the identical tree has passed). The rules are in scripts/ci_plan.py. When this
+  # job fails, the mode is empty and everything runs.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      record: ${{ steps.plan.outputs.record }}
+      light_tests: ${{ steps.plan.outputs.light_tests }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/ci_plan.py
+
   lint:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'done' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.14"
           enable-cache: true
@@ -43,9 +72,17 @@ jobs:
       - name: mypy
         run: uv run mypy
 
+      - name: pytest, the tests that read documents and deployment files
+        if: ${{ needs.plan.outputs.mode == 'light' }}
+        env:
+          LIGHT_TESTS: ${{ needs.plan.outputs.light_tests }}
+        run: uv run pytest -q $LIGHT_TESTS
+
   # One runner needs 49 minutes for the whole suite (measured 22.12.2026), so eight share
   # it by files: tests/support/shard.py.
   tests:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'done' && needs.plan.outputs.mode != 'light' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -53,9 +90,11 @@ jobs:
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.14"
           enable-cache: true
@@ -73,23 +112,17 @@ jobs:
           SCM_TEST_SHARD: ${{ matrix.part }}/8
         run: uv run pytest -q --ignore=tests/e2e
 
-  # The check that branch protection asks for: green only when lint and every part are.
-  check:
-    needs: [lint, tests]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Lint and all test parts passed
-        run: test "${{ needs.lint.result }}" = success && test "${{ needs.tests.result }}" = success
-
-  e2e:
+  browser:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'done' && needs.plan.outputs.mode != 'light' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.13.14"
           enable-cache: true
@@ -107,3 +140,57 @@ jobs:
 
       - name: Playwright smoke tests
         run: uv run pytest -m e2e tests/e2e
+
+  # "check" and "e2e" are what branch protection asks for. They always run and are green
+  # only when every job that the plan asks for is.
+  check:
+    needs: [plan, lint, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lint and all test parts passed, or are not needed
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          LINT: ${{ needs.lint.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "plan: ${MODE:-unknown}, lint: $LINT, tests: $TESTS"
+          case "$MODE" in
+            done) test "$LINT" = skipped && test "$TESTS" = skipped ;;
+            light) test "$LINT" = success && test "$TESTS" = skipped ;;
+            *) test "$LINT" = success && test "$TESTS" = success ;;
+          esac
+
+  e2e:
+    needs: [plan, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The browser tests passed, or are not needed
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          echo "plan: ${MODE:-unknown}, browser: $BROWSER"
+          case "$MODE" in
+            done|light) test "$BROWSER" = skipped ;;
+            *) test "$BROWSER" = success ;;
+          esac
+
+  # Remembers the tree that passed, so that main does not repeat it after the merge.
+  record:
+    needs: [plan, check, e2e]
+    if: ${{ !cancelled() && needs.plan.outputs.record != '' && needs.check.result == 'success' && needs.e2e.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "$GITHUB_RUN_ID" > passed.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ needs.plan.outputs.record }}
+          path: passed.txt
+          retention-days: 90
+          overwrite: true

@@ -142,5 +142,6 @@
   "equipment.profile.returned": "Повернені раніше: {n}",
   "equipment.portal.title": "Спорядження клубу",
   "equipment.portal.until": "Повернути до {date}",
+  "equipment.retention.keep": "Має річ клубу, або записано заставу за неї: картка лишається.",
   "equipment.portal.brief": "Поверніть клубу до {date}: {name}"
 }

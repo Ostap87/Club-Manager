@@ -63,8 +63,11 @@ SCM_ENV=prod
 SCM_TIMEZONE=Europe/Kyiv
 PUID=1027
 PGID=100
-# Port on the NAS. 8000 must be free; any free port works.
-APP_PORT=8000
+# Port on the NAS, open to the local network. 8000 must be free; any free port works.
+# Without this line only the NAS itself reaches the app (that is what step 7 wants).
+APP_PORT=0.0.0.0:8000
+# There is no proxy in front of that port; remove this line too in step 7.
+FORWARDED_ALLOW_IPS=127.0.0.1
 # Only for plain HTTP inside the LAN; remove when using HTTPS (step 7).
 SCM_COOKIE_SECURE=false
 # Optional: stay on one version (see step 0):
@@ -182,7 +185,7 @@ Choose one.
 2. **Control Panel -> Login Portal -> Advanced -> Reverse Proxy -> Create**: source
    protocol `HTTPS`, hostname `scm.<your-domain>`, port `443`; destination protocol
    `HTTP`, hostname `localhost`, port `8000`.
-3. In `.env` remove `SCM_COOKIE_SECURE=false` and set `APP_PORT=127.0.0.1:8000`, so
+3. In `.env` remove `SCM_COOKIE_SECURE=false`, `APP_PORT` and `FORWARDED_ALLOW_IPS`, so
    the app is reachable only through the proxy. Restart the project.
 
 **Caddy profile** (only if ports 80/443 of the NAS are free, which they usually are not

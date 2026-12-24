@@ -46,7 +46,7 @@ def _post_targets(html: str) -> set[str]:
 
 
 # What the layout around every page posts to (signing out, pinning a menu entry).
-_LAYOUT_POSTS = {"/logout", "/nav/pin"}
+_LAYOUT_POSTS = {"/logout", "/nav/pin", "/account/2fa/later"}
 
 
 # ---- 1. the super-administrator is not listed for other administrators ------------------

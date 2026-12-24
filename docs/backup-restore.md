@@ -26,6 +26,7 @@ Not included, on purpose:
   `python -m app.cli reset-2fa --username <name>`). To avoid that, copy `data/.secret_key`
   (or keep the same `SCM_SECRET_KEY`) to the new installation yourself and store it as
   carefully as the backups.
+- `.backup-keys.json`: the keys of [encrypted backups](#encrypted-backups).
 - `restore-previous-*` folders (see below).
 
 > A backup contains **all personal data** of the club, including documents. Store copies
@@ -48,7 +49,7 @@ Not included, on purpose:
   (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup
   newer than 12 hours already exists, so you get one backup per day.
 - Retention applies to every backup, manual ones included. Only files named
-  `scm-backup-YYYYMMDD-HHMMSS.zip` are ever deleted.
+  `scm-backup-YYYYMMDD-HHMMSS.zip` or `.scmenc` are ever deleted.
 - The result of the last attempt is written to `data/backups/status.json`
   (time, ok or error, file, size, duration, a short error text). The Backups page and
   the dashboard widget read this file: green = ok, amber = last success older than
@@ -76,6 +77,63 @@ A backup contains the whole instance: every club and all personal documents. The
 and coaches get 403 and do not see the tab. The CLI is available to whoever has shell
 access to the host.
 
+## Encrypted backups
+
+Off by default: without it nothing changes, and plain zips, old and new, stay readable
+always. *Settings → Резервні копії → "Шифрування копій"* (`/admin/backups/encryption`,
+super-admin) turns it on:
+
+1. The page makes a random key and shows it as the **recovery key**: 14 groups of 4 letters
+   and digits, with a checksum. Save it **outside the server** (paper, a password manager).
+2. Type its last group back. Only then does encryption begin; until then backups are plain.
+
+From then on each new backup is `scm-backup-YYYYMMDD-HHMMSS.scmenc`: the same zip, written
+straight into an AES-256-GCM file (`app/core/sealed.py`). The second copy and the cloud
+receive that file as it is. Older plain zips are not rewritten; the retention replaces them.
+
+- **What it protects:** a backup file that left the server (a download, a USB disk, a
+  network share). **What it does not:** the live database, `uploads/` and the key lie on the
+  server unencrypted, in `data/`. For a stolen server use disk encryption
+  ([deployment.md](deployment.md)). While a backup is made, a snapshot of the database lies
+  in `data/.backup-tmp-*` beside the live one; what a crash leaves there is removed at the
+  next start or backup.
+- **The key on the server** is in `data/.backup-keys.json` (readable by the app's user), next
+  to `.secret_key`. Copying the whole `data/` directory copies it too, with the backups it
+  opens: keep such copies encrypted by other means.
+- **Changing the key** keeps the old one on the server; older backups open with it. Each key
+  has a number (`3F2A-91BC`), shown by the page, `backup list` and the errors. Do not throw
+  an old key away while a backup made with it exists anywhere.
+  The page shows any key again that stored backups still need, by its number.
+- **If the server has lost the key** (moved, a damaged key file), backups are still made but
+  plain, and the page and "Потребує уваги" say so. Type the recovery key on the page. When
+  the key is on the server and only not in use (encryption was turned off, then an older
+  backup was restored), the page offers to go on with it.
+- **If the key file cannot be read for a moment** (held by another program, no rights), the
+  backup is tried again shortly and then fails with an error: it never turns plain silently.
+- **A damaged encrypted file** is named so by the page, `backup list`, `check` and `decrypt`.
+- **PostgreSQL** has no built-in backups, so there is nothing to encrypt here: the page says
+  so. Encrypt the output of `pg_dump` by other means.
+- **A lost recovery key and a lost server** mean that the encrypted backups cannot be
+  opened by anybody.
+
+Commands (the key is asked and not shown, or read from a text file; it is never an
+argument, which would stay in the shell's history):
+
+```bash
+python -m app.cli backup check   FILE [--key-file PATH]            # whole? does the key fit?
+python -m app.cli backup restore FILE --yes [--key-file PATH]
+python -m app.cli backup decrypt FILE [--out ZIP] [--key-file PATH] # a plain zip again
+```
+
+`check` may run while the server makes a backup. `decrypt` writes `NAME.plain.zip` into the
+current folder (or to `--out`) and refuses the folder of the backups: a plain file there
+would be copied on with the others. In Docker name a mounted folder, for example
+`--out /data/plain.zip`, and delete the file afterwards.
+
+A new computer needs only the file, the recovery key and the program of this version or a
+newer one. After the restore the server keeps the key and goes on encrypting with it.
+Delete the key file afterwards.
+
 ## Manual backup
 
 - **Web:** Settings → Система → "Резервні копії" → "Створити копію зараз". The same page lists all
@@ -102,7 +160,7 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
 
 1. **Pick the backup.** `python -m app.cli backup list`, or copy a zip from elsewhere
    into the machine (any path works; a zip inside `data/backups/` can be given by its
-   file name only).
+   file name only). For an encrypted one (`.scmenc`) have its recovery key at hand.
 2. **Stop the server.** The database must not be in use.
    - No Docker: stop uvicorn (Ctrl+C or your service manager).
    - Docker: `docker compose stop app`.
@@ -197,8 +255,9 @@ place:
 
 Notes:
 
-- The copies are the same plain zips as in `data/backups/`: they contain personal data
-  and are **not encrypted**. Choose a place only trusted people can read. The Google
+- The copies are the same files as in `data/backups/`: they contain personal data and are
+  encrypted only when [encryption](#encrypted-backups) is on. Choose a place only trusted
+  people can read. The Google
   Drive copy made by the cloud module is encrypted (see [cloud.md](cloud.md)).
 - In Docker the application sees only mounted volumes: mount the second disk into the
   container (for example `- /volume2/scm-copy:/copy`) and enter the path inside the

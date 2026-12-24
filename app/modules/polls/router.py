@@ -10,11 +10,13 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import Role
+from app.core.watch import count_export
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.models import Athlete
@@ -74,8 +76,12 @@ def results_page(
 
 def _csv(svc: PollService, poll_id: str, page: Page, db: Session) -> Response:
     poll, b = svc.get(poll_id)
-    body = to_csv(poll, svc.results(poll, b), page.t, page.fmt_dt)
-    record(db, "export", "poll", poll.id, summary="poll results")
+    results = svc.results(poll, b)
+    body = to_csv(poll, results, page.t, page.fmt_dt)
+    # An anonymous poll names nobody: no people leave with its file.
+    people = len({a.athlete_id for a in results.answers})
+    record(db, "export", "poll", poll.id, summary=f"poll results people={people}")
+    count_export(db, people)
     db.commit()
     return Response(
         body,
@@ -85,7 +91,9 @@ def _csv(svc: PollService, poll_id: str, page: Page, db: Session) -> Response:
 
 
 @web.get("/polls/{poll_id}/results.csv")
-def results_csv(poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+def results_csv(
+    poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, _confirmed: Confirmed
+) -> Response:
     return _csv(PollService(db, ctx, perms), poll_id, page, db)
 
 
@@ -232,7 +240,9 @@ def api_results(poll_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resu
 
 
 @api.get("/polls/{poll_id}/results.csv")
-def api_csv(poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+def api_csv(
+    poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, _confirmed: Confirmed
+) -> Response:
     """The same results as a file (UTF-8 with BOM, ``;``)."""
     return _csv(PollService(db, ctx, perms), poll_id, page, db)
 

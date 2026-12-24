@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
@@ -104,6 +105,7 @@ async def settings_save(
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
+    _confirmed: Confirmed,
     club: str = "",
 ) -> Response:
     form = await request.form()
@@ -147,7 +149,11 @@ def api_list(db: DbSession, ctx: ClubCtx) -> list[PaymentDetailsOut]:
 
 @api.put("", response_model=PaymentDetailsOut)
 def api_save(
-    body: PaymentDetailsIn, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+    body: PaymentDetailsIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    _confirmed: Confirmed,
 ) -> PaymentDetailsOut:
     """Replaces the whole set: a field left out is emptied. With ``version`` (from the last
     reading) a set changed since then is refused instead of being overwritten."""

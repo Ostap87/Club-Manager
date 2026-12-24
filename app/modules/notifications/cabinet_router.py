@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.auth.deps import ClubCtx, DbSession
+from app.core.auth.deps import Auth, ClubCtx, DbSession, SettingsDep, client_ip
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import Role, User
@@ -190,6 +190,9 @@ async def my_save(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) 
 @web.post("/my/notifications/telegram", dependencies=CABINET)
 def my_link(
     page: PageDep,
+    request: Request,
+    settings: SettingsDep,
+    auth: Auth,
     db: DbSession,
     ctx: ClubCtx,
     current_password: Annotated[str, Form(max_length=1024)] = "",
@@ -197,7 +200,9 @@ def my_link(
     _athlete_only(ctx)
     CabinetPrefs(db, ctx).ensure()
     try:
-        PrefService(db, ctx).start_link(current_password)
+        PrefService(db, ctx).start_link(
+            current_password, settings=settings, ip=client_ip(request), session=auth.session
+        )
     except ValidationFailed as exc:
         db.rollback()
         return _page(page, db, ctx, exc.errors)
@@ -305,11 +310,20 @@ def api_settings_save(body: MySettingsIn, db: DbSession, ctx: ClubCtx) -> MySett
 
 
 @api.post("/telegram/link", response_model=MyLinkOut, dependencies=CABINET, responses={400: {}})
-def api_link(body: LinkIn, db: DbSession, ctx: ClubCtx) -> MyLinkOut | JSONResponse:
+def api_link(
+    body: LinkIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    request: Request,
+    settings: SettingsDep,
+    auth: Auth,
+) -> MyLinkOut | JSONResponse:
     _athlete_only(ctx)
     CabinetPrefs(db, ctx).ensure()
     try:
-        pref = PrefService(db, ctx).start_link(body.current_password)
+        pref = PrefService(db, ctx).start_link(
+            body.current_password, settings=settings, ip=client_ip(request), session=auth.session
+        )
     except ValidationFailed as exc:
         db.rollback()
         return JSONResponse({"detail": "invalid", "errors": exc.errors}, status_code=400)

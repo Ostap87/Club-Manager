@@ -213,7 +213,7 @@ def mirrored(club: Club | None) -> list[str]:
 
 
 @contextlib.contextmanager
-def _session(settings: Settings) -> Iterator[Session]:
+def open_session(settings: Settings) -> Iterator[Session]:
     """A short session of its own: the copy runs outside requests, on a worker thread or
     in the CLI, where there may be no application database object at all."""
     database = Database(settings.db_url)
@@ -264,7 +264,7 @@ def _prune(folder: Path, keep: int) -> None:
 
 
 def _plan(settings: Settings) -> tuple[str, Path] | None:
-    with _session(settings) as db:
+    with open_session(settings) as db:
         club = primary_club(db)
         folder = choice(club).folder
         return (club.id, Path(folder)) if club is not None and folder else None
@@ -273,7 +273,7 @@ def _plan(settings: Settings) -> tuple[str, Path] | None:
 def _report(settings: Settings, club_id: str, folder: Path, error: str | None) -> None:
     """Write the outcome, unless the owner chose another place (or none) meanwhile. The
     settings are read again here: the copy may have taken minutes."""
-    with _session(settings) as db:
+    with open_session(settings) as db:
         club = db.get(Club, club_id)
         if club is None or choice(club).folder != str(folder):
             return

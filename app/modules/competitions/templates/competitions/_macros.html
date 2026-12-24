@@ -91,9 +91,9 @@
   {% for b in bars %}
   <div class="flex min-w-0 flex-1 flex-col items-center gap-1">
     <span class="text-xs tabular-nums text-muted">{{ b.total }}</span>
-    <div class="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-md" style="height: {{ (100 * b.total / peak.v)|round|int }}px">
+    <div class="flex h-[{{ (100 * b.total / peak.v)|percent }}px] w-full max-w-10 flex-col-reverse overflow-hidden rounded-md">
       {% for n, cls in ((b.gold, "bg-amber-400"), (b.silver, "bg-slate-300 dark:bg-slate-400"), (b.bronze, "bg-orange-400"), (b.other, "bg-indigo-200 dark:bg-indigo-400/40")) %}
-      {% if n %}<div class="{{ cls }}" style="height: {{ (100 * n / b.total)|round(2) }}%" title="{{ n }}"></div>{% endif %}
+      {% if n %}<div class="{{ cls }} h-[{{ (100 * n / b.total)|percent }}%]" title="{{ n }}"></div>{% endif %}
       {% endfor %}
     </div>
     <span class="text-xs tabular-nums text-muted">{{ b.year }}</span>
@@ -109,7 +109,7 @@
 
 {% macro summary_stats(s) -%}
 <div class="@container">
-<dl class="grid grid-cols-3 gap-3 @xl:grid-cols-6">
+<dl class="grid grid-cols-3 gap-3 max-[359px]:grid-cols-2 @xl:grid-cols-6">
   {% for p, n in ((1, s.gold), (2, s.silver), (3, s.bronze)) %}
   <div class="stat"><dt class="stat-label flex items-center gap-1.5">{{ medal(p) }}{{ _("competitions.place_short." ~ p) }}</dt><dd class="stat-value">{{ n }}</dd></div>
   {% endfor %}

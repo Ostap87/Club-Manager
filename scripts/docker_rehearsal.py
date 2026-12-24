@@ -46,6 +46,11 @@ from upgrade_rehearsal import (
 PLATFORMS = ("linux/amd64", "linux/arm64")
 LETTERS = "/data/letters.jsonl"
 HELPER = "/data/rehearsal_inside.py"
+# The application runs locked down the way docker-compose.yml runs it.
+LOCKED = (
+    *("--read-only", "--tmpfs", "/tmp:size=512m,mode=1777,noexec,nosuid,nodev"),  # noqa: S108
+    *("--cap-drop", "ALL", "--security-opt", "no-new-privileges:true"),
+)
 HEALTH_SECONDS = 1200
 # The application sends its queue every two minutes.
 DISPATCH_SECONDS = 400
@@ -121,7 +126,8 @@ class Container:
                 raise RehearsalError(f"the mail server did not start: {last[-300:]}")
             time.sleep(1)
         network = ("--network", f"container:{mail}")
-        docker("run", "--detach", "--name", self.name, *network, *self.settings, self.image)
+        run = ("run", "--detach", "--name", self.name, *network, *LOCKED)
+        docker(*run, *self.settings, self.image)
 
     def wait_healthy(self) -> float:
         """Until Docker itself calls it healthy; the seconds that took."""

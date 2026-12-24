@@ -1,0 +1,76 @@
+{% extends "core/admin/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% macro amount(name, label, value, low, high, unit) %}
+<div class="grid gap-1">
+  <label class="label mb-0" for="f-{{ name }}">{{ label }}</label>
+  <div class="flex flex-wrap items-center gap-2">
+    <input class="input w-28 tabular-nums" id="f-{{ name }}" name="{{ name }}" type="number" inputmode="numeric" min="{{ low }}" max="{{ high }}" step="1" required value="{{ typed.get(name, value) }}"{% if errors.get(name) %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+    <span class="text-sm text-muted">{{ unit }}</span>
+  </div>
+  {{ field_error(errors, name) }}
+</div>
+{% endmacro %}
+{% block settings_content %}
+<div class="grid max-w-3xl gap-4">
+
+<section class="card grid gap-3 p-5" aria-labelledby="pd-watch" data-watch-alerts="{{ alerts|length }}">
+  <h2 id="pd-watch" class="card-title">{{ icon("shield", "size-5") }}{{ _("watch.title") }}</h2>
+  <p class="text-sm text-muted">{{ _("watch.text", days=keep_days) }}</p>
+  {% if alerts %}
+  <ul class="grid gap-3">
+    {% for a in alerts %}
+    <li><div class="rounded-2xl border border-warning-dot/25 bg-warning-soft px-4 py-3 text-warning-fg" data-watch-alert="{{ a.kind }}">
+      <p class="font-medium">{{ ngettext("watch.alert." ~ a.kind, a.count, name=a.name) }}</p>
+      <p class="text-sm">{{ fmt_dt(a.at) }} · {{ _("watch.over", limit=a.limit) }}</p>
+      <p><a class="inline-flex min-h-11 items-center text-sm underline" href="/admin/audit?actor={{ a.user_id }}">{{ _("watch.look") }}</a></p>
+    </div></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-sm">{{ _("watch.none", days=keep_days) }}</p>
+  {% endif %}
+</section>
+
+<section class="card grid gap-3 p-5" aria-labelledby="pd-past">
+  <h2 id="pd-past" class="card-title">{{ icon("archive", "size-5") }}{{ _("personal.past.title") }}</h2>
+  <p class="text-sm text-muted">{{ _("personal.past.text") }}</p>
+  <ul class="divide-y divide-line-soft">
+    {% for s in states %}
+    <li class="grid gap-1 py-3 first:pt-0 last:pb-0" data-retention-kind="{{ s.kind.key }}" data-past="{{ s.removable|length }}" data-kept="{{ s.kept|length }}">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-medium">{{ _(s.kind.label_key) }}</h3>
+        {% if s.rows %}
+        <a class="btn btn-secondary" href="/admin/personal-data/{{ s.kind.key }}">{{ _("personal.past.open") }}<span class="sr-only">: {{ _(s.kind.label_key) }}</span></a>
+        {% endif %}
+      </div>
+      <p class="text-sm">{% if s.removable %}{{ ngettext("personal.past.count", s.removable|length) }}{% else %}{{ _("personal.past.none") }}{% endif %}{% if s.kept %} {{ ngettext("personal.past.kept", s.kept|length) }}{% endif %}</p>
+      <p class="text-sm text-muted">{{ _(s.kind.hint_key) }}</p>
+    </li>
+    {% else %}
+    <li class="text-sm text-muted">{{ _("personal.past.no_kinds") }}</li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="card p-5" aria-labelledby="pd-settings">
+  <form method="post" action="/admin/personal-data/settings" data-confirm-again class="grid gap-4" data-personal-settings>
+    {{ csrf() }}
+    <h2 id="pd-settings" class="card-title">{{ icon("sliders", "size-5") }}{{ _("personal.settings.title") }}</h2>
+    <h3 class="font-medium">{{ _("personal.settings.limits") }}</h3>
+    {% for x, value in limits %}
+    {{ amount(x.key, _("watch.limit." ~ x.key), value, x.min, x.max, _("watch.unit." ~ x.key)) }}
+    {% endfor %}
+    {% if states %}
+    <h3 class="font-medium">{{ _("personal.settings.periods") }}</h3>
+    <p class="text-sm text-muted">{{ _("personal.settings.periods_text") }}</p>
+    {% for s in states %}
+    {{ amount(period_key(s.kind.key), _(s.kind.label_key), s.months, months[0], months[1], _("personal.settings.months")) }}
+    {% endfor %}
+    {% endif %}
+    <div><button type="submit" class="btn btn-primary">{{ _("common.save") }}</button></div>
+  </form>
+</section>
+
+</div>
+{% endblock %}

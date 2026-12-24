@@ -15,6 +15,7 @@ from app.core.i18n import Translator
 from app.core.phones import compact_phone
 from app.core.storage import StorageDep
 from app.core.ui import blocked_path
+from app.core.watch import count_card
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import selection_links
 from app.modules.athletes.coach_contacts import staff_chat
@@ -83,9 +84,9 @@ def athlete_quick(
     settings: SettingsDep,
 ) -> Response:
     perms.require(f"{CORE}.read")
+    a = _service(db, ctx, perms, storage, settings.max_upload_mb).repo.get(athlete_id)
     if not page.is_htmx:  # opened as an address of its own
         return redirect(f"/athletes/{athlete_id}")
-    a = _service(db, ctx, perms, storage, settings.max_upload_mb).repo.get(athlete_id)
     v = AthleteView(a, ctx.today(), perms, chat=staff_chat(db, ctx, perms, a))
     response = page.render(
         "athletes/_quick.html",
@@ -99,4 +100,6 @@ def athlete_quick(
         ],
     )
     response.headers["Cache-Control"] = "no-store"  # personal data
+    if v.can_contacts:
+        count_card(db, athlete_id)
     return response

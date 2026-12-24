@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_fold.html" import fold with context %}
+{% from "core/partials/_form.html" import csrf, error_summary with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge with context %}
 {% set c = {"federations": federations, "levels": levels, "clubs": clubs} %}
 
@@ -72,14 +73,18 @@
 {% endif %}
 
 {% if can_write %}
-<section class="card mt-8 p-5" aria-labelledby="new-t">
-  <h2 id="new-t" class="card-title mb-4">{{ icon("plus", "size-5") }}{{ _("competitions.tournaments.add") }}</h2>
+<div class="mt-8">
+{% call fold(_("competitions.tournaments.add"), id="new-t", card=True, heading=True, open=(errors or not (upcoming or past)), before=icon("plus", "size-5")) %}
+  {% set labels, ids = {"notes": _("competitions.field.notes")}, {"starts_on": "new-start", "ends_on": "new-end", "location": "new-loc", "organizer": "new-org", "federation_id": "new-fed", "registration_deadline": "new-dl", "member_club_id": "new-club"} %}
+  {% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "member_club_id"] %}{% set _x = labels.update({k: _("competitions.tfield." ~ k)}) %}{% endfor %}
+  {% for k in ["name", "level", "url", "notes"] %}{% set _x = ids.update({k: "new-" ~ k}) %}{% endfor %}
+  {{ error_summary(errors, labels, ids, classes="mb-4") }}
   <form method="post" action="/tournaments" class="grid gap-3">
     {{ csrf() }}
     {{ tournament_fields(none, v, c, "new") }}
-    <div>{% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "notes", "member_club_id"] %}{{ field_error(errors, k) }}{% endfor %}</div>
     <div><button class="btn btn-primary" type="submit">{{ icon("plus", "size-4") }}{{ _("common.create") }}</button></div>
   </form>
-</section>
+{% endcall %}
+</div>
 {% endif %}
 {% endblock %}

@@ -12,13 +12,24 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core import settings_nav
-from app.core.admin import audit, backups, functions, interface, options, permissions, trash
+from app.core.admin import (
+    audit,
+    backup_encryption,
+    backups,
+    functions,
+    interface,
+    options,
+    permissions,
+    personal_data,
+    trash,
+)
 from app.core.admin.common import _cell_error, _unprocessable
 from app.core.admin.service import (
     AdminRightsService,
     UserAdminService,
     ValidationFailed,
 )
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, AdminArea, DbSession, SettingsDep
 from app.core.auth.reset import EMAIL_CHANNEL, ResetLimitReached
 from app.core.config import Settings
@@ -142,6 +153,7 @@ def users_create(
     db: DbSession,
     settings: SettingsDep,
     actor: AdminActor,
+    _confirmed: Confirmed,
     username: Annotated[str, Form(max_length=64)] = "",
     display_name: Annotated[str, Form(max_length=200)] = "",
     role: Annotated[str, Form()] = "",
@@ -238,6 +250,7 @@ def user_update(
     settings: SettingsDep,
     actor: AdminActor,
     tasks: BackgroundTasks,
+    _confirmed: Confirmed,
     display_name: Annotated[str, Form(max_length=200)] = "",
     role: Annotated[str, Form()] = "",
     is_active: Annotated[bool, Form()] = False,
@@ -258,7 +271,7 @@ def user_update(
             is_active=is_active,
             confirmed_email=email if email_confirmed else None,
         )
-        _tell_old_address(db, settings, tasks, svc, user_id, old)
+        _tell_addresses(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
@@ -270,7 +283,7 @@ def user_update(
     return redirect("/admin/users", flash=("success", "common.saved"))
 
 
-def _tell_old_address(
+def _tell_addresses(
     db: Session,
     settings: Settings,
     tasks: BackgroundTasks,
@@ -278,15 +291,14 @@ def _tell_old_address(
     user_id: str,
     old: str | None,
 ) -> None:
-    """The account's address changed: tell the previous one, when mail is set up."""
-    if not old:
+    """The account's address changed: tell the previous one and the new one."""
+    if not svc.address_changed:
         return
-    from app.core.auth.reset import PasswordResetService, email_changed_letter, send_letters
+    from app.core.auth.reset import email_letters, send_letters
 
-    if PasswordResetService(db, settings).available():
-        user = svc.get(user_id).user
-        letter = email_changed_letter(db, settings, user, old, svc.club_id)
-        tasks.add_task(send_letters, [letter], settings)
+    letters = email_letters(db, settings, svc.get(user_id).user, old, svc.club_id)
+    if letters:
+        tasks.add_task(send_letters, letters, settings)
 
 
 @web.post("/users/{user_id}/password")
@@ -296,6 +308,7 @@ def user_reset_password(
     db: DbSession,
     settings: SettingsDep,
     actor: AdminActor,
+    _confirmed: Confirmed,
     password: Annotated[str, Form(max_length=1024)] = "",
 ) -> Response:
     svc = UserAdminService(db, actor, settings)
@@ -336,7 +349,7 @@ def user_send_reset_link(
 
 @web.post("/users/{user_id}/sessions/revoke")
 def user_revoke_sessions(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
 ) -> Response:
     try:
         UserAdminService(db, actor, settings).revoke_sessions(user_id)
@@ -352,7 +365,12 @@ def user_revoke_sessions(
 
 @web.post("/users/{user_id}/delete")
 def user_delete(
-    user_id: str, page: PageDep, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str,
+    page: PageDep,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
 ) -> Response:
     try:
         UserAdminService(db, actor, settings).soft_delete(user_id)
@@ -365,7 +383,9 @@ def user_delete(
 
 
 @web.post("/users/{user_id}/restore")
-def user_restore(user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor) -> Response:
+def user_restore(
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
+) -> Response:
     try:
         UserAdminService(db, actor, settings).restore(user_id)
     except LookupError as e:
@@ -476,7 +496,11 @@ def api_users(
 
 @api.post("/users", response_model=UserOut, status_code=201, response_model_exclude_unset=True)
 def api_user_create(
-    body: UserCreateIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+    body: UserCreateIn,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
 ) -> UserOut:
     svc = UserAdminService(db, actor, settings)
     try:
@@ -495,6 +519,7 @@ def api_user_update(
     settings: SettingsDep,
     actor: AdminActor,
     tasks: BackgroundTasks,
+    _confirmed: Confirmed,
 ) -> UserOut:
     svc = UserAdminService(db, actor, settings)
     try:
@@ -517,7 +542,7 @@ def api_user_update(
             is_active=body.is_active,
             confirmed_email=body.confirmed_email,
         )
-        _tell_old_address(db, settings, tasks, svc, user_id, old)
+        _tell_addresses(db, settings, tasks, svc, user_id, old)
     except LookupError as e:
         raise HTTPException(404) from e
     except ValidationFailed as e:
@@ -528,7 +553,12 @@ def api_user_update(
 
 @api.post("/users/{user_id}/password", status_code=204)
 def api_user_password(
-    user_id: str, body: PasswordResetIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str,
+    body: PasswordResetIn,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
 ) -> Response:
     try:
         UserAdminService(db, actor, settings).reset_password(user_id, body.password)
@@ -574,7 +604,7 @@ def api_user_reset_link(
 
 @api.delete("/users/{user_id}", status_code=204)
 def api_user_delete(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
 ) -> Response:
     try:
         UserAdminService(db, actor, settings).soft_delete(user_id)
@@ -588,7 +618,7 @@ def api_user_delete(
 
 @api.post("/users/{user_id}/restore", status_code=204)
 def api_user_restore(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
 ) -> Response:
     try:
         UserAdminService(db, actor, settings).restore(user_id)
@@ -602,7 +632,7 @@ api.include_router(permissions.api)
 
 @api.post("/users/{user_id}/revoke-sessions")
 def api_user_revoke_sessions(
-    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str, db: DbSession, settings: SettingsDep, actor: AdminActor, _confirmed: Confirmed
 ) -> dict[str, int]:
     """Sign the user out on every device."""
     try:
@@ -652,6 +682,7 @@ def admin_rights_set(
     user_id: Annotated[str, Form()],
     resource: Annotated[str, Form()],
     level: Annotated[str, Form()],
+    _confirmed: Confirmed,
 ) -> Response:
     try:
         lvl = AdminRightsService(db, actor).set_level(user_id, resource, level)
@@ -670,6 +701,7 @@ def admin_rights_clear(
     actor: AdminActor,
     user_id: Annotated[str, Form()],
     resource: Annotated[str, Form()],
+    _confirmed: Confirmed,
 ) -> Response:
     try:
         lvl = AdminRightsService(db, actor).clear(user_id, resource)
@@ -688,6 +720,7 @@ def admin_rights_powers(
     db: DbSession,
     settings: SettingsDep,
     actor: AdminActor,
+    _confirmed: Confirmed,
     enabled: Annotated[bool, Form()] = False,
     confirmed_email: Annotated[str, Form(max_length=300)] = "",
 ) -> Response:
@@ -742,7 +775,9 @@ def api_admin_rights(db: DbSession, actor: AdminActor) -> dict[str, Any]:
 
 
 @api.put("/admin-rights")
-def api_admin_right_set(body: AdminRightIn, db: DbSession, actor: AdminActor) -> dict[str, str]:
+def api_admin_right_set(
+    body: AdminRightIn, db: DbSession, actor: AdminActor, _confirmed: Confirmed
+) -> dict[str, str]:
     try:
         lvl = AdminRightsService(db, actor).set_level(body.user_id, body.right, body.level)
     except LookupError as e:
@@ -755,7 +790,7 @@ def api_admin_right_set(body: AdminRightIn, db: DbSession, actor: AdminActor) ->
 
 @api.delete("/admin-rights/{user_id}/{right}")
 def api_admin_right_clear(
-    user_id: str, right: str, db: DbSession, actor: AdminActor
+    user_id: str, right: str, db: DbSession, actor: AdminActor, _confirmed: Confirmed
 ) -> dict[str, str]:
     try:
         lvl = AdminRightsService(db, actor).clear(user_id, right)
@@ -769,7 +804,12 @@ def api_admin_right_clear(
 
 @api.put("/admin-rights/people/{user_id}", status_code=204)
 def api_admin_powers(
-    user_id: str, body: AdminPowersIn, db: DbSession, settings: SettingsDep, actor: AdminActor
+    user_id: str,
+    body: AdminPowersIn,
+    db: DbSession,
+    settings: SettingsDep,
+    actor: AdminActor,
+    _confirmed: Confirmed,
 ) -> Response:
     try:
         AdminRightsService(db, actor).set_admin_powers(
@@ -786,7 +826,14 @@ def api_admin_powers(
 # ---- backups (routes live in app/core/admin/backups.py) ---------------------------------
 
 web.include_router(backups.web)
+web.include_router(backup_encryption.web)
 api.include_router(backups.api)
+api.include_router(backup_encryption.api)
+
+# ---- personal data: warnings and periods (app/core/admin/personal_data.py) ----------------
+
+web.include_router(personal_data.web)
+api.include_router(personal_data.api)
 
 # ---- trash (routes live in app/core/admin/trash.py) -------------------------------------
 

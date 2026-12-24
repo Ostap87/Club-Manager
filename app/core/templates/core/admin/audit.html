@@ -46,7 +46,7 @@
 {%- endmacro %}
 
 {% block actions %}
-{% if export_href %}<a class="btn btn-secondary" href="{{ export_href }}" data-audit-export>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>{% endif %}
+{% if export_href %}<a class="btn btn-secondary" href="{{ export_href }}" data-confirm-again data-audit-export>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>{% endif %}
 {% endblock %}
 
 {% block settings_content %}

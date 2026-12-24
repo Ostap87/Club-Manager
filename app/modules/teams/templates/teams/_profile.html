@@ -5,7 +5,7 @@
 <ul class="divide-y divide-tint" data-profile-teams>
   {% for t, m in ctx.teams %}
   <li class="flex flex-wrap items-center gap-3 py-2">
-    <a class="min-w-0 flex-1 truncate font-medium text-accent-700 hover:underline dark:text-accent-400" href="/teams/{{ t.id }}">{{ t.name }}</a>
+    <a class="min-w-0 flex-1 break-words sm:truncate font-medium text-accent-700 hover:underline dark:text-accent-400" href="/teams/{{ t.id }}">{{ t.name }}</a>
     <span class="text-sm tabular-nums text-ink-500">{{ period(t) }}</span>
     <span class="badge badge-muted">{{ _("teams.member_role." ~ m.role) }}</span>
     {{ member_badge(m.status) }}

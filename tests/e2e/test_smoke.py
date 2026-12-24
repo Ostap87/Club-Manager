@@ -96,7 +96,7 @@ def test_password_rules_checklist(page: Page) -> None:
     page.fill("#f-new", "пароль")  # lower-case Cyrillic only
     expect(rules.locator("[data-rule=lower]")).to_have_class(re.compile("pw-rule-ok"))
     expect(rules.locator("[data-rule=upper]")).not_to_have_class(re.compile("pw-rule-ok"))
-    page.fill("#f-new", "Мій-пароль-2026")
+    page.fill("#f-new", "Мій-чайник-2026")
     expect(rules.locator(".pw-rule-ok")).to_have_count(4)
     # Every password field has its own eye button.
     eye = page.locator("[data-pw-reveal][aria-controls=f-new]")

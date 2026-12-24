@@ -53,7 +53,9 @@ were crawled with no errors.
 
 The compose file defaults to `:latest`, which the image workflow publishes for version
 tags (`v*`). To test `main` between releases set
-`SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`.
+`SCM_IMAGE=ghcr.io/ostap87/club-manager:edge`. A tag is published only after the full suite
+has passed on the same files (job `tested` of the workflow "Docker image"). If that job
+fails, look at the run of CI for the tag first, then use "Re-run failed jobs".
 
 ---
 
@@ -92,6 +94,10 @@ name what is intended: `--allow-change table.column`, `--allow-new-rows table` (
 repeated; the report gives the number of values changed and of those gone). They are for
 the way up only. What a downgrade cannot bring back fails its own parts until it is named
 with `--allow-downgrade-loss table.column` (or `table` for rows it adds).
+
+From 1.3.0 to 1.4.0 name `--allow-change user_profile.preferred_channel`: `profiles_0002`
+moves the one chosen way of contact into the ordered list `contact_ways`, and the downgrade
+brings it back.
 
 The report also names the old columns that had no value in any row (a loss there would go
 unnoticed), the old parts of tables the upgrade made different, new links that lead

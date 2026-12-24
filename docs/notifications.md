@@ -50,6 +50,9 @@ at the extension point `telegram.update_handler`, in their `order`:
 
 The poll asks Telegram for the update types the handlers need (`allowed_updates`). An
 update that fails in one handler still reaches the others, and the offset still moves on.
+
+A module that knows whether a person has blocked the bot says so at `telegram.chat_closed`
+(`(session, chat_id) -> bool`); «Це не я» does not link such a chat again.
 A `/start CODE` that no handler recognises gets the "code is invalid" answer. A handler
 that answered a command marks the update as handled (`update.handled`), so that the poll
 loop does not answer it a second time.

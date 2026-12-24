@@ -6,6 +6,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -31,6 +32,7 @@ from app.core import (
 )
 from app.core.auth import club_switch
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, csrf_token_for
+from app.core.auth.page_notices import sign_in_notices
 from app.core.auth.service import ResolvedSession
 from app.core.changes.service import ChangeRequestService
 from app.core.config import Settings
@@ -76,6 +78,13 @@ def static_url(path: str) -> str:
     return f"/static/{path}?v={APP_VERSION}-{st.st_mtime_ns}-{st.st_size:x}"
 
 
+def whole_percent(value: float | Decimal | None) -> int:
+    """A share for the bar classes (``w-[{{ share|percent }}%]``): 0 to 100, and never an
+    empty bar for something that is there."""
+    share = float(value or 0)
+    return 0 if share <= 0 else min(100, max(1, round(share)))
+
+
 def build_environment() -> Environment:
     dirs = [CORE_TEMPLATES] + [
         m.templates_dir for m in registry.all() if m.templates_dir is not None
@@ -89,6 +98,7 @@ def build_environment() -> Environment:
     env.filters["tojson_attr"] = lambda v: json.dumps(v, ensure_ascii=False)
     # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
     env.filters["num"] = fmt_number
+    env.filters["percent"] = whole_percent
     env.filters["clipboard_phone"] = compact_phone
     env.filters["messenger_links"] = messenger_links
     env.filters["mailto"] = mail_href
@@ -652,6 +662,8 @@ class Page:
             "in_menu": self.in_menu,
             # The helper itself: ``page.today()``, ``page.local_now()``.
             "page": self,
+            # About the sign-in itself (``app.core.auth.page_notices``).
+            "sign_in_notices": lambda: sign_in_notices(self),
             "ui_hidden": frozenset(),
             "enabled_modules": frozenset(),
             "tours": [],

@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.service import PermissionService
+from app.core.watch import count_cards
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.duplicates import PossibleDuplicates
 from app.modules.athletes.schemas import DuplicatesOut
@@ -120,6 +121,7 @@ def trials_page(
         rows=svc.rows(f),
         stats=svc.stats(f),
         f=f,
+        filtered=f != TrialFilter.parse({}, ctx.today()),
         clubs=svc.member_clubs(),
         statuses=STATUSES,
         manual=MANUAL_STATUSES,
@@ -373,7 +375,10 @@ def api_list(
         },
         ctx.today(),
     )
-    return [_out(r, perms) for r in TrialService(db, ctx, perms).rows(f)]
+    out = [_out(r, perms) for r in TrialService(db, ctx, perms).rows(f)]
+    # What a person typed into the form is their contacts.
+    count_cards(db, [t.athlete_id for t in out if set(t.request_data or {}) - {SIMILAR_KEY}])
+    return out
 
 
 @api.get("/trials/stats", response_model=StatsOut)

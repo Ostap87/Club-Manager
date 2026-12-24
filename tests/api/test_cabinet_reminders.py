@@ -1339,3 +1339,25 @@ def test_quiet_hours_after_midnight_end_the_same_morning(
     assert stats["sent"] == 0  # not due yet
     stats = delivery.dispatch(db, _settings(), "dev", now=_now("08:00"), timezone="Europe/Kyiv")
     assert stats["sent"] == 2
+
+
+@pytest.mark.parametrize("web", [False, True])
+def test_wrong_passwords_for_a_link_from_the_cabinet_are_limited(
+    app: FastAPI, admin_client: TestClient, db: Session, web: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configured = _settings(telegram_bot_token="1:x")  # the page has the form
+    monkeypatch.setattr(cabinet_router, "get_notify_settings", lambda: configured)
+    parent, _first_child, _second, _parent_user = _family(app, admin_client, db)
+    url = "/my/notifications/telegram" if web else "/api/v1/my/notifications/telegram/link"
+
+    def link(password: str) -> Any:
+        kw: dict[str, Any] = {"data" if web else "json": {"current_password": password}}
+        return parent.post(url, follow_redirects=False, **kw)
+
+    for _ in range(app.state.settings.login_max_attempts):
+        assert link("Wrong-Horse-77").status_code in (400, 422)
+    r = link(PASSWORD)
+    assert r.status_code in (400, 422)
+    assert ("Забагато" if web else "auth.login.locked") in r.text
+    db.expire_all()
+    assert not [p for p in db.scalars(select(NotificationPref)) if p.link_code]

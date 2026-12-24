@@ -26,6 +26,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import secrets
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -36,7 +37,7 @@ from app.core import clock
 from app.core.audit.service import record
 from app.core.auth.account_lock import hold_account
 from app.core.auth.email import InvalidEmail, looks_like_email, normalize_email
-from app.core.auth.passwords import hash_password
+from app.core.auth.passwords import hash_password, unknown_password_hash
 from app.core.auth.reset_channels import ResetChannel, channel_by_key, channels_for, reaching
 from app.core.auth.service import AuthService, hash_token, normalize_username
 from app.core.config import Settings
@@ -109,6 +110,18 @@ class _Letter:
     links: list[tuple[str, str]] = field(default_factory=list)  # (login, token)
 
 
+@dataclass(frozen=True)
+class AlarmLink:
+    """The link for a new password after «Це не я», ready to be sent, with the hash the
+    account had and the one it has while the message is on its way."""
+
+    token: str = field(repr=False)
+    club_id: str
+    before: str = field(repr=False)
+    shut: str = field(repr=False)
+    letters: list[OutgoingMail | OutgoingNotice] = field(repr=False)
+
+
 class PasswordResetService:
     def __init__(self, db: Session, settings: Settings) -> None:
         self.db = db
@@ -161,6 +174,27 @@ class PasswordResetService:
     def link(self, token: str) -> str:
         assert self.settings.public_url
         return f"{self.settings.public_url.rstrip('/')}{RESET_PATH}{token}"
+
+    def messages(
+        self, user: User, subject_key: str, text: Callable[[str], str]
+    ) -> list[OutgoingMail | OutgoingNotice]:
+        """One message to the account by every way that reaches it: a letter to its
+        address and a notice through each other channel. ``text`` gets the club it goes
+        from (its name and its clock). To send after the commit."""
+        out: list[OutgoingMail | OutgoingNotice] = []
+        mail_club = self._mail_club(user) if user.email else None
+        if mail_club is not None and user.email:
+            subject = self.t.gettext(subject_key, club=self._club_name(mail_club))
+            out.append(OutgoingMail(mail_club, user.email, subject, text(mail_club)))
+        for key, (club_id, _channel) in self.other_channels(user).items():
+            out.append(OutgoingNotice(club_id, user.id, key, text(club_id)))
+        return out
+
+    def club_name(self, club_id: str) -> str:
+        return self._club_name(club_id)
+
+    def local_time(self, when: datetime, club_id: str) -> str:
+        return self._local_time(when, club_id)
 
     # ---- asking for a link --------------------------------------------------------------
 
@@ -323,6 +357,63 @@ class PasswordResetService:
             self._drop(token, user.id, club_id)
         return result
 
+    def shut_after_alarm(self, user: User, ip: str) -> AlarmLink | None:
+        """«Це не я» (``app.core.auth.devices``): a link for a new password, and the old
+        password stops working at once, so nobody signs in with it while the message is on
+        its way. None: this installation makes no links. When no way reaches the account the
+        old password stays, and ``send_after_alarm`` answers False. The caller
+        holds the account, has ended its sessions, commits, and then calls
+        ``send_after_alarm``. Stopped in between, the account has a password nobody knows:
+        "forgot password" uses the same ways. No limit is counted against the person: the
+        alarm works once."""
+        if not self.settings.public_url:
+            return None
+        self.db.flush()  # the ways to the account are the ones just put back
+        now = utcnow()
+        token = self._issue(user, ip[:64], now)
+        t = self.t
+
+        def text(club: str) -> str:
+            return "\n".join(
+                [
+                    t.gettext("auth.reset.mail.greeting"),
+                    "",
+                    t.gettext(
+                        "auth.device.alarm_mail.body",
+                        club=self._club_name(club),
+                        at=self._local_time(now, club),
+                    ),
+                    "",
+                    t.gettext("auth.reset.mail.account", username=user.username),
+                    self.link(token),
+                    "",
+                    t.gettext(
+                        "auth.reset.mail.valid", minutes=self.settings.password_reset_minutes
+                    ),
+                ]
+            )
+
+        club_id = self._mail_club(user) or self._clubs(user)[0]
+        letters = self.messages(user, "auth.reset.mail.subject", text)
+        link = AlarmLink(token, club_id, user.password_hash, unknown_password_hash(), letters)
+        if letters:
+            record(self.db, "password_reset_link", "user", user.id, club_id=club_id)
+            user.password_hash = link.shut
+        return link
+
+    def send_after_alarm(self, user: User, link: AlarmLink) -> bool:
+        """Send the link of ``shut_after_alarm``, after its commit. True when some channel
+        took it. Otherwise the old password works again, so that nobody is left without a
+        way in, unless a new one was set meanwhile. Commits."""
+        sent = [deliver(self.db, self.settings, [letter]) for letter in link.letters]
+        if any(sent):
+            return True
+        hold_account(self.db, user)
+        if user.password_hash == link.shut:
+            user.password_hash = link.before
+        self._drop(link.token, user.id, link.club_id)  # commits both
+        return False
+
     def _drop(self, token: str, user_id: str, club_id: str) -> None:
         """A link that could not be sent: it stops working, and only the administrator's
         limit still counts it (a row without an account, as for a request nobody matched)."""
@@ -431,9 +522,10 @@ class PasswordResetService:
         row, user = found
         if new != confirm:
             return ["auth.password.mismatch"], []
-        errors = AuthService(self.db, self.settings).check_policy(new, user.username)
+        errors = AuthService(self.db, self.settings).check_policy(new, user)
         if errors:
             return errors, []
+        hashed = hash_password(new)  # slow: before the account is held
         now = utcnow()
         hold_account(self.db, user)
         claimed = self.db.execute(
@@ -451,7 +543,7 @@ class PasswordResetService:
             return ["auth.reset.invalid"], []
         club_id = self._mail_club(user) or self._clubs(user)[0]
         with acting_as(Actor(user.id, user.display_name, club_id, None, ip=ip)):
-            user.password_hash = hash_password(new)
+            user.password_hash = hashed
             user.must_change_password = False
             auth = AuthService(self.db, self.settings)
             auth.revoke_all(user.id)
@@ -485,26 +577,42 @@ class PasswordResetService:
         return [], out
 
 
-def email_changed_letter(
-    db: Session, settings: Settings, user: User, old: str, club_id: str
-) -> OutgoingMail:
-    """Told to the old address when the account's address changes. The letter goes from
-    the club of the account whose mail is set up (as the reset letters do), which need
-    not be the club ``club_id`` the change was made in."""
-    t = get_translator(settings.default_locale)
-    club_id = PasswordResetService(db, settings)._mail_club(user) or club_id
-    club = db.get(Club, club_id)
-    name = club.name if club else t.gettext("app.name")
-    text = "\n".join(
-        [
-            t.gettext("auth.reset.mail.greeting"),
-            "",
-            t.gettext("auth.email.changed_mail.body", club=name, username=user.username),
-            "",
-            t.gettext("auth.email.changed_mail.not_you"),
-        ]
-    )
-    return OutgoingMail(club_id, old, t.gettext("auth.email.changed_mail.subject", club=name), text)
+def email_letters(
+    db: Session,
+    settings: Settings,
+    user: User,
+    old: str | None,
+    club_id: str,
+    *,
+    returned: bool = False,
+) -> list[OutgoingMail]:
+    """Told to both addresses when the account's address changes, or goes back after
+    «Це не я» (``returned``): to ``old``, which lost the account, and to the one it has now.
+    Neither letter has a link. They go from the club of the account whose mail is set up
+    (as the reset letters do), which need not be ``club_id``, where the change was made."""
+    svc = PasswordResetService(db, settings)
+    t = svc.t
+    club_id = svc._mail_club(user) or club_id
+    if mailer_for(db, settings, club_id) is None:
+        return []
+    name = svc._club_name(club_id)
+    kind = "returned_mail" if returned else "changed_mail"
+    out = []
+    for to, body in ((old, "body"), (user.email, "body_new")):
+        if not to:
+            continue
+        text = "\n".join(
+            [
+                t.gettext("auth.reset.mail.greeting"),
+                "",
+                t.gettext(f"auth.email.{kind}.{body}", club=name, username=user.username),
+                "",
+                t.gettext("auth.email.changed_mail.not_you"),
+            ]
+        )
+        subject = t.gettext(f"auth.email.{kind}.subject", club=name)
+        out.append(OutgoingMail(club_id, to, subject, text))
+    return out
 
 
 def channel_linked_letter(
@@ -556,7 +664,7 @@ def _send_notice(session: Session, settings: Settings, notice: OutgoingNotice) -
 
 
 def deliver(
-    session: Session, settings: Settings, letters: list[OutgoingMail | OutgoingNotice]
+    session: Session, settings: Settings, letters: Sequence[OutgoingMail | OutgoingNotice]
 ) -> bool:
     """Send prepared letters and notices now, in the caller's session; whether all of them
     were sent. Never raises."""
@@ -582,7 +690,7 @@ def deliver(
     return all_sent
 
 
-def send_letters(letters: list[OutgoingMail | OutgoingNotice], settings: Settings) -> None:
+def send_letters(letters: Sequence[OutgoingMail | OutgoingNotice], settings: Settings) -> None:
     """Send prepared letters and notices with a session of their own (runs after the
     response)."""
     if not letters:
@@ -604,6 +712,6 @@ __all__ = [
     "ResetSent",
     "channel_linked_letter",
     "deliver",
-    "email_changed_letter",
+    "email_letters",
     "send_letters",
 ]

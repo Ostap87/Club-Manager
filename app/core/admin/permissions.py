@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.admin.common import _cell_error, _unprocessable
 from app.core.admin.functions import AREAS, area_label_key
 from app.core.audit.service import record
+from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, DbSession
 from app.core.context import Actor
 from app.core.errors import ValidationFailed
@@ -347,6 +348,7 @@ def permissions_set(
     user_id: Annotated[str, Form()],
     resource: Annotated[str, Form()],
     level: Annotated[str, Form()],
+    _confirmed: Confirmed,
     at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """A person's own level for one resource."""
@@ -366,6 +368,7 @@ def permissions_clear(
     actor: AdminActor,
     user_id: Annotated[str, Form()],
     resource: Annotated[str, Form()],
+    _confirmed: Confirmed,
     at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """Drop a person's own level: the role's default applies again."""
@@ -383,6 +386,7 @@ def permissions_clear(
 def permissions_reset(
     db: DbSession,
     actor: AdminActor,
+    _confirmed: Confirmed,
     user_id: Annotated[str, Form()] = "",
     at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
@@ -407,6 +411,7 @@ def permissions_role_set(
     role: Annotated[str, Form()],
     resource: Annotated[str, Form()],
     level: Annotated[str, Form()],
+    _confirmed: Confirmed,
     at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """The role's default for one resource, for the whole club."""
@@ -427,6 +432,7 @@ def permissions_role_reset(
     actor: AdminActor,
     role: Annotated[str, Form()],
     resource: Annotated[str, Form()],
+    _confirmed: Confirmed,
     at: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     """The role's built-in default again."""
@@ -477,7 +483,9 @@ def api_permissions(db: DbSession, actor: AdminActor) -> dict[str, Any]:
 
 
 @api.put("/permissions", status_code=204)
-def api_permission_set(body: GrantIn, db: DbSession, actor: AdminActor) -> Response:
+def api_permission_set(
+    body: GrantIn, db: DbSession, actor: AdminActor, _confirmed: Confirmed
+) -> Response:
     """Set a person's own level (it wins over the role's default)."""
     try:
         PermissionMatrixService(db, actor).set_level(body.user_id, body.resource, body.level)
@@ -489,7 +497,7 @@ def api_permission_set(body: GrantIn, db: DbSession, actor: AdminActor) -> Respo
 
 @api.delete("/permissions/{user_id}/{resource}")
 def api_permission_clear(
-    user_id: str, resource: str, db: DbSession, actor: AdminActor
+    user_id: str, resource: str, db: DbSession, actor: AdminActor, _confirmed: Confirmed
 ) -> dict[str, str]:
     """Drop a person's own level; returns the level they have now (the role's)."""
     try:
@@ -502,7 +510,9 @@ def api_permission_clear(
 
 
 @api.post("/permissions/{user_id}/reset", status_code=204)
-def api_permission_reset(user_id: str, db: DbSession, actor: AdminActor) -> Response:
+def api_permission_reset(
+    user_id: str, db: DbSession, actor: AdminActor, _confirmed: Confirmed
+) -> Response:
     """Drop all of a person's own levels: their role's defaults apply."""
     try:
         PermissionMatrixService(db, actor).live_coach(user_id)
@@ -545,7 +555,7 @@ def api_roles(db: DbSession, actor: AdminActor) -> list[dict[str, Any]]:
 
 @api.put("/roles/{role}/permissions")
 def api_role_level_set(
-    role: str, body: RoleLevelIn, db: DbSession, actor: AdminActor
+    role: str, body: RoleLevelIn, db: DbSession, actor: AdminActor, _confirmed: Confirmed
 ) -> dict[str, str]:
     """Change the role's default for one resource (every person of the role without an
     own level for it gets it)."""
@@ -560,7 +570,7 @@ def api_role_level_set(
 
 @api.delete("/roles/{role}/permissions/{resource}")
 def api_role_level_reset(
-    role: str, resource: str, db: DbSession, actor: AdminActor
+    role: str, resource: str, db: DbSession, actor: AdminActor, _confirmed: Confirmed
 ) -> dict[str, str]:
     """Back to the role's built-in default."""
     found = _role(role)
@@ -592,7 +602,9 @@ def api_permission_presets(db: DbSession, actor: AdminActor) -> list[dict[str, A
 
 
 @api.post("/permissions/preset", deprecated=True)
-def api_permission_preset(body: PresetIn, db: DbSession, actor: AdminActor) -> dict[str, str]:
+def api_permission_preset(
+    body: PresetIn, db: DbSession, actor: AdminActor, _confirmed: Confirmed
+) -> dict[str, str]:
     """Deprecated (the roles replace the presets): replace all levels of one coach with a
     ready-made set, which become the person's own; returns the new levels."""
     try:

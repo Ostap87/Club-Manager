@@ -180,7 +180,7 @@ def test_a_coach_without_medical_rights_cannot_pick_certificates(
     _expiring(db, seed, a)
     set_level(admin_client, seed, "medical", "none")
     assert "medical" not in coach_client.get(f"{API}/options").text
-    assert "Довідка спливає" not in coach_client.get("/broadcasts/new").text
+    assert "Довідка закінчується" not in coach_client.get("/broadcasts/new").text
     r = coach_client.post(API, json=body(selection={"segments": ["medical"]}))
     assert r.status_code == 403
     set_level(admin_client, seed, "medical", "read")

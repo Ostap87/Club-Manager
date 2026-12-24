@@ -9,9 +9,12 @@ fi
 
 python -m app.cli db upgrade
 
-# --proxy-headers: trust X-Forwarded-* from the reverse proxy (Caddy, Synology, Traefik).
-# FORWARDED_ALLOW_IPS narrows which peers are trusted; "*" is fine when port 8000 is only
-# reachable through the proxy (see docs/deployment.md).
+# --proxy-headers: the visitor's address and "https" come from X-Forwarded-* of the reverse
+# proxy (Caddy in compose; Synology, Tailscale or another one on the host). Unset,
+# peers on the container's own Docker networks are believed: the proxy container and the
+# host. Set FORWARDED_ALLOW_IPS when your proxy has another address, and to 127.0.0.1 when
+# the port is open to the network without a proxy (docs/deployment.md).
+proxies="${FORWARDED_ALLOW_IPS:-$(python -I /usr/local/bin/scm-trusted-proxies || true)}"
 exec uvicorn app.main:create_app --factory \
     --host 0.0.0.0 --port 8000 \
-    --proxy-headers --forwarded-allow-ips="${FORWARDED_ALLOW_IPS:-*}"
+    --proxy-headers --forwarded-allow-ips="${proxies:-127.0.0.1}"

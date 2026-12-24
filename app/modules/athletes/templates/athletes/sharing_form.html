@@ -2,7 +2,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, input, field_error, error_summary with context %}
 {% block title %}{{ _("athletes.sharing.edit") if share else _("athletes.sharing.new") }}{% endblock %}
-{% block breadcrumbs %}<a class="text-sm text-fg-faint hover:text-link" href="/sharing">{{ icon("arrow-left", "size-4") }} {{ _("nav.sharing") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/sharing">{{ icon("chevron-left", "size-4") }}{{ _("nav.sharing") }}</a>{% endblock %}
 {% block heading %}{{ _("athletes.sharing.edit") if share else _("athletes.sharing.new") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("athletes.sharing.form_hint") }}</p>{% endblock %}
 {% block content %}

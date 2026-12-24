@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.auth.account_lock import hold_account
+from app.core.auth.sign_in_changes import link_made
 from app.core.changes.handlers import handlers as change_handlers
 from app.core.changes.service import deciders
 from app.core.clock import club_local_now, club_timezone, local_now_in
@@ -67,6 +68,9 @@ MODULE = "notifications"
 RESOURCE = "notification"  # same as service.NOTIFICATION (service imports this module)
 BACKOFF_MINUTES = (1, 5, 30, 120, 720)
 STUCK_AFTER = timedelta(minutes=15)
+# No wait is longer: neither the last pause above nor the quiet hours of a cabinet. A next
+# attempt further away was planned by a clock that was ahead, so it is due now.
+LONGEST_WAIT = timedelta(days=1)
 # The last scan of a club day (``jobs.JOBS``: every 15 minutes). A later send time
 # (23:46-23:59) would never come before midnight, so it counts as come at that scan.
 LAST_SCAN = "23:45"
@@ -408,12 +412,17 @@ def daily_scan(
         came = send_time <= local.strftime("%H:%M")
         moment = local.astimezone(UTC)
         looked_at = _aware(rule.scanned_at)
-        days = _days_to_scan(rule.scanned_on, looked_at, zone, send_time, today, came)
+        scanned_on = rule.scanned_on
+        # Tomorrow may be done already (the time zone was moved west); a later day was
+        # written by a clock that was ahead.
+        if scanned_on is not None and scanned_on > today + timedelta(days=1):
+            scanned_on = None
+        days = _days_to_scan(scanned_on, looked_at, zone, send_time, today, came)
         try:
             if rule.member_club_id in silent:
                 continue  # its member club is deleted or switched off: silent until it is back
             # Done with every day before today: queued now, or given up (old news).
-            done = max(d for d in (rule.scanned_on, today - timedelta(days=1), *days) if d)
+            done = max(d for d in (scanned_on, today - timedelta(days=1), *days) if d)
             fresh = looked_at is not None and timedelta(0) <= moment - looked_at < SCAN_INTERVAL
             if days or done != rule.scanned_on or not fresh:
                 # Looked at now, due or not: what tells a jump of the calendar from a pause.
@@ -748,7 +757,10 @@ def dispatch(
                 ),
                 and_(
                     Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
-                    Delivery.next_attempt_at <= now,
+                    or_(
+                        Delivery.next_attempt_at <= now,
+                        Delivery.next_attempt_at > now + LONGEST_WAIT,
+                    ),
                 ),
             ),
         )
@@ -1023,6 +1035,7 @@ def _handle_update(upd: TelegramUpdate) -> None:
         return
     if pref.telegram_chat_id and pref.telegram_chat_id != str(chat_id):
         cancel_resets(session, pref.user_id)
+    link_made(session, pref.user_id, Channel.TELEGRAM.value, pref.telegram_chat_id, str(chat_id))
     pref.telegram_chat_id = str(chat_id)
     pref.telegram_linked_at = upd.now
     pref.link_code = None
