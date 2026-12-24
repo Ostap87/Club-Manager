@@ -52,5 +52,10 @@ def test_a_receipt_is_saved_whole_and_the_page_stays(
         assert page.url == address
         # No tab is left behind that shows nothing.
         assert [p.url for p in context.pages if p.url in ("", "about:blank")] == []
+        # The other tests of this server start with no expenses.
+        spent = (link.get_attribute("href") or "").split("/")[2]
+        token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+        r = page.request.delete(f"/api/v1/expenses/{spent}", headers={"X-CSRF-Token": token})
+        assert r.status == 204, r.text()
     finally:
         context.close()
