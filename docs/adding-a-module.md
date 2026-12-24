@@ -785,9 +785,12 @@ A list page of yours uses the shared bar:
 params = multi_params(request.query_params.multi_items())
 people = athlete_filters(db, ctx, perms, page.t, params, own=PERSON)  # a list of people
 bar = FilterBar(
-    "mylist", "/mylist",
+    "mylist",
+    "/mylist",
     [Field("club", label, "choice", options, place=QUICK), *people.fields],
-    params, page.t, placeholder=page.t.gettext(search_placeholder(perms)),
+    params,
+    page.t,
+    placeholder=page.t.gettext(search_placeholder(perms)),
     keep=[("tab", tab)],  # stays with «Скинути все»
 )
 rows = svc.rows(club=bar.one("club"), narrow=people.ids(people.read(params), bar.q))
