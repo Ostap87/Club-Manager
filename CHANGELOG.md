@@ -6,6 +6,8 @@ All notable changes to Sport Club Manager. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 **Перед оновленням (насамперед для Docker; установки на Windows без Docker стосується лише пункт про опис API).** Повна таблиця, рядок за рядком: [docs/deployment.md](docs/deployment.md), «Before you update». Коротко:
 
 - **Новий `docker-compose.yml` закриває програму для інших пристроїв.** Якщо програму відкривають з телефона чи іншого комп'ютера за адресою `http://<адреса>:8000`, спершу додайте в `.env` рядки `APP_PORT=0.0.0.0:8000` і `FORWARDED_ALLOW_IPS=127.0.0.1`.

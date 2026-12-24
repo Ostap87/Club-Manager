@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | None: release 1.3.0 is done, see "Release 1.3.0" below. Live checks of v1.2.x and v1.3.0 on the owner's GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) are still open |
+| Task in progress | Release 1.4.0: everything is developed, see "Release 1.4.0" below. Next: the version tag (the owner's word), the update of the owner's GEEKOM by another AI, a check of its result. Live checks on the GEEKOM (club mail, Telegram, Google Drive, QR on a real phone) are still open |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.3.0` (23.12.2026); previously `v1.2.1` (22.12.2026) |
@@ -285,6 +285,43 @@ associations (11.x, 12.4) · 8 finance (8.x; plus N3 monthly summary) · 9 partn
 entries, CSV (13.x, 14.3) · 10 backups, storage, trash and mail retention of 90 days
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
 the stage starts.
+
+## Release 1.4.0
+
+Easier for people with little experience, above all on a phone, and safer. Joined in three
+pull requests: #227, #228 and the one that brings this text.
+
+| Task | What | State |
+|---|---|---|
+| Entry | QR code always at hand, scanner page, role of the reception | done |
+| Cabinet | Short pages, «Не прийду», photos of certificates and policies, tournaments near and requests to take part, payment details | done |
+| Coach | One section for today and other days, marks saved at once, contacts of parents and coaches | done |
+| Lists | Shorter pages everywhere, rows that open on a phone, folded forms | done |
+| Change log | Everything recorded, limited terms of keeping, 7 days of notice before the first removal | done |
+| Trash | Removal by age with notice, held after a restore, a break or a jump of the clock | done |
+| S1 | Sign-in: obligatory second step for administrators (14 days), weak passwords, new devices, «Це не я», asking again before important actions | done, reviewed three times |
+| S2 | Personal data: terms of keeping, page «Особисті дані», unusual reading, asking again before exports | done |
+| S3 | Encrypted backups with a recovery key, page policy, container without privileges | done |
+| Roles | All nine roles walked through at 390 and 320 px | done |
+
+Fifteen migrations: `absence_0001`, `athletes_0010`, `attendance_0004`, `competitions_0002`,
+`competitions_0003`, `core_0016`, `core_0017`, `core_0018`, `core_0022`, `core_0023`,
+`core_0024`, `insurance_0002`, `medical_0002`, `membership_0006`, `profiles_0002`.
+`core_0019` to `core_0021` were never released: renumbered before the merge.
+
+The rehearsal of the upgrade from 1.3.0 passed on the host and in the image for
+`linux/amd64`, with `--allow-change user_profile.preferred_channel` (moved into
+`contact_ways`).
+
+Terms the owner chose: athletes who left 36 months, certificates 12, policies 24, trials 12;
+log entries 90 days, important ones 365. Payment details are changed by whoever holds the
+right; at first that is the super-administrator only.
+
+Not checked for this release: a real PostgreSQL server, real mail and Telegram, real phones
+and their cameras, a screen reader, `linux/arm64`.
+
+Left for later: sign-in with passkeys (needs the final address of the club), an update of
+Pillow when a corrected version is out (the faulty function is not used here).
 
 ## Release 1.3.0
 

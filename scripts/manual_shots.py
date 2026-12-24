@@ -144,7 +144,8 @@ SHOTS: tuple[Shot, ...] = (
     Shot("schedule-group", "/schedule/groups/{group}"),
     Shot("schedule-week", "/schedule"),
     Shot("membership-list", "/membership?tab=debtors"),
-    Shot("home-coach", "/", role="coach"),
+    # "/" opens the coach's «Сьогодні»; the dashboard is the first entry of the menu.
+    Shot("home-coach", "/?home=1", role="coach"),
     Shot("home-customize", "/dashboard/customize"),
     Shot("coaches-list", "/coaches"),
     Shot("coaches-card", "/coaches", steps=(("click", "main a[href^='/coaches/']"),)),
@@ -318,6 +319,12 @@ def sign_in(page: Any, username: str) -> None:
     page.fill("[name=password]", PASSWORD)
     page.click("form button[type=submit]")
     page.wait_for_load_state("networkidle")
+    # The notice about the second step would stand on every picture: put it off.
+    page.goto("/")
+    later = page.locator("form[action='/account/2fa/later'] button")
+    if later.count():
+        later.first.click()
+        page.wait_for_load_state("networkidle")
 
 
 def api(page: Any, method: str, url: str, body: dict[str, Any] | None = None) -> Any:
@@ -342,6 +349,32 @@ def join(browser: Any, base: str, link: str, username: str, name: str) -> None:
     context.close()
 
 
+def give_group(admin: Any, data: Path) -> None:
+    """The coach of the pictures gets the largest group, its club and a training today."""
+    with sqlite3.connect(data / "scm.db") as db:
+        coach = db.execute("select id from user where username = ?", (COACH[0],)).fetchone()[0]
+        group, club = db.execute(
+            "select g.id, g.member_club_id from training_group g"
+            " where g.deleted_at is null and g.member_club_id is not null"
+            " order by (select count(*) from training_group_member m where m.group_id = g.id)"
+            " desc, g.name limit 1"
+        ).fetchone()
+        db.execute(
+            "insert into member_club_coach (member_club_id, user_id) values (?, ?)", (club, coach)
+        )
+        today = date.today()
+        trains = db.execute(
+            "select 1 from training_slot where group_id = ? and weekday = ? and deleted_at is null",
+            (group, today.isoweekday()),
+        ).fetchone()
+    api(admin, "PATCH", f"/api/v1/groups/{group}", {"coach_user_id": coach})
+    if trains:
+        return
+    slot = {"weekday": today.isoweekday(), "starts_at": "19:00", "ends_at": "20:30"}
+    slot |= {"started_on": (today - timedelta(days=7)).isoformat()}
+    api(admin, "POST", f"/api/v1/groups/{group}/slots", slot)
+
+
 def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
     """A coach with the usual rights, a parent's cabinet, and a change request from it,
     so that the pictures of those pages have something to show."""
@@ -355,6 +388,7 @@ def make_people(browser: Any, base: str, ids: dict[str, str]) -> None:
         {"role": "coach", "display_name": COACH[1], "preset": "coach"},
     )
     join(browser, base, invitation["url"], *COACH)
+    give_group(admin, Path(ids[DATA]))
     if "child" in ids:
         invitation = api(
             admin,
@@ -503,9 +537,9 @@ def run(names: list[str], pdf: Path | None, pictures: bool, count: int) -> int:
         # The date fields follow the browser's own language, not the context's locale.
         browser = p.chromium.launch(args=["--lang=uk-UA"])
         ids = record_ids(data)
-        make_people(browser, base, ids)
-        ids = record_ids(data)
         ids[DATA] = str(data)  # for the preparations that work on the installation itself
+        make_people(browser, base, ids)
+        ids = record_ids(data) | {DATA: str(data)}
         users = {"admin": ADMIN[0], "coach": COACH[0], "cabinet": CABINET[0]}
         pages: dict[tuple[str, bool, int], Any] = {}
 
