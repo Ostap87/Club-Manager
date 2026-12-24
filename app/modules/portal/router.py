@@ -64,10 +64,12 @@ from app.modules.portal.service import (
     SELF_AGE,
     Mine,
     PortalService,
-    allowed_relations,
     can_manage,
     invitation_relation,
+    open_relations,
+    own_taken,
 )
+from app.modules.portal.service import RELATIONS as LINK_RELATIONS
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["portal"])
@@ -286,23 +288,31 @@ def _account_page(
     waiting = svc.waiting(athlete, settings)
     if link is not None and link["invitation"].id not in {i.id for i in waiting}:
         link = None  # a link of another athlete's invitation is not shown here
-    relations = allowed_relations(athlete, today)
+    relations = open_relations(db, athlete, today)
+    links = svc.links_of(athlete, today)
+    candidates = svc.candidates(athlete, today) if can_manage(perms) else []
     return page.render(  # type: ignore[no-any-return]
         "portal/account.html",
         status_code=422 if errors else 200,
         athlete=athlete,
         age=age_on(athlete.birth_date, today),
-        links=svc.links_of(athlete, today),
+        links=links,
+        # Two own accounts of one athlete (made before 1.4.1): the staff closes the extra.
+        own_doubled=sum(1 for r in links if r.link.relation == "self") > 1,
         waiting=[(i, svc.invitation_state(i, settings), invitation_relation(i)) for i in waiting],
         relations=relations,
-        candidates=svc.candidates(athlete) if can_manage(perms) else [],
+        candidates=candidates,
+        # As whom an existing account can be linked (a parent's one: not as the athlete).
+        link_relations=[r for r in LINK_RELATIONS if any(r in c.relations for c in candidates)],
+        own_taken=own_taken(db, ctx.club_id, athlete.id),
         new_link=link,
         can_manage=can_manage(perms),
         invite_hours=settings.invite_hours,
         self_age=SELF_AGE,
         adult_age=ADULT_AGE,
         errors=errors or {},
-        v=values or {"relation": relations[0], "display_name": "", "user_id": ""},
+        v=values
+        or {"relation": relations[0] if relations else "", "display_name": "", "user_id": ""},
     )
 
 
@@ -571,7 +581,7 @@ def api_account(
     athlete = svc.athlete(athlete_id)
     today = ctx.today()
     return AccountOut(
-        relations=list(allowed_relations(athlete, today)),
+        relations=list(open_relations(db, athlete, today)),
         links=[
             LinkOut(
                 id=r.link.id,
@@ -585,8 +595,13 @@ def api_account(
         ],
         invitations=[_waiting_out(svc, settings, i) for i in svc.waiting(athlete, settings)],
         candidates=[
-            CandidateOut(user_id=u.id, display_name=u.display_name, username=u.username)
-            for u in (svc.candidates(athlete) if can_manage(perms) else [])
+            CandidateOut(
+                user_id=c.user.id,
+                display_name=c.user.display_name,
+                username=c.user.username,
+                relations=list(c.relations),
+            )
+            for c in (svc.candidates(athlete, today) if can_manage(perms) else [])
         ],
     )
 

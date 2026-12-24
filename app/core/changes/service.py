@@ -20,7 +20,7 @@ from app.core.errors import NeedsConfirmation
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, ChangeRequest, ChangeStatus, Role, User, UserClub
-from app.core.modules.registry import ModuleAccess
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import blocked_request
@@ -60,6 +60,22 @@ class ChangeView:
 class AlreadyDecided(NotFound):
     """The request is not pending any more: decided or withdrawn, say, in another tab.
     A 404 in the API, as before; the pages say what happened."""
+
+
+# A module that files requests on behalf of accounts whose right to ask can end (a
+# parent's cabinet) contributes ``(session, ctx, change request) -> str | None`` here:
+# the reason, in words for the staff, why the author may not ask for this any more.
+AUTHOR_CHECK_EXTENSION_POINT = "change.author_check"
+
+
+class AuthorLostRight(AlreadyDecided):
+    """The author of the request lost the right to ask for it after filing it. The
+    request was closed (withdrawn) with ``note`` instead of being applied, and that is
+    committed. Code that knows only :class:`AlreadyDecided` treats it as decided."""
+
+    def __init__(self, change_id: str, note: str) -> None:
+        super().__init__(f"ChangeRequest {change_id}: the author lost the right to ask")
+        self.note = note
 
 
 class ChangeRequestService:
@@ -320,9 +336,16 @@ class ChangeRequestService:
     ) -> ChangeRequest:
         """Apply the change. Raises ValidationFailed if it no longer validates, and its
         subclass NeedsConfirmation while something is not confirmed (``confirm``: True, or
-        the token of what the person was shown); the caller must roll back in both cases."""
+        the token of what the person was shown); the caller must roll back in both cases.
+        Raises AuthorLostRight when the author may not ask for this any more: the request
+        is closed with the reason, nothing is applied, and there is nothing to roll back."""
         cr = self._pending(change_id)
         self._require_decider(cr, "approve")
+        lost = self.author_lost_right(cr)
+        if lost:
+            self.void(cr, lost)
+            self.session.commit()
+            raise AuthorLostRight(cr.id, lost)
         needs = self.confirmation(cr)
         if needs is not None and not needs.accepts(confirm):
             raise needs
@@ -330,6 +353,16 @@ class ChangeRequestService:
         self._decide(cr, ChangeStatus.APPROVED, note)
         self.session.commit()
         return cr
+
+    def author_lost_right(self, cr: ChangeRequest) -> str | None:
+        """Why the author of a pending request may not ask for it any more (the first
+        reason a module gives, in words), or None. Asked whatever is switched on now: a
+        right that ended does not come back when a module is switched off."""
+        for _module, check in registry.extensions(AUTHOR_CHECK_EXTENSION_POINT):
+            reason = check(self.session, self.ctx, cr)
+            if reason:
+                return str(reason)
+        return None
 
     def reject(self, change_id: str, note: str | None = None) -> ChangeRequest:
         cr = self._pending(change_id)

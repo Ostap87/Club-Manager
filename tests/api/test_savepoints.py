@@ -43,7 +43,7 @@ from app.modules.notifications import delivery
 from app.modules.notifications.messages import Rendered
 from app.modules.notifications.models import Channel, Delivery
 from app.modules.portal.models import PortalLink
-from app.modules.portal.service import PortalService
+from app.modules.portal.service import Candidate, PortalService
 from app.modules.shop.models import ShopItem
 from app.modules.shop.service import ShopService
 from tests.api.conftest_b import athlete, club
@@ -402,7 +402,11 @@ def test_linking_an_account_waits_for_the_callers_commit(
         # The same form sent twice: the second link is refused with the form's own
         # message, and the link the caller made before it is kept.
         link(third)
-        monkeypatch.setattr(PortalService, "candidates", lambda self, athlete: [parent])
+        monkeypatch.setattr(
+            PortalService,
+            "candidates",
+            lambda self, athlete, today: [Candidate(parent, ("parent",))],
+        )
         with pytest.raises(ValidationFailed) as refused:
             link(second)
         assert refused.value.errors == {"user_id": "portal.error.account"}
