@@ -304,6 +304,134 @@ def test_one_letter_a_day_to_the_superadmin_and_old_numbers_go(
     assert tally(db) == [(150, 0)]
 
 
+NOON = (utcnow() - timedelta(days=1)).replace(hour=12, minute=40, second=0, microsecond=0)
+
+
+def at_noon(
+    db: Session, seed: Seed, *, hours_ago: int = 0, cards: int = 0, records: int = 0
+) -> None:
+    """A number of the coach, ``hours_ago`` hours before the hour of ``NOON``."""
+    db.add(
+        AccessTally(
+            club_id=seed.club.id,
+            user_id=seed.coach.id,
+            hour=NOON.replace(minute=0) - timedelta(hours=hours_ago),
+            cards=cards,
+            records=records,
+        )
+    )
+    db.commit()
+
+
+def test_cards_on_both_sides_of_the_turn_of_an_hour_add_up(
+    db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """99 cards at 11:59 and 99 at 12:00 are 198 within two minutes, not two quiet hours."""
+    monkeypatch.setattr(watch, "utcnow", lambda: NOON)
+    at_noon(db, seed, hours_ago=1, cards=99)
+    at_noon(db, seed, cards=99)
+    at_noon(db, seed, hours_ago=4, cards=99)  # hours apart: alone under the limit
+    found = watch.alerts(db, seed.club.id)
+    assert [(a.kind, a.count, a.at) for a in found] == [("cards", 198, NOON.replace(minute=0))]
+
+
+def test_a_card_opened_again_after_the_turn_of_the_hour_counts_once(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one, two = person(db, seed.club, "Alpha"), person(db, seed.club, "Beta")
+    moment = NOON.replace(hour=11, minute=59)
+    monkeypatch.setattr(watch, "utcnow", lambda: moment)
+    assert admin_client.get(f"/athletes/{one.id}").status_code == 200
+    moment = NOON.replace(hour=12, minute=0)
+    for a in (one, two):
+        assert admin_client.get(f"/athletes/{a.id}").status_code == 200
+    assert tally(db) == [(1, 0), (1, 0)]  # two cards in two hours, the first one once
+    moment = NOON.replace(hour=13, minute=0)  # an hour later it is a new look at the card
+    assert admin_client.get(f"/athletes/{one.id}").status_code == 200
+    assert tally(db) == [(1, 0), (1, 0), (1, 0)]
+
+
+def test_a_much_larger_number_later_the_same_day_is_told_again(
+    db: Session, seed: Seed, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed.admin.email = "head@example.com"
+    post = Post()
+    monkeypatch.setattr(watch, "mailer_for", lambda *_a: post)
+    moment = NOON
+    monkeypatch.setattr(watch, "utcnow", lambda: moment)
+
+    def opened(n: int) -> None:
+        watch._add(db, seed.club.id, seed.coach.id, watch._hour(moment), cards=n)
+        db.commit()
+
+    opened(150)
+    assert watch.run(db, settings) == 1 and "150" in post.sent[-1][1]
+    moment = NOON + timedelta(minutes=5)  # the same hour, after the letter
+    opened(100)  # 250: more, but not another matter
+    assert watch.run(db, settings) == 0 and len(post.sent) == 1
+    opened(2000)  # the whole list is being read now
+    assert watch.run(db, settings) == 1 and len(post.sent) == 2
+    assert "2250" in post.sent[-1][1] or "2 250" in post.sent[-1][1]
+    assert watch.run(db, settings) == 0 and len(post.sent) == 2
+    # The page counts the hour as one, however the letters divided it.
+    assert [(a.kind, a.count) for a in watch.alerts(db, seed.club.id)] == [("cards", 2250)]
+    assert sum(c for c, _r in tally(db)) == 2250
+
+
+def test_a_letter_about_one_kind_does_not_hide_the_other(
+    db: Session, seed: Seed, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed.admin.email = "head@example.com"
+    post = Post()
+    monkeypatch.setattr(watch, "mailer_for", lambda *_a: post)
+    moment = NOON - timedelta(hours=6)
+    monkeypatch.setattr(watch, "utcnow", lambda: moment)
+    at_noon(db, seed, hours_ago=6, records=400)
+    assert watch.run(db, settings) == 1
+    moment = NOON
+    at_noon(db, seed, cards=150)
+    assert watch.run(db, settings) == 1 and len(post.sent) == 2
+    assert watch.run(db, settings) == 0
+
+
+def test_yesterdays_records_within_the_window_do_not_repeat_the_letter(
+    db: Session, seed: Seed, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The number told is made of today's and of yesterday evening's: told once."""
+    seed.admin.email = "head@example.com"
+    post = Post()
+    monkeypatch.setattr(watch, "mailer_for", lambda *_a: post)
+    monkeypatch.setattr(watch, "utcnow", lambda: NOON)
+    at_noon(db, seed, hours_ago=20, records=200)  # the evening before: quiet by itself
+    at_noon(db, seed, records=150)
+    assert watch.run(db, settings) == 1 and "350" in post.sent[-1][1]
+    assert watch.run(db, settings) == 0 and len(post.sent) == 1
+
+
+def test_a_letter_that_could_not_go_is_tried_for_some_days(
+    db: Session, seed: Seed, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mail was down for two days: the warning still goes when it works again; one
+    older than the days of trying stays on the page only."""
+    seed.admin.email = "head@example.com"
+    monkeypatch.setattr(watch, "utcnow", lambda: NOON)
+    at_noon(db, seed, hours_ago=48, cards=150)
+    at_noon(db, seed, hours_ago=24 * 6, cards=170)
+
+    class Down(Post):
+        def send(self, *_a: object) -> bool:
+            return False
+
+    monkeypatch.setattr(watch, "mailer_for", lambda *_a: Down())
+    assert watch.run(db, settings) == 0
+    post = Post()
+    monkeypatch.setattr(watch, "mailer_for", lambda *_a: post)
+    assert watch.run(db, settings) == 1
+    assert len(post.sent) == 1 and "150" in post.sent[0][1] and "170" not in post.sent[0][1]
+    assert watch.run(db, settings) == 0
+    assert len(watch.alerts(db, seed.club.id)) == 2
+
+
 def test_what_a_clock_ahead_has_written_does_not_stay(
     admin_client: TestClient, db: Session, seed: Seed, settings: Settings
 ) -> None:
