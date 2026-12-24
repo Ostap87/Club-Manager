@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -29,6 +29,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import User
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import AthleteRepository
@@ -128,17 +129,33 @@ class BroadcastService:
             stmt = stmt.where(Broadcast.created_by == self.ctx.actor.user_id)
         return stmt
 
-    def history(self, *, page: int = 1) -> tuple[list[Broadcast], int]:
-        """The history, the latest first, and how many there are."""
+    def found(self, q: str = "", status: str = "") -> list[str]:
+        """The ids of the history, the latest first: with the words in the title or in the
+        text (``q``), in this state (``status``)."""
         self.perms.require(READ)
-        stmt = self._mine()
-        total = self.repo.count(stmt)
-        rows = self.repo.list(
-            stmt.order_by(Broadcast.created_at.desc(), Broadcast.id.desc())
-            .limit(PAGE_SIZE)
-            .offset((max(page, 1) - 1) * PAGE_SIZE)
+        stmt = self._mine().order_by(Broadcast.created_at.desc(), Broadcast.id.desc())
+        if status:
+            stmt = stmt.where(Broadcast.status == status)
+        if not q.strip():
+            return list(self.session.scalars(stmt.with_only_columns(Broadcast.id)))
+        terms = words(q)
+        rows = self.session.execute(
+            stmt.with_only_columns(Broadcast.id, Broadcast.title, Broadcast.text)
         )
-        return list(rows), total
+        return [i for i, title, text in rows if terms and matches(terms, title, text)]
+
+    def page(self, ids: Sequence[str]) -> list[Broadcast]:
+        """These broadcasts of ``found``, in the same order."""
+        if not ids:
+            return []
+        rows = {b.id: b for b in self.repo.list(self._mine().where(Broadcast.id.in_(ids)))}
+        return [rows[i] for i in ids if i in rows]
+
+    def history(self, *, page: int = 1) -> tuple[list[Broadcast], int]:
+        """A page of the history, the latest first, and how many there are."""
+        ids = self.found()
+        first = (max(page, 1) - 1) * PAGE_SIZE
+        return self.page(ids[first : first + PAGE_SIZE]), len(ids)
 
     def get(self, broadcast_id: str) -> Broadcast:
         self.perms.require(READ)
@@ -200,18 +217,17 @@ class BroadcastService:
         for i in range(0, len(ids), 500):
             stmt_a = repo.query(include_deleted=False).where(Athlete.id.in_(ids[i : i + 500]))
             athletes.update((a.id, a) for a in repo.list(stmt_a))
-        waiting = self._next_attempts(rows)
-        out = [
-            RecipientRow(
-                r,
-                [athletes[i] for i in r.athlete_ids if i in athletes],
-                waiting.get(r.delivery_id or ""),
-            )
-            for r in rows
-        ]
+        out = [RecipientRow(r, [athletes[i] for i in r.athlete_ids if i in athletes]) for r in rows]
         shown = [r for r in out if r.athletes]
         shown.sort(key=lambda r: (r.athletes[0].sort_name, r.recipient.relation != "self"))
         return shown, len(out) - len(shown)
+
+    def with_attempts(self, rows: Sequence[RecipientRow]) -> list[RecipientRow]:
+        """The same rows with the moment of the next attempt of those still waiting."""
+        waiting = self._next_attempts([r.recipient for r in rows])
+        return [
+            replace(r, next_attempt_at=waiting.get(r.recipient.delivery_id or "")) for r in rows
+        ]
 
     def _next_attempts(self, rows: Sequence[BroadcastRecipient]) -> dict[str, datetime]:
         ids = [

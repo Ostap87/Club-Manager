@@ -43,9 +43,11 @@
   "telegram_hub.no_bot": "Бот Telegram ще не налаштований: його токен вказують у змінних середовища сервера (див. «Налаштування → Сповіщення»). Повідомлення стоять у черзі й підуть, щойно бот запрацює.",
   "telegram_hub.no_bot_staff": "Telegram-бот клубу ще не працює. Його підключає адміністратор. Повідомлення стоять у черзі й підуть, щойно бот запрацює.",
   "telegram_hub.dry_run_note": "Режим розробки: повідомлення не надсилаються в Telegram, а лише позначаються як надіслані.",
-  "telegram_hub.search": "Ім'я, нік або текст",
+  "telegram_hub.search": "Ім'я, нік або останнє повідомлення",
   "telegram_hub.find": "Знайти",
-  "telegram_hub.filter.unread": "Лише непрочитані",
+  "telegram_hub.filter.unread": "Непрочитані",
+  "telegram_hub.filter.messages": "Повідомлення",
+  "telegram_hub.filter.person": "Зв'язок із людиною",
   "telegram_hub.unlinked": "Не пов'язано",
   "telegram_hub.back": "Назад",
   "telegram_hub.retry": "Повторити",
@@ -382,6 +384,5 @@
   "telegram_hub.unread_sr.one": "{n} непрочитане",
   "telegram_hub.unread_sr.few": "{n} непрочитані",
   "telegram_hub.unread_sr.many": "{n} непрочитаних",
-  "telegram_hub.reset_filters": "Скинути фільтри",
   "telegram_hub.conversations.none_found": "Розмов за цими умовами немає."
 }

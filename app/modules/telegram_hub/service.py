@@ -43,6 +43,7 @@ from app.core.models import STAFF_ROLES, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.search import matches, words
 from app.core.storage import Storage, new_key, put_for_row
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
@@ -79,6 +80,7 @@ RESOURCE = "telegram"
 MODULE = "telegram_hub"
 PAGE_SIZE = 50
 TEXT_MAX = 4000
+CHUNK = 500  # ids asked about in one query
 CAPTION_MAX = 1000
 TEMPLATES = ("training_cancelled", "training_moved", "competition", "results", "departure")
 SELECTIONS = ("member_club", "discipline", "team", "helpers", "users")
@@ -907,26 +909,48 @@ class HubService:
 
     # ---- conversations ----------------------------------------------------------------
 
-    def conversations(self, *, q: str = "", unread: bool = False) -> list[TgConversation]:
-        stmt = select(TgConversation).where(
-            TgConversation.club_id == self.club_id, self._conversation_scope()
+    def found(self, q: str = "", *, unread: bool = False, unlinked: bool = False) -> list[str]:
+        """The conversations of the viewer that answer the search, the latest first: by
+        the name, the nickname, the person they are linked with and the last message."""
+        stmt = (
+            select(TgConversation.id)
+            .where(TgConversation.club_id == self.club_id, self._conversation_scope())
+            .order_by(TgConversation.last_message_at.desc().nulls_last(), TgConversation.id)
         )
         if unread:
             stmt = stmt.where(TgConversation.unread > 0)
-        rows = list(
-            self.session.scalars(
-                stmt.order_by(TgConversation.last_message_at.desc().nulls_last()).limit(500)
+        if unlinked:
+            stmt = stmt.where(TgConversation.entity_type.is_(None))
+        if not q.strip():
+            return list(self.session.scalars(stmt))
+        terms = words(q)
+        if not terms:
+            return []
+        rows = self.session.execute(
+            stmt.add_columns(
+                TgConversation.name,
+                TgConversation.username,
+                TgConversation.last_text,
+                TgConversation.entity_type,
+                TgConversation.entity_id,
             )
-        )
-        if q:
-            needle = q.strip().casefold()
-            labels = self.labels(rows)
-            rows = [
-                c
-                for c in rows
-                if needle in f"{c.name} {c.username or ''} {labels.get(c.id, '')}".casefold()
-            ]
-        return rows
+        ).all()
+        labels = self.labels(rows)
+        return [
+            r.id
+            for r in rows
+            if matches(terms, r.name, r.username, r.last_text, labels.get(r.id, ""))
+        ]
+
+    def conversations(self, ids: Sequence[str]) -> list[TgConversation]:
+        """These conversations of ``found``, in the same order."""
+        rows: dict[str, TgConversation] = {}
+        for i in range(0, len(ids), CHUNK):
+            stmt = select(TgConversation).where(
+                TgConversation.club_id == self.club_id, TgConversation.id.in_(ids[i : i + CHUNK])
+            )
+            rows |= {c.id: c for c in self.session.scalars(stmt)}
+        return [rows[i] for i in ids if i in rows]
 
     def unread_total(self) -> int:
         return int(
@@ -1016,33 +1040,57 @@ class HubService:
 
     # ---- links to people ----------------------------------------------------------------
 
-    def labels(self, convs: Sequence[TgConversation]) -> dict[str, str]:
-        return {c.id: t.label for c in convs if (t := self.link_target(c)) is not None}
+    def labels(self, convs: Sequence[Any]) -> dict[str, str]:
+        return {i: target.label for i, target in self.targets(convs).items()}
 
     def link_target(self, conv: TgConversation) -> LinkTarget | None:
-        if not conv.entity_type or not conv.entity_id:
-            return None
-        et, eid = conv.entity_type, conv.entity_id
-        if et in (EntityType.ATHLETE.value, EntityType.GUARDIAN.value):
-            athlete = self.session.get(Athlete, eid)
-            if athlete is None or eid not in self.visible_athlete_ids():
-                return None
-            label = athlete.short_name
-            if et == EntityType.GUARDIAN.value:
-                label = self.t.gettext("telegram_hub.link.guardian_of", name=athlete.short_name)
-            return LinkTarget(et, eid, label, f"/athletes/{eid}")
-        if et == EntityType.HELPER.value:
+        return self.targets([conv]).get(conv.id)
+
+    def targets(self, convs: Sequence[Any]) -> dict[str, LinkTarget]:
+        """Who the conversations are linked with, of those the viewer may see, by the id
+        of the conversation. ``convs``: records, or rows with ``id``, ``entity_type`` and
+        ``entity_id``. One query per kind of person, however many conversations."""
+        wanted: dict[str, set[str]] = {}
+        for c in convs:
+            if c.entity_type and c.entity_id:
+                wanted.setdefault(c.entity_type, set()).add(c.entity_id)
+        people = wanted.get(EntityType.ATHLETE.value, set()) | wanted.get(
+            EntityType.GUARDIAN.value, set()
+        )
+        athletes = self._names(Athlete, people & self.visible_athlete_ids()) if people else {}
+        helpers: dict[str, tuple[str, str]] = {}
+        if contacts := wanted.get(EntityType.HELPER.value):
             from app.modules.helpers.models import Helper
 
-            helper = self.session.get(Helper, eid)
-            if helper is None or eid not in self.visible_helper_ids():
-                return None
-            name = " ".join(x for x in (helper.first_name, helper.last_name) if x)
-            return LinkTarget(et, eid, name, f"/helpers/{eid}")
-        if et == EntityType.USER.value and self.is_admin:
-            names = self.user_names([eid])
-            return LinkTarget(et, eid, names.get(eid, "?"), None)
-        return None
+            helpers = self._names(Helper, contacts & self.visible_helper_ids())
+        users = self.user_names(wanted.get(EntityType.USER.value, ())) if self.is_admin else {}
+
+        out: dict[str, LinkTarget] = {}
+        for c in convs:
+            et, eid = c.entity_type, c.entity_id
+            if et in (EntityType.ATHLETE.value, EntityType.GUARDIAN.value) and eid in athletes:
+                first, last = athletes[eid]
+                label = f"{last} {first}"
+                if et == EntityType.GUARDIAN.value:
+                    label = self.t.gettext("telegram_hub.link.guardian_of", name=label)
+                out[c.id] = LinkTarget(et, eid, label, f"/athletes/{eid}")
+            elif et == EntityType.HELPER.value and eid in helpers:
+                name = " ".join(x for x in helpers[eid] if x)
+                out[c.id] = LinkTarget(et, eid, name, f"/helpers/{eid}")
+            elif et == EntityType.USER.value and eid and self.is_admin:
+                out[c.id] = LinkTarget(et, eid, users.get(eid, "?"), None)
+        return out
+
+    def _names(self, model: Any, ids: Iterable[str]) -> dict[str, tuple[str, str]]:
+        """The first and the last name of these people, by id."""
+        wanted = sorted(ids)
+        out: dict[str, tuple[str, str]] = {}
+        for i in range(0, len(wanted), CHUNK):
+            stmt = select(model.id, model.first_name, model.last_name).where(
+                model.id.in_(wanted[i : i + CHUNK])
+            )
+            out |= {r[0]: (r[1], r[2]) for r in self.session.execute(stmt)}
+        return out
 
     def link(self, conv: TgConversation, raw: Mapping[str, Any]) -> TgConversation:
         self.require_write()

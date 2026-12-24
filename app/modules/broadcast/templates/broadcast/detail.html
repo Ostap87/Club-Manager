@@ -2,6 +2,9 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "broadcast/_macros.html" import status_badge, recipient_badge with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ b.title or _("broadcast.untitled") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/broadcasts">{{ icon("chevron-left", "size-4") }}{{ _("nav.broadcasts") }}</a>{% endblock %}
 {% block heading %}<span class="wrap-anywhere">{{ b.title or _("broadcast.untitled") }}</span>{% endblock %}
@@ -12,11 +15,16 @@
   <section class="card min-w-0 p-0" aria-labelledby="bd-h" data-recipients>
     <div class="grid gap-3 p-5 pb-3">
       <h2 id="bd-h" class="card-title">{{ icon("users", "size-5") }}{{ _("broadcast.field.recipients") }}{% if counts.total %} <span class="tabular-nums text-muted">{{ counts.total }}</span>{% endif %}</h2>
+      {% if visible and counts.total %}{{ filter_bar(bar, pager.total) }}{% endif %}
+    </div>
+    <div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+    <div class="grid gap-3 px-5 pb-3 empty:hidden">
       {% if visible and counts.total %}
       <nav class="flex flex-wrap gap-2" aria-label="{{ _('broadcast.filter') }}">
-        <a class="btn btn-sm {{ 'btn-secondary' if not status else 'btn-ghost' }}" href="/broadcasts/{{ b.id }}"{% if not status %} aria-current="true"{% endif %}>{{ _("broadcast.filter.all") }}</a>
-        {% for s in statuses if counts.of(s) %}<a class="btn btn-sm {{ 'btn-secondary' if status == s else 'btn-ghost' }}" href="/broadcasts/{{ b.id }}?status={{ s }}"{% if status == s %} aria-current="true"{% endif %}>{{ _("broadcast.recipient." ~ s) }} <span class="tabular-nums">{{ counts.of(s) }}</span></a>{% endfor %}
+        <a class="btn btn-sm {{ 'btn-secondary' if not status else 'btn-ghost' }}" href="{{ bar.address(status=none) }}"{% if not status %} aria-current="true"{% endif %}>{{ _("broadcast.filter.all") }}</a>
+        {% for s in statuses if counts.of(s) %}<a class="btn btn-sm {{ 'btn-secondary' if status == s else 'btn-ghost' }}" href="{{ bar.address(status=s) }}"{% if status == s %} aria-current="true"{% endif %}>{{ _("broadcast.recipient." ~ s) }} <span class="tabular-nums">{{ counts.of(s) }}</span></a>{% endfor %}
       </nav>
+      {% if bar.narrowed %}<div>{{ filter_chips(bar) }}{{ filter_found(pager.total) }}</div>{% endif %}
       {% endif %}
     </div>
     {% if not visible %}
@@ -44,12 +52,16 @@
         </tbody>
       </table>
     </div>
+    {% elif bar.narrowed %}
+    <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("users") }}<p>{{ _("broadcast.nobody") }}</p><a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a></div>
     {% elif b.status == "scheduled" %}
     <p class="px-5 pb-5 text-sm text-muted">{{ ngettext("broadcast.scheduled_people", b.confirmed|length) }}</p>
     {% else %}
     <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("users") }}<p>{{ _("broadcast.no_recipients") }}</p></div>
     {% endif %}
     {% if hidden %}<p class="px-5 py-3 text-sm text-muted" data-hidden-people>{{ ngettext("broadcast.hidden", hidden) }}</p>{% endif %}
+    <div class="px-5 pb-5 empty:hidden">{{ pager_nav(pager) }}</div>
+    </div>
   </section>
 
   <aside class="grid gap-6">

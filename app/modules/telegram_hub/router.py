@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core import filters
 from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.config import Settings
@@ -47,6 +48,7 @@ from app.modules.telegram_hub.service import (
     SELECTIONS,
     TEMPLATES,
     HubService,
+    LinkTarget,
     Upload,
     digits,
 )
@@ -57,6 +59,7 @@ web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["telegram"])
 
 TPL = "telegram_hub/"
+CONVERSATIONS_PAGE = 500  # conversations the API gives
 
 
 def _svc(db: Session, ctx: ClubContext, settings: Settings) -> HubService:
@@ -133,21 +136,47 @@ def conversations_page(
     ctx: ClubCtx,
     settings: SettingsDep,
     c: Annotated[str, Query()] = "",
-    q: Annotated[str, Query(max_length=100)] = "",
-    unread: Annotated[bool, Query()] = False,
 ) -> Response:
     svc = _svc(db, ctx, settings)
-    convs = svc.conversations(q=q, unread=unread)
+    t = page.t
+    unread = (filters.Option("true", t.gettext("telegram_hub.filter.unread")),)
+    unlinked = (filters.Option("no", t.gettext("telegram_hub.unlinked")),)
+    fields = [
+        filters.Field(
+            "unread", t.gettext("telegram_hub.filter.messages"), "multi", unread, filters.QUICK
+        )
+    ]
+    if svc.sees_unlinked():
+        fields.append(
+            filters.Field(
+                "linked", t.gettext("telegram_hub.filter.person"), "multi", unlinked, filters.QUICK
+            )
+        )
+    # The open conversation stays while the list beside it is searched.
+    bar = filters.FilterBar(
+        "tg-conversations",
+        "/telegram",
+        fields,
+        filters.multi_params(page.request.query_params.multi_items()),
+        t,
+        t.gettext("telegram_hub.search"),
+        keep=[("c", c)],
+    )
+    pager = bar.paginate(
+        svc.found(bar.q, unread=bool(bar.many("unread")), unlinked=bool(bar.many("linked")))
+    )
+    convs = svc.conversations(pager.rows)
     current = svc.conversation(c) if c else None
     extra: dict[str, Any] = {}
     if current is not None:
         if current.unread:
             svc.mark_read(current)
             db.commit()
+        messages = svc.messages(current)
         extra = {
-            "messages": svc.messages(current),
+            "messages": messages,
             "target": svc.link_target(current),
-            "authors": svc.user_names(m.author_user_id for m in svc.messages(current)),
+            "authors": svc.user_names(m.author_user_id for m in messages),
         }
     return _render(
         page,
@@ -157,8 +186,8 @@ def conversations_page(
         convs=convs,
         labels=svc.labels(convs),
         current=current,
-        q=q,
-        unread=unread,
+        bar=bar,
+        pager=pager,
         **extra,
     )
 
@@ -837,7 +866,7 @@ def widget_context(session: Session, ctx: ClubContext) -> dict[str, Any]:
         return {}
     settings = get_settings()
     svc = HubService(session, ctx, settings, get_translator(settings.default_locale))
-    convs = [c for c in svc.conversations() if c.unread][:5]
+    convs = svc.conversations(svc.found(unread=True)[:5])
     out = {
         "tg_requests": sum(svc.open_requests().values()),
         "tg_unread": svc.unread_total(),
@@ -1193,8 +1222,7 @@ class ConversationOut(BaseModel):
     blocked: bool
 
 
-def _conv_out(svc: HubService, c: TgConversation) -> ConversationOut:
-    target = svc.link_target(c)
+def _conv_out(c: TgConversation, target: LinkTarget | None) -> ConversationOut:
     return ConversationOut(
         id=c.id,
         name=c.name,
@@ -1250,7 +1278,9 @@ def api_conversations(
     unread: Annotated[bool, Query()] = False,
 ) -> list[ConversationOut]:
     svc = _svc(db, ctx, settings)
-    return [_conv_out(svc, c) for c in svc.conversations(q=q, unread=unread)]
+    convs = svc.conversations(svc.found(q, unread=unread)[:CONVERSATIONS_PAGE])
+    targets = svc.targets(convs)
+    return [_conv_out(c, targets.get(c.id)) for c in convs]
 
 
 @api.get("/telegram/conversations/{conv_id}")
@@ -1260,7 +1290,7 @@ def api_conversation(
     svc = _svc(db, ctx, settings)
     conv = svc.conversation(conv_id)
     return {
-        "conversation": _conv_out(svc, conv).model_dump(mode="json"),
+        "conversation": _conv_out(conv, svc.link_target(conv)).model_dump(mode="json"),
         "messages": [_msg_out(m).model_dump(mode="json") for m in svc.messages(conv)],
     }
 
@@ -1273,7 +1303,7 @@ def api_conversation_read(
     conv = svc.conversation(conv_id)
     svc.mark_read(conv)
     db.commit()
-    return _conv_out(svc, conv)
+    return _conv_out(conv, svc.link_target(conv))
 
 
 @api.post("/telegram/conversations/{conv_id}/messages", response_model=MessageOut, status_code=202)
@@ -1299,7 +1329,7 @@ def api_link(
     svc = _svc(db, ctx, settings)
     conv = svc.link(svc.conversation(conv_id), body.model_dump())
     db.commit()
-    return _conv_out(svc, conv)
+    return _conv_out(conv, svc.link_target(conv))
 
 
 @api.delete("/telegram/conversations/{conv_id}/link", status_code=204)

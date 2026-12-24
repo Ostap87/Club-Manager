@@ -10,9 +10,9 @@
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("messages.lead") }}</p>{% endblock %}
 {% block content %}
 {{ tabs() }}
+{{ filter_bar(bar, pager.total) }}
 <div class="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
   <div class="grid gap-4">
-    {{ filter_bar(bar, pager.total) }}
     <div id="results" class="results grid gap-4 transition-opacity [&.htmx-request]:opacity-50">
     {% if bar.narrowed %}<div>{{ filter_chips(bar) }}{{ filter_found(pager.total) }}</div>{% endif %}
     {% if bar.q and (found or not threads) %}

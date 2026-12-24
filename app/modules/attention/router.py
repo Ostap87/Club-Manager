@@ -4,6 +4,7 @@ of its own: every item needs the rights of the module it comes from."""
 from __future__ import annotations
 
 from datetime import date, timedelta
+from functools import partial
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -15,8 +16,10 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import FilterBar, multi_params
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
+from app.core.search import matches, words
 from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
 from app.modules.attention.schemas import (
@@ -47,8 +50,8 @@ WIDGET_LIMIT = 3
 SNOOZE_DEFAULT_DAYS = 7
 
 
-def _address(state: str, source: str = "", page: int = 1) -> str:
-    params = {"state": state if state != OPEN else "", "source": source}
+def _address(state: str, source: str = "", page: int = 1, q: str = "") -> str:
+    params = {"state": state if state != OPEN else "", "source": source, "q": q}
     if page > 1:
         params["page"] = str(page)
     query = urlencode({k: v for k, v in params.items() if v})
@@ -71,8 +74,28 @@ def attention_page(
     state = state if state in STATES else OPEN
     overview = AttentionService(db, ctx, perms, page.t).overview()
     groups = overview.groups(state)
-    total = sum(len(g.entries) for g in groups)
+    several = len(groups) > 1
     chosen = next((s for s in overview.sources if s.key == source), None)
+    asked_kind = chosen
+    bar = FilterBar(
+        "attention",
+        "/attention",
+        [],
+        multi_params(page.request.query_params.multi_items()),
+        page.t,
+        page.t.gettext("attention.search"),
+        keep=[("state", state if state != OPEN else ""), ("source", chosen.key if chosen else "")],
+    )
+    if bar.q:
+        terms = words(bar.q)
+        for g in groups:
+            g.entries = [
+                e
+                for e in g.entries
+                if terms and matches(terms, e.item.subject, e.item.title, e.item.detail)
+            ]
+        groups = [g for g in groups if g.entries]
+    total = sum(len(g.entries) for g in groups)
     kinds: list[Group] = []
     if chosen is None and total > ALL_AT_ONCE:
         if len(groups) == 1:  # a list of one kind would only be one more tap
@@ -94,7 +117,9 @@ def attention_page(
         "attention/list.html",
         groups=shown,
         kinds=kinds,
-        several=len(groups) > 1,
+        several=several and asked_kind is not None,
+        bar=bar,
+        total=total,
         also=overview.also,
         counts=overview.counts(),
         failed=overview.failed,
@@ -105,8 +130,8 @@ def attention_page(
         chosen=chosen,
         pages=pages,
         current=current,
-        address=_address,
-        back=_address(state, chosen.key if chosen else "", current),
+        address=partial(_address, q=bar.q),
+        back=_address(state, chosen.key if chosen else "", current, bar.q),
         today=today,
         snooze_min=today + timedelta(days=1),
         snooze_default=today + timedelta(days=SNOOZE_DEFAULT_DAYS),
