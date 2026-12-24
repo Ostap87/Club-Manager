@@ -2,8 +2,9 @@
 disk, a USB drive, a network share, a folder a desktop cloud client keeps in sync.
 
 The data directory stays the main store. In the chosen place the application makes its
-own folder, ``<club> — Sport Club Manager``, and puts each new backup into
-``backups/`` there, keeping as many as it keeps locally. The choice (the place and the
+own folder, ``<club> — Sport Club Manager``, and after each new backup puts into
+``backups/`` there whatever local backups are missing in it (so a night without the disk
+leaves no gap), keeping as many as it keeps locally. The choice (the place and the
 folder made in it) lives in the settings of the installation's first club.
 
 Copying may be slow (a network share) and must never fail or delay a backup, so a
@@ -20,17 +21,23 @@ import os
 import re
 import shutil
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.backup.service import BackupInfo, is_valid_backup_name, list_backups
+from app.core.backup.service import (
+    BackupInfo,
+    is_valid_backup_name,
+    last_success_name,
+    list_backups,
+    moment_of,
+)
 from app.core.config import Settings
 from app.core.db import Database, utcnow
 from app.core.errors import ValidationFailed
@@ -42,6 +49,9 @@ APP_FOLDER = "Sport Club Manager"
 SETTINGS_KEY = "storage"  # in Club.settings
 BACKUPS = "backups"
 PART = ".part"
+# The second place may be this much older than the local backups (a copy takes time,
+# a disk may miss one night) before it is reported as behind.
+BEHIND_AFTER = timedelta(days=1)
 APP_ROOT = Path(__file__).resolve().parents[3]  # the application's own files
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -246,9 +256,11 @@ def _copy(info: BackupInfo, folder: Path) -> None:
             part.unlink()
 
 
-def _prune(folder: Path, keep: int) -> None:
-    """Keep the newest ``keep`` backups; drop leftovers of interrupted copies. Files
-    that are not the application's are left alone."""
+def _prune(folder: Path, keep: int, protect: Collection[str] = ()) -> None:
+    """Keep the newest ``keep`` backups by name and those named in ``protect`` (the last
+    one made, which is not the newest by name when the clock of the computer is behind);
+    drop leftovers of interrupted copies. Files that are not the application's are left
+    alone."""
     backups = []
     for p in folder.iterdir():
         if not p.is_file():
@@ -259,6 +271,8 @@ def _prune(folder: Path, keep: int) -> None:
         elif is_valid_backup_name(p.name):
             backups.append(p.name)
     for name in sorted(backups, reverse=True)[max(keep, 1) :]:
+        if name in protect:
+            continue
         with contextlib.suppress(OSError):
             (folder / name).unlink()
 
@@ -284,10 +298,14 @@ def _report(settings: Settings, club_id: str, folder: Path, error: str | None) -
         db.commit()
 
 
-def mirror(settings: Settings, backups: Sequence[BackupInfo]) -> int | None:
+def mirror(
+    settings: Settings, backups: Sequence[BackupInfo], *, protect: str | None = None
+) -> int | None:
     """Copy the given backups (those not there yet, the newest ones the retention
-    keeps) to the chosen place and record the outcome. Returns how many were copied;
-    None when no place is chosen. Never raises: a failed copy must not fail a backup."""
+    keeps) to the chosen place and record the outcome. The last backup made (``protect``
+    and the last success on record) is copied and kept there whatever its name says of
+    its age. Returns how many were copied; None when no place is chosen. Never raises: a
+    failed copy must not fail a backup."""
     try:
         plan = _plan(settings)
     except Exception as exc:  # no database (a fresh data directory), an old schema...
@@ -300,13 +318,19 @@ def mirror(settings: Settings, backups: Sequence[BackupInfo]) -> int | None:
     keep = max(settings.backup_retention_count, 1)
     copied, error = 0, None
     try:
+        held = {name for name in (protect, last_success_name(settings)) if name}
+        ordered = sorted(backups, key=lambda b: b.name, reverse=True)
+        wanted = ordered[:keep] + [b for b in ordered[keep:] if b.name in held]
         if not target.is_dir():
             raise FileNotFoundError(target)
-        for info in sorted(backups, key=lambda b: b.name, reverse=True)[:keep]:
-            if not _is_copy(target / info.name, info):
-                _copy(info, target)
-                copied += 1
-        _prune(target, keep)
+        for info in wanted:
+            if _is_copy(target / info.name, info):
+                continue
+            if not info.path.is_file():  # the retention took it while the copy waited
+                continue
+            _copy(info, target)
+            copied += 1
+        _prune(target, keep, held)
     except OSError as exc:
         error = type(exc).__name__
         log.error("Copy of backups to the second place failed: %s", error)
@@ -351,19 +375,43 @@ def wait(timeout: float = 120) -> None:
         future.result(timeout)
 
 
-def submit(settings: Settings, backups: Sequence[BackupInfo]) -> None:
+def submit(
+    settings: Settings, backups: Sequence[BackupInfo], *, protect: str | None = None
+) -> None:
     """Copy now, or hand the copy to the worker of a running application."""
     with _lock:
         worker = _worker
         if worker is not None:
             _pending[:] = [f for f in _pending if not f.done()]
-            _pending.append(worker.submit(mirror, settings, list(backups)))
+            _pending.append(worker.submit(mirror, settings, list(backups), protect=protect))
             return
-    mirror(settings, backups)
+    mirror(settings, backups, protect=protect)
 
 
 def on_backup_created(settings: Settings, info: BackupInfo) -> None:
-    submit(settings, [info])
+    """The new backup and every other local one the second place lacks: a copy that
+    failed one night (the disk was away) is made up for by the next one."""
+    local = {b.name: b for b in (*list_backups(settings), info)}
+    submit(settings, list(local.values()), protect=info.name)
+
+
+def behind(settings: Settings, club: Club | None) -> bool:
+    """The second place lacks the newest local backup, and what it has is more than a
+    day older (or it has nothing, or cannot be read). Looked up each time, so it ends by
+    itself once the copies are there."""
+    if choice(club).folder is None:
+        return False
+    local = list_backups(settings)
+    if not local:
+        return False
+    newest = local[0]
+    there = mirrored(club)
+    if newest.name in there:
+        return False
+    if not there:
+        return True
+    latest = moment_of(there[0])
+    return latest is None or newest.created_at - latest > BEHIND_AFTER
 
 
 def copy_all(settings: Settings) -> None:
