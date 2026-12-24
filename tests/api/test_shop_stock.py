@@ -395,6 +395,7 @@ def test_table_of_sizes(admin_client: TestClient) -> None:
     html = admin_client.get(f"/shop/items/{item['id']}").text
     table = html[html.index("data-size-table") :]
     assert "Унції" in table and "Вага, кг" in table and "Зріст, см" not in table
+    assert '<th scope="row"' not in table  # it would show "Small" in capitals
     assert "65–80" in table
     long = admin_client.post(f"{page}/chart", data={**form, f"ounces_{ids['S']}": "x" * 41})
     assert long.status_code == 422 and "до 40 символів" in long.text
@@ -684,6 +685,166 @@ def test_import_by_the_api_can_say_what_it_saw(admin_client: TestClient) -> None
     )
     assert r.json()["rows"][0]["outcome"] == "changed" and not r.json()["committed"]
     assert _left(admin_client, glv["id"]) == {"S": 6}
+
+
+def test_import_knows_a_size_in_other_letters(admin_client: TestClient) -> None:
+    glv = _counted(admin_client, {"S": 5, "M": 5}, name="Рукавиці", code="GLV")
+    data = _csv("GLV;Рукавиці;gloves;s, m;in_stock;s=9, m=5;", header=HEAD)
+    report = _api(admin_client, data)
+    assert report["stock_seen"] == {"GLV": {"S": 5, "M": 5}}
+    _move(admin_client, _order(admin_client, glv["id"], size="S")["id"], "issued")
+    r = admin_client.post(
+        "/api/v1/shop/import",
+        params={"dry_run": "false"},
+        data={"stock_seen": json.dumps(report["stock_seen"])},
+        files={"file": ("c.csv", data, "text/csv")},
+    )
+    assert r.json()["rows"][0]["outcome"] == "changed"
+    assert _left(admin_client, glv["id"]) == {"S": 4, "M": 5}
+
+
+def test_import_of_a_code_that_was_new(admin_client: TestClient) -> None:
+    data = _csv("NEW;Моє;other;;in_stock;;", header=HEAD)
+    seen = _api(admin_client, data)["stock_seen"]
+    assert seen == {"NEW": {}}
+    theirs = _item(admin_client, "Чуже", code="NEW", sizes=[])
+    r = admin_client.post(
+        "/api/v1/shop/import",
+        params={"dry_run": "false"},
+        data={"stock_seen": json.dumps(seen)},
+        files={"file": ("c.csv", data, "text/csv")},
+    )
+    assert r.json()["rows"][0]["outcome"] == "changed"
+    assert admin_client.get(f"/api/v1/shop/items/{theirs['id']}").json()["name"] == "Чуже"
+
+
+def test_import_shows_what_it_understood(admin_client: TestClient) -> None:
+    rows = _api(
+        admin_client,
+        _csv("A;Одне;other;;in_stock;S=3 M=5;", "B;Два;other;;in_stock;S=3, M=5;", header=HEAD),
+    )["rows"]
+    assert rows[0]["errors"] == {"stock": "shop.import.error.stock"}
+    assert [c["new"] for c in rows[1]["changes"]] == ["S, M", "S: 3", "M: 5"]
+
+
+def test_the_day_is_over_when_the_goods_are_here(admin_client: TestClient) -> None:
+    soon = (date.today() + timedelta(days=30)).isoformat()
+    item = _counted(
+        admin_client, {"M": 0, "L": 1}, code="KIM", availability="to_order", expected_on=soon
+    )
+    assert item["expected_on"] == soon
+    # A size that is not awaited does not hold the day.
+    r = admin_client.patch(
+        f"/api/v1/shop/items/{item['id']}/sizes/{_ids(admin_client, item['id'])['L']}",
+        json={"availability": "out"},
+    )
+    assert r.status_code == 200
+    _move(admin_client, _order(admin_client, item["id"], size="L")["id"], "issued")
+    _receive(admin_client, item["id"], {"M": 2})
+    url = f"/api/v1/shop/items/{item['id']}"
+    assert admin_client.get(url).json()["expected_on"] is None
+    # The same when the goods come with the file.
+    admin_client.patch(url, json={"expected_on": soon})
+    ids = _ids(admin_client, item["id"])
+    admin_client.patch(f"{url}/sizes/{ids['L']}", json={"expected_on": soon})
+    head = "code;name;category;sizes;availability;stock"
+    line = "KIM;Кімоно;kimono;M, L;to_order;M=2, L=6"
+    report = _api(admin_client, _csv(line, header=head), dry_run=False)
+    assert report["committed"], report
+    row = admin_client.get(url).json()
+    assert row["expected_on"] is None and {s["expected_on"] for s in row["size_rows"]} == {None}
+
+
+def test_a_return_when_the_sizes_are_others_now(admin_client: TestClient) -> None:
+    one = _counted(admin_client, {"": 2})
+    order = _order(admin_client, one["id"])
+    _move(admin_client, order["id"], "ready")
+    ids = _ids(admin_client, one["id"])
+    url = f"/api/v1/shop/items/{one['id']}"
+    r = admin_client.put(f"{url}/sizes/{ids['']}/stock", json={"number": 0, "note": "x"})
+    assert r.status_code == 200, r.text
+    assert admin_client.patch(url, json={"sizes": ["S", "M"]}).status_code == 200
+    _move(admin_client, order["id"], "cancelled")
+    assert _left(admin_client, one["id"]) == {"S": 0, "M": 0}
+    assert _kinds(admin_client, one["id"])[0] == ("unplaced", 0, 0)
+    assert "Додайте вручну" in admin_client.get(f"/shop/items/{one['id']}/stock").text
+    # The other way round the goods are the only size there is.
+    two = _counted(admin_client, {"S": 1})
+    order = _order(admin_client, two["id"], size="S")
+    _move(admin_client, order["id"], "ready")
+    admin_client.patch(f"/api/v1/shop/items/{two['id']}", json={"sizes": []})
+    _move(admin_client, order["id"], "cancelled")
+    assert _left(admin_client, two["id"]) == {"": 1}
+
+
+def _form(client: TestClient, item_id: str) -> dict[str, str]:
+    """The form of an item as a browser would send it."""
+    html = client.get(f"/shop/items/{item_id}/edit").text
+    return {
+        "csrf_token": page_csrf(client, f"/shop/items/{item_id}/edit"),
+        "seen": _hidden(html, "seen"),
+        "name": "Рукавиці",
+        "category": "gloves",
+        "currency": "UAH",
+        "availability": "to_order",
+        "sizes": "S, M",
+        "is_active": "1",
+        "sort_order": "0",
+    }
+
+
+def test_an_old_form_does_not_undo_the_counting(admin_client: TestClient) -> None:
+    item = _item(admin_client, "Рукавиці", sizes=["S", "M"], availability="to_order")
+    url = f"/shop/items/{item['id']}"
+    form = _form(admin_client, item["id"])
+    admin_client.post(f"{url}/stock/count", data={"csrf_token": form["csrf_token"]})
+    _receive(admin_client, item["id"], {"S": 4})
+    r = admin_client.post(f"{url}/edit", data=form | {"price": "777"})
+    assert r.status_code == 422 and "вже нинішні значення" in r.text and "777" in r.text
+    assert _left(admin_client, item["id"]) == {"S": 4, "M": 0}
+    # The form that came back is the one of now.
+    again = form | {"price": "777", "seen": _hidden(r.text, "seen")}
+    again["availability"] = "count_to_order"
+    r = admin_client.post(f"{url}/edit", data=again, follow_redirects=False)
+    assert r.status_code == 303 and _left(admin_client, item["id"]) == {"S": 4, "M": 0}
+
+
+def test_a_size_with_something_recorded_goes_only_when_said(admin_client: TestClient) -> None:
+    item = _item(admin_client, "Рукавиці", sizes=["S", "M"], availability="to_order")
+    size = _ids(admin_client, item["id"])["M"]
+    api = f"/api/v1/shop/items/{item['id']}/sizes/{size}"
+    assert admin_client.patch(api, json={"height": "160-170"}).status_code == 200
+    url = f"/shop/items/{item['id']}/edit"
+    form = _form(admin_client, item["id"])
+    r = admin_client.post(url, data=form | {"sizes": "S, L"})
+    assert r.status_code == 422 and 'name="sizes_drop"' in r.text
+    assert set(_ids(admin_client, item["id"])) == {"S", "M"}
+    r = admin_client.post(url, data=form | {"sizes": "S, L", "sizes_drop": "1"})
+    assert r.status_code == 200 and set(_ids(admin_client, item["id"])) == {"S", "L"}
+
+
+def test_receiving_for_a_size_just_taken_off(admin_client: TestClient) -> None:
+    item = _counted(admin_client, {"S": 0, "M": 0})
+    ids = _ids(admin_client, item["id"])
+    admin_client.patch(f"/api/v1/shop/items/{item['id']}", json={"sizes": ["S"]})
+    url = f"/shop/items/{item['id']}/stock"
+    data = {"csrf_token": page_csrf(admin_client, url)}
+    data |= {f"number_{ids['S']}": "7", f"number_{ids['M']}": "2"}
+    r = admin_client.post(f"{url}/receive", data=data)
+    assert r.status_code == 422 and 'value="7"' in r.text
+    assert _left(admin_client, item["id"]) == {"S": 0}
+
+
+def test_a_renamed_size_is_not_asked_for_twice(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    parent, first, _second = _family(app, admin_client, db)
+    item = _item(admin_client, sizes=["S"])
+    _ask(parent, item["id"], athlete_id=first, size="S")
+    size = _ids(admin_client, item["id"])["S"]
+    admin_client.patch(f"/api/v1/shop/items/{item['id']}/sizes/{size}", json={"name": "Small"})
+    r = _ask(parent, item["id"], 422, athlete_id=first, size="Small")
+    assert r["errors"] == {"item_id": "shop.cabinet.error.duplicate"}
 
 
 def test_import_does_not_drop_a_size_with_goods(admin_client: TestClient) -> None:

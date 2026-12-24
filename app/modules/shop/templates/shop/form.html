@@ -8,6 +8,7 @@
 {% block content %}
 <form method="post" action="{{ '/shop/items/' ~ item.id ~ '/edit' if item else '/shop/items/new' }}" enctype="multipart/form-data" novalidate class="card max-w-3xl p-0" data-shop-item-form>
   {{ csrf() }}
+  {% if item %}<input type="hidden" name="seen" value="{{ seen }}">{% endif %}
   <div class="grid gap-4 p-5">
     {{ error_summary(errors, {
       "name": _("shop.field.name"),
@@ -68,6 +69,8 @@
         <input class="input{% if errors.sizes %} input-invalid{% endif %}" id="f-sizes" name="sizes" value="{{ val('sizes') }}" maxlength="200" placeholder="{{ _('shop.field.sizes_placeholder') }}"{% if errors.sizes %} aria-invalid="true" aria-describedby="sizes-error"{% endif %}>
         <p class="field-hint">{{ _("shop.field.sizes_hint") }}</p>
         {{ field_error(errors, "sizes") }}
+        {% if v.get("sizes_lost") %}<p class="mt-1 text-sm">{{ _("shop.form.sizes_lost", names=v.sizes_lost) }}</p>
+        <label class="mt-1 flex min-h-11 items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="sizes_drop" value="1">{{ _("shop.form.sizes_drop") }}</label>{% endif %}
       </div>
     </div>
     <div>

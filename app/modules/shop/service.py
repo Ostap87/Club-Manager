@@ -323,7 +323,8 @@ class ShopService:
         names: list[str] = []
         try:
             # Not sent: the sizes stay exactly as they are.
-            kept = existing is not None and raw.get("sizes") is None
+            sent = raw.get("sizes")
+            kept = existing is not None and (sent is None or sent == existing.sizes)
             names = existing.size_list if existing and kept else clean_names(raw.get("sizes"))
         except ValueError:
             errors["sizes"] = "shop.error.sizes"

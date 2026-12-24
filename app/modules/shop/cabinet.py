@@ -40,6 +40,7 @@ from app.modules.shop.basket import LINES_MAX, Asked, Basket, clean_quantity, or
 from app.modules.shop.events import OrderRequested
 from app.modules.shop.models import ShopItem, ShopOrder
 from app.modules.shop.service import CATEGORIES, NOTE_MAX, OPEN, can_be_ordered_for
+from app.modules.shop.stock import row_named
 
 QUANTITY_MAX = 5
 OPEN_MAX = 10  # open requests per account
@@ -262,7 +263,11 @@ class CabinetShop:
                 .where(
                     ShopOrder.item_id == asked.item.id,
                     ShopOrder.athlete_id == athlete_id,
-                    ShopOrder.size == asked.size if asked.size else ShopOrder.size.is_(None),
+                    # Its name may be another one by now.
+                    or_(
+                        ShopOrder.size_id == getattr(row_named(asked.item, asked.size), "id", ""),
+                        ShopOrder.size == asked.size if asked.size else ShopOrder.size.is_(None),
+                    ),
                     ShopOrder.status == "new",
                 )
                 .limit(1)

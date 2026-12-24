@@ -21,8 +21,8 @@
       <ul class="grid gap-2 sm:grid-cols-2">
         {% for v in sizes %}
         <li class="flex items-center justify-between gap-3">
-          <label for="n-{{ v.row.id }}" class="min-w-0"><span class="font-semibold">{{ size_title(v) }}</span> <span class="block text-xs text-muted">{{ _("shop.stock.now", n=v.row.stock) }}</span></label>
-          <span class="flex items-center gap-1.5"><span class="text-muted" aria-hidden="true">+</span><input class="input w-24 text-right tabular-nums" id="n-{{ v.row.id }}" name="number_{{ v.row.id }}" type="number" inputmode="numeric" min="0" max="{{ stock_max }}" placeholder="0" value="{{ typed.get('number_' ~ v.row.id, '') if form == 'receive' else '' }}"></span>
+          <label for="n-{{ v.row.id }}" class="min-w-0 break-words"><span class="font-semibold">{{ size_title(v) }}</span> <span class="block text-xs text-muted">{{ _("shop.stock.now", n=v.row.stock) }}</span></label>
+          <span class="flex shrink-0 items-center gap-1.5"><span class="text-muted" aria-hidden="true">+</span><input class="input w-24 text-right tabular-nums" id="n-{{ v.row.id }}" name="number_{{ v.row.id }}" type="number" inputmode="numeric" min="0" max="{{ stock_max }}" placeholder="0" value="{{ typed.get('number_' ~ v.row.id, '') if form == 'receive' else '' }}"></span>
         </li>
         {% endfor %}
       </ul>

@@ -38,7 +38,7 @@ from app.modules.shop.service import (
     OrderRow,
     ShopService,
 )
-from app.modules.shop.stock import CHART, size_views
+from app.modules.shop.stock import CHART, clean_names, size_views
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["shop"])
@@ -168,6 +168,7 @@ def _item_form(
         "shop/form.html",
         status_code=422 if errors else 200,
         item=item,
+        seen=_seen(item) if item is not None else "",
         v=values,
         errors=errors,
         categories=CATEGORIES,
@@ -193,6 +194,18 @@ def item_new(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Respon
     return _item_form(page, _svc(db, ctx, perms), None, start, {})
 
 
+def _seen(item: ShopItem) -> str:
+    """What the stock page may change while this form is open, as the form was made with it."""
+    return "|".join(
+        [
+            str(int(item.count_stock)),
+            item.availability,
+            item.expected_on.isoformat() if item.expected_on else "",
+            item.sizes or "",
+        ]
+    )
+
+
 async def _save_item(
     request: Request, svc: ShopService, item: ShopItem | None
 ) -> tuple[ShopItem | None, dict[str, Any], dict[str, str]]:
@@ -200,6 +213,21 @@ async def _save_item(
     raw: dict[str, Any] = {k: str(form.get(k) or "") for k in ITEM_FIELDS}
     if item is not None:
         raw["is_active"] = bool(form.get("is_active"))
+    if item is not None:
+        svc.stock.lock(item.id)
+        if form.get("seen") not in (None, _seen(item)):
+            # Somebody counted, received or renamed meanwhile: what this form says of it is
+            # old. The rest stays as it was typed.
+            now = _item_values(item)
+            raw |= {k: now[k] for k in ("availability", "expected_on", "sizes")}
+            return None, raw, {"availability": "shop.error.item_changed"}
+        try:
+            lost = svc.stock.loses(item, clean_names(raw["sizes"]))
+        except ValueError:
+            lost = []  # told below
+        if lost and form.get("sizes_drop") != "1":
+            raw["sizes_lost"] = ", ".join(lost)
+            return None, raw, {"sizes": "shop.error.sizes_lost"}
     counted, said = AVAILABILITY_CHOICES.get(raw["availability"], (False, raw["availability"]))
     try:
         saved = svc.save_item(
