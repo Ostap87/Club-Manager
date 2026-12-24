@@ -520,7 +520,7 @@ def _staff_out(r: StaffRow, can_edit: bool, t: Translator) -> StaffRelativeOut:
         gives_access=r.gives_access,
         access=r.access,
         problem=r.problem,
-        child_alone=r.relation.child_alone,
+        child_alone=row.child_alone,
         doubt=r.doubt,
     )
 
