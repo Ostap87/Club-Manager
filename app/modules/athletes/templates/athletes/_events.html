@@ -20,7 +20,7 @@
       <span class="mt-0.5 shrink-0 text-icon">{{ icon(icons[kind], "size-4") }}</span>
       <div class="min-w-0 flex-1 sm:flex sm:gap-4">
         <time class="block shrink-0 text-xs leading-5 tabular-nums text-muted sm:w-20" datetime="{{ e.on.isoformat() }}">{{ fmt_date(e.on) }}</time>
-        <p class="min-w-0 [overflow-wrap:anywhere]">{% if e.href %}<a class="link" href="{{ e.href }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}{% if e.subtitle %}<span class="block text-muted">{{ e.subtitle }}</span>{% endif %}</p>
+        <p class="min-w-0 [overflow-wrap:anywhere]">{% if e.href %}<a class="hit-area text-link underline underline-offset-2" href="{{ e.href }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}{% if e.subtitle %}<span class="block text-muted">{{ e.subtitle }}</span>{% endif %}</p>
       </div>
     </li>
     {% endfor %}
