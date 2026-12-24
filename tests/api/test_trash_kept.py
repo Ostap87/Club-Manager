@@ -295,9 +295,9 @@ def test_every_kind_of_money_keeps_the_card(
         assert r.json()["detail"]["errors"] == {"_": reason}
     assert _items(admin_client)[a]["purgeable"] is False
     report = _job(db, settings)[club]
-    # (The membership in the trash is a record of its own kind with its own day: the job
-    # removes it, the card it does not.)
-    assert (report.counts.get("athlete"), report.kept, report.failed) == (None, 1, 0)
+    # The membership in the trash still has its payment: it stays too, by its own rule.
+    kept = 2 if what == "membership in the trash" else 1
+    assert (report.total, report.kept, report.failed) == (0, kept, 0)
     assert _exists(db, a)
 
 
@@ -513,6 +513,98 @@ def test_a_function_switched_off_and_on_again_is_a_new_kind(
     db.commit()
     _job(db, settings)
     assert _marks(db)[-1].entity_id == club_day().isoformat() != began
+
+
+# ---- a deleted membership with payments -------------------------------------------------------
+
+PAID = "membership.trash.has_payments"
+
+
+def _membership_in_the_trash(db: Session, days_ago: int, *, payments_too: bool) -> str:
+    """As before the update, when a membership could be deleted with its payments on it."""
+    m = db.scalars(select(Membership)).one()
+    m.deleted_at = _ago(days_ago)
+    if payments_too:
+        for p in m.payments:
+            p.deleted_at = _ago(days_ago)
+    db.commit()
+    return str(m.id)
+
+
+def test_a_deleted_membership_with_payments_stays_and_can_be_restored(
+    admin_client: TestClient, db: Session, settings: Settings, seed: Seed
+) -> None:
+    club = seed.club.id
+    a = athlete(admin_client, "Платник", None)
+    _paid(db, club, a)
+    m = _membership_in_the_trash(db, 100, payments_too=False)
+    _announced(db, club)
+
+    item = _items(admin_client)[m]
+    assert (item["purgeable"], item["purge_on"], item["days_left"]) == (False, None, None)
+    assert "записано оплати" in item["purge_refusal"] and "відновіть" in item["purge_refusal"]
+    r = admin_client.delete(f"{TRASH}/membership/{m}")
+    assert r.status_code == 422 and r.json()["detail"]["errors"] == {"_": PAID}
+    r = _purge_all(admin_client)
+    assert r.status_code == 200 and (r.json()["purged"], r.json()["kept"]) == ({}, 1)
+    report = _job(db, settings)[club]
+    assert (report.total, report.kept, report.failed) == (0, 1, 0)
+    assert _sum(db, club) == 500
+    assert db.scalar(select(func.count()).select_from(Membership)) == 1
+
+    # The athlete got another membership for the same days meanwhile: the restore is not
+    # asked about it and not refused.
+    old = db.get_one(Membership, m)
+    db.add(
+        Membership(
+            plan_id=old.plan_id,
+            club_id=club,
+            athlete_id=a,
+            start_date=old.start_date,
+            end_date=old.end_date,
+            price=500,
+        )
+    )
+    db.commit()
+    r = admin_client.post(f"{TRASH}/membership/{m}/restore")
+    assert r.status_code == 204, r.text
+    db.expire_all()
+    assert db.get_one(Membership, m).deleted_at is None
+    assert m not in _items(admin_client)
+
+
+def test_a_membership_without_live_payments_goes_and_the_card_after_its_week(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    seed: Seed,
+    receiver: list[TrashPurgeSoon],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The payments were deleted on purpose: no money is left, the membership goes with
+    them, and then nothing holds the card. No notice ever counted it, so it gets one."""
+    club = seed.club.id
+    a = athlete(admin_client, "Колишній", None)
+    _paid(db, club, a)
+    m = _membership_in_the_trash(db, 100, payments_too=True)
+    _delete(admin_client, db, a, 120)
+    _announced(db, club)
+    assert _items(admin_client)[m]["purgeable"] is True
+    assert _items(admin_client)[a]["purgeable"] is False
+
+    report = _job(db, settings)[club]
+    assert (report.counts, report.kept, report.failed) == ({"membership": 1}, 1, 0)
+    db.expire_all()
+    assert db.get(Membership, m) is None and _sum(db, club) is None and _exists(db, a)
+    assert receiver == []
+
+    _on_day(monkeypatch, 1)
+    assert _items(admin_client)[a]["days_left"] == 7
+    report = _job(db, settings)[club]
+    assert (report.total, report.kept) == (0, 0) and _exists(db, a)
+    assert [e.count for e in receiver] == [1]
+    _on_day(monkeypatch, 8)
+    assert _job(db, settings)[club].counts == {"athlete": 1}
 
 
 def test_the_question_says_what_goes_with_the_card_and_what_does_not(

@@ -70,6 +70,7 @@ def test_one_record_of_every_kind_goes_with_purge_all(
     deleted: dict[str, str] = {}
     # Whoever still holds a thing of the club stays (tests of the equipment): not that one.
     holders = select(EquipmentIssue.athlete_id)
+    athlete(admin_client, "Без грошей", None)  # the demo may give everybody a membership
     for _module, kind in registry.extensions(TRASH_EXTENSION_POINT):
         stmt = select(kind.model).where(
             kind.model.club_id == seed.club.id, kind.model.deleted_at.is_(None)
@@ -83,6 +84,11 @@ def test_one_record_of_every_kind_goes_with_purge_all(
         if row is not None:
             row.deleted_at = utcnow()
             deleted[kind.key] = row.id
+        if isinstance(row, Membership):
+            # A membership is deleted after its payments (``MembershipService.delete``);
+            # one with a payment left stays in the trash.
+            for payment in row.payments:
+                payment.deleted_at = utcnow()
     db.commit()
     assert set(deleted) == set(_kinds())
 
