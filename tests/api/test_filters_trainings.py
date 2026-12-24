@@ -280,7 +280,7 @@ def test_the_schedule_and_the_plans_by_coach_and_discipline(
         assert shown(mine="1") == [kids]
         assert shown(coach=seed.coach.id, discipline=sport) == []
     # Whoever only takes a training for a colleague is a choice of that week as well.
-    _staff(admin_client, db, "helper", "coach")
+    _staff(admin_client, db, "helper", "admin")
     helper = db.scalar(select(User.id).where(User.username == "helper"))
     assert helper and f'value="{helper}"' not in _get(admin_client, "/schedule")
     slot = _slot_id(admin_client, kids)
@@ -447,7 +447,7 @@ def test_private_trainings_by_name_status_coach_and_dates(
     past = _private(admin_client, [two], TODAY - timedelta(days=500))
     long_ago = (TODAY - timedelta(days=600)).isoformat()
     ago = {"from": long_ago, "to": TODAY.isoformat()}
-    assert _rows(_get(admin_client, PRIVATE, **ago)) == [held, past]
+    assert _rows(_get(admin_client, PRIVATE, **ago)) == [past, held]  # not closed yet: first
     assert _rows(_get(admin_client, PRIVATE, status="planned")) == [planned]
     assert _rows(_get(admin_client, PRIVATE, coach=seed.coach.id)) == [planned]
     until = (TODAY + timedelta(days=100)).isoformat()

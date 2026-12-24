@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-import html
 from datetime import timedelta
 from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from markupsafe import escape
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
@@ -841,7 +841,7 @@ def test_the_library_is_filtered_by_section_discipline_and_level(
     def shown(**params: str) -> list[str]:
         page = admin_client.get("/lessons", params=params)
         assert page.status_code == 200
-        return [x["title"] for x in (one, two) if html.escape(x["title"]) in page.text]
+        return [x["title"] for x in (one, two) if str(escape(x["title"])) in page.text]
 
     assert shown() == ["Об'єм плечей", "Захист 100%"]
     assert shown(q="об\u2019єм") == shown(q="плечей обєм") == ["Об'єм плечей"]
