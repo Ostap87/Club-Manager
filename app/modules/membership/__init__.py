@@ -55,6 +55,7 @@ from app.modules.membership.payment_details import CLUB_DETAILS, DETAILS, RIGHT
 from app.modules.membership.payment_routes import STAFF_PAGE
 from app.modules.membership.portal import CARD as PORTAL
 from app.modules.membership.portal import DETAILS as PORTAL_DETAILS
+from app.modules.membership.portal import HISTORY as PORTAL_HISTORY
 from app.modules.membership.profile_summary import summary as block_summary
 from app.modules.membership.renewals import CREATE, RenewalsChangeHandler
 from app.modules.membership.reports import EXTENSION
@@ -188,7 +189,7 @@ module = ModuleSpec(
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         KEEP_EXTENSION_POINT: RETENTION_KEEP,
-        PORTAL_CARD: [PORTAL, PORTAL_DETAILS, PORTAL_FAMILY],
+        PORTAL_CARD: [PORTAL, PORTAL_DETAILS, PORTAL_FAMILY, PORTAL_HISTORY],
         MEMBER_CLUB_DATA: [CLUB_DETAILS],
         PAUSES: [PauseSource(MEMBERSHIP, pause_days)],
         JOB_EXTENSION_POINT: [

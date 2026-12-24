@@ -1,0 +1,19 @@
+{# The personal cabinet: what was paid, the newest first. The staff's note and who recorded
+   the payment are not in ``card`` at all. #}
+{% macro line(p) -%}
+<li class="flex items-start justify-between gap-3 py-2" data-paid>
+  <div class="min-w-0"><p class="tabular-nums">{{ fmt_date(p.paid_on) }} · {{ _("membership.method." ~ p.method) }}</p>
+  <p class="text-xs text-muted [overflow-wrap:anywhere]">{{ _("membership.portal.paid_for", plan=p.plan, start=fmt_date(p.starts), end=fmt_date(p.ends)) }}</p></div>
+  <p class="shrink-0 font-medium tabular-nums">{{ card.money(p.amount, p.currency) }}</p>
+</li>
+{%- endmacro %}
+{% if card.parents_pay %}<p class="text-sm" data-parents-pay>{{ _("membership.portal.parents_pay") }}</p>
+{% elif card.recent %}
+<ul class="divide-y divide-line text-sm" data-portal-payments>{% for p in card.recent %}{{ line(p) }}{% endfor %}</ul>
+{% if card.older %}
+<details class="text-sm" data-portal-older>
+  <summary class="cursor-pointer py-2 font-medium">{{ _("membership.portal.older", n=card.older|length) }}</summary>
+  <ul class="divide-y divide-line">{% for p in card.older %}{{ line(p) }}{% endfor %}</ul>
+</details>
+{% endif %}
+{% else %}<p class="text-sm text-muted">{{ _("membership.payment.none") }}</p>{% endif %}
