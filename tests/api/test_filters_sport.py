@@ -295,8 +295,7 @@ def test_grading_is_searched(
     seed: Seed,
 ) -> None:
     home, away = clubs
-    admin_client.get("/grading")  # makes the belts of the club
-    db.rollback()  # the session reads what was written since it began
+    admin_client.get("/api/v1/ranks")  # makes and keeps the belts of the club
     ranks = {
         r.sort_order: r
         for r in db.scalars(select(Rank).where(Rank.scale == "bjj").order_by(Rank.sort_order))
