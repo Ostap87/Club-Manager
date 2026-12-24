@@ -54,6 +54,7 @@ def test_the_picture_changes_with_a_tap(page: Page, browser: Browser, base_url: 
         phone.on("pageerror", lambda e: errors.append(str(e)))
         phone.goto(f"/athletes/{who}?tab=training")
         address = phone.url
+        phone.locator("#attendance > summary").tap()  # only the first block is open on a phone
         shown = phone.locator("[data-attendance-picture]")
         expect(shown.locator("[data-attendance-chart=week]")).to_be_visible()
         expect(shown.locator("[data-attendance-head]")).to_contain_text("100%")
