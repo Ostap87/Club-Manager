@@ -365,7 +365,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
   {% endif %}
   {% if has_progress %}
   {% call block("progress", _("athletes.progress.title"), "chart", False) %}
-    {% with scope = "prof", no_timeline = True %}{% include "athletes/_progress.html" %}{% endwith %}
+    {% with scope = "prof" %}{% include "athletes/_progress.html" %}{% endwith %}
   {% endcall %}
   {% endif %}
   {{ module_blocks(sections_by_tab.get("history", [])) }}

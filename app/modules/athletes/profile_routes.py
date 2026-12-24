@@ -109,7 +109,7 @@ def _timeline(
     entries: list[TimelineEntry] = []
     for item in _visible(db, ctx, perms, TIMELINE):
         if isinstance(item, TimelineProvider) and item.progress:
-            entries.extend(item.entries(db, ctx, a, t))
+            entries.extend(history.opened(db, ctx, perms, e) for e in item.entries(db, ctx, a, t))
     if a.joined_date:
         entries.append(
             TimelineEntry(
@@ -175,8 +175,11 @@ def _progress(
     a: Athlete,
     t: Any,
     weights: list[Any] | None,
+    *,
+    with_timeline: bool = True,
 ) -> dict[str, Any]:
-    """Context of the progress history; ``weights`` is None without weight permission."""
+    """Context of the progress history; ``weights`` is None without weight permission. The
+    profile has no timeline in it: the history next to it says the same."""
     blocks = sorted(
         (
             (item, item.context(db, ctx, a))
@@ -188,7 +191,7 @@ def _progress(
     return {
         "weight": weight_progress(weights) if weights is not None else None,
         "blocks": blocks,
-        "timeline": _timeline(db, ctx, perms, a, t, weights or []),
+        "timeline": _timeline(db, ctx, perms, a, t, weights or []) if with_timeline else [],
     }
 
 
@@ -374,7 +377,8 @@ def athlete_profile(
         ]
         log_rows = _history(rows, a, page.t)
     by_tab = _sections_by_tab(_sections(db, ctx, perms, a, page.t))
-    progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)
+    seen_weights = weights if view.can_weight else None
+    progress = _progress(db, ctx, perms, a, page.t, seen_weights, with_timeline=False)
     has_progress = progress["weight"] is not None or progress["blocks"]
     events = history.staff(db, ctx, perms, a, page.t)
     shown = {

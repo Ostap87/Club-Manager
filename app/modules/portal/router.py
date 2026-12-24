@@ -544,7 +544,7 @@ def api_my_cards(
 def api_my_history(
     athlete_id: str, db: DbSession, ctx: ClubCtx, kind: str = "", n: int = history.PAGE
 ) -> HistoryOut:
-    """What happened and when, newest first; `n` lines, `kind` as in the answer's `kinds`."""
+    """What happened and when, newest first; `n` lines, by twenty; `kind` is one of `kinds`."""
     current = PortalService(db, ctx).my_athlete(athlete_id, ctx.today())
     return HistoryOut.of(_history(db, ctx, current, get_translator("uk"), kind, str(n)))
 

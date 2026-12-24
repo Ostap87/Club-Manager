@@ -144,8 +144,6 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
 
 
 def timeline(session: Session, ctx: ClubContext, athlete: Athlete, t: Any) -> list[TimelineEntry]:
-    # Without a tournament that can be opened: the list of the results in the profile.
-    results = None if in_cabinet(ctx) else f"/athletes/{athlete.id}#results"
     out = []
     for r in result_service(session, ctx).for_athlete(athlete):
         title = t.gettext(f"competitions.timeline.place_{r.place}", event=r.event_name)
@@ -160,7 +158,8 @@ def timeline(session: Session, ctx: ClubContext, athlete: Athlete, t: Any) -> li
                 sub,
                 "trophy",
                 MEDAL_COLORS.get(r.place, "muted"),
-                tournament_href(session, ctx, athlete, r.tournament) or results,
+                None if in_cabinet(ctx) else tournament_href(r.tournament),
+                TOURNAMENT,
             )
         )
     return out

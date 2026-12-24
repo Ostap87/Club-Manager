@@ -29,10 +29,15 @@ def entries(
     ).all()
     if not rows:
         return []
-    # The page of a group is for the staff of its member club (``GroupService.get``).
+    # The page of a group is for the staff of its member club (``GroupService.get``), and so
+    # is its name: a coach does not learn of the groups in the clubs of others. The
+    # administrator reads of all, also of those in a club that is closed.
+    everybody = in_cabinet(ctx) or ctx.actor.is_admin
     clubs = set() if in_cabinet(ctx) else {c.id for c in MemberClubService(session, ctx).visible()}
     out = []
     for member, group in rows:
+        if not everybody and group.member_club_id not in clubs:
+            continue
         opens = group.deleted_at is None and group.member_club_id in clubs
         href = f"/schedule/groups/{group.id}" if opens else None
         if member.left_on is not None:

@@ -8,7 +8,7 @@ data they may read; a personal cabinet those of the modules the club shows to at
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from fastapi.responses import Response
@@ -19,6 +19,7 @@ from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
+from app.core.ui import blocked_path
 from app.modules.athletes.extensions import (
     HISTORY_KINDS,
     TIMELINE,
@@ -45,6 +46,18 @@ class History:
     def more(self) -> int:
         """How many to show after "more"; 0: these are all."""
         return len(self.lines) + PAGE if self.total > len(self.lines) else 0
+
+
+def opened(
+    session: Session, ctx: ClubContext, perms: PermissionService, e: TimelineEntry
+) -> TimelineEntry:
+    """The entry for a member of the staff: no link to a page that would refuse them."""
+    if e.href and (
+        (e.needs and not perms.can_read(e.needs))
+        or blocked_path(session, ctx.actor, e.href.partition("#")[0])
+    ):
+        return replace(e, href=None)
+    return e
 
 
 def _number(raw: str) -> int:
@@ -98,7 +111,9 @@ def staff(
     providers = [
         p for p in _visible(session, ctx, perms, TIMELINE) if isinstance(p, TimelineProvider)
     ]
-    return _gather(session, ctx, athlete, t, providers, kind, n)
+    got = _gather(session, ctx, athlete, t, providers, kind, n)
+    lines = [(k, opened(session, ctx, perms, e)) for k, e in got.lines]
+    return replace(got, lines=lines)
 
 
 def cabinet(

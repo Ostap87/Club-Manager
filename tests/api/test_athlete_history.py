@@ -29,6 +29,7 @@ from app.modules.regalia.models import RankAward
 from app.modules.sport.models import Rank
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_portal import _athlete, _invite, _join
+from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed
 
 TODAY = date(2026, 3, 18)
@@ -152,6 +153,7 @@ def test_everything_that_happened_newest_first(
     a = athlete(admin_client, "Повний", north)
     life = Life(db, seed, a, north)
     out = told(admin_client, a)
+    assert out["lines"].pop(0)["text"] == "Прийшов у клуб"  # today, as every new athlete
     assert [(x["on"], x["kind"]) for x in out["lines"]] == [
         ("2026-03-10", "competition"),
         ("2026-03-06", "payment"),
@@ -176,7 +178,7 @@ def test_everything_that_happened_newest_first(
     assert out["lines"][4]["note"] == "Діє з 01.03.2026 до 31.03.2026"
     assert said[5] == "Закінчився термін дії медичної довідки"
     assert said[7] == "Закінчився абонемент «Місячний»"  # five frozen days later
-    assert said[8].startswith("Пояс: ") and said[8].endswith("смужок: 2")
+    assert said[8].endswith("пояс, смужок: 2")
     assert said[10] == "Абонемент «Місячний» заморожено до 19.01.2026"
     # Of the documents only that they are there.
     page = admin_client.get(f"/athletes/{a}/history").text
@@ -222,13 +224,17 @@ def test_a_coach_gets_what_the_rights_open(
     assert admin_client.post("/api/v1/admin/permissions/preset", json=body).status_code == 200
     assert coach_client.get(f"/athletes/{a}/history").status_code == 403
     assert set_level(admin_client, seed, "athlete.core", "read") == 204
-    assert told(coach_client, a)["kinds"] == []
+    assert told(coach_client, a)["kinds"] == ["club"]
     assert set_level(admin_client, seed, "membership", "read") == 204
     out = told(coach_client, a)
-    assert out["kinds"] == ["membership"] and "900" not in str(out) and "сплачено" not in str(out)
+    assert (
+        out["kinds"] == ["membership", "club"]
+        and "900" not in str(out)
+        and "сплачено" not in str(out)
+    )
     assert told(coach_client, a, kind="payment")["kind"] == ""  # not a way to learn of them
     assert set_level(admin_client, seed, "membership.payment", "read") == 204
-    assert told(coach_client, a)["kinds"] == ["payment", "membership"]
+    assert told(coach_client, a)["kinds"] == ["payment", "membership", "club"]
     # The results are open, the pages of the tournaments are not: no link to them.
     assert set_level(admin_client, seed, "athlete.results", "read") == 204
     entry = told(coach_client, a, kind="competition")["lines"][0]
@@ -238,6 +244,58 @@ def test_a_coach_gets_what_the_rights_open(
     south = athlete(admin_client, "Чужий", club(admin_client, "Південь"))
     assert coach_client.get(f"/athletes/{south}/history").status_code == 404
     assert coach_client.get(f"/api/v1/athletes/{south}/history").status_code == 404
+
+
+def test_no_line_and_no_link_beyond_the_rights(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed, north: str
+) -> None:
+    a = athlete(admin_client, "Перехідний", north)
+    life = Life(db, seed, a, north)
+    south = club(admin_client, "Південь")
+    base = {"club_id": seed.club.id}
+    alien = TrainingGroup(**base, member_club_id=south, name="Чужа група")
+    db.add(alien)
+    db.flush()
+    db.add(
+        TrainingGroupMember(
+            **base, group_id=alien.id, athlete_id=a, joined_on=date(2025, 9, 1), left_on=TODAY
+        )
+    )
+    db.commit()
+    assert "Чужа група" in str(told(admin_client, a, kind="group"))
+    body = {"user_id": seed.coach.id, "preset": "none"}
+    assert admin_client.post("/api/v1/admin/permissions/preset", json=body).status_code == 200
+    for resource in ("athlete.core", "membership.payment", "training.group", "athlete.results"):
+        assert set_level(admin_client, seed, resource, "read") == 204, resource
+    groups = told(coach_client, a, kind="group")
+    assert groups["total"] == 2 and "Чужа група" not in str(groups)  # a group of others
+    # The sums are open, the pages of the memberships are not.
+    paid = told(coach_client, a, kind="payment")["lines"]
+    assert len(paid) == 3 and {x["href"] for x in paid} == {None}
+    assert set_level(admin_client, seed, "membership", "read") == 204
+    assert set_level(admin_client, seed, "tournament", "read") == 204
+    hrefs = {x["href"] for x in told(coach_client, a)["lines"]} - {None}
+    assert f"/tournaments/{life.cup.id}" in hrefs and f"/membership/{life.first.id}" in hrefs
+    for href in hrefs:
+        assert coach_client.get(href).status_code == 200, href
+    # A menu entry hidden from the coach closes its pages: the line stays, the link does not.
+    ui_set(admin_client, "nav:/tournaments", False, seed.coach.id)
+    entry = told(coach_client, a, kind="competition")["lines"][0]
+    assert "Кубок весни" in entry["text"] and entry["href"] is None
+    # Whom the debtors are hidden from reads of no debt.
+    ui_set(admin_client, "ui:membership.tab.debtors", False, seed.coach.id)
+    assert "Не сплачено" not in str(told(coach_client, a))
+
+
+def test_the_day_is_the_day_of_the_club(
+    admin_client: TestClient, db: Session, seed: Seed, north: str
+) -> None:
+    """22:30 UTC is the next day in Kyiv already."""
+    a = athlete(admin_client, "Північний", north)
+    life = Life(db, seed, a, north)
+    life.entry.created_at = datetime(2026, 3, 9, 22, 30)
+    db.commit()
+    assert told(admin_client, a, kind="competition")["lines"][0]["on"] == "2026-03-10"
 
 
 def test_the_filter_and_the_portions(

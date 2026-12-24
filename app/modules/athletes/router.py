@@ -868,7 +868,7 @@ def api_history(
     kind: str = "",
     n: int = history.PAGE,
 ) -> HistoryOut:
-    """What happened and when, newest first; `n` lines, `kind` as in the answer's `kinds`.
+    """What happened and when, newest first; `n` lines, by twenty; `kind` is one of `kinds`.
     Only what the caller may read on the pages of the modules."""
     perms.require(f"{CORE}.read")
     a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id)

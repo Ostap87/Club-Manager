@@ -176,6 +176,9 @@ class TimelineEntry:
     icon: str = "info"
     color: str = "muted"  # CSS colour token: emerald, amber, blue...
     href: str | None = None
+    # The read permission the page behind ``href`` asks the staff for, when it is not the
+    # provider's own. Without it, or with that page hidden, the entry is plain text.
+    needs: str = ""
 
 
 # What the history can be narrowed to (``athletes.history.kind.*``), in this order.
@@ -187,8 +190,8 @@ class TimelineProvider:
     resource: str  # read permission the staff needs to see the entries
     # (session, ctx, athlete, translator) -> entries. The caller has checked that the viewer
     # may see the athlete. ``ctx.actor`` may be a personal cabinet (``in_cabinet``): then
-    # ``href`` may lead to a page of the cabinet only. A link the viewer cannot open is left
-    # empty: the entry is shown as plain text.
+    # ``href`` may lead to a page of the cabinet only. No ``href`` to a
+    # record that is deleted: the entry is shown as plain text.
     entries: Callable[[Session, ClubContext, Athlete, Any], list[TimelineEntry]]
     kind: str = "club"  # one of HISTORY_KINDS
     money: bool = False  # sums: kept from a minor whose parents pay (portal/minors.py)

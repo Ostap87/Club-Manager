@@ -767,10 +767,10 @@ POST /athletes/{athlete_id}/federations login no no none no
 GET /athletes/{athlete_id}/federations/fields login no no none no
 POST /athletes/{athlete_id}/federations/{record_id} login no none none none
 POST /athletes/{athlete_id}/federations/{record_id}/delete login no no no no
+GET /athletes/{athlete_id}/history login no yes none yes
 POST /athletes/{athlete_id}/insurance login no no none no
 POST /athletes/{athlete_id}/insurance/{record_id} login no none none none
 POST /athletes/{athlete_id}/insurance/{record_id}/delete login no no no no
-GET /athletes/{athlete_id}/history login no yes none yes
 GET /athletes/{athlete_id}/insurance/{record_id}/scan login no no none none
 POST /athletes/{athlete_id}/insurance/{record_id}/scan login no none none none
 GET /athletes/{athlete_id}/parents/{parent_id}/contact login no none none none

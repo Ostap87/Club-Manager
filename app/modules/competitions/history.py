@@ -8,27 +8,26 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
-from app.core.rbac.service import PermissionService
 from app.modules.athletes.extensions import TimelineEntry, day_of, in_cabinet
 from app.modules.athletes.models import Athlete
 from app.modules.competitions.models import Registration, RegistrationStatus, Tournament
 from app.modules.competitions.service import TOURNAMENT
 
 
-def tournament_href(
-    session: Session, ctx: ClubContext, athlete: Athlete, tournament: Tournament | None
-) -> str | None:
-    """The page of a tournament for the staff who may read tournaments; in the cabinet the
-    list of the coming ones, where the athlete is entered."""
+def tournament_href(tournament: Tournament | None) -> str | None:
+    """The page of a tournament, for the staff, while the tournament is kept."""
     if tournament is None or tournament.deleted_at is not None:
         return None
-    if in_cabinet(ctx):
-        if tournament.last_day < ctx.today():
-            return None
-        return f"/my/tournaments?a={athlete.id}#tournament-{tournament.id}"
-    if not PermissionService(session, ctx.actor).can_read(TOURNAMENT):
-        return None
     return f"/tournaments/{tournament.id}"
+
+
+def _entry_href(ctx: ClubContext, athlete: Athlete, tournament: Tournament) -> str | None:
+    """In the cabinet: the list of the coming tournaments, where the athlete is entered."""
+    if not in_cabinet(ctx):
+        return tournament_href(tournament)
+    if tournament.deleted_at is not None or tournament.last_day < ctx.today():
+        return None
+    return f"/my/tournaments?a={athlete.id}#tournament-{tournament.id}"
 
 
 def registrations(
@@ -52,16 +51,17 @@ def registrations(
         tournament = rows[0].tournament
         name, day = tournament.name, f"{tournament.starts_on:%d.%m.%Y}"
         live = [r for r in rows if r.status != RegistrationStatus.WITHDRAWN.value]
-        href = tournament_href(session, ctx, athlete, tournament)
+        href = _entry_href(ctx, athlete, tournament)
         if not live:
             text = t.gettext("competitions.history.withdrawn", event=name)
-            on = max(day_of(ctx, r.updated_at) for r in rows)
+            # The day itself is not kept: the last change, at the latest the tournament's end.
+            on = min(max(day_of(ctx, r.updated_at) for r in rows), tournament.last_day)
             # The cabinet's list has the tournaments the athlete is entered for.
             link = None if in_cabinet(ctx) else href
-            out.append(TimelineEntry(on, "entry_withdrawn", text, href=link))
+            out.append(TimelineEntry(on, "entry_withdrawn", text, href=link, needs=TOURNAMENT))
             href = link
         # Entered in the program after the tournament: not later than the tournament.
         on = min(min(day_of(ctx, r.created_at) for r in rows), tournament.starts_on)
         text = t.gettext("competitions.history.entered", event=name, date=day)
-        out.append(TimelineEntry(on, "entry", text, href=href))
+        out.append(TimelineEntry(on, "entry", text, href=href, needs=TOURNAMENT))
     return out
