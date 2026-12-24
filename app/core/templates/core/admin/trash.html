@@ -1,6 +1,9 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block settings_content %}
 {% set can_purge = admin_can("admin.purge", "write") %}
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-retention="{{ 'off' if not retention.enabled else ('on' if automatic else 'idle') }}">
@@ -15,12 +18,16 @@
 <p class="mb-4 max-w-3xl text-sm text-ink-500 dark:text-ink-400" data-trash-kept>{{ _("trash.kept") }}</p>
 {% endif %}
 
+{{ filter_bar(bar, pager.total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{{ filter_found(pager.total) }}
 <div class="card overflow-hidden p-0">
   <div class="card-header items-start">
     <nav class="-mb-1 flex min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible" aria-label="{{ _('trash.kinds') }}" data-trash-kinds>
-      <a href="/admin/trash" class="pill shrink-0{% if not current %} pill-active{% endif %}"{% if not current %} aria-current="page"{% endif %}>{{ _("trash.all") }} <span class="tabular-nums opacity-70">{{ total }}</span></a>
+      <a href="{{ bar.address(kind=none) }}" class="pill shrink-0{% if not current %} pill-active{% endif %}"{% if not current %} aria-current="page"{% endif %}>{{ _("trash.all") }} <span class="tabular-nums opacity-70">{{ found_total }}</span></a>
       {% for k in kinds %}
-      <a href="/admin/trash?kind={{ k.key }}" class="pill shrink-0{% if current == k.key %} pill-active{% endif %}"{% if current == k.key %} aria-current="page"{% endif %}>{{ _(k.label_key) }} <span class="tabular-nums opacity-70">{{ counts[k.key] }}</span></a>
+      <a href="{{ bar.address(kind=k.key) }}" class="pill shrink-0{% if current == k.key %} pill-active{% endif %}"{% if current == k.key %} aria-current="page"{% endif %}>{{ _(k.label_key) }} <span class="tabular-nums opacity-70">{{ counts[k.key] }}</span></a>
       {% endfor %}
     </nav>
     {% if purge_total and can_purge %}
@@ -33,6 +40,7 @@
   </div>
   {# Under 768 px each row stands as a block: the kind and the record, then
      "Видалено … · who", then the buttons. #}
+  {% if items %}
   <div class="overflow-x-auto">
     <table class="table max-md:block" data-trash-list>
       <thead class="max-md:hidden">
@@ -86,8 +94,14 @@
       </tbody>
     </table>
   </div>
-</div>{% if items|length >= page_size %}
-<p class="mt-3 text-sm text-ink-500 dark:text-ink-400">{{ _("trash.more") }}</p>
-{% endif %}
+  {% else %}
+  <div class="empty-state">{{ icon("trash") }}
+    <p>{{ _("trash.nothing") }}</p>
+    <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
+  </div>
+  {% endif %}
+</div>
+{{ pager_nav(pager) }}
+</div>
 {% endif %}
 {% endblock %}

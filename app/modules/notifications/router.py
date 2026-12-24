@@ -17,6 +17,7 @@ from starlette.datastructures import FormData
 from app.core.auth.deps import AdminActor, Auth, ClubCtx, DbSession, Perms, SettingsDep, client_ip
 from app.core.context import Actor, ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.web.templating import Page, PageDep, redirect
@@ -29,6 +30,7 @@ from app.modules.notifications.mail_settings import api as club_mail_api
 from app.modules.notifications.mail_settings import web as club_mail_web
 from app.modules.notifications.models import (
     Channel,
+    Delivery,
     DestinationKind,
     NotificationDestination,
     NotificationPref,
@@ -402,13 +404,66 @@ def prefs_unlink(db: DbSession, ctx: ClubCtx) -> Response:
 # ---- web: admin tab ----------------------------------------------------------------------------
 
 
+def _log(page: Page, log_: DeliveryLog) -> dict[str, Any]:
+    """The delivery log of the page: what the filters leave, a page of it."""
+    t = page.t
+    params = multi_params(page.request.query_params.multi_items())
+    asked = (params.get("status") or [""])[0]
+    status = asked if asked in DeliveryLog.STATUSES else ""
+
+    def kind_label(kind: str) -> str:
+        own = f"notifications.my.kind.{kind[3:]}"
+        if not kind.startswith("my.") or not t.has(own):
+            return t.gettext(f"notifications.kind.{kind}")
+        return t.gettext("notifications.filter.to_cabinets", kind=t.gettext(own))
+
+    kinds = sorted((kind_label(k), k) for k in log_.used(Delivery.kind))
+    channels = [
+        Option(c, t.gettext(f"notifications.channel.{c}")) for c in log_.used(Delivery.channel)
+    ]
+    fields = [
+        Field(
+            "kind",
+            t.gettext("notifications.field.kind"),
+            "choice",
+            tuple(Option(k, label) for label, k in kinds),
+            QUICK,
+        ),
+        Field(
+            "channel", t.gettext("notifications.field.channel"), "choice", tuple(channels), QUICK
+        ),
+    ]
+    # The state is the tab.
+    bar = FilterBar(
+        "deliveries",
+        "/admin/notifications",
+        [f for f in fields if len(f.options) > 1 or params.get(f.key)],
+        params,
+        t,
+        t.gettext("notifications.filter.recipient"),
+        keep=[("status", status)],
+    )
+    found = log_.found(bar)
+    counts = log_.counts(found)
+    total = counts.get(status, 0) if status else sum(counts.values())
+    pager = bar.paginate(range(total))
+    rows = log_.page(found, status, pager.rows)
+    return {
+        "bar": bar,
+        "pager": pager,
+        "deliveries": rows,
+        "recipients": log_.names(rows),
+        "counts": counts,
+        "status_filter": status,
+    }
+
+
 def _admin_page(
     page: Page,
     db: Session,
     ctx: ClubContext,
     settings: Any,
     *,
-    status_filter: str = "",
     values: dict[str, Any] | None = None,
     errors: dict[str, str] | None = None,
     edit: NotificationDestination | None = None,
@@ -417,7 +472,6 @@ def _admin_page(
     from app.modules.athletes.service import MemberClubService
 
     dests = DestinationService(db, ctx)
-    log_ = DeliveryLog(db, ctx)
     s = get_notify_settings()
     v = values
     if v is None:
@@ -447,9 +501,7 @@ def _admin_page(
         status_code=status,
         tab="notifications",
         destinations=destinations,
-        deliveries=log_.list(status_filter),
-        counts=log_.counts(),
-        status_filter=status_filter,
+        **_log(page, DeliveryLog(db, ctx)),
         statuses=DeliveryLog.STATUSES,
         clubs=labels,
         club_choices=choices,
@@ -475,7 +527,7 @@ def admin_page(
 ) -> Response:
     q = request.query_params
     edit = DestinationService(db, ctx).get(q["edit"]) if q.get("edit") else None
-    return _admin_page(page, db, ctx, settings, status_filter=str(q.get("status") or ""), edit=edit)
+    return _admin_page(page, db, ctx, settings, edit=edit)
 
 
 @web.post("/admin/notifications/destinations")
