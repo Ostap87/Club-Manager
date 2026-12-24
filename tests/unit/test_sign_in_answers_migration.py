@@ -1,4 +1,4 @@
-"""core_0026 on a database with devices and counted sign-in tries: nothing is lost, the new
+"""core_0025 on a database with devices and counted sign-in tries: nothing is lost, the new
 columns start empty, and the way back works."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ def _columns(db: Path, table: str) -> set[str]:
         return {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
 
 
-def test_core_0026_up_and_down_keeps_devices_and_tries(tmp_path: Path) -> None:
+def test_core_0025_up_and_down_keeps_devices_and_tries(tmp_path: Path) -> None:
     settings = make_settings(tmp_path)
     settings.ensure_dirs()
     cfg = migrate.alembic_config(settings)
