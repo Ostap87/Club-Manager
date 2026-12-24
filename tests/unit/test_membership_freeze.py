@@ -154,12 +154,12 @@ def test_an_open_freeze_does_not_make_an_old_membership_the_current_one() -> Non
     # By the arithmetic of the open freeze the old one ends after the new one from 06.04.
     assert ends_on(old, d(6, 4)) > ends_on(new, d(6, 4))
     assert last_day(old) == END and last_day(new) == d(20, 4)
-    assert current_by_athlete([old, new]) == {"A": new}
-    assert current_by_athlete([new, old]) == {"A": new}
+    assert current_by_athlete([old, new], d(6, 4)) == {"A": new}
+    assert current_by_athlete([new, old], d(6, 4)) == {"A": new}
     # A freeze with a last day does make it longer: its end does not move by itself.
     closed = issued("closed", START, END, Span(d(5), d(18)))  # ends on 03.04
     short = issued("short", d(21), d(31))
-    assert current_by_athlete([short, closed]) == {"A": closed}
+    assert current_by_athlete([short, closed], d(25)) == {"A": closed}
 
 
 # ---- when "it ends in N days" is told ----------------------------------------------------------

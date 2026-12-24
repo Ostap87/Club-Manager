@@ -1,0 +1,69 @@
+{# One row of the renewal (renewals.Renewal): the person, the next membership, the price.
+   Opened («Змінити») it has fields of its own; a change in them asks for the row again.
+   `r`: the row, or none: it can not be renewed any more, `skip` says why. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "membership/_macros.html" import state_badge with context %}
+{% if not r %}
+<li class="px-5 py-3 text-sm text-muted" role="status" data-renewal-gone>{% if skip %}{{ skip.athlete.full_name }}: {{ _(skip.reason) }}{% else %}{{ _("membership.renewals.skip.gone") }}{% endif %}</li>
+{% else %}
+{% set moved = r.id in changed %}
+<li class="grid gap-2 px-5 py-3{% if moved %} bg-warning-soft{% endif %}" data-renewal="{{ r.id }}"{% if moved %} data-renewal-changed{% endif %}>
+  <div class="flex flex-wrap items-start gap-x-3 gap-y-2">
+    {% if not r.plan %}<input type="hidden" name="blocked" value="{{ r.id }}">{% endif %}
+    <input type="checkbox" class="checkbox mt-1 shrink-0" id="rn-keep-{{ r.id }}" name="keep" value="{{ r.id }}:{{ r.token }}" data-keep{% if r.keep and r.plan %} checked{% endif %}{% if not r.plan %} disabled{% endif %}>
+    <div class="min-w-0 flex-1 basis-40">
+      <label class="block font-medium break-words" for="rn-keep-{{ r.id }}">{{ r.athlete.full_name }}</label>
+      <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">{{ state_badge(r.status, r.old.start_date) }}<a class="hover:underline" href="/membership/{{ r.id }}">{{ _("membership.renewals.now", plan=r.old.plan.name, date=fmt_date(r.ends)) }}</a></span>
+      {% if r.debts %}<span class="mt-0.5 block text-xs font-medium text-rose-600 dark:text-rose-400" data-renewal-debt>{{ _("membership.renewals.debt", sum=r.debt_text) }}</span>{% endif %}
+    </div>
+    {% if r.data %}
+    <div class="min-w-0 basis-full max-sm:pl-8 sm:basis-56">
+      <span class="block break-words" data-renewal-plan>{{ r.plan.name }}</span>
+      <span class="block text-sm tabular-nums text-muted" data-renewal-term>{{ fmt_date(r.start) }} – {{ fmt_date(r.end) }}</span>
+    </div>
+    <div class="max-sm:flex-1 max-sm:pl-8 sm:w-32 sm:text-right">
+      <span class="block font-semibold tabular-nums" data-renewal-price>{{ money(r.price, r.currency) }}</span>
+      {% if r.data.discount_name %}<span class="block text-xs text-muted" data-renewal-discount>{{ r.data.discount_name }}</span>{% endif %}
+      {% if r.was_price is not none %}<span class="block text-xs tabular-nums text-muted" data-renewal-was>{{ _("membership.renewals.was", sum=money(r.was_price, r.old.currency)) }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if not r.open %}
+    <button class="btn btn-ghost btn-sm" type="submit" formaction="/membership/renewals/preview" formnovalidate name="edit" value="{{ r.id }}" aria-label="{{ _('membership.renewals.edit_for', name=r.athlete.full_name) }}" data-renewal-edit
+            hx-post="/membership/renewals/row" hx-target="closest li" hx-swap="outerHTML settle:0ms">{{ icon("pencil", "size-4") }}{{ _("membership.renewals.edit") }}</button>
+    {% endif %}
+  </div>
+  {% for note in r.notes %}
+  <p class="flex items-start gap-1.5 text-sm text-warning-fg sm:pl-8" data-renewal-note="{{ note.rsplit('.', 1)[-1] }}">{{ icon("alert", "size-4 mt-0.5 shrink-0") }}<span>{{ _(note) }}{% if note.endswith(".overlap") %}{% for o in r.overlaps %} <a class="underline" href="/membership/{{ o.id }}">{{ _("membership.overlap.line", plan=o.plan.name, start=fmt_date(o.start_date), end=fmt_date(o.end_date)) }}</a>{% endfor %}{% endif %}</span></p>
+  {% endfor %}
+  {% if moved %}<p class="text-sm font-medium text-warning-fg sm:pl-8">{{ _("membership.renewals.row_counted" if stale == "counted" else "membership.renewals.row_changed") }}</p>{% endif %}
+  {% if r.open %}
+  {% set v = r.values %}
+  <div class="grid gap-3 sm:grid-cols-4 sm:pl-8" data-renewal-fields hx-post="/membership/renewals/row" hx-trigger="change" hx-target="closest li" hx-swap="outerHTML settle:0ms" hx-sync="this:replace" hx-vals='{"row": "{{ r.id }}"}'>
+    <input type="hidden" name="was:{{ r.id }}" value="{{ v.plan_id }}|{{ v.start_date }}|{{ v.end_date }}|{{ v.base_price }}">
+    <input type="hidden" name="own:{{ r.id }}" value="{{ sent.own.get(r.id, [])|sort|join(' ') }}">
+    {% macro bad(name) %}{% if r.errors.get(name) %} aria-invalid="true" aria-describedby="rn-{{ name }}-{{ r.id }}-error"{% endif %}{% endmacro %}
+    {% macro why(name) %}{% if r.errors.get(name) %}<p class="field-error" id="rn-{{ name }}-{{ r.id }}-error">{{ _(r.errors[name]) }}</p>{% endif %}{% endmacro %}
+    <div>
+      <label class="label" for="rn-plan_id-{{ r.id }}">{{ _("membership.field.plan_id") }}</label>
+      <select class="input{% if r.errors.plan_id %} input-invalid{% endif %}" id="rn-plan_id-{{ r.id }}" name="plan_id:{{ r.id }}"{{ bad("plan_id") }}{% if sent.edit == r.id %} autofocus{% endif %}>
+        {% if not r.plan %}<option value="">{{ _("membership.renewals.choose_plan") }}</option>{% endif %}
+        {% for p in plans %}<option value="{{ p.id }}"{% if p.id == v.plan_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+      </select>
+      {{ why("plan_id") }}
+    </div>
+    {% for name in ("start_date", "end_date") %}
+    <div>
+      <label class="label" for="rn-{{ name }}-{{ r.id }}">{{ _("membership.field." ~ name) }}</label>
+      <input class="input tabular-nums{% if r.errors.get(name) %} input-invalid{% endif %}" type="date" id="rn-{{ name }}-{{ r.id }}" name="{{ name }}:{{ r.id }}" value="{{ v[name] }}"{{ bad(name) }}>
+      {{ why(name) }}
+    </div>
+    {% endfor %}
+    <div>
+      <label class="label" for="rn-base_price-{{ r.id }}">{{ _("membership.field.base_price" if r.data.discount_name else "membership.field.price") }}</label>
+      <input class="input tabular-nums{% if r.errors.base_price %} input-invalid{% endif %}" id="rn-base_price-{{ r.id }}" name="base_price:{{ r.id }}" inputmode="decimal" maxlength="20" value="{{ v.base_price }}"{{ bad("base_price") }}>
+      {{ why("base_price") }}
+    </div>
+  </div>
+  {% endif %}
+</li>
+{% endif %}

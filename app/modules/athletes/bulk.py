@@ -150,7 +150,13 @@ def selection_links(
         return []
     found = _contributed(session, ctx, SELECTION_LINKS, SelectionLink)
     return sorted(
-        (link for link in found if perms.can(link.permission)), key=lambda a: (a.order, a.key)
+        (
+            link
+            for link in found
+            if perms.can(link.permission)
+            or (link.proposes and perms.decision(link.permission) == Decision.PROPOSE)
+        ),
+        key=lambda a: (a.order, a.key),
     )
 
 

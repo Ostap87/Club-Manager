@@ -6,6 +6,7 @@ from typing import Any
 from app.core.i18n import Translator
 from app.modules.athletes.extensions import BlockStatus, BlockSummary
 from app.modules.athletes.records import fmt_date
+from app.modules.membership.service import status_text
 
 
 def summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary:
@@ -18,4 +19,4 @@ def summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary:
         text += " · " + t.gettext("membership.portal.left", left=usage.left, total=usage.total)
     status = str(ctx["status"])
     tone = ctx["badge"].get(ctx["status"], "badge-muted").removeprefix("badge-")
-    return BlockSummary(text, BlockStatus(t.gettext(f"membership.status.{status}"), tone))
+    return BlockSummary(text, BlockStatus(status_text(t, status, m.start_date), tone))
