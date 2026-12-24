@@ -411,6 +411,7 @@ def _member_row(page: Page, svc: TeamService, team: Team, member_id: str, saved:
         row_cells=cells,
         roster=roster,
         proposed=saved.proposed,
+        row_open=True,  # it was open on the phone when the change was made
         aflags=_flags(svc, [row.member.athlete_id]),
         **_common(svc),
     )

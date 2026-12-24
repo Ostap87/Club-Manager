@@ -2,6 +2,8 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% macro delivery_badge(d) %}<span class="badge {{ {'sent': 'badge-success', 'failed': 'badge-danger', 'queued': 'badge-warning', 'sending': 'badge-accent'}.get(d.status, 'badge-muted') }}">{{ _("notifications.status." ~ d.status) }}</span>{% endmacro %}
 {% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
 {% set opts_write = admin_can("admin.options", "write") %}
@@ -22,7 +24,7 @@
     <h2 id="dest-h" class="card-title px-5 pt-5">{{ icon("send", "size-5") }}{{ _("notifications.admin.destinations") }}</h2>
     {% if destinations %}
     <div class="overflow-x-auto">
-      <table class="table mt-3">
+      <table class="table row-list mt-3" data-destinations>
         <thead><tr>
           <th>{{ _("notifications.field.name") }}</th>
           <th>{{ _("notifications.field.address") }}</th>
@@ -32,16 +34,17 @@
         {% for d in destinations %}
         {% set deleted = d.deleted_at is not none %}
         <tr class="{{ 'opacity-60' if deleted or not d.is_active }}">
-          <td>
+          <td class="row-head">
             <p class="flex items-center gap-2 font-medium">{{ icon("send" if d.kind == "telegram" else "mail", "size-4") }}{{ d.name }}</p>
             <div class="mt-1 flex flex-wrap gap-1">
               {% if d.member_club_id and clubs.get(d.member_club_id) %}{% set c = clubs[d.member_club_id] %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% endif %}
               {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>{% elif not d.is_active %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
             </div>
             {% if club_notes.get(d.member_club_id) %}<p class="mt-1 text-xs font-normal text-muted" data-club-note>{{ _("notifications.club." ~ club_notes[d.member_club_id]) }}</p>{% endif %}
+            {{ row_toggle(d.name) }}
           </td>
-          <td class="copy-on-hover font-mono text-xs"><span class="flex min-w-0 items-center"><span class="copy-value break-all">{{ d.address }}</span>{{ copy_btn(d.address, d.name) }}</span></td>
-          <td class="whitespace-nowrap text-right">
+          <td class="row-wide copy-on-hover font-mono text-xs" data-label="{{ _('notifications.field.address') }}"><span class="flex min-w-0 items-center"><span class="copy-value break-all">{{ d.address }}</span>{{ copy_btn(d.address, d.name) }}</span></td>
+          <td class="row-wide whitespace-nowrap text-right{% if not opts_write %} cell-empty{% endif %}">
             {% if not opts_write %}
             {% elif deleted %}
             {% if may_restore() %}<form method="post" action="/admin/notifications/destinations/{{ d.id }}/restore" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button></form>{% endif %}
@@ -115,7 +118,7 @@
   </div>
   {% if deliveries %}
   <div class="overflow-x-auto">
-    <table class="table mt-3">
+    <table class="table row-list mt-3" data-deliveries>
       <thead><tr>
         <th>{{ _("notifications.field.created") }}</th>
         <th>{{ _("notifications.field.kind") }}</th>
@@ -127,18 +130,18 @@
       <tbody>
       {% for d in deliveries %}
       <tr>
-        <td class="whitespace-nowrap text-xs tabular-nums">{{ fmt_dt(d.created_at) }}</td>
-        <td class="text-sm">{% set own = "notifications.my.kind." ~ d.kind[3:] if d.kind.startswith("my.") else "" %}<p>{{ _(own if own and has_t(own) else "notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-muted" title="{{ d.title }}">{{ d.title }}</p></td>
-        <td class="text-sm"><span class="flex items-center gap-1.5">{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}.get(d.channel, "info"), "size-4") }}<span class="max-w-[14rem] truncate font-mono text-xs">{{ "—" if d.channel == "in_app" else d.recipient }}</span></span></td>
-        <td class="whitespace-nowrap">
-          <span class="badge {{ {'sent': 'badge-success', 'failed': 'badge-danger', 'queued': 'badge-warning', 'sending': 'badge-accent'}.get(d.status, 'badge-muted') }}">{{ _("notifications.status." ~ d.status) }}</span>
+        <td class="max-sm:hidden whitespace-nowrap text-xs tabular-nums">{{ fmt_dt(d.created_at) }}</td>
+        <td class="row-head text-sm">{% set own = "notifications.my.kind." ~ d.kind[3:] if d.kind.startswith("my.") else "" %}<p>{{ _(own if own and has_t(own) else "notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-muted" title="{{ d.title }}">{{ d.title }}</p><p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted sm:hidden">{{ delivery_badge(d) }}<span class="tabular-nums">{{ fmt_dt(d.created_at) }}</span></p>{{ row_toggle(d.title or d.kind) }}</td>
+        <td class="row-wide text-sm" data-label="{{ _('notifications.field.recipient') }}"><span class="flex items-center gap-1.5">{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}.get(d.channel, "info"), "size-4") }}<span class="max-w-[14rem] truncate font-mono max-sm:max-w-none max-sm:break-all max-sm:whitespace-normal text-xs">{{ "—" if d.channel == "in_app" else d.recipient }}</span></span></td>
+        <td class="row-wide whitespace-nowrap" data-label="{{ _('notifications.field.status') }}">
+          {{ delivery_badge(d) }}
           <p class="mt-1 text-xs tabular-nums text-muted">{{ _("notifications.field.attempts") }}: {{ d.attempts }}{% if d.sent_at %} · {{ fmt_dt(d.sent_at) }}{% endif %}</p>
         </td>
-        <td class="max-w-xs text-xs text-red-700 dark:text-red-300">
+        <td class="row-wide max-w-xs text-xs text-red-700 dark:text-red-300{% if not d.last_error and d.status != 'failed' %} cell-empty{% endif %}" data-label="{{ _('notifications.field.error') }}">
           {{ d.last_error or "" }}
           {% if d.status == "failed" %}<p class="mt-1 text-muted">{{ _("notifications.admin.next_attempt", time=fmt_dt(d.next_attempt_at)) if d.next_attempt_at else _("notifications.admin.gave_up") }}</p>{% endif %}
         </td>
-        <td class="text-right">
+        <td class="row-wide text-right{% if d.status != 'failed' or not opts_write %} cell-empty{% endif %}">
           {% if d.status == "failed" and opts_write %}
           <form method="post" action="/admin/notifications/deliveries/{{ d.id }}/retry">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ icon("restore", "size-4") }}{{ _("notifications.admin.retry") }}</button></form>
           {% endif %}
