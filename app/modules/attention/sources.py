@@ -1,6 +1,6 @@
-"""The core's own sources: backups, the program's regular jobs, accounts that opened or took out unusually many personal
-cards, and the change log's old entries. They belong to no module, so the page brings them
-itself; backups cover every club and the log is read by the super-administrator alone, so
+"""The core's own sources: backups, the program's regular jobs, accounts that opened or
+took out unusually many personal cards, and the change log's old entries. They belong to no
+module, so the page brings them itself; backups cover every club and the log is read by the super-administrator alone, so
 only that role sees them."""
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ from app.core.backup import (
     mirror,
     second_copy_behind,
 )
-from app.core.backup.scheduler import backup_job
 from app.core.backup.keys import MISSING
+from app.core.backup.scheduler import backup_job
 from app.core.backup.service import STALE_AFTER
 from app.core.db import utcnow
 from app.core.jobs import collect_jobs, failing
@@ -99,9 +99,12 @@ def backup_troubles(q: AttentionQuery) -> Iterator[AttentionItem]:
     if created is not None and created.tzinfo is None:
         created = created.replace(tzinfo=UTC)
     new = created is not None and utcnow() - created < STALE_AFTER
+    # With PostgreSQL, or switched off, the backups are made by somebody else.
+    ours = backup_job(storage_settings()) is not None
     for item in backups(q):
-        if not (new and item.occurrence == "never"):
-            yield replace(item, installation=True)
+        if item.key == "backup" and (not ours or (new and item.occurrence == "never")):
+            continue
+        yield replace(item, installation=True)
 
 
 def failing_jobs(q: AttentionQuery) -> Iterator[AttentionItem]:

@@ -359,8 +359,8 @@ and a contributor does not depend on the attention module.
   job `attention.tell`, every 15 minutes). A source whose cause is the program itself also
   names it in `AttentionSource.troubles`: backups and their second copy, the regular jobs,
   a channel of notices by which nothing arrives, the Telegram bot, the cloud, the disk
-  space. The super-administrator gets one notice when a problem begins (one more if it
-  becomes urgent) and one an hour after it is gone, in the application and by his own
+  space. The super-administrator gets one notice when a problem begins and lasts ten
+  minutes (one more if it becomes urgent) and one an hour after it is gone, in the application and by his own
   channels; the same problem begins at most once in 12 hours. `attention_trouble` keeps
   what was told. Words that leave the program carry no names, addresses, paths or answers
   of a server.
@@ -809,7 +809,8 @@ later than `ScheduledJob.catch_up` (20 hours) after the hour. A job about "today
 (`same_day`: the membership and medical checks) is made up on the same day only. The start
 marker and the lock keep it single across restarts and processes; a run that was cut off
 is repeated once its lock is two hours old, one that failed waits for its next hour. A
-job that ends with an error leaves `data/jobs/<id>.failed` (the type of the error only)
+job that ends with an error, or catches the error of one club and calls
+`jobs.partly_failed(error)`, leaves `data/jobs/<id>.failed` (the type of the error only)
 until it works; `jobs.failing` reads it. Every job has a name for people: the locale key
 `job.<id>`.
 

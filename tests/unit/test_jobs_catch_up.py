@@ -201,17 +201,121 @@ def test_the_failure_is_kept_until_the_job_works(settings: Settings, clock: list
 
 
 def test_a_frequent_job_may_stumble(settings: Settings, clock: list[datetime]) -> None:
-    """Every two minutes: one failure is put right by the next run; an hour of them is not."""
+    """Every two minutes: one failure is put right by the next run; an hour of them is not.
+    One in the evening and one in the morning, with the computer off between, are two."""
 
     def boom() -> None:
         raise RuntimeError
 
     job = jobs.ScheduledJob("t.often", boom, {"minute": "*/2"}, min_interval_seconds=0)
-    jobs.run_job(settings, job)
+    for later, seen in ((0, []), (14 * 60, []), (2, ["t.often"])):
+        clock[0] += timedelta(minutes=later)
+        jobs.run_job(settings, job)
+        assert [f.job.id for f in jobs.failing(settings, [job])] == seen
+
+
+def test_a_job_that_catches_the_error_of_one_club(
+    settings: Settings, clock: list[datetime]
+) -> None:
+    done: list[str] = []
+    broken = ["b"]
+
+    def work() -> None:
+        for club in "abc":
+            try:
+                if club in broken:
+                    raise RuntimeError("Somebody")
+                done.append(club)
+            except RuntimeError as e:
+                jobs.partly_failed(e)
+
+    job = jobs.ScheduledJob("t.night", work, {"hour": 4, "minute": 0})
+    assert jobs.run_job(settings, job, manual=True) is False
+    assert done == ["a", "c"]
+    assert [f.job.id for f in jobs.failing(settings, [job])] == ["t.night"]
+    broken.clear()
+    assert jobs.run_job(settings, job, manual=True) is True
     assert jobs.failing(settings, [job]) == []
-    clock[0] += timedelta(minutes=61)
+    jobs.partly_failed(RuntimeError())  # outside a job: nothing
+
+
+def test_a_long_job_of_this_process_is_alive(settings: Settings, clock: list[datetime]) -> None:
+    """The computer slept while it ran: the lock looks dead, the job is not."""
+    calls: list[str] = []
+    inner: list[object] = []
+
+    def work() -> None:
+        calls.append("x")
+        lock = settings.data_dir / "jobs" / "t.night.lock"
+        old = clock[0].timestamp() - 3 * 3600
+        os.utime(lock, (old, old))
+        inner.append(jobs.catch_up(settings, [job]))
+
+    job = jobs.ScheduledJob("t.night", work, {"hour": 4, "minute": 0})
+    _ran(settings, NIGHT - timedelta(days=1))
+    assert jobs.catch_up(settings, [job]) == ["t.night"]
+    assert calls == ["x"] and inner == [[]]
+
+
+def test_the_lock_is_kept_fresh(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    monkeypatch.setattr(jobs, "LOCK_BEAT_SECONDS", 0.05)
+    seen: list[float] = []
+
+    def work() -> None:
+        lock = settings.data_dir / "jobs" / "t.night.lock"
+        os.utime(lock, (1.0, 1.0))
+        end = time.monotonic() + 5
+        while lock.stat().st_mtime < 2 and time.monotonic() < end:
+            time.sleep(0.02)
+        seen.append(lock.stat().st_mtime)
+
+    job = jobs.ScheduledJob("t.night", work, {"hour": 4, "minute": 0})
+    assert jobs.run_job(settings, job) is True
+    assert seen[0] > 2
+
+
+def test_the_lock_of_another_is_left_to_it(settings: Settings) -> None:
+    lock = settings.data_dir / "jobs" / "t.night.lock"
+
+    def work() -> None:
+        lock.write_text("other", encoding="utf-8")
+
+    job = jobs.ScheduledJob("t.night", work, {"hour": 4, "minute": 0})
     jobs.run_job(settings, job)
-    assert [f.job.id for f in jobs.failing(settings, [job])] == ["t.often"]
+    assert lock.read_text(encoding="utf-8") == "other"
+
+
+def test_a_run_that_is_always_cut_off_is_a_failure(
+    settings: Settings, clock: list[datetime]
+) -> None:
+    """Killed each time: the next run writes it down before it begins, and takes it back
+    when it comes to its end."""
+    seen: list[int] = []
+    job = jobs.ScheduledJob(
+        "t.night",
+        lambda: seen.append(len(jobs.failing(settings, [job]))),
+        {"hour": 4, "minute": 0},
+    )
+    _ran(settings, NIGHT)
+    lock = settings.data_dir / "jobs" / "t.night.lock"
+    lock.write_text("1", encoding="utf-8")
+    os.utime(lock, (NIGHT.timestamp(), NIGHT.timestamp()))
+    assert jobs.catch_up(settings, [job]) == ["t.night"]
+    assert seen == [1] and jobs.failing(settings, [job]) == []
+
+
+def test_two_workers_find_the_same_dead_lock(settings: Settings, clock: list[datetime]) -> None:
+    """Each took it away; the second sees that the first has just begun."""
+    calls: list[str] = []
+    job = _job(calls)
+    _ran(settings, MORNING - timedelta(seconds=1))
+    lock = settings.data_dir / "jobs" / "t.night.lock"
+    lock.write_text("1", encoding="utf-8")
+    os.utime(lock, (NIGHT.timestamp(), NIGHT.timestamp()))
+    assert jobs.run_job(settings, job, due=NIGHT) is False
+    assert calls == []
 
 
 def test_a_damaged_record_is_no_failure(settings: Settings, clock: list[datetime]) -> None:

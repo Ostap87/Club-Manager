@@ -50,6 +50,11 @@ FAILURES_SHOWN = timedelta(days=30)
 DEFAULT_ACTION = "attention.action.open"
 
 
+class AttentionUnknown(Exception):
+    """Raised by ``AttentionSource.troubles``: it cannot be said now whether there is a
+    problem (the disk did not answer), so nothing is told and nothing is over."""
+
+
 @dataclass(frozen=True)
 class AttentionItem:
     """One thing to do.

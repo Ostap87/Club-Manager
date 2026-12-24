@@ -21,7 +21,7 @@ from app.modules.attention import troubles
 from app.modules.attention.models import AttentionTrouble
 from app.modules.attention.sources import SOURCES as CORE_SOURCES
 from app.modules.notifications import delivery
-from app.modules.notifications.models import Delivery, NotificationPref
+from app.modules.notifications.models import Delivery, Notification, NotificationPref
 from tests.api.conftest_b import disable_module
 from tests.api.test_attention import _of
 from tests.api.test_storage_monitor import GB, MB, FakeDisk, _low, disk  # noqa: F401
@@ -45,7 +45,18 @@ def healthy(
     yield
 
 
-def _told(db: Session) -> list[Delivery]:
+def _told(db: Session) -> list[Notification]:
+    db.expire_all()
+    return list(
+        db.scalars(
+            select(Notification)
+            .where(Notification.kind == troubles.KIND)
+            .order_by(Notification.created_at, Notification.id)
+        )
+    )
+
+
+def _outside(db: Session) -> list[Delivery]:
     db.expire_all()
     return list(
         db.scalars(
@@ -54,6 +65,11 @@ def _told(db: Session) -> list[Delivery]:
             .order_by(Delivery.created_at, Delivery.id)
         )
     )
+
+
+def _tell(db: Session, now: datetime = NOW) -> int:
+    """Two looks a quarter of an hour apart, the second at ``now``."""
+    return troubles.tell(db, now - STEP) + troubles.tell(db, now)
 
 
 def _titles(db: Session) -> list[str]:
@@ -74,12 +90,12 @@ def test_one_notice_when_it_begins_and_one_when_it_is_over(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     add_user(db, seed.club, "clubadmin", ADMIN_PASSWORD, Role.ADMIN)  # not the owner
-    assert troubles.tell(db, NOW) == 0
+    assert _tell(db) == 0
     failed = _break()
-    for i in range(5):  # one notice, however often it is looked at
-        assert troubles.tell(db, NOW + i * STEP) == (1 if i == 0 else 0)
+    for i in range(6):  # not at the first look, then one, however often it is looked at
+        assert troubles.tell(db, NOW + (i - 1) * STEP) == (1 if i == 1 else 0)
     (first,) = _told(db)
-    assert first.recipient_user_id == seed.admin.id and first.channel == "in_app"
+    assert first.user_id == seed.admin.id and _outside(db) == []
     assert first.title == "Перевірка строків абонементів: Не виконується через помилку"
     assert first.link == "/help/troubles"
     assert admin_client.get(first.link).status_code == 200
@@ -89,19 +105,17 @@ def test_one_notice_when_it_begins_and_one_when_it_is_over(
     assert troubles.tell(db, gone) == 0  # not sure yet
     assert troubles.tell(db, gone + timedelta(minutes=61)) == 1
     assert troubles.tell(db, gone + timedelta(hours=5)) == 0
-    assert _titles(db)[1] == "Проблему усунуто: Перевірка строків абонементів"
+    assert _titles(db)[1] == "Проблеми більше немає: Перевірка строків абонементів"
     assert "Не виконується через помилку" in _told(db)[1].body
 
 
 def test_the_notice_is_shown_in_the_application(
     admin_client: TestClient, coach_client: TestClient, db: Session
 ) -> None:
+    """At once and not by the queue: the queue may be what does not work."""
+    _break("notifications.dispatch")
     _break()
-    troubles.tell(db, NOW)
-    from app.modules.notifications.settings import get_notify_settings
-
-    stats = delivery.dispatch(db, get_notify_settings(), "test")
-    assert stats["sent"] == 1 and stats["cancelled"] == 0
+    assert _tell(db) == 1  # a frequent job may stumble once
     page = admin_client.get("/notifications").text
     assert "Перевірка строків абонементів" in page and "Збій у роботі програми" in page
     assert "Перевірка строків абонементів" not in coach_client.get("/notifications").text
@@ -110,25 +124,25 @@ def test_the_notice_is_shown_in_the_application(
 def test_what_was_over_before_it_was_told_twice(admin_client: TestClient, db: Session) -> None:
     """Back within twelve hours: silence until they pass, and no end without a beginning."""
     failed = _break()
-    troubles.tell(db, NOW)
+    _tell(db)
     failed.unlink()
     troubles.tell(db, NOW + timedelta(hours=1))
     troubles.tell(db, NOW + timedelta(hours=2, minutes=1))
     assert len(_told(db)) == 2
     failed = _break()
-    assert troubles.tell(db, NOW + timedelta(hours=3)) == 0
+    assert _tell(db, NOW + timedelta(hours=3)) == 0
     failed.unlink()
     troubles.tell(db, NOW + timedelta(hours=4))
     assert troubles.tell(db, NOW + timedelta(hours=6)) == 0
     assert len(_told(db)) == 2
     _break()
-    assert troubles.tell(db, NOW + timedelta(hours=7)) == 0
+    assert _tell(db, NOW + timedelta(hours=7)) == 0
     assert troubles.tell(db, NOW + timedelta(hours=12, minutes=1)) == 1  # it lasts
 
 
 def test_a_short_gap_is_not_an_end(admin_client: TestClient, db: Session) -> None:
     failed = _break()
-    troubles.tell(db, NOW)
+    _tell(db)
     failed.unlink()
     troubles.tell(db, NOW + STEP)
     _break()
@@ -143,7 +157,7 @@ def test_little_space_and_then_hardly_any(
     disk: FakeDisk,  # noqa: F811
 ) -> None:
     _low(disk, 10 * GB)
-    assert troubles.tell(db, NOW) == 1
+    assert _tell(db) == 1
     _low(disk, 9 * GB)
     assert troubles.tell(db, NOW + STEP) == 0
     _low(disk, 500 * MB)
@@ -158,7 +172,7 @@ def test_little_space_and_then_hardly_any(
     assert _titles(db) == [
         "Диск із даними програми: Місця мало",
         "Диск із даними програми: Критично мало місця",
-        "Проблему усунуто: Диск із даними програми",
+        "Проблеми більше немає: Диск із даними програми",
     ]
 
 
@@ -181,9 +195,9 @@ def test_by_the_channels_of_the_owner_and_always_inside(
 ) -> None:
     _pref(db, seed, "email", "telegram")
     _break()
-    assert troubles.tell(db, NOW) == 1
-    assert {(d.channel, d.recipient) for d in _told(db)} == {
-        ("in_app", seed.admin.id),
+    assert _tell(db) == 1
+    assert len(_told(db)) == 1
+    assert {(d.channel, d.recipient) for d in _outside(db)} == {
         ("email", "owner@example.com"),
         ("telegram", "100"),
     }
@@ -211,18 +225,161 @@ def _delivery(db: Session, seed: Seed, key: str, age: timedelta, **kw: object) -
 def test_a_channel_that_sends_nothing(admin_client: TestClient, db: Session, seed: Seed) -> None:
     _pref(db, seed, "email", "telegram")
     _delivery(db, seed, "new", timedelta(minutes=30))
-    assert troubles.tell(db, NOW) == 0  # the next try may do
+    assert _tell(db) == 0  # the next try may do
     lost = _delivery(db, seed, "old", timedelta(hours=3))
-    assert troubles.tell(db, NOW) == 1
+    assert _tell(db) == 1
+    assert {d.channel for d in _outside(db)} == {"telegram"}  # not by the broken one
     rows = _told(db)
-    assert {d.channel for d in rows} == {"in_app", "telegram"}  # not by the broken one
-    assert rows[0].title == "Електронна пошта: Повідомлення не надсилаються"
+    assert rows[0].title == "Сповіщення електронною поштою: Не надсилаються"
     assert "example.com" not in rows[0].title + rows[0].body and "535" not in rows[0].body
     lost.status, lost.sent_at, lost.last_error = "sent", NOW, None
     db.commit()
     troubles.tell(db, NOW + STEP)
     assert troubles.tell(db, NOW + 6 * STEP) == 1
-    assert {d.channel for d in _told(db)[2:]} == {"in_app", "telegram", "email"}
+    assert len(_told(db)) == 2
+
+
+def test_a_test_letter_that_was_accepted(admin_client: TestClient, db: Session, seed: Seed) -> None:
+    from app.core.audit.service import record
+
+    _delivery(db, seed, "old", timedelta(hours=3))
+    for result, told in (("error", 1), ("accepted", 0)):
+        record(
+            db,
+            "mail_club_test",
+            "club_mail",
+            seed.club.id,
+            changes={"result": result},
+            club_id=seed.club.id,
+        )
+        db.commit()
+        assert _tell(db, utcnow() + timedelta(seconds=1)) == told
+    assert troubles.tell(db, utcnow() + timedelta(hours=2)) == 1
+
+
+def test_a_letter_refused_for_its_words_is_no_alarm(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _delivery(db, seed, "one", timedelta(hours=5), last_error="SMTP smtp 554")
+    assert _tell(db) == 0
+    _delivery(
+        db, seed, "two", timedelta(hours=5), last_error="SMTP smtp 554", recipient="b@example.com"
+    )
+    assert _tell(db) == 1
+
+
+def _hear(db: Session, status: str) -> None:
+    for d in _outside(db):
+        d.status = status
+        d.next_attempt_at = NOW if status == "failed" else None
+    db.commit()
+
+
+@pytest.mark.parametrize("heard", [True, False])
+def test_no_beginning_after_the_end(
+    admin_client: TestClient, db: Session, seed: Seed, heard: bool
+) -> None:
+    """The mail was down too: a beginning still in the queue is taken back, and who did not
+    hear of the beginning is not told of the end."""
+    _pref(db, seed, "email")
+    failed = _break()
+    assert _tell(db) == 1
+    _hear(db, "sent" if heard else "failed")
+    failed.unlink()
+    troubles.tell(db, NOW + STEP)
+    assert troubles.tell(db, NOW + 6 * STEP) == 1
+    rows = _outside(db)
+    assert [d.status for d in rows] == (["sent", "queued"] if heard else ["cancelled"])
+    assert len(_told(db)) == 2
+
+
+def test_urgent_now_is_told_at_once(
+    admin_client: TestClient,
+    db: Session,
+    disk: FakeDisk,  # noqa: F811
+) -> None:
+    _low(disk, 10 * GB)
+    _tell(db)
+    _low(disk, 60 * GB)
+    troubles.tell(db, NOW + STEP)
+    troubles.tell(db, NOW + 6 * STEP)
+    _low(disk, 500 * MB)  # within twelve hours, and new files are refused
+    assert _tell(db, NOW + 9 * STEP) == 1
+
+
+def test_the_bot_is_one_problem(
+    admin_client: TestClient, db: Session, seed: Seed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.telegram_hub import attention as hub
+
+    monkeypatch.setattr(hub, "bot_down", lambda _s: True)
+    error = "Telegram 401: Unauthorized"
+    _delivery(db, seed, "t", timedelta(hours=5), channel="telegram", last_error=error)
+    assert _tell(db) == 1
+    assert _titles(db) == ["Telegram: Бот не відповідає"]
+
+
+def test_an_administrator_who_is_no_longer_the_owner(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    from app.modules.notifications.settings import get_notify_settings
+
+    _pref(db, seed, "email")
+    _break()
+    _tell(db)
+    seed.admin.is_superadmin = False
+    db.commit()
+    stats = delivery.dispatch(db, get_notify_settings(), "test")
+    assert stats["cancelled"] == 1 and stats["sent"] == 0
+
+
+def test_a_disk_that_does_not_answer(
+    admin_client: TestClient,
+    db: Session,
+    disk: FakeDisk,  # noqa: F811
+) -> None:
+    _low(disk, 10 * GB)
+    _tell(db)
+    disk.total = 0
+    _low(disk, 0)
+    for i in range(1, 8):
+        assert troubles.tell(db, NOW + i * STEP) == 0
+
+
+def test_a_program_that_makes_no_backups_itself(
+    admin_client: TestClient, db: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.attention import sources
+
+    monkeypatch.setattr(backup, "_settings", settings)
+    monkeypatch.setattr(sources, "backup_job", lambda _s: None)
+    assert _tell(db) == 0
+
+
+def test_files_the_cloud_does_not_take(admin_client: TestClient, db: Session, seed: Seed) -> None:
+    """Each failed try is written into the file, the account knows nothing of it."""
+    from app.modules.cloud.models import CloudAccount, CloudObject
+
+    db.add(
+        CloudAccount(
+            club_id=seed.club.id, provider="google_drive", status="connected", folder_ids={}
+        )
+    )
+    file = CloudObject(
+        club_id=seed.club.id,
+        storage_key="backups/a.zip",
+        area="backups",
+        status="queued",
+        attempts=4,
+        last_error="network",
+    )
+    db.add(file)
+    db.commit()
+    assert _tell(db) == 0
+    file.attempts = 5
+    db.commit()
+    assert _tell(db) == 1
+    assert _titles(db) == ["Google Диск: Файли не копіюються в хмару"]
 
 
 @pytest.mark.parametrize(
@@ -238,7 +395,7 @@ def test_one_wrong_address_is_no_alarm(
     admin_client: TestClient, db: Session, seed: Seed, channel: str, error: str
 ) -> None:
     _delivery(db, seed, "one", timedelta(hours=5), channel=channel, last_error=error)
-    assert troubles.tell(db, NOW) == 0
+    assert _tell(db) == 0
     assert _of(admin_client, "notifications.delivery")  # it is on the page all the same
 
 
@@ -247,7 +404,7 @@ def test_a_later_success_says_the_channel_works(
 ) -> None:
     _delivery(db, seed, "old", timedelta(hours=5))
     _delivery(db, seed, "ok", timedelta(hours=2), status="sent", last_error=None, sent_at=NOW)
-    assert troubles.tell(db, NOW) == 0
+    assert _tell(db) == 0
 
 
 def test_a_failed_backup(
@@ -265,7 +422,7 @@ def test_a_failed_backup(
         duration=1.0,
         error="C:/Users/somebody: no space",
     )
-    assert troubles.tell(db, NOW) == 1
+    assert _tell(db) == 1
     (row,) = _told(db)
     assert row.title == "Резервне копіювання: Резервну копію не створено"
     assert row.link == "/admin/backups" and "somebody" not in row.body
@@ -281,32 +438,46 @@ def test_a_new_program_is_not_a_failure(
     monkeypatch.setattr(backup, "_settings", settings)
     seed.club.created_at = utcnow() - timedelta(hours=2)
     db.commit()
-    assert troubles.tell(db, NOW) == 0
+    assert _tell(db) == 0
     seed.club.created_at = utcnow() - timedelta(days=3)
     db.commit()
-    assert _titles(db) == [] and troubles.tell(db, NOW) == 1
+    assert _tell(db) == 1
 
 
 def test_the_installation_is_told_of_once_for_all_clubs(
     admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    second = Club(name="Другий клуб", slug="second")
+    second = Club(name="Другий клуб", slug="second", created_at=utcnow())
     db.add(second)
     db.flush()
     db.add(UserClub(user_id=seed.admin.id, club_id=second.id, role=Role.ADMIN.value))
     db.commit()
     _break()
-    assert troubles.tell(db, NOW) == 1
+    assert _tell(db) == 1
     assert [d.club_id for d in _told(db)] == [seed.club.id]
+
+
+def test_another_club_tells_when_the_first_cannot(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    second = Club(name="Другий клуб", slug="second", created_at=utcnow())
+    db.add(second)
+    db.flush()
+    db.add(UserClub(user_id=seed.admin.id, club_id=second.id, role=Role.ADMIN.value))
+    db.commit()
+    disable_module(admin_client, "notifications")
+    _break()
+    assert _tell(db) == 1
+    assert [d.club_id for d in _told(db)] == [second.id]
 
 
 def test_without_notifications_it_waits(admin_client: TestClient, db: Session) -> None:
     _break()
     disable_module(admin_client, "notifications")
-    assert troubles.tell(db, NOW) == 0
+    assert _tell(db) == 0
     switch = {"module": "notifications", "role": "*", "enabled": True}
     assert admin_client.put("/api/v1/admin/modules", json=switch).status_code == 204
-    assert troubles.tell(db, NOW + STEP) == 1
+    assert _tell(db, NOW + 2 * STEP) == 1
 
 
 def test_the_page_switched_off_does_not_silence_the_alarm(
@@ -314,14 +485,14 @@ def test_the_page_switched_off_does_not_silence_the_alarm(
 ) -> None:
     disable_module(admin_client, "attention")
     _break()
-    assert troubles.tell(db, NOW) == 1
+    assert _tell(db) == 1
 
 
 def test_a_source_that_cannot_answer_ends_nothing(
     admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     failed = _break()
-    troubles.tell(db, NOW)
+    _tell(db)
     failed.unlink()
     found = troubles.installed_sources()
 
@@ -352,12 +523,12 @@ def test_the_failing_job_on_the_page(admin_client: TestClient, coach_client: Tes
 
 def test_a_clock_that_was_ahead_does_not_silence(admin_client: TestClient, db: Session) -> None:
     failed = _break()
-    troubles.tell(db, NOW + timedelta(days=30))
+    _tell(db, NOW + timedelta(days=30))
     failed.unlink()
     troubles.tell(db, NOW + timedelta(days=30, hours=1))
     troubles.tell(db, NOW + timedelta(days=30, hours=3))
     _break()
-    assert troubles.tell(db, NOW) == 1
+    assert _tell(db) == 1
 
 
 def test_only_the_program_itself_is_told_of() -> None:

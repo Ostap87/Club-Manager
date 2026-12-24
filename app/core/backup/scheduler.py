@@ -23,9 +23,10 @@ from app.core.jobs import ScheduledJob, run_due
 
 log = logging.getLogger("scm.backup")
 
-# With several uvicorn workers every worker runs the scheduler: the file lock prevents
-# overlap and this window prevents a second worker from making a duplicate right after.
-MIN_INTERVAL = timedelta(hours=12)
+# No nightly backup right after one made by hand. A missed night made up in the evening
+# (``jobs.catch_up``) must not cost the next one, which is why this is less than half a day;
+# several workers are kept apart by the marker of the job.
+MIN_INTERVAL = timedelta(hours=6)
 
 
 def run_scheduled_backup(settings: Settings) -> None:

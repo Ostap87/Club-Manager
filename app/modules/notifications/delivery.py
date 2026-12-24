@@ -29,6 +29,7 @@ from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
 from app.core.events.bus import bus
 from app.core.i18n import get_translator
+from app.core.jobs import partly_failed
 from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
@@ -58,7 +59,14 @@ from app.modules.notifications.models import (
     RuleKind,
 )
 from app.modules.notifications.outgoing import config_for
-from app.modules.notifications.rules import ADMIN_KINDS, KIND_RESOURCES, Item, Memo, due_items
+from app.modules.notifications.rules import (
+    ADMIN_KINDS,
+    KIND_RESOURCES,
+    PROGRAM_TROUBLE,
+    Item,
+    Memo,
+    due_items,
+)
 from app.modules.notifications.settings import NotifySettings, get_notify_settings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
 
@@ -444,6 +452,7 @@ def daily_scan(
         except Exception as e:  # one broken rule must not stop the others
             session.rollback()
             log.error("Reminder rule %s failed: %s", rule.id, type(e).__name__)
+            partly_failed(e)
     return n
 
 
@@ -666,6 +675,9 @@ def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
         request_id = (d.link or "").partition("#request-")[2]
         row = session.get(TournamentRequest, request_id) if request_id else None
         return row is not None and row.club_id == d.club_id and user_id in answerers(session, row)
+    if d.kind == PROGRAM_TROUBLE:
+        user = session.get(User, user_id)  # the owner's alone, not every administrator's
+        return user is not None and user.is_superadmin
     if d.kind == SUMMARY_KIND:
         # The summary module's own list of today: the club option ``summary.recipients``
         # (administrators only, or also coaches; the module on for coaches and not

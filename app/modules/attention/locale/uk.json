@@ -80,8 +80,8 @@
   "attention.jobs.other": "Службове завдання",
   "attention.jobs.read": "Що робити",
   "attention.tell.title": "{subject}: {title}",
-  "attention.tell.hint": "Програма напише ще раз, коли проблему буде усунуто.",
-  "attention.tell.over": "Проблему усунуто: {subject}",
+  "attention.tell.hint": "Програма напише ще раз, коли проблеми більше не буде.",
+  "attention.tell.over": "Проблеми більше немає: {subject}",
   "attention.tell.was": "Було: {title}.",
   "notifications.kind.program_trouble": "Збій у роботі програми"
 }

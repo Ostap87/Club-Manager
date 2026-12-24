@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import false, func, or_, select
 
 from app.core.attention import (
     DANGER,
@@ -21,6 +21,8 @@ from app.modules.cloud.service import CloudService
 
 PAGE = "/admin/cloud"
 STUCK_AFTER = timedelta(hours=3)
+# So many tries of one file are over two and a half hours (``sync``: 1, 5, 30, 120 minutes).
+STUCK_TRIES = 5
 
 
 def _reason(q: AttentionQuery, code: str | None) -> str:
@@ -29,13 +31,17 @@ def _reason(q: AttentionQuery, code: str | None) -> str:
     return q.t.gettext(key) if code and code != "other" and key in q.t.catalog else ""
 
 
-def _stuck(q: AttentionQuery) -> bool:
+def _stuck(q: AttentionQuery, account_failed: bool) -> bool:
     """Files have been waiting for hours: the connection is not merely unsteady, which the
-    next run (in minutes) would put right without anybody."""
+    next run (in minutes) would put right without anybody. Each try is written into the
+    file, so one that is tried again and again is known by the number of tries."""
     oldest = select(CloudObject.id).where(
         CloudObject.club_id == q.ctx.club_id,
         CloudObject.status == ObjectStatus.QUEUED.value,
-        CloudObject.updated_at < utcnow() - STUCK_AFTER,
+        or_(
+            CloudObject.attempts >= STUCK_TRIES,
+            CloudObject.updated_at < utcnow() - STUCK_AFTER if account_failed else false(),
+        ),
     )
     return q.session.scalar(oldest.limit(1)) is not None
 
@@ -47,7 +53,7 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
     since = q.day(account.last_sync_at) if account.last_sync_at else None
     subject = q.t.gettext("cloud.attention.subject")
     lost = account.status in (AccountStatus.REAUTH.value, AccountStatus.ERROR.value)
-    if lost or account.last_error == "quota" or (account.last_error and _stuck(q)):
+    if lost or account.last_error == "quota" or _stuck(q, bool(account.last_error)):
         what = "lost" if lost else "trouble"
         if account.status == AccountStatus.ERROR.value:
             what = "connect"  # it was never connected: the attempt failed

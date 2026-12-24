@@ -1,5 +1,5 @@
-"""attention_0001, attention_0002: fresh upgrade, downgrade of the attention branch to base, upgrade again, no
-difference between the migrations and the models, and no table rebuild."""
+"""attention_0001, attention_0002: fresh upgrade, downgrade of the attention branch to
+base, upgrade again, no difference between the migrations and the models, and no table rebuild."""
 
 from __future__ import annotations
 

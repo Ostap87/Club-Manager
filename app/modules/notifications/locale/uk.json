@@ -441,7 +441,7 @@
   "notifications.msg.payment_details.club_deleted": "Клуб видалено: для його спортсменів тепер діють реквізити всього клубу.",
   "notifications.msg.payment_details.club_restored": "Клуб відновлено: для його спортсменів знову діють його власні реквізити.",
   "notifications.msg.payment_details.ask": "Якщо ця зміна для вас несподівана, уточніть її в того, хто відповідає за оплати.",
-  "notifications.attention.down": "Повідомлення не надсилаються",
-  "notifications.attention.channel.email": "Електронна пошта",
-  "notifications.attention.channel.telegram": "Telegram"
+  "notifications.attention.down": "Не надсилаються",
+  "notifications.attention.channel.email": "Сповіщення електронною поштою",
+  "notifications.attention.channel.telegram": "Сповіщення в Telegram"
 }

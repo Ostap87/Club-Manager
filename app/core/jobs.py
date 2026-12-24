@@ -35,8 +35,11 @@ import json
 import logging
 import os
 import re
+import secrets
+import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time as clock_time, timedelta
 from pathlib import Path
@@ -60,6 +63,8 @@ LOCK_STALE_SECONDS = 2 * 3600
 # Two readings of one clock may differ by a moment (the file system's time and the
 # program's); more than this ahead of now is a clock that was ahead.
 CLOCK_SLACK_SECONDS = 60
+# A running job freshens its lock this often, so that a long one is not taken for dead.
+LOCK_BEAT_SECONDS = 300
 # How often the missed nights are looked for, and how soon after the start.
 CATCH_UP_MINUTES = 10
 CATCH_UP_FIRST = timedelta(minutes=2)
@@ -68,6 +73,7 @@ CATCH_UP_AFTER = timedelta(minutes=5)
 # A job that runs all day long is failing when it has not worked for this long: one
 # failure is put right by the next run.
 FAILING_AFTER = timedelta(hours=1)
+FAILING_TIMES = 3
 _ID_RE = re.compile(r"^[a-z0-9_.-]{1,80}$")
 
 
@@ -118,6 +124,22 @@ def session_job(fn: Callable[[Session], object]) -> Callable[[], None]:
 
 class JobLocked(Exception):
     """Another worker is running the job, or ran it moments ago."""
+
+
+class JobCutOff(Exception):
+    """The run before this one never came to its end (the power, a kill)."""
+
+
+# The errors the present run of a job caught by itself; None outside a run.
+_caught: ContextVar[list[Exception] | None] = ContextVar("scm_job_caught", default=None)
+
+
+def partly_failed(error: Exception) -> None:
+    """Called where a job catches the error of one club and goes on with the next: the run
+    as a whole then counts as failed (:func:`failing`). Outside a job it does nothing."""
+    caught = _caught.get()
+    if caught is not None:
+        caught.append(error)
 
 
 def core_jobs() -> list[ScheduledJob]:
@@ -188,9 +210,14 @@ def job_lock(
     ``due`` the job is skipped when it has run since then; a run that was cut off (its lock
     is still there, long after) does not count."""
     cut_off = False
+    place = str(_jobs_dir(settings) / job.id)
+    if place in _running:
+        # Of this very process: alive, however old the lock looks after a sleep.
+        raise JobLocked(job.id)
     folder = _jobs_dir(settings)
     lock = folder / f"{job.id}.lock"
     marker = folder / f"{job.id}.last"
+    token = f"{os.getpid()} {secrets.token_hex(8)}"
     for _attempt in range(2):
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -219,7 +246,7 @@ def job_lock(
             raise JobLocked(job.id) from None
         else:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(str(os.getpid()))
+                fh.write(token)
             break
     else:
         raise JobLocked(job.id)
@@ -234,16 +261,53 @@ def job_lock(
                     job.id,
                     -since,
                 )
-            elif due is not None and last >= due.timestamp():
-                if not cut_off:
-                    raise JobLocked(job.id)
-            elif respect_interval and since < job.min_interval_seconds:
+            elif due is not None and last >= due.timestamp() and not cut_off:
                 raise JobLocked(job.id)
+            elif respect_interval and since < job.min_interval_seconds:
+                # Also after a dead lock: two workers may have found it at once.
+                raise JobLocked(job.id)
+        if cut_off:
+            _record(settings, job, JobCutOff())  # the end of this run says otherwise
         marker.write_text(str(_now()), encoding="utf-8")
+        _running.add(place)
+        try:
+            with _beating(lock, token):
+                yield
+        finally:
+            _running.discard(place)
+    finally:
+        if _holds(lock, token):
+            with contextlib.suppress(OSError):
+                lock.unlink()
+
+
+# The jobs this process is running now, by the path of their files.
+_running: set[str] = set()
+
+
+def _holds(lock: Path, token: str) -> bool:
+    try:
+        return lock.read_text(encoding="utf-8") == token
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def _beating(lock: Path, token: str) -> Iterator[None]:
+    """Freshen the lock while the job runs."""
+    done = threading.Event()
+
+    def beat() -> None:
+        while not done.wait(LOCK_BEAT_SECONDS):
+            if _holds(lock, token):
+                with contextlib.suppress(OSError):
+                    os.utime(lock)
+
+    threading.Thread(target=beat, name="scm-job-lock", daemon=True).start()
+    try:
         yield
     finally:
-        with contextlib.suppress(FileNotFoundError):
-            lock.unlink()
+        done.set()
 
 
 def _started(marker: Path) -> float:
@@ -305,9 +369,14 @@ def _record(settings: Settings, job: ScheduledJob, error: Exception | None) -> N
 
 def failing(settings: Settings, jobs: Iterable[ScheduledJob]) -> list[Failing]:
     """The jobs that do not work now: a nightly one from its first failure, one that runs
-    all day long when it has not worked for ``FAILING_AFTER``."""
+    all day long when it has not worked for ``FAILING_AFTER``, several times: two failures
+    with a night between them, when the computer was off, are not a day of failures."""
     found = (_failure(settings, job) for job in jobs)
-    return [f for f in found if f and (f.job.nightly or f.at - f.since >= FAILING_AFTER)]
+    return [f for f in found if f and (f.job.nightly or _lasts(f))]
+
+
+def _lasts(f: Failing) -> bool:
+    return f.count >= FAILING_TIMES and f.at - f.since >= FAILING_AFTER
 
 
 # ---- running -------------------------------------------------------------------------------
@@ -326,12 +395,19 @@ def run_job(
     try:
         with job_lock(settings, job, respect_interval=not manual, due=due):
             started = time.monotonic()
+            caught: list[Exception] = []
+            here = _caught.set(caught)
             try:
                 job.func()
             except Exception as e:
                 _record(settings, job, e)
                 raise
-            _record(settings, job, None)
+            finally:
+                _caught.reset(here)
+            _record(settings, job, caught[0] if caught else None)
+            if caught:
+                log.error("Job %s failed in part: %s", job.id, type(caught[0]).__name__)
+                return False
             log.info("Job %s finished in %.1f s", job.id, time.monotonic() - started)
             return True
     except JobLocked:

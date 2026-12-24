@@ -44,13 +44,13 @@ Not included, on purpose:
 - The scheduler runs inside the web process. If the app is not running at that hour (PC
   switched off or asleep, container stopped), the backup is made a few minutes after it
   starts, unless more than 20 hours have passed (then the next night's is near) or a
-  backup newer than 12 hours exists.
+  backup newer than 6 hours exists.
 - When a backup fails, or there has been none for 48 hours, the super-administrator is
   told in the application and by the channels he has set up.
 - The scheduler is not started when `SCM_ENV=test` or when the database is not SQLite.
 - With several uvicorn workers each worker schedules the job. A lock file
   (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup
-  newer than 12 hours already exists, so you get one backup per day.
+  newer than 6 hours already exists, so you get one backup per day.
 - Retention applies to every backup, manual ones included. Only files named
   `scm-backup-YYYYMMDD-HHMMSS.zip` or `.scmenc` are ever deleted. The newest ones by
   name are kept, and always the backup that was just made, whatever its name says.
