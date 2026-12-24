@@ -395,9 +395,7 @@ class Person:
         # A connection for each request: the server closes one that was idle for five
         # seconds, and a program, unlike a browser, does not ask again by itself.
         fresh = httpx.Limits(max_keepalive_connections=0)
-        self.http = httpx.AsyncClient(
-            base_url=url, headers=cookie, timeout=PATIENCE, limits=fresh
-        )
+        self.http = httpx.AsyncClient(base_url=url, headers=cookie, timeout=PATIENCE, limits=fresh)
 
     async def csrf(self) -> Person:
         me = await self.http.get("/api/v1/auth/me")
