@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db, utcnow
@@ -257,10 +257,9 @@ def test_trash_by_title_person_and_page(
         )
         for _n in range(60)
     )
-    person = db.get(Athlete, gone)
-    assert person is not None
     # The oldest of all: it was beyond the end of the list.
-    person.deleted_at, person.deleted_by = now - timedelta(days=5), deputy_id
+    old = {"deleted_at": now - timedelta(days=5), "deleted_by": deputy_id}
+    db.execute(update(Athlete).where(Athlete.id == gone).values(**old))
     db.commit()
 
     first = admin_client.get("/admin/trash").text

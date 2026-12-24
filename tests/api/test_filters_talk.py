@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.service import search_names
 from app.modules.medical.models import MedicalCertificate
 from app.modules.messages.models import CabinetMessage
 from app.modules.telegram_hub.models import TgConversation
@@ -31,6 +32,7 @@ def _athletes(db: Session, seed: Seed, names: list[str], home: str | None = None
             club_id=seed.club.id,
             last_name=last,
             first_name="Тест",
+            search_text=search_names(last, "Тест"),
             birth_date=club_day() - timedelta(days=9000),
             member_club_id=home,
         )

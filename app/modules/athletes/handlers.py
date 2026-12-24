@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import Any
 
@@ -11,12 +12,13 @@ from sqlalchemy.orm import Session
 from app.core.changes.handlers import ChangeHandler
 from app.core.contact_ways import WAY_LABELS
 from app.core.context import ClubContext
+from app.core.db import BusinessModel
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.numbers import fmt_number
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage, delete_after_commit
-from app.core.tenancy import NotFound
+from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.domain import format_phone
 from app.modules.athletes.duplicates import PossibleDuplicates
 from app.modules.athletes.models import Athlete
@@ -32,6 +34,28 @@ from app.modules.athletes.service import (
 
 def _service(session: Session, ctx: ClubContext) -> AthleteService:
     return AthleteService(session, ctx, PermissionService(session, ctx.actor), current_storage())
+
+
+def names_of(
+    session: Session, ctx: ClubContext, ids: Iterable[str | None], *, deleted: bool = True
+) -> dict[str, str]:
+    """Full names of the athletes the viewer sees, by id, for ``ChangeHandler.titles``.
+    ``deleted``: the deleted ones too, for an administrator."""
+    return {a.id: a.full_name for a in found_by_id(AthleteRepository(session, ctx), ids, deleted)}
+
+
+def found_by_id[M: BusinessModel](
+    repo: TenantRepository[M], ids: Iterable[str | None], deleted: bool = True
+) -> list[M]:
+    """The records of the repository with these ids, as its ``get`` finds them."""
+    ask = sorted({i for i in ids if i})
+    return [
+        row
+        for n in range(0, len(ask), 500)
+        for row in repo.session.scalars(
+            repo.query(include_deleted=deleted).where(repo.model.id.in_(ask[n : n + 500]))
+        ).unique()
+    ]
 
 
 def _fmt_date(v: Any) -> str:
@@ -81,11 +105,17 @@ class AthleteChangeHandler(ChangeHandler):
             return None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        a = self._athlete(session, ctx, cr)
-        if a is not None:
-            return a.full_name
-        p = cr.payload
-        return " ".join(str(p[k]) for k in ("last_name", "first_name") if p.get(k)) or "—"
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        names = names_of(session, ctx, (cr.entity_id for cr in crs))
+
+        def proposed(p: dict[str, Any]) -> str:
+            return " ".join(str(p[k]) for k in ("last_name", "first_name") if p.get(k)) or "—"
+
+        return {cr.id: names.get(cr.entity_id or "") or proposed(cr.payload) for cr in crs}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         return snapshot(self._athlete(session, ctx, cr))
@@ -175,10 +205,13 @@ class WeightChangeHandler(ChangeHandler):
     label_key = "athletes.weight_entry"
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        try:
-            return AthleteRepository(session, ctx).get(str(cr.entity_id)).full_name
-        except NotFound:
-            return "—"
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        names = names_of(session, ctx, (cr.entity_id for cr in crs), deleted=False)
+        return {cr.id: names.get(cr.entity_id or "", "—") for cr in crs}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         return {}
