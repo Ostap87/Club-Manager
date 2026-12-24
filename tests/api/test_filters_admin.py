@@ -24,6 +24,7 @@ from app.modules.medical.models import MedicalCertificate
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin_rights import _signed_in, _staff
+from tests.api.test_admin_rights_followups import _give
 from tests.conftest import Seed
 
 ACCOUNTS = "/admin/users"
@@ -426,7 +427,11 @@ def test_deliveries_by_recipient_kind_and_page(
     # The super-administrator is neither named nor found by name for the others.
     _staff(admin_client, db, "deputy", "admin")
     assert _deliveries(admin_client.get(f"{log}?q=admin").text) == 1
+    deputy_id = db.scalar(select(User.id).where(User.username == "deputy"))
+    assert deputy_id
+    _give(admin_client, deputy_id, "admin.options", "write")
     deputy = _signed_in(app, "deputy")
+    assert deputy.get(log).status_code == 200
     assert _deliveries(deputy.get(f"{log}?q=admin").text) == 0
 
     # A notice about the program's own failure is the owner's: no search, no number and no
