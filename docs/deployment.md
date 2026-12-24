@@ -24,6 +24,15 @@ JavaScript URLs include the release number, so clearing browser storage is unnec
 The API metadata and new backup and export manifests use the same release number.
 To roll back, stop the new process and restore the untouched directory and old image.
 
+The program checks once, when it starts, that the database has every migration of the
+installed code (the core's and each installed module's). If it has not (the migrations
+did not run or stopped half way, or the database comes from a newer version), `/healthz`
+answers `503` with `{"status": "error", "reason": "database_version"}`, every page says
+«Програма оновлюється» and the API answers `503` `{"detail": "updating"}`; nothing runs in
+the background. Run `python -m app.cli db upgrade` and start the program again. The Docker
+image and the Windows scripts run the migrations first and do not start the server when
+they fail, so this page is what you see only when the server was started some other way.
+
 > **HTTPS and cookies.** With `SCM_ENV=prod` session cookies are marked `Secure`, so
 > browsers only send them over HTTPS. If you serve plain HTTP on a trusted local network
 > without a reverse proxy, set `SCM_COOKIE_SECURE=false`, otherwise sign-in will not
@@ -265,8 +274,9 @@ separately: `docker compose pull` brings a new image and leaves `docker-compose.
 | a proxy on this computer, or Tailscale | none | nothing, unless the proxy sets a `Permissions-Policy` of its own (see [the Caddy file](#cloud-vps-with-caddy-https)) |
 
 Pin a version in production with `SCM_IMAGE=ghcr.io/ostap87/club-manager:1.2.3`
-instead of `latest`. `latest` is the newest release (published together with a version
-tag, `v*`); `edge` follows the `main` branch.
+instead of `latest`. `latest` is the release with the highest number (published together
+with its version tag, `v*`; a later fix of an older line, `1.3.1` after `1.4.0`, gets its
+own tags `1.3.1` and `1.3` and leaves `latest` alone); `edge` follows the `main` branch.
 
 **Rolling back to the previous image.** An older image cannot start on a database that a
 newer image has already migrated (its start-up `db upgrade` fails). Restore the backup
@@ -451,8 +461,17 @@ app. The configuration is in [`deploy/Caddyfile`](../deploy/Caddyfile):
 {$SCM_DOMAIN} {
 	encode zstd gzip
 
-	# Uploads are limited by the app (SCM_MAX_UPLOAD_MB); keep a sane cap here too.
-	request_body {
+	# The app limits what it reads (SCM_MAX_UPLOAD_MB and the larger limits of a few
+	# routes); this is the cap in front of it. An exchange package is the one large
+	# upload: its two routes take SCM_EXCHANGE_MAX_PACKAGE_MB, the very variable the app
+	# reads (compose passes it on), everything else 25 MB. The proxy counts the whole
+	# request, so a package within a few kilobytes of its limit is refused here.
+	@package path /exchange/import /api/v1/exchange/import/preview
+	request_body @package {
+		max_size {$SCM_EXCHANGE_MAX_PACKAGE_MB:200}MiB
+	}
+	@other not path /exchange/import /api/v1/exchange/import/preview
+	request_body @other {
 		max_size 25MB
 	}
 
@@ -477,6 +496,22 @@ The app adds its own Content-Security-Policy and the same headers; Caddy adds HS
 removes the `Server` header and leaves the values the app has set (`?`): the scanner pages
 allow the camera, which a fixed `Permissions-Policy` of the proxy would forbid. With your
 own proxy do the same: do not overwrite these headers.
+
+**How large a request may be.** The app refuses a request above its limit before reading
+it (413), signed in or not: `SCM_MAX_UPLOAD_MB` (15) and 5 MB for the other fields of the
+form, 20 MB by default. A few routes take more and say so themselves: an exchange package
+(`SCM_EXCHANGE_MAX_PACKAGE_MB`, 200), a letter with attachments (`SCM_MAIL_MAX_SEND_MB`),
+a Telegram post with a file (`SCM_TELEGRAM_MAX_UPLOAD_MB`), the photo archive of the shop
+import, and the form of an athlete with its two files; each has the same 5 MB added. Caddy
+stands in front with one cap of its own: 25 MB everywhere, and on the two routes that
+import an exchange package (`/exchange/import`, `/api/v1/exchange/import/preview`) the
+number of `SCM_EXCHANGE_MAX_PACKAGE_MB`, which compose hands to it from `.env`. So the
+size of a package is one number: change it in `.env`, raise `TMP_SIZE` with it (uploads
+wait in memory on their way in) and recreate both containers. Behind Caddy the 25 MB are
+the smaller limit wherever the app would take more (the two files of an athlete together).
+With your own proxy set its cap the same way. An older `deploy/Caddyfile` has 25 MB on the
+import routes too, so a larger package never reaches the app: take the new file and the
+new `docker-compose.yml`, then `docker compose --profile https up -d --force-recreate caddy`.
 
 Hardening checklist:
 
@@ -576,9 +611,38 @@ settings).
 **Updating:** run `%USERPROFILE%\club-manager-ops\update.cmd` on the PC, or over SSH
 (`ssh <pc> club-manager-ops\update.cmd`). It makes a backup, stops the app, runs
 `git pull --ff-only`, `uv sync`, the CSS build and migrations, starts the task again and
-waits for `/healthz`. If a step fails it starts the current version again. When
-`deploy/windows/` changes, copy the scripts again while the app is stopped
-(`stop.cmd` first): `cmd.exe` reads a running batch file as it goes.
+waits for `/healthz`. It ends with `Server is up` and exit code 0 only when the version it
+meant to install answers; every failure ends with exit code 1 and says what happened:
+
+| What failed | What the script does | State afterwards |
+|-------------|----------------------|------------------|
+| the backup | stops at once | nothing changed, the server was never stopped |
+| `git pull` | starts the version that was running | nothing changed |
+| `uv sync` or the CSS build | returns the code to the commit that was running (`git reset --keep`), installs its dependencies, builds its CSS, starts it | the old version runs, no migration was applied; if the way back fails too, the server stays stopped and the commands are printed |
+| the migrations | does **not** start the server | the database may be changed in part: the script names the backup it made in step 1 and prints the commands that put the old code and that backup back |
+| the new version does not answer in 60 s | nothing more | the new code and its migrations are in place; see `logs\server.log` |
+
+After failed migrations either remove the cause and run `update.cmd` again, or follow the
+printed commands (`git reset --keep <old commit>`, `uv sync --no-dev`, the CSS build,
+`backup restore "<the backup>" --yes`, `db upgrade`, `schtasks /Run /TN ClubManager`; the
+restore keeps the present data in `data\restore-previous-<time>`).
+
+`run.cmd` does not start the server either when the migrations fail. The task tries again
+every minute, so each try adds one line to `logs\server.log`
+(`NOT STARTED: the migrations failed`); what the migrations said is in `logs\upgrade.log`,
+written anew by each try.
+
+When `deploy/windows/` changes, copy the scripts again while the app is stopped
+(`stop.cmd` first): `cmd.exe` reads a running batch file as it goes. **The scripts changed
+after 1.4.0** (`update.cmd` and `run.cmd`, as described above): an update made with the old
+`update.cmd` brings the new files into the checkout but still runs the old ones, so copy
+them once more after it:
+
+```powershell
+& $env:USERPROFILE\club-manager-ops\stop.cmd
+Copy-Item $env:USERPROFILE\club-manager\deploy\windows\*.cmd $env:USERPROFILE\club-manager-ops
+Start-ScheduledTask ClubManager
+```
 
 Notes:
 
@@ -652,6 +716,10 @@ documents. Store it on encrypted storage:
   the data path), or use an encrypted VPS disk if your provider offers one.
 - **Windows:** enable **BitLocker** on the drive that holds `data/` (Windows Pro or
   higher). Store the recovery key outside the PC.
-- **Backups:** zips copied elsewhere are not encrypted by SCM itself. Keep them on
-  encrypted media or use an encrypting backup tool (Hyper Backup client-side
-  encryption, `restic`, `age`/`gpg`).
+- **Backups:** since 1.4.0 the program can encrypt the backups it makes with a recovery
+  key (off until you turn it on; see
+  [backup-restore.md](backup-restore.md#encrypted-backups)). Such a file (`.scmenc`)
+  stays encrypted wherever it is copied. Backups made without it are plain zips: keep
+  those on encrypted media or use an encrypting backup tool (Hyper Backup client-side
+  encryption, `restic`, `age`/`gpg`). A copy of the whole `data/` folder holds the key
+  next to the backups, so it needs encryption of its own in either case.
