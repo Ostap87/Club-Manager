@@ -3,7 +3,8 @@
 Any mapped class with ``__audited__ = True`` gets an ``audit_log`` row for every insert,
 update, soft delete/restore and hard delete (purge), written in the same transaction: the
 entry is stored exactly when the change is. The entry of a purge is no copy of the record
-(``_removed``): which record it was, the names of the fields that were filled, no value.
+(``_removed``): which record it was, the names of the fields that were filled, no value;
+only a right or a setting (``__audit_keep_values__``) keeps what it was.
 A many-to-many list of such a class (a relationship with ``secondary``) is part of its
 entry, as the ids before and after.
 A statement that goes past the ORM (``update(Model)``, ``insert(table)``) is not seen here:
@@ -189,7 +190,10 @@ def _removed(session: Session, obj: Any) -> dict[str, Any]:
     name, so that the entry can be found), the names of the fields that were filled and,
     for a stored file, that it was removed. Never a value: the record is removed so that
     it is gone, and its entry stays in the log for the longer term. Read before the row
-    goes, in the flush that deletes it."""
+    goes, in the flush that deletes it. A right or a setting that goes back to its default
+    (``__audit_keep_values__``) is not a person's record: the entry says what it was."""
+    if getattr(obj, "__audit_keep_values__", False):
+        return {k: [value, None] for k, (_before, value) in _snapshot(obj).items()}
     names: list[str] = []
     files: dict[str, str] = {}
     for key, (_before, value) in _snapshot(obj).items():
