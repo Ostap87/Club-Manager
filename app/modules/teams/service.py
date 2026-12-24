@@ -252,7 +252,9 @@ class TeamService:
             stmt = stmt.where(Team.discipline_id == discipline)
         if q:
             stmt = stmt.where(Team.name.ilike(f"%{q.strip()}%"))
-        stmt = stmt.order_by(Team.starts_on.is_(None), Team.starts_on.desc(), Team.name)
+        stmt = stmt.order_by(
+            Team.starts_on.is_(None), Team.starts_on.desc().nulls_last(), Team.name
+        )
         return list(self.teams.list(stmt))
 
     def get(self, team_id: str, *, include_deleted: bool = False) -> Team:
@@ -296,7 +298,7 @@ class TeamService:
         for leg in self.legs.list(
             self.legs.query()
             .where(TeamLeg.team_id.in_(ids), TeamLeg.starts_at >= now)
-            .order_by(TeamLeg.starts_at)
+            .order_by(TeamLeg.starts_at.nulls_first())
         ):
             legs.setdefault(leg.team_id, leg)
         return [
@@ -315,7 +317,7 @@ class TeamService:
                 TeamMember.deleted_at.is_(None),
                 Team.id.in_(self.query().with_only_columns(Team.id)),
             )
-            .order_by(Team.starts_on.desc())
+            .order_by(Team.starts_on.desc().nulls_last())
         )
         return [(t, m) for t, m in self.session.execute(stmt).unique().all()]
 
@@ -726,7 +728,7 @@ class TeamService:
             self.legs.list(
                 self.legs.query()
                 .where(TeamLeg.team_id == team.id)
-                .order_by(TeamLeg.sort_order, TeamLeg.starts_at, TeamLeg.created_at)
+                .order_by(TeamLeg.sort_order, TeamLeg.starts_at.nulls_first(), TeamLeg.created_at)
             )
         )
 

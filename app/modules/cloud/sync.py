@@ -944,7 +944,9 @@ def _fetch_backup_by_listing(
 ) -> str:
     accounts = [
         a
-        for a in session.scalars(select(CloudAccount).order_by(CloudAccount.connected_at)).all()
+        for a in session.scalars(
+            select(CloudAccount).order_by(CloudAccount.connected_at.nulls_first())
+        ).all()
         if a.status == AccountStatus.CONNECTED
     ]
     if not accounts:

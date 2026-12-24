@@ -82,7 +82,9 @@ def trials_loaded() -> Iterator[None]:
 
 
 @pytest.fixture(scope="module")
-def trials_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def trials_template(tmp_path_factory: pytest.TempPathFactory, template_db: Path) -> Path:
+    if MODULES == TEST_MODULES:
+        return template_db
     data_dir = tmp_path_factory.mktemp("trials-template")
     settings = make_settings(data_dir, modules=MODULES)
     cfg = migrate.alembic_config(settings)

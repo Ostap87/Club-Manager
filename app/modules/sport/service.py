@@ -373,12 +373,12 @@ class WeightCategoryService:
         return list(
             self.repo.list(
                 stmt.order_by(
-                    WeightCategory.discipline_id,
-                    WeightCategory.federation_id,
-                    WeightCategory.sex,
-                    WeightCategory.age_group,
+                    WeightCategory.discipline_id.nulls_first(),
+                    WeightCategory.federation_id.nulls_first(),
+                    WeightCategory.sex.nulls_first(),
+                    WeightCategory.age_group.nulls_first(),
                     WeightCategory.sort_order,
-                    WeightCategory.max_kg,
+                    WeightCategory.max_kg.nulls_first(),
                 )
             )
         )

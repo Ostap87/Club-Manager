@@ -161,7 +161,9 @@ class EquipmentService:
         if kind:
             stmt = stmt.where(EquipmentItem.kind == kind)
         found = self.items_repo.list(
-            stmt.order_by(EquipmentItem.name, EquipmentItem.inventory_number, EquipmentItem.id)
+            stmt.order_by(
+                EquipmentItem.name, EquipmentItem.inventory_number.nulls_first(), EquipmentItem.id
+            )
         )
         words = fold(q).split()
         if words:
@@ -343,7 +345,7 @@ class EquipmentService:
                 stmt = stmt.where(EquipmentIssue.due_on < self.ctx.today())
         stmt = stmt.order_by(
             EquipmentIssue.returned_on.is_not(None),
-            EquipmentIssue.returned_on.desc(),
+            EquipmentIssue.returned_on.desc().nulls_last(),
             EquipmentIssue.due_on,
             EquipmentIssue.id,
         )

@@ -398,7 +398,7 @@ class AttendanceService:
             stmt = stmt.where(AttendanceSession.held_on <= f.date_to)
         stmt = stmt.order_by(
             AttendanceSession.held_on.desc(),
-            AttendanceSession.start_time.desc(),
+            AttendanceSession.start_time.desc().nulls_last(),
             AttendanceSession.id,  # the same order on every page of the journal
         ).limit(500)
         return self.repo.list(stmt)

@@ -14,7 +14,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
@@ -485,6 +485,17 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
             errors = json.loads(json.dumps(exc.errors(), default=str))
             return JSONResponse({"detail": "validation_error", "errors": errors}, 422)
         # Web forms validate user input themselves; reaching here means a tampered request.
+        return _error_page(request, settings, 400, "error.bad_request")
+
+    @app.exception_handler(DataError)
+    async def _refused_by_the_database(request: Request, exc: DataError) -> Response:
+        """PostgreSQL does not take a value SQLite would have stored: a zero byte in a text,
+        a text longer than its column, a number out of range. Logged, because a form or a
+        schema should have said it first."""
+        log.warning("%s %s: the database refused a value", request.method, request.url.path)
+        log.debug("The refused value", exc_info=exc)
+        if _is_api(request):
+            return JSONResponse({"detail": "validation_error", "errors": {}}, 422)
         return _error_page(request, settings, 400, "error.bad_request")
 
 

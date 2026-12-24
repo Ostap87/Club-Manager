@@ -266,7 +266,7 @@ class CloudService:
                 CloudObject.status == ObjectStatus.UPLOADED.value,
                 CloudObject.local_deleted.is_(False),
             )
-            .order_by(CloudObject.uploaded_at.desc())
+            .order_by(CloudObject.uploaded_at.desc().nulls_last())
         )
         out = []
         for obj in self.session.scalars(stmt):

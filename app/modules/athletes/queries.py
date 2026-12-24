@@ -488,9 +488,12 @@ def apply_filter(
         "-name": (Athlete.sort_name.desc(),),
         "age": (Athlete.birth_date.desc(),),
         "-age": (Athlete.birth_date,),
-        "joined": (Athlete.joined_date.desc(),),
-        "-joined": (Athlete.joined_date,),
+        "joined": (Athlete.joined_date.desc().nulls_last(),),
+        "-joined": (Athlete.joined_date.nulls_first(),),
         "weight": (Athlete.current_weight_kg.is_(None), Athlete.current_weight_kg),
-        "-weight": (Athlete.current_weight_kg.is_(None), Athlete.current_weight_kg.desc()),
+        "-weight": (
+            Athlete.current_weight_kg.is_(None),
+            Athlete.current_weight_kg.desc().nulls_last(),
+        ),
     }[f.sort]
     return stmt.order_by(*order, Athlete.id)
