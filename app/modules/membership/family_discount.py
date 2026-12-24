@@ -93,7 +93,7 @@ def decision(
         for g in groups
         if g.percent is not None and athlete_id in g.athlete_ids and len(family & g.people) > 1
     ]
-    return max(found, key=_when, default=None)
+    return max(found, key=_when) if found else None
 
 
 def in_force(
