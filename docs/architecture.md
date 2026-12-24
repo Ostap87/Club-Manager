@@ -106,7 +106,11 @@ All in `app/core/auth/`; the tables come with `core_0023`.
   `AuthService.authenticate` / `create_session`: a browser the account knows
   (`KnownDevice.trusted`) is judged by its own wrong tries. A change of the account's own
   sign-in data calls `AuthService.end_other_sessions`; a reset by somebody else calls
-  `AuthService.forget_answers`. The link «Це не я» acts by POST only, once, and never shows the link for the new
+  `AuthService.forget_answers`, which first puts back the address and the channels a new
+  device set and returns what went back, for whoever resets to be told.
+- `device_pass.py`: the link that lets one new browser in over the day's limit of new
+  devices. Its token is in `/login/new-device/<token>`, kept as a hash and masked in the
+  access log by the module's own filter; `AuthService.cancel_resets` ends it. The link «Це не я» acts by POST only, once, and never shows the link for the new
   password. In the program it takes the new password in the same step.
 - `sign_in_changes.py`: whatever changes a way into the account (address, two-step
   sign-in, recovery codes, a linked chat) calls `note(...)`, which keeps the value before

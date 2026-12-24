@@ -761,8 +761,15 @@ Telegram, with the button «Це не я» (`app/core/auth/devices.py`). «Це 
 device puts back the address and the Telegram chat set from every new device nobody
 vouched for, and the link for a new password never goes to such an address or chat; the
 other new devices keep their notices and are named on the page and in the message. One
-account takes `SCM_NEW_DEVICES_PER_DAY` (10) new browsers a day; a browser it knows always
-works and is never pushed out of the list. Wrong sign-in tries lock the login name for
+account without two-step sign-in takes `SCM_NEW_DEVICES_PER_DAY` (10) new browsers a day; a
+browser it knows always works and is never pushed out of the list, a sign-in that passes
+the second step is neither refused nor counted, and «Це не я» from a known device frees the
+day. The refusal (after the right password only) offers a letter to the account's address
+with a link that lets that one browser in: once, within 30 minutes, at most three letters a
+day (`app/core/auth/device_pass.py`). A temporary password, `reset-password` and a reset of
+two-step sign-in first put back an address or a Telegram chat that a new device nobody
+vouched for had set, and say which address the account has. An administrator who changes
+somebody's address ends that person's sessions and earlier links. Wrong sign-in tries lock the login name for
 `SCM_LOGIN_LOCKOUT_MINUTES`; a browser the account knows is judged by its own tries, so
 guessing elsewhere does not keep its owner out, and the message says how long to wait.
 Switching two-step sign-in on and changing the account's address end its other sessions.
