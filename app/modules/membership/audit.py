@@ -123,8 +123,9 @@ ENTITIES: list[AuditEntity] = [
         fields={
             "name": "membership.discount.field.name",
             "basis": "membership.discount.field.basis",
+            "percent": "membership.field.discount_percent",
         },
-        values={"basis": choice("membership.discount.basis.")},
+        values={"basis": choice("membership.discount.basis."), "percent": number()},
         title=named("membership_discount_group", "name"),
         url=path("/admin/membership-discounts/groups/{id}"),
     ),

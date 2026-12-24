@@ -174,6 +174,24 @@
   </form>
 </section>
 
+{% if given %}
+<section class="card mt-6 p-5" aria-labelledby="given-h">
+  <h2 id="given-h" class="card-title mb-1">{{ icon("users", "size-5") }}{{ _("membership.family.given") }}</h2>
+  <p class="field-hint mb-3">{{ _("membership.family.given_hint") }}</p>
+  <ul class="divide-y divide-tint" data-given>
+    {% for g in given %}
+    <li class="flex flex-wrap items-center gap-3 py-3">
+      <span class="chip chip-muted tabular-nums">{{ percent(g.percent) }}</span>
+      <span class="min-w-40 flex-1 text-sm [overflow-wrap:anywhere]">{% for a in people[g.id] %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
+      <form method="post" action="/admin/membership-discounts/groups/{{ g.id }}/delete" data-confirm="{{ _('membership.family.take_confirm') }}">{{ csrf() }}
+        <button class="btn btn-ghost min-h-11" type="submit">{{ icon("x", "size-4") }}{{ _("membership.discount.remove") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <section class="card mt-6 p-5" aria-labelledby="found-h">
   <h2 id="found-h" class="card-title mb-1">{{ icon("users", "size-5") }}{{ _("membership.discount.found") }}</h2>
   <p class="field-hint mb-3">{{ _("membership.discount.found_hint") }}</p>

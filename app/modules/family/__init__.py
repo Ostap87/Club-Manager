@@ -7,15 +7,18 @@ from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.modules.athletes.extensions import (
+    FAMILY_LINKS,
     PORTAL_CARD,
     PORTAL_PROFILE,
     PROFILE_SECTION,
+    FamilyLinkSource,
     PortalCard,
     ProfileSection,
 )
 from app.modules.athletes.service import CORE
 from app.modules.family.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.family.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.family.links import links
 from app.modules.family.router import (
     HOME,
     api,
@@ -58,6 +61,7 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
+        FAMILY_LINKS: [FamilyLinkSource(links)],
         LINK_CHANGED: [link_changed],
         PROFILE_SECTION: [
             ProfileSection(

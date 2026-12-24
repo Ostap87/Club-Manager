@@ -45,8 +45,12 @@ the coaches who agreed to be shown, the groups and the private trainings with th
 families meet now, the messages with the address of the chat.
 
 ``athlete.family_links``: what else, besides the contacts of the parents, ties athletes
-of one family together (the portal: the accounts of the cabinet). It serves arithmetic
+of one family together (the portal: the accounts of the cabinet; the family: the relations
+the club confirmed). It serves arithmetic
 only and takes no viewer: see :mod:`app.modules.athletes.family`.
+
+``athlete.family_panel``: a block (:class:`ProfileSection`) a module adds to the staff's page
+«Родина» of an athlete (the membership: the discount of the family); an empty context, no block.
 
 ``athlete.files``: the documents a module keeps for an athlete (medical certificates,
 insurance policies with their scans). When the athlete is deleted for good the page
@@ -97,6 +101,7 @@ ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
 SELECTION_LINKS = "athlete.selection_link"
 FAMILY_LINKS = "athlete.family_links"
+FAMILY_PANEL = "athlete.family_panel"
 MEMBER_CLUB_DATA = "athletes.member_club"
 
 

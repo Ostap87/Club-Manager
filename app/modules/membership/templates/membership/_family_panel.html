@@ -1,0 +1,24 @@
+{# The discount of the family on the staff's page «Родина». ctx: p (Panel), percent. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_label with context %}
+{% set p = ctx.p %}{% set base = "/membership/family-discount/" ~ p.athlete.id %}
+<div class="grid gap-3" data-family-discount>
+  {% if p.percent is not none %}<p class="text-lg font-semibold tabular-nums" data-family-percent>{{ ctx.percent(p.percent) }}</p>{% endif %}
+  <p class="text-sm [overflow-wrap:anywhere]">{{ ngettext("membership.discount.people", p.people) }}{% if p.others %}, {{ _("membership.discount.with") }} {% for a in p.others %}{{ a.short_name }}{% if not loop.last %}, {% endif %}{% endfor %}{% if p.hidden %} {{ _("membership.discount.and_more", n=p.hidden) }}{% endif %}{% endif %}</p>
+  {% if p.can_edit %}
+  <form method="post" action="{{ base }}" class="flex flex-wrap items-end gap-3">
+    {{ csrf() }}
+    <div>
+      {{ field_label("family-percent", _("membership.field.discount_percent"), required=True) }}
+      <input class="input w-32" id="family-percent" name="percent" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" required value="{{ p.percent if p.percent is not none else '' }}">
+    </div>
+    <button class="btn btn-primary min-h-11" type="submit">{{ icon("check", "size-4") }}{{ _("common.save") }}</button>
+  </form>
+  {% if p.percent is not none %}
+  <form method="post" action="{{ base }}/delete" data-confirm="{{ _('membership.family.take_confirm') }}">{{ csrf() }}
+    <button class="btn btn-ghost min-h-11" type="submit">{{ icon("x", "size-4") }}{{ _("membership.discount.remove") }}</button>
+  </form>
+  {% endif %}
+  <p class="text-xs text-muted">{{ _("membership.family.hint") }}</p>
+  {% endif %}
+</div>

@@ -12,7 +12,7 @@ from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.core.ui import shown
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain, freezes, trainings
+from app.modules.membership import domain, family_discount, freezes, trainings
 from app.modules.membership.domain import Status
 from app.modules.membership.service import (
     PAYMENT,
@@ -69,7 +69,11 @@ def profile(db: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
         else []
     )
     currency = {m.id: m.currency for m in history}
+    given = family_discount.discount_for(db, ctx.club_id, athlete.id)
     return {
+        "family_percent": family_discount.fmt_percent(given.percent)
+        if given and given.percent is not None
+        else "",
         "athlete": athlete,
         "m": current,
         "status": trainings.state(current, today, usage) if current else None,

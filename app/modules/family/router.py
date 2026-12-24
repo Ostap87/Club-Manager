@@ -25,10 +25,12 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import aware
 from app.core.models import Role
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.domain import age_on
+from app.modules.athletes.extensions import FAMILY_PANEL, ProfileSection
 from app.modules.athletes.models import Athlete
 from app.modules.attendance.qr import qr_svg
 from app.modules.family import rules
@@ -306,11 +308,20 @@ def _staff_page(
     svc = StaffFamily(db, ctx, perms)
     rows = svc.of(athlete)
     today = ctx.today()
+    access = ModuleAccess(db, ctx.club_id)
+    panels = [
+        (item, item.context(db, ctx, athlete))
+        for module, item in registry.extensions(FAMILY_PANEL)
+        if isinstance(item, ProfileSection)
+        and access.is_enabled(module)
+        and perms.can_read(item.resource)
+    ]
     return page.render(
         "family/staff.html",
         status_code=422 if errors else 200,
         athlete=athlete,
         rows=rows,
+        panels=[(item, shown) for item, shown in panels if shown],
         ages={r.relative.other.id: age_on(r.relative.other.birth_date, today) for r in rows},
         guardian_gap=rules.GUARDIAN_GAP,
         can_edit=svc.can_edit(),

@@ -164,12 +164,14 @@ class DiscountRule(BusinessModel, Base):
 
 class DiscountGroup(BusinessModel, Base):
     """People an administrator joined by hand: a family the parents' contacts do not
-    show, or a group (friends who train together)."""
+    show, or a group (friends who train together). With a ``percent``: the discount given
+    to one family (:mod:`app.modules.membership.family_discount`); it joins nobody."""
 
     __tablename__ = "membership_discount_group"
 
     name: Mapped[str] = mapped_column(String(120))
     basis: Mapped[str] = mapped_column(String(16), default=DiscountBasis.FAMILY.value)
+    percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
 
     member_rows: Mapped[list[DiscountMember]] = relationship(
         back_populates="group", lazy="selectin"

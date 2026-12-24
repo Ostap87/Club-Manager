@@ -327,3 +327,13 @@ class PaymentDetailsIn(BaseModel):
 class PaymentDetailsOut(PaymentDetailsIn):
     member_club_name: str | None = None
     filled: bool
+
+
+class FamilyDiscountIn(BaseModel):
+    percent: str = Field(description="More than 0 and not more than 100")
+
+
+class FamilyDiscountOut(BaseModel):
+    percent: Decimal | None
+    people: int | None = Field(description="How many of the family are in the club")
+    others: list[DiscountPerson]
