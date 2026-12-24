@@ -21,12 +21,12 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.filters import club_field, people_bar
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.queries import scoped
 from app.modules.attendance.extensions import SourceName
 from app.modules.attendance.marking import DAY, JOURNAL, tabs
 from app.modules.attendance.models import MARK_SOURCE_QR, AttendanceSession, MarkStatus
+from app.modules.attendance.picture_routes import api as picture_api
+from app.modules.attendance.picture_routes import web as picture_web
 from app.modules.attendance.schemas import (
-    AthleteAttendanceOut,
     MarkOut,
     ProposalOut,
     RosterAthlete,
@@ -420,31 +420,7 @@ def api_roster(
     )
 
 
-@api.get("/athletes/{athlete_id}", response_model=AthleteAttendanceOut)
-def api_athlete(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> AthleteAttendanceOut:
-    perms.require(f"{ATTENDANCE}.read")
-    visible = db.scalar(
-        scoped(
-            select(Athlete.id).where(
-                Athlete.club_id == ctx.club_id,
-                Athlete.deleted_at.is_(None),
-                Athlete.id == athlete_id,
-            ),
-            ctx,
-        )
-    )
-    if visible is None:
-        raise NotFound(athlete_id)
-    st = _svc(db, ctx, perms).athlete_stats(athlete_id, ctx.today())
-    return AthleteAttendanceOut(
-        athlete_id=athlete_id,
-        present=st.present,
-        total=st.total,
-        excused=st.excused,
-        pct=st.pct,
-        last_visit=st.last_visit,
-    )
-
-
 web.include_router(sheet_web)
 api.include_router(sheet_api)
+web.include_router(picture_web)
+api.include_router(picture_api)

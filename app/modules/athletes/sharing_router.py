@@ -224,7 +224,7 @@ def sharing_view(
         (),
         multi_params(request.query_params.multi_items()),
         page.t,
-        page.t.gettext("athletes.sharing.search"),
+        page.t.gettext("athletes.sharing.search_table"),
     )
     # Only what the table shows is searched: the club shared nothing else.
     rows = [vals for _a, vals in table.rows]

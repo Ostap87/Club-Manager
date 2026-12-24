@@ -333,10 +333,14 @@ def _insurance(session: Session, rule: ReminderRule, today: date, target: date) 
     ]
 
 
-def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlete], dict[str, Any]]:
-    """The rule's athletes and the current membership of each: the one that ends last."""
+def _memberships(
+    session: Session, rule: ReminderRule, today: date
+) -> tuple[dict[str, Athlete], dict[str, Any]]:
+    """The rule's athletes and the current membership of each. Without those whose next
+    membership is issued already, or has not begun: they have renewed, there is nothing to
+    remind of."""
     from app.modules.membership.models import Membership
-    from app.modules.membership.service import current_by_athlete
+    from app.modules.membership.service import pick_current
 
     athletes = {a.id: a for a in session.scalars(_athletes(rule))}
     rows = session.scalars(
@@ -346,7 +350,10 @@ def _memberships(session: Session, rule: ReminderRule) -> tuple[dict[str, Athlet
             Membership.athlete_id.in_(athletes),
         )
     )
-    return athletes, current_by_athlete(rows)
+    found = pick_current(rows, today)
+    return athletes, {
+        a: m for a, (m, ahead) in found.items() if not ahead and m.start_date <= today
+    }
 
 
 def _membership_expiring(
@@ -373,7 +380,7 @@ def _membership_expiring(
     from app.modules.membership.domain import ends_on, expiry_due, frozen_now, spans
     from app.modules.membership.trainings import occasion, usage_of
 
-    athletes, current = _memberships(session, rule)
+    athletes, current = _memberships(session, rule, today)
     shared = ("membership.usage", rule.club_id, rule.member_club_id, rule.discipline_id)
     if memo is not None and shared in memo:
         usage = memo[shared]

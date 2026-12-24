@@ -1,0 +1,10 @@
+{# The picture as a page of its own: without scripts its switches lead here. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("attendance.picture.title", name=athlete.short_name) }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.my.training") if mine is defined else athlete.short_name }}</a>{% endblock %}
+{% block heading %}{{ _("attendance.picture.title", name=athlete.short_name) }}{% endblock %}
+{% block content %}
+{% if mine is defined %}{% set here = "/my/attendance" %}{% include "portal/_switch.html" %}{% endif %}
+<section class="card max-w-3xl p-4 sm:p-5"><div data-attendance-box>{% include "attendance/_picture.html" %}</div></section>
+{% endblock %}

@@ -69,7 +69,12 @@ class DebtLine:
     debt: Decimal
     paid: Decimal
     ends: date  # its last day with the freeze periods
-    earlier: bool  # not the person's current membership: an earlier one
+    # Not the person's current membership: "earlier", or "next" (issued in advance).
+    other: str = ""
+
+    @property
+    def earlier(self) -> bool:
+        return self.other != ""
 
 
 @dataclass
@@ -183,13 +188,26 @@ def _lines(svc: MembershipService, first: date) -> list[PaymentLine]:
     return out
 
 
+def _other(m: Membership, current: Membership, today: date) -> str:
+    """Which membership of the person it is: "" the current one, else earlier or next."""
+    if m.id == current.id:
+        return ""
+    return "next" if m.start_date > today else "earlier"
+
+
 def _debtors(svc: MembershipService, today: date) -> list[Debtor]:
     """Who owes, a line per person and currency, the largest debt first."""
     out = []
     for r in svc.rows(today, tab="debtors"):
         for currency, owed in r.owed.items():
             debts = [
-                DebtLine(m, debt, domain.paid(m), domain.ends_on(m, today), m.id != r.membership.id)
+                DebtLine(
+                    m,
+                    debt,
+                    domain.paid(m),
+                    domain.ends_on(m, today),
+                    _other(m, r.membership, today),
+                )
                 for m, debt in r.debts
                 if m.currency == currency
             ]

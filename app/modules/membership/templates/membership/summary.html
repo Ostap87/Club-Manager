@@ -104,7 +104,7 @@
         <tr{% if x.earlier %} data-debt-earlier{% endif %}>
           <td class="row-head"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/membership/{{ x.membership.id }}">{{ d.athlete.full_name }}</a>
             {% if d.left %}<span class="badge badge-muted ml-1" data-debtor-left>{{ _("membership.debt.left") }}</span>{% endif %}
-            {% if x.earlier %}<span class="block text-xs text-muted">{{ _("membership.debt.earlier_one") }}</span>{% endif %}
+            {% if x.earlier %}<span class="block text-xs text-muted">{{ _("membership.debt." ~ x.other ~ "_one") }}</span>{% endif %}
             <span class="text-xs tabular-nums text-muted sm:hidden">{{ _("membership.field.debt") }}: <span class="font-semibold text-rose-600 dark:text-rose-400">{{ money(x.debt, d.currency) }}</span></span>
             {{ row_toggle(d.athlete.full_name) }}</td>
           <td data-label="{{ _('membership.field.plan_id') }}">{{ x.membership.plan.name }}</td>

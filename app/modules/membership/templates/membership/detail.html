@@ -1,7 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, error_summary with context %}
-{% from "membership/_macros.html" import pay_dialog, sessions_line with context %}
+{% from "membership/_macros.html" import pay_dialog, sessions_line, state_badge with context %}
 {% block title %}{{ _("membership.entity") }} · {{ athlete.full_name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/membership">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
 {% block heading %}<a class="hover:underline" href="/athletes/{{ athlete.id }}">{{ athlete.full_name }}</a>{% endblock %}
@@ -13,7 +13,7 @@
   <div class="grid content-start gap-6">
     <section class="card p-5" aria-labelledby="sum-h">
       <h2 id="sum-h" class="card-title mb-4">{{ icon("wallet", "size-5") }}{{ m.plan.name }}
-        <span class="badge {{ badge[st] }} ml-auto">{{ _("membership.status." ~ st) }}</span>
+        {{ state_badge(st, m.start_date, "ml-auto") }}
       </h2>
       <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div class="stat"><span class="stat-label">{{ _("membership.field.start_date") }}</span><span class="font-semibold tabular-nums">{{ fmt_date(m.start_date) }}</span></div>

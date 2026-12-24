@@ -15,7 +15,7 @@ from app.core.audit.service import record
 from app.core.changes.handlers import ChangeHandler, DiffRow, handlers
 from app.core.clock import club_timezone
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import begin_write, utcnow
 from app.core.errors import NeedsConfirmation
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
@@ -433,7 +433,11 @@ class ChangeRequestService:
             raise PermissionDenied(f"change.{what}")
 
     def _pending(self, change_id: str) -> ChangeRequest:
+        """The request, for a decision about it: approved, rejected and withdrawn at the
+        same moment, the first one counts and the others learn that it is decided."""
+        begin_write(self.session)
         cr = self.get(change_id)
+        self.session.refresh(cr, with_for_update=True)
         if cr.status != ChangeStatus.PENDING.value:
             raise AlreadyDecided(f"ChangeRequest {change_id} is not pending")
         return cr

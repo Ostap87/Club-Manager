@@ -1,0 +1,66 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% set back = sent.back_url %}
+{% block title %}{{ _("membership.renewals.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership" if sent.listed else "nav.athletes") }}</a>{% endblock %}
+{% block heading %}{{ _("membership.renewals.title") }}{% endblock %}
+{% block content %}
+{# Everybody who gets the next membership, as it will be made; one confirmation. #}
+<form method="post" action="/membership/renewals" class="grid gap-4" data-ticks data-renewals>
+  {{ csrf() }}
+  {# Enter in a field presses the first button of a form: it only counts the page anew. #}
+  <button type="submit" class="hidden" formaction="/membership/renewals/preview" formnovalidate tabindex="-1" aria-hidden="true"></button>
+  <input type="hidden" name="ids" value="{{ seen.ids|join(' ') }}">
+  <input type="hidden" name="none" value="{{ nobody|join(' ') }}">
+  <input type="hidden" name="back" value="{{ sent.back }}">
+  {% if stale %}
+  <div class="alert alert-warning" role="alert" data-renewals-stale="{{ stale }}">{{ icon("alert") }}<p>{{ _("membership.renewals." ~ stale) }}</p></div>
+  {% elif error %}
+  <div class="alert alert-error" role="alert" data-renewals-error>{{ icon("alert") }}<p>{{ _(error) }}</p></div>
+  {% endif %}
+  {% if seen.rows %}
+  <p class="text-sm text-muted">{{ _("membership.renewals.lead") }}{% if seen.proposes %} {{ _("membership.renewals.propose_hint") }}{% endif %}</p>
+  {% if seen.more %}<div class="alert alert-info" data-renewals-more>{{ icon("info") }}<p>{{ _("membership.renewals.more", n=seen.more) }}</p></div>{% endif %}
+  {% if seen.switched_off %}
+  <section class="card grid gap-3 p-5" aria-labelledby="rn-off" data-renewals-instead>
+    <h2 id="rn-off" class="card-title">{{ _("membership.renewals.instead") }}</h2>
+    {% for old_id, old in seen.switched_off.items() %}
+    <div class="flex flex-wrap items-center gap-2">
+      <label class="basis-48 text-sm" for="rn-instead-{{ old_id }}">{{ old.name }}</label>
+      <select class="input w-auto max-w-full" id="rn-instead-{{ old_id }}" name="instead:{{ old_id }}">
+        <option value="">{{ _("membership.renewals.choose_plan") }}</option>
+        {% for p in plans %}<option value="{{ p.id }}"{% if seen.instead.get(old_id) == p.id %} selected{% endif %}>{{ p.name }}, {{ money(p.price, p.currency) }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <div><button class="btn btn-secondary btn-sm" type="submit" formaction="/membership/renewals/preview" formnovalidate>{{ icon("refresh", "size-4") }}{{ _("membership.renewals.instead_apply") }}</button></div>
+  </section>
+  {% endif %}
+  <section class="card p-0" aria-labelledby="rn-rows">
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 py-3">
+      <h2 id="rn-rows" class="card-title">{{ _("membership.renewals.rows") }}</h2>
+      <label class="flex items-center gap-2 text-sm" data-ticks-shown hidden x-data>
+        <input type="checkbox" class="checkbox" data-keep-all data-ticks-all="keep"{% if seen.kept|length == seen.rows|length %} checked{% endif %} @change="$el.form.querySelectorAll('[data-keep]:not(:disabled)').forEach(e => e.checked = $el.checked)">
+        {{ _("membership.renewals.all") }}
+      </label>
+    </div>
+    <ul class="divide-y divide-line-soft border-t border-line-soft" data-renewal-rows>
+      {% for r in seen.rows %}{% include "membership/_renewal_row.html" %}{% endfor %}
+    </ul>
+  </section>
+  {% else %}
+  <div class="card empty-state" data-renewals-empty>{{ icon("wallet") }}<p>{{ _("membership.renewals.nobody") }}</p>
+    <a class="btn btn-secondary mt-2" href="{{ back }}">{{ _("membership.renewals.back") }}</a></div>
+  {% endif %}
+  {% set skips, gone = seen.skips, seen.gone %}
+  {% set left_out = [] %}
+  {% include "membership/_renewal_skips.html" %}
+  {% if seen.rows %}
+  <div class="save-bar save-bar-page flex-wrap justify-end gap-2" data-save-bar>
+    <a class="btn btn-ghost" href="{{ back }}">{{ _("common.cancel") }}</a>
+    <button class="btn btn-primary" type="submit" data-ticks-need="keep" data-renewals-do>{{ icon("inbox" if seen.proposes else "restore", "size-4") }}{{ _("membership.renewals.propose" if seen.proposes else "membership.renewals.do") }} <span class="tabular-nums" data-ticks-shown hidden>(<span data-ticks-count="keep">{{ seen.kept|length }}</span>)</span></button>
+  </div>
+  {% endif %}
+</form>
+{% endblock %}

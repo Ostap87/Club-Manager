@@ -1,5 +1,5 @@
-"""The personal cabinet: how often the athlete trains. The QR code for the entrance is the
-button of the top bar (``athlete.entry_code``)."""
+"""The personal cabinet: how the athlete has been coming (``picture``). The QR code for the
+entrance is the button of the top bar (``athlete.entry_code``)."""
 
 from __future__ import annotations
 
@@ -8,36 +8,31 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.core.context import SYSTEM, ClubContext
-from app.core.rbac.service import PermissionService
 from app.modules.athletes.extensions import PortalCard
 from app.modules.athletes.models import Athlete
-from app.modules.attendance.service import AttendanceService
+from app.modules.attendance.picture import ask, picture
 
-MONTHS = 3
+MONTHS = 3  # of the default period
 RECENT = 6
 
 
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
-    # Both readers ask by club and athlete only; nobody's permissions are involved.
-    svc = AttendanceService(
-        session, ClubContext(club_id=club_id, actor=SYSTEM), PermissionService(session, SYSTEM)
-    )
-    stats = svc.athlete_stats(athlete.id, today, MONTHS)
-    recent = svc.recent_sessions(athlete.id, RECENT)
-    if not recent:
+    # Asked by club and athlete only; nobody's permissions are involved.
+    found = picture(session, club_id, athlete.id, ask({}, today), None)
+    if not found.ever and not found.days:  # not even a private training
         return None
-    return {"stats": stats, "recent": recent, "months": MONTHS}
+    return {"picture": found, "base": f"/my/attendance?a={athlete.id}"}
 
 
 def out(card: dict[str, Any]) -> dict[str, Any]:
-    stats = card["stats"]
+    p = card["picture"]
+    marked = [d for d in reversed(p.days.values()) if d.status]
     return {
-        "months": card["months"],
-        "present": stats.present,
-        "total": stats.total,
-        "last_visit": stats.last_visit and stats.last_visit.isoformat(),
-        "recent": [{"date": day.isoformat(), "status": status} for day, status in card["recent"]],
+        "months": MONTHS,
+        "present": p.figures.attended,
+        "total": p.figures.counted,
+        "last_visit": p.last_visit and p.last_visit.isoformat(),
+        "recent": [{"date": d.on.isoformat(), "status": d.status} for d in marked[:RECENT]],
     }
 
 

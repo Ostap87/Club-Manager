@@ -472,7 +472,7 @@
   "athletes.sharing.download_csv": "Завантажити CSV",
   "athletes.sharing.readonly_hint": "Лише перегляд: дані належать іншому клубу.",
   "athletes.sharing.no_rows": "У цьому доступі зараз немає спортсменів.",
-  "athletes.sharing.search": "Пошук у цій таблиці",
+  "athletes.sharing.search_table": "Пошук у цій таблиці",
   "athletes.sharing.not_found": "За цим пошуком у таблиці нікого немає.",
   "athletes.sharing.flash.saved": "Доступ збережено",
   "athletes.sharing.flash.paused": "Доступ призупинено",

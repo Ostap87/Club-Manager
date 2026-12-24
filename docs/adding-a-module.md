@@ -311,7 +311,7 @@ module = ModuleSpec(
   train at all: «Решта присутні» leaves them alone, «Решта відсутні» marks them excused), `training.action`
   (a quick action on a training of that page), `training.day` (the viewer's own trainings
   of a day outside the groups, listed there too), `athlete.training_count` (trainings attended since a date, answered
-  by attendance), `athlete.training_visits` (the single trainings attended between two
+  by attendance), `athlete.pauses` (days an absence is not counted, `PauseSource`), `athlete.training_visits` (the single trainings attended between two
   days, for your own arithmetic: read it with `athletes.training.training_visits` and
   show single visits only when `may_read_visits` allows), `athlete.family_links` (what ties
   athletes of one family besides the parents' contacts, for arithmetic only: read it with
