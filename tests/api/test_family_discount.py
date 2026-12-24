@@ -195,11 +195,14 @@ def test_no_family_no_discount(pair: Pair, admin_client: TestClient) -> None:
 def test_who_may_give(
     pair: Pair, admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
+    url = f"/athletes/{pair.son}/family"
+    set_level(admin_client, seed, "athlete.core", "read")
     set_level(admin_client, seed, "membership", "read")
     give(coach_client, pair.son, "10", 403)
     take(coach_client, pair.son, 403)
-    page = coach_client.get(f"/athletes/{pair.son}/family").text
-    assert "data-family-discount" not in page  # no discount and no right: not a word
+    page = coach_client.get(url)
+    assert page.status_code == 200
+    assert "data-family-discount" not in page.text  # no discount and no right: not a word
     set_level(admin_client, seed, "membership", "propose")
     give(coach_client, pair.son, "10", 403)
     set_level(admin_client, seed, "membership", "write")
@@ -208,10 +211,13 @@ def test_who_may_give(
     # The father trains elsewhere: a number, not a name.
     assert got["people"] == 2 and got["others"] == []
     assert percent(admin_client, pair.father) == "10.00"
+    page = coach_client.get(url)
+    assert "data-family-discount" in page.text
     set_level(admin_client, seed, "membership", "none")
     r = coach_client.get(f"{API}/discounts/family/{pair.son}")
     assert r.status_code == 403
-    assert "data-family-discount" not in coach_client.get(f"/athletes/{pair.son}/family").text
+    page = coach_client.get(url)
+    assert page.status_code == 200 and "data-family-discount" not in page.text
 
 
 def test_pages_of_the_staff(pair: Pair, admin_client: TestClient) -> None:
@@ -346,6 +352,7 @@ def test_a_coach_gives_changes_and_takes(
     pair: Pair, admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
     """Whoever may give it may take it, also from a part of those who had it."""
+    set_level(admin_client, seed, "athlete.core", "read")
     set_level(admin_client, seed, "membership", "write")
     one, two = person(admin_client, "Перший", 35), person(admin_client, "Другий", 33)
     tie(admin_client, one, two, "relative")

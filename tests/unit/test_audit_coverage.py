@@ -134,6 +134,7 @@ EXCLUDED = {
     "invitation": SECRET,
     "mailbox": f"{SECRET}; {WORDS}",
     "membership": TECHNICAL,
+    "membership_discount_group": TECHNICAL,
     "notification_pref": f"{SECRET}; the link itself shows as ``telegram_linked_at``",
     "poll_answer": TECHNICAL,
     "reminder_rule": TECHNICAL,
