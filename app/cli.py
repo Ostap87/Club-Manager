@@ -481,6 +481,7 @@ def _add_reset_password_parser(sub: Any) -> None:
 
 
 def cmd_reset_password(settings: Settings, args: argparse.Namespace) -> None:
+    from app.core.auth.account_lock import hold_account
     from app.core.auth.service import AuthService
 
     with _session(settings) as db:
@@ -492,11 +493,15 @@ def cmd_reset_password(settings: Settings, args: argparse.Namespace) -> None:
         if user is None:
             raise SystemExit(f"No user {args.username!r}.")
         password = generate_password()
-        user.password_hash = hash_password(password)
+        hashed = hash_password(password)  # slow: before the account is held
+        hold_account(db, user)  # one change of the sign-in data at a time
+        user.password_hash = hashed
         user.must_change_password = True
         auth = AuthService(db, settings)
         auth.revoke_all(user.id)
         auth.cancel_resets(user.id)
+        # A letter «Це не я» from before must not shut the password just given.
+        auth.forget_answers(user.id)
         auth.clear_lockout(user.username)  # the locked-out administrator can sign in now
         club_id = user.memberships[0].club_id if user.memberships else None
         record(db, "password_reset", "user", user.id, summary="cli", club_id=club_id)

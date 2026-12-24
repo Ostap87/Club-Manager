@@ -306,9 +306,12 @@ class UserAdminService:
                 self._superadmin_only()  # demoting
         elif role == ClubRole.ADMIN.value:
             self._superadmin_only()  # promoting
-        stays_admin = role == Role.ADMIN.value or row.user.is_superadmin
+        # A coach with the administrator's powers who keeps the role keeps them too.
+        keeps_powers = row.admin_powers and role == row.club_role.value
+        stays_admin = role == Role.ADMIN.value or row.user.is_superadmin or keeps_powers
+        new_admin = row.role != Role.ADMIN and not keeps_powers
         email_removed = row.user.id in self._emails_removed
-        if stays_admin and not row.user.email and (row.role != Role.ADMIN or email_removed):
+        if stays_admin and not row.user.email and (new_admin or email_removed):
             # A new administrator needs an address, and an administrator's address is
             # replaced, not removed (an older administrator without one keeps the hint).
             errors["email"] = "admin.users.error.email_required"
@@ -393,8 +396,11 @@ class UserAdminService:
             raise ValidationFailed({"password": errs[0]})
         row.user.password_hash = hashed
         row.user.must_change_password = True
-        AuthService(self.db, self.settings).revoke_all(row.user.id)
-        AuthService(self.db, self.settings).cancel_resets(row.user.id)
+        auth = AuthService(self.db, self.settings)
+        auth.revoke_all(row.user.id)
+        auth.cancel_resets(row.user.id)
+        # A letter «Це не я» from before must not shut the password just given.
+        auth.forget_answers(row.user.id)
         record(self.db, "password_reset", "user", row.user.id)
         self.db.commit()
 
@@ -438,7 +444,7 @@ class UserAdminService:
         if row.user.is_superadmin and not self.actor.is_superadmin:
             raise ValidationFailed({"_": "admin.users.error.superadmin"})
         require_account_power(self.actor, row.user, own=True)  # reset links go there
-        if email is None and commit and (row.role == Role.ADMIN or row.user.is_superadmin):
+        if email is None and commit and (row.is_admin_level or is_protected(row.user)):
             # The address is the minimum way an administrator gets a reset link back.
             # With commit=False, update() checks it against the role after the change.
             raise ValidationFailed({"email": "admin.users.error.email_required"})
