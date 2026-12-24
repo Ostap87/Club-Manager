@@ -4,12 +4,23 @@ details people pay the club by."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Date, ForeignKey, Index, Integer, Numeric, String, text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, BusinessModel
@@ -164,12 +175,17 @@ class DiscountRule(BusinessModel, Base):
 
 class DiscountGroup(BusinessModel, Base):
     """People an administrator joined by hand: a family the parents' contacts do not
-    show, or a group (friends who train together)."""
+    show, or a group (friends who train together). With a ``percent``: the discount given
+    to one family (:mod:`app.modules.membership.family_discount`); it joins nobody."""
 
     __tablename__ = "membership_discount_group"
+    __audit_exclude__ = frozenset({"decided_at"})  # the moment of the entry itself
 
     name: Mapped[str] = mapped_column(String(120))
     basis: Mapped[str] = mapped_column(String(16), default=DiscountBasis.FAMILY.value)
+    percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # When the percent was last given or taken: the last decision about a person counts.
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     member_rows: Mapped[list[DiscountMember]] = relationship(
         back_populates="group", lazy="selectin"
@@ -178,6 +194,10 @@ class DiscountGroup(BusinessModel, Base):
     @property
     def athlete_ids(self) -> list[str]:
         return [r.athlete_id for r in self.member_rows if r.deleted_at is None]
+
+    @property
+    def people(self) -> frozenset[str]:
+        return frozenset(self.athlete_ids)
 
 
 class DiscountMember(BusinessModel, Base):
