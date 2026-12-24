@@ -21,7 +21,7 @@ from app.core.web.templating import PageDep, redirect
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
 from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
-from app.modules.shop.basket import LINES_MAX, Asked, totals
+from app.modules.shop.basket import LINES_MAX, Asked, totals, with_line
 from app.modules.shop.gallery import Gallery
 from app.modules.shop.models import OUT, ShopItem, ShopOrder, ShopPhoto
 from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE, chart_columns
@@ -152,6 +152,7 @@ def _basket_page(
     page: Any, shop: CabinetShop, values: dict[str, str], errors: dict[str, str]
 ) -> Response:
     lines = shop.basket().lines()
+    errors = with_line(errors)
     return page.render(  # type: ignore[no-any-return]
         "shop/my_basket.html",
         status_code=422 if errors else 200,

@@ -103,6 +103,13 @@ def totals(parts: Sequence[tuple[Decimal | None, str]]) -> list[tuple[Decimal, s
     return [(amount, currency) for currency, amount in sums.items()]
 
 
+def with_line(errors: dict[str, str]) -> dict[str, str]:
+    """A page has one place for what is wrong with the lines ("lines.2")."""
+    if any(key.startswith("lines.") for key in errors):
+        return {"basket": "shop.error.basket_line", **errors}
+    return errors
+
+
 class Basket:
     def __init__(self, session: Session, ctx: ClubContext, most: int, bad_quantity: str) -> None:
         """``most``: how many of one thing this account may ask for; ``bad_quantity``: what

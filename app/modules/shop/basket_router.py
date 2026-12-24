@@ -13,7 +13,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
-from app.modules.shop.basket import totals
+from app.modules.shop.basket import totals, with_line
 from app.modules.shop.gallery import MORE_MAX, Gallery
 from app.modules.shop.payment import METHODS
 from app.modules.shop.router import ItemOut, _common, _item_out, _orders_access, _svc
@@ -30,6 +30,7 @@ def _page(
     page: Any, svc: ShopService, values: dict[str, str], errors: dict[str, str]
 ) -> Response:
     lines = svc.basket().lines()
+    errors = with_line(errors)
     return page.render(  # type: ignore[no-any-return]
         "shop/basket.html",
         status_code=422 if errors else 200,
@@ -60,9 +61,11 @@ async def basket_place(
     svc = _svc(db, ctx, perms)
     form = await request.form()
     raw = {k: str(form.get(k) or "") for k in FIELDS}
+    # The day and the way stand on the form filled in; without the mark they say nothing.
+    sent = raw if raw["paid"] else {**raw, "paid_on": "", "paid_method": ""}
     basket = svc.basket()
     try:
-        svc.place(basket.asked(), raw)
+        svc.place(basket.asked(), sent)
         basket.clear()
     except ValidationFailed as exc:
         db.rollback()

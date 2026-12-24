@@ -111,6 +111,14 @@ def test_basket_of_the_staff(admin_client: TestClient, db: Session) -> None:
     assert page.count("data-shop-group=") == 1 and page.count("data-shop-order=") == 2
     assert post("/shop/basket", customer="Х").status_code == 422  # empty
 
+    # Not paid: the day and the way that stand on the form say nothing.
+    post(f"/shop/items/{cap['id']}/order", quantity="1", to_basket="1")
+    today = date.today().isoformat()
+    r = post("/shop/basket", customer="Гість", paid_on=today, paid_method="cash")
+    assert r.status_code == 303
+    last = admin_client.get("/api/v1/shop/orders").json()[0]
+    assert (last["status"], last["paid"], last["paid_on"]) == ("new", False, None)
+
 
 def test_a_basket_is_its_owners(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, db: Session
