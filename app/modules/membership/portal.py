@@ -268,7 +268,7 @@ HISTORY = PortalCard(
     template="membership/_portal_history.html",
     context=history_card,
     icon="history",
-    order=32,
+    order=33,
     section=PORTAL_PAYMENT,
     out=history_out,
 )
