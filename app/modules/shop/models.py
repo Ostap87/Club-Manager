@@ -145,12 +145,17 @@ class ShopSize(BusinessModel, Base):
 
     def state(self, item: ShopItem) -> str:
         """in_stock | to_order | out: what somebody who asks now is told."""
-        said = self.availability or item.availability
         if not item.count_stock:
-            return said
+            return self.availability or item.availability
         if self.stock > 0:
             return IN_STOCK
-        return TO_ORDER if said == TO_ORDER else OUT
+        return TO_ORDER if self.awaits_more(item) else OUT
+
+    def awaits_more(self, item: ShopItem) -> bool:
+        """Of an item that counts: requests are taken after the last one too. "In stock"
+        said about a size while nobody counted says nothing here: the number does."""
+        said = self.availability if self.availability != IN_STOCK else None
+        return (said or item.availability) == TO_ORDER
 
     def expected(self, item: ShopItem) -> date | None:
         return self.expected_on or item.expected_on

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -109,6 +109,15 @@ def discard_on_rollback(
     after_rollback(session, discard)
     after_commit(session, keep)
     return discard
+
+
+def order_lock(order_id: str) -> Select[tuple[ShopOrder]]:
+    return (
+        select(ShopOrder)
+        .where(ShopOrder.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
 
 
 def can_be_ordered_for(athlete: Athlete) -> bool:
@@ -247,7 +256,9 @@ class ShopService:
             errors["currency"] = "shop.error.currency"
         names: list[str] = []
         try:
-            names = clean_names(value("sizes"))
+            # Not sent: the sizes stay exactly as they are.
+            kept = existing is not None and raw.get("sizes") is None
+            names = existing.size_list if existing and kept else clean_names(raw.get("sizes"))
         except ValueError:
             errors["sizes"] = "shop.error.sizes"
         else:
@@ -280,7 +291,7 @@ class ShopService:
             "description": description or None,
             "price": price,
             "currency": currency,
-            "sizes": ", ".join(names) or None,
+            "sizes": names,
             "count_stock": _flag(value("count_stock", False)),
             "availability": availability,
             "expected_on": expected_on,
@@ -300,13 +311,17 @@ class ShopService:
         """``photo`` is a file as uploaded; ``prepared`` is one that was checked and
         processed by the caller (the import), so it is not decoded a second time."""
         self.perms.require(f"{ITEM}.{'update' if existing else 'create'}")
-        values = self.clean_item(raw, existing)
-        names = clean_names(values.pop("sizes"))
         old_files: list[str | None] = []
         if photo is not None:
             prepared = PreparedPhoto(
                 square_photo(photo, max_mb=self.max_upload_mb), hashlib.sha256(photo).hexdigest()
             )
+        if existing is not None:
+            # First the row, then what is written to it: the fields that are not sent keep
+            # what they are now, not what they were when the item was read.
+            self.stock.lock(existing.id)
+        values = self.clean_item(raw, existing)
+        names: list[str] = values.pop("sizes")
         discard: Callable[[], None] | None = None
         if prepared is not None:
             assert self.storage is not None
@@ -329,9 +344,6 @@ class ShopService:
             if existing is None:
                 item = self.items_repo.add(ShopItem(**values))
             else:
-                self.stock.lock(existing.id)
-                if self.stock.holds_goods(existing, names):  # it came meanwhile
-                    raise ValidationFailed({"sizes": "shop.error.size_has_stock"})
                 item = self.items_repo.update(existing, values)
             self.session.flush()
             self.stock.set_names(item, names)
@@ -530,13 +542,7 @@ class ShopService:
     def lock_order(self, order: ShopOrder) -> ShopOrder:
         """The order as it is now; whoever else changes it waits for this transaction."""
         begin_write(self.session)
-        stmt = (
-            select(ShopOrder)
-            .where(ShopOrder.id == order.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        return cast(ShopOrder, self.session.scalars(stmt).one())
+        return cast(ShopOrder, self.session.scalars(order_lock(order.id)).one())
 
     def update_order(self, order: ShopOrder, raw: Mapping[str, Any]) -> ShopOrder:
         """Move the order along, mark it paid, change the note. ``was``: the status the

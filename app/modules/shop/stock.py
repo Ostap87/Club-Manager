@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -80,7 +80,7 @@ def clean_number(raw: Any, most: int = STOCK_MAX) -> int | None:
 
 def clean_names(raw: Any) -> list[str]:
     """The names of the sizes, each once: a list, or a line with commas. ValueError when
-    there are too many or one is too long."""
+    there are too many, one is too long or two differ only in capital letters."""
     if isinstance(raw, (list, tuple)):
         raw = ",".join(str(s) for s in raw)
     names = list(
@@ -90,6 +90,7 @@ def clean_names(raw: Any) -> list[str]:
     )
     if (
         len(names) > SIZES
+        or len({s.casefold() for s in names}) < len(names)
         or any(len(s) > SIZE_MAX for s in names)
         or len(", ".join(names)) > SIZES_TEXT_MAX
     ):
@@ -114,6 +115,17 @@ def clean_day(raw: Any, kept: date | None, today: date) -> date | None:
     return day
 
 
+def item_lock(item_id: str, club_id: str) -> Select[tuple[ShopItem]]:
+    """The row all the numbers of an item wait for. Rows that refer to the item (a new
+    request) are not held up."""
+    return (
+        select(ShopItem)
+        .where(ShopItem.id == item_id, ShopItem.club_id == club_id)
+        .with_for_update(key_share=True, of=ShopItem)
+        .execution_options(populate_existing=True)
+    )
+
+
 def clean_note(raw: Any) -> str | None:
     note = " ".join(str(raw or "").split())
     if len(note) > REASON_MAX:
@@ -132,12 +144,7 @@ class StockBook:
         """The item with its sizes as they are now; whoever else changes its numbers waits
         until this transaction ends."""
         begin_write(self.session)
-        item = self.session.scalar(
-            select(ShopItem)
-            .where(ShopItem.id == item_id, ShopItem.club_id == self.ctx.club_id)
-            .with_for_update(key_share=True, of=ShopItem)
-            .execution_options(populate_existing=True)
-        )
+        item = self.session.scalar(item_lock(item_id, self.ctx.club_id))
         if item is None:
             raise NotFound(f"ShopItem {item_id}")
         return cast(ShopItem, item)
@@ -288,6 +295,10 @@ class StockBook:
                 errors["name"] = "shop.error.size_name"
             elif name.casefold() in others:
                 errors["name"] = "shop.error.size_twice"
+            elif len(", ".join([name, *(s.name for s in item.size_rows if s is not size)])) > (
+                SIZES_TEXT_MAX
+            ):
+                errors["name"] = "shop.error.sizes"
             values["name"] = name
         if "availability" in raw:
             said = raw["availability"] or None
@@ -330,8 +341,10 @@ class StockBook:
             return
         item = self.lock(order.item_id)
         size = self.of_order(item, order)
-        if not item.count_stock or size is None:
+        if not item.count_stock:
             return
+        if size is None:  # taken off the item since: nothing to take from, and it is said
+            raise ValidationFailed({"status": "shop.error.size_gone"})
         if size.stock < order.quantity:
             raise ValidationFailed({"status": "shop.error.stock_short"})
         order.size_id = size.id
@@ -345,10 +358,15 @@ class StockBook:
         item = self.lock(order.item_id)
         size = self.of_order(item, order)
         if size is None and order.size_id is not None:
-            # The size was taken off the item meanwhile: it comes back with the goods.
-            size = self.session.get(ShopSize, order.size_id)
-            if size is not None:
-                size.deleted_at = size.deleted_by = None
+            # The size was taken off the item meanwhile: it comes back with the goods, or
+            # they go to the one that was added under its name since.
+            gone = self.session.get(ShopSize, order.size_id)
+            if gone is not None:
+                name = gone.name.casefold()
+                size = next((s for s in item.size_rows if s.name.casefold() == name), None)
+                if size is None:
+                    size = gone
+                    size.deleted_at = size.deleted_by = None
         if size is not None:
             self._move(size, number, "returned", order=order)
             self.session.expire(item, ["size_rows"])
@@ -392,8 +410,7 @@ def choice_errors(item: ShopItem, size_name: str, quantity: int) -> dict[str, st
             if names
             else "shop.error.unavailable"
         }
-    more_can_come = (row.availability or item.availability) == TO_ORDER
-    if item.count_stock and quantity > row.stock and not more_can_come:
+    if item.count_stock and quantity > row.stock and not row.awaits_more(item):
         return {"quantity": "shop.error.not_so_many"}
     return {}
 

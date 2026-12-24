@@ -136,7 +136,7 @@ def parse_stock(text: str) -> dict[str, int] | None:
         m = _STOCK.fullmatch(part.strip())
         name = " ".join(m[1].split()) if m else ""
         number = clean_number(m[2]) if m else None
-        if number is None or name in found:
+        if number is None or name.casefold() in {n.casefold() for n in found}:
             return None
         found[name] = number
     return found or None
@@ -415,6 +415,8 @@ class CatalogueImporter:
         cell = rec.get("stock", "")
         if not cell:
             return {}
+        if cell == "-":  # a dash for "nothing to say", as an empty cell
+            return {}
         if cell.casefold() in NO - {"0"}:
             raw["count_stock"] = False
             return {}
@@ -539,6 +541,8 @@ class CatalogueImporter:
                     row.item_id = existing.id
                     for f in COMPARED:
                         old, new = getattr(existing, f), values[f]
+                        if f == "sizes":
+                            new = ", ".join(new) or None
                         if old != new:
                             row.changes.append(
                                 Change(f, _display(f, old, self.t), _display(f, new, self.t))
