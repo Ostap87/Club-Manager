@@ -30,7 +30,7 @@
   <li class="card grid gap-3 p-4" data-shop-group="{{ h.order.id }}">
     <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
       <div class="min-w-0 break-words font-medium">{{ who_cell(h) }}</div>
-      <p class="text-right text-sm"><span class="block font-semibold tabular-nums">{% for amount, currency in g.totals %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}</span><span class="tabular-nums text-muted">{{ fmt_dt(h.order.created_at) }}</span></p>
+      <p class="flex items-baseline justify-between gap-3 text-sm max-sm:w-full sm:flex-col sm:items-end sm:gap-0"><span class="font-semibold tabular-nums">{% for amount, currency in g.totals %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}</span><span class="tabular-nums text-muted">{{ fmt_dt(h.order.created_at) }}</span></p>
     </div>
     <ul class="grid gap-2">
       {% for r in g.rows %}{% set o = r.order %}
@@ -45,7 +45,7 @@
         </div>
         {% if can_update %}
         <details class="mt-1 text-sm">
-          <summary class="inline-flex min-h-11 cursor-pointer items-center text-muted hover:underline">{{ _("shop.orders.change") }}<span class="sr-only">: {{ o.item_name }}</span></summary>
+          <summary class="inline-flex min-h-11 cursor-pointer items-center text-muted underline underline-offset-4">{{ _("shop.orders.change") }}<span class="sr-only">: {{ o.item_name }}</span></summary>
           <form method="post" action="/shop/orders/{{ o.id }}" class="flex flex-wrap items-center gap-2 pt-1">
             {{ csrf() }}{{ back_fields() }}
             <input type="hidden" name="was" value="{{ o.status }}">
@@ -78,7 +78,7 @@
     </div>
     {% if can_update and g.state != "cancelled" %}
     <details class="text-sm" data-payment>
-      <summary class="inline-flex min-h-11 cursor-pointer items-center font-medium hover:underline">{{ _("shop.orders.pay_change" if g.paid else "shop.orders.pay") }}</summary>
+      <summary class="inline-flex min-h-11 cursor-pointer items-center font-medium underline underline-offset-4">{{ _("shop.orders.pay_change" if g.paid else "shop.orders.pay") }}</summary>
       <form method="post" action="/shop/orders/{{ h.order.id }}/together" class="flex flex-wrap items-end gap-3 pt-1">
         {{ csrf() }}{{ back_fields() }}
         <input type="hidden" name="was" value="{{ g.was }}">
