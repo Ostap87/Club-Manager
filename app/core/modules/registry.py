@@ -22,6 +22,7 @@ from app.core.models import ModuleSetting, Role
 from app.core.rbac.permissions import Resource, resources
 
 if TYPE_CHECKING:
+    from app.core.config import Settings
     from app.core.context import Actor, ClubContext
     from app.core.rbac.service import PermissionService
 
@@ -94,6 +95,22 @@ class NavItem:
 
     def order_for(self, role: str) -> int:
         return dict(self.role_order).get(role, self.order)
+
+
+@dataclass(frozen=True)
+class BodyLimit:
+    """A route of the module whose request may be larger than the installation allows
+    everywhere else (``app.core.web.body_limit``): a package, a letter with attachments,
+    a form with two files.
+
+    ``path`` is the whole path as the route is written, parameters included
+    ("/athletes/{athlete_id}/edit", "/api/v1/exchange/import/preview"). ``files_mb`` says
+    how many megabytes the files of one request may have together, for the settings of
+    this installation; the core adds the room for the other fields of the form. A value
+    below the installation's own limit changes nothing: the larger of the two counts."""
+
+    path: str
+    files_mb: Callable[[Settings], float]
 
 
 @dataclass(frozen=True)
@@ -374,6 +391,8 @@ class ModuleSpec:
     area: str = ""
     # One sentence about what the function is for. Empty: ``module.<name>.about``.
     about_key: str = ""
+    # Routes that take a larger request body than the default (see ``BodyLimit``).
+    body_limits: tuple[BodyLimit, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.about_key:

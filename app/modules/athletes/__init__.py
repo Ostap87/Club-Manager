@@ -8,6 +8,7 @@ from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.invitations.service import INVITE_OPTION
 from app.core.modules.registry import (
     AdminTab,
+    BodyLimit,
     DashboardWidget,
     HomeAction,
     HomeFact,
@@ -77,6 +78,11 @@ web_router.include_router(web_quick)
 module = ModuleSpec(
     tours=list(TOURS),
     name="athletes",
+    # The form of an athlete sends two files at once: the photo and the consent.
+    body_limits=(
+        BodyLimit("/athletes/new", lambda settings: 2 * settings.max_upload_mb),
+        BodyLimit("/athletes/{athlete_id}/edit", lambda settings: 2 * settings.max_upload_mb),
+    ),
     label_key="module.athletes",
     package_dir=Path(__file__).parent,
     resources=[

@@ -16,8 +16,9 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import Scope
 
-from app.core import i18n, options, settings_nav
+from app.core import i18n, migrate, options, settings_nav
 from app.core.admin import router as admin_router
 from app.core.audit.service import install_audit_hooks
 from app.core.auth import club_switch_router
@@ -60,8 +61,10 @@ from app.core.web import prefs as prefs_router
 from app.core.web import pwa as pwa_router
 from app.core.web import search as search_router
 from app.core.web import tours as tours_router
+from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
+from app.core.web.failures import UnhandledErrors
 from app.core.web.public import mount_public_routers
-from app.core.web.templating import Page, init_templates, login_redirect
+from app.core.web.templating import Page, init_templates, login_redirect, templates
 
 log = logging.getLogger("scm")
 
@@ -95,6 +98,56 @@ def _is_api(request: Request) -> bool:
 
 
 SETUP_EXEMPT = ("/setup", "/static/", "/healthz", "/api/", *pwa_router.PUBLIC_PATHS)
+# What still answers while the database is not at the version of the code.
+UPDATING_EXEMPT = ("/static/", "/healthz")
+UPDATING_RETRY_SECONDS = "60"
+
+
+def security_headers(path: str, settings: Settings) -> dict[str, str]:
+    """The headers of every answer, unless the answer set a value of its own."""
+    headers = {
+        "Content-Security-Policy": DOCS_CSP if path == "/api/docs" else CSP,
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "same-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+    }
+    if settings.secure_cookies:
+        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if not path.startswith("/static/"):
+        headers["Cache-Control"] = "no-store"
+    return headers
+
+
+def _notice(
+    settings: Settings,
+    status: int,
+    kind: str,
+    title_key: str,
+    text_key: str,
+    *,
+    retry: bool = False,
+    **values: object,
+) -> Response:
+    """A page that needs neither the database nor a user (``core/notice.html``)."""
+    t = i18n.get_translator(settings.default_locale)
+    link = {"href": "", "label": t.gettext("pwa.offline.retry")} if retry else None
+    html = (
+        templates()
+        .get_template("core/notice.html")
+        .render(
+            {
+                "_": t.gettext,
+                "lang": t.lang,
+                "kind": kind,
+                "title": t.gettext(title_key),
+                "text": t.gettext(text_key, **values),
+                "link": link,
+            }
+        )
+    )
+    return HTMLResponse(html, status_code=status)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -108,6 +161,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_audit_hooks()
     bus.clear()
     registry.load(settings.modules)
+    # Asked once, here. A database that is not at the version of this code (the update
+    # stopped half way, the migrations did not run) is not served: every page would fail
+    # in its own way. Nothing runs in the background on it either.
+    database_current = migrate.database_current(settings)
+    if not database_current:
+        log.error(
+            "The database is not at the version of this program. Nothing is served until "
+            "`python -m app.cli db upgrade` has run and the program is started again."
+        )
     # A new application: nothing cached about the clubs of another one, and a duplicate
     # or misplaced club option stops the start instead of failing every request.
     options.reset_cache()
@@ -122,6 +184,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if not database_current:
+            yield
+            return
         for spec in registry.all():
             if spec.on_startup:
                 spec.on_startup()
@@ -145,12 +210,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.database_current = database_current
+    app.state.body_limits = build_limits(settings, registry.all())
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> JSONResponse:
-        """Liveness/readiness for Docker HEALTHCHECK: no auth, no data, one trivial query."""
+        """Liveness/readiness for Docker HEALTHCHECK: no auth, no data, one trivial query.
+        The reason says which kind of trouble, never what is in the database."""
+        if not database_current:
+            return JSONResponse({"status": "error", "reason": "database_version"}, 503)
         try:
             with get_db().session() as s:
                 s.execute(text("SELECT 1"))
@@ -213,6 +283,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 def _install_middleware(app: FastAPI, settings: Settings) -> None:
+    # The last one added is the first to see a request.
     @app.middleware("http")
     async def first_run_setup(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -226,23 +297,43 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
             return RedirectResponse("/setup", status_code=303)
         return await call_next(request)
 
+    if not app.state.database_current:
+
+        @app.middleware("http")
+        async def being_updated(
+            request: Request, call_next: Callable[[Request], Awaitable[Response]]
+        ) -> Response:
+            if request.url.path.startswith(UPDATING_EXEMPT):
+                return await call_next(request)
+            response: Response
+            if _is_api(request):
+                response = JSONResponse({"detail": "updating"}, status_code=503)
+            else:
+                response = _notice(
+                    settings, 503, "updating", "updating.title", "updating.text", retry=True
+                )
+            response.headers["Retry-After"] = UPDATING_RETRY_SECONDS
+            return response
+
+    def unhandled(request: Request) -> Response:
+        if _is_api(request):
+            return JSONResponse({"detail": "internal_error"}, status_code=500)
+        try:
+            return _error_page(request, settings, 500, "common.error")
+        except Exception:  # the page itself needs the database: say it without one
+            return _notice(settings, 500, "error", "common.error", "error.hint")
+
+    # Inside the headers, so the answer to an error has them too. Production keeps the
+    # error to its own log line; elsewhere it is raised on for the developer to see.
+    app.add_middleware(UnhandledErrors, answer=unhandled, reraise=settings.env != "prod")
+
     @app.middleware("http")
-    async def security_headers(
+    async def add_security_headers(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         response = await call_next(request)
-        path = request.url.path
-        h = response.headers
-        h.setdefault("Content-Security-Policy", DOCS_CSP if path == "/api/docs" else CSP)
-        h.setdefault("X-Content-Type-Options", "nosniff")
-        h.setdefault("X-Frame-Options", "DENY")
-        h.setdefault("Referrer-Policy", "same-origin")
-        h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-        if settings.secure_cookies:
-            h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        if not path.startswith("/static/"):
-            h.setdefault("Cache-Control", "no-store")
+        for name, value in security_headers(request.url.path, settings).items():
+            response.headers.setdefault(name, value)
         nonce = getattr(request.state, "pre_nonce", None)
         if nonce and not request.cookies.get(PRE_SESSION_COOKIE):
             response.set_cookie(
@@ -254,6 +345,26 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
                 max_age=86400,
             )
         return response
+
+    def too_large(scope: Scope, limit: int) -> Response:
+        path = scope["path"]
+        response: Response
+        if path.startswith("/api/"):
+            response = JSONResponse({"detail": "too_large"}, status_code=413)
+        else:
+            response = _notice(
+                settings,
+                413,
+                "too-large",
+                "error.too_large.title",
+                "error.too_large.text",
+                mb=limit // MB,
+            )
+        # In front of everything, the headers included: it adds them itself.
+        response.headers.update(security_headers(path, settings))
+        return response
+
+    app.add_middleware(BodyLimitMiddleware, limits=app.state.body_limits, refuse=too_large)
 
 
 def _error_page(request: Request, settings: Settings, status: int, key: str) -> Response:
