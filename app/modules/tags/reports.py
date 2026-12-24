@@ -51,6 +51,7 @@ EXTENSION = DatasetExtension(
             options=_options,
             order=95,
             list_filter=True,
+            section="person",
         )
     ],
     columns=[ReportColumn("tags", "tags.title", TAG, _names, order=95)],

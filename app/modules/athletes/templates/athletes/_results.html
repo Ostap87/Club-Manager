@@ -4,6 +4,7 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_phone.html" import phone_value with context %}
 {% from "core/partials/_hint.html" import hint with context %}
+{% from "core/partials/_filter_bar.html" import filter_chips, filter_counts with context %}
 {% from "athletes/_athlete_card.html" import athlete_card, athlete_status, discipline_chips, flag_badges with context %}
 {% from "athletes/_minor_badge.html" import minor_badge with context %}
 {% macro avatar(v, cls="size-10", text="text-sm") -%}
@@ -24,13 +25,13 @@
 {%- endmacro %}
 
 {% if oob %}
-{% if "ui:athletes.filters" not in ui_hidden %}{% include "athletes/_filter_count.html" %}{% endif %}
+{{ filter_counts(bar, total) }}
 {% if can_export and not f.deleted %}
 <a class="btn btn-secondary max-sm:hidden" id="export-link" hx-swap-oob="true" href="/athletes/export.csv?{{ query }}" data-confirm-again>{{ icon("download", "size-4") }}{{ _("athletes.list.export_csv") }}</a>
 {% endif %}
 {% endif %}
 
-{% include "athletes/_chips.html" %}
+{{ filter_chips(bar) }}
 
 {% set selecting = can_select and not f.deleted %}
 {% macro page_box() -%}
@@ -64,12 +65,12 @@
   <p>{{ _("athletes.list.empty_left") }}</p>
   <div class="mt-2 flex flex-wrap justify-center gap-2"><a class="btn btn-secondary" href="{{ left_url }}">{{ _("athletes.list.left_show", n=left_count) }}</a></div>
 </div>
-{% elif f.narrowed %}
+{% elif narrowed %}
 <div class="card empty-state" data-empty="filtered">
   {{ icon("search") }}
   <p>{{ _("athletes.list.empty_filtered") }}</p>
   <p class="text-sm">{{ _("athletes.list.empty_filtered_hint") }}</p>
-  <div class="mt-2 flex flex-wrap justify-center gap-2"><a class="btn btn-secondary" href="{{ reset_url }}" data-filter-reset>{{ _("athletes.filter.reset") }}</a></div>
+  <div class="mt-2 flex flex-wrap justify-center gap-2"><a class="btn btn-secondary" href="{{ bar.reset_url }}" data-filter-reset>{{ _("athletes.filter.reset") }}</a></div>
 </div>
 {% else %}
 <div class="card empty-state" data-empty="none">

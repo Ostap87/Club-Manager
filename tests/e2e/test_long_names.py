@@ -95,7 +95,7 @@ def test_a_message_never_covers_the_actions(page: Page) -> None:
     expect(toast).to_be_visible()
     _apart(toast, bar)
     # The page grows while the message is shown: it follows the bar.
-    page.get_by_text("Ще фільтри").first.click()
+    page.get_by_text("Більше фільтрів").first.click()
     page.wait_for_timeout(500)
     expect(toast).to_be_visible()
     _apart(toast, bar)

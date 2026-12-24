@@ -389,11 +389,13 @@ class MembershipService:
         member_club_id: str = "",
         plan_id: str = "",
         with_left: bool = False,
+        narrow: Select[tuple[str]] | None = None,
     ) -> list[Row]:
         """Current membership per visible athlete, with what the person still owes for
         the earlier ones (``Row.earlier``). Athletes who left are skipped, except those
         who owe: they are among the debtors (``tab="debtors"``, or ``with_left`` for a
-        caller that counts the debts itself) and marked ``left``. Everything comes from
+        caller that counts the debts itself) and marked ``left``. ``narrow``: the ids of
+        the athletes asked for (the filters of people). Everything comes from
         one read of the memberships: no query per athlete."""
         live = list(self.repo.list(self.repo.query()))
         current = current_by_athlete(m for m in live if not plan_id or m.plan_id == plan_id)
@@ -403,6 +405,8 @@ class MembershipService:
         astmt = select(Athlete).where(Athlete.id.in_(list(current)))
         if member_club_id:
             astmt = astmt.where(Athlete.member_club_id == member_club_id)
+        if narrow is not None:
+            astmt = astmt.where(Athlete.id.in_(narrow))
         gone = AthleteStatus.LEFT.value
         keep_left = with_left or tab == "debtors"
         athletes = [
