@@ -321,11 +321,15 @@ class DiscountService:
         plan: MembershipPlan,
         start: date,
         base: Decimal,
-        *,
-        named: bool = True,
     ) -> Offer | None:
-        """The largest discount that applies, or None. ``named``: with the other people
-        counted (``Offer.others``)."""
+        """The largest discount that applies, or None. In one go for many people
+        (``remembered``) the other people counted are not named (``Offer.others``)."""
+        key = f"offer:{athlete_id}:{plan.id}:{start}:{base}"
+        return self._once(key, lambda: self._offer(athlete_id, plan, start, base))
+
+    def _offer(
+        self, athlete_id: str, plan: MembershipPlan, start: date, base: Decimal
+    ) -> Offer | None:
         rules = [
             r
             for r in self._once(
@@ -354,7 +358,9 @@ class DiscountService:
             Money(base, amount, rule.name, percent, count),
             plan.currency,
             count,
-            self._named(rule.basis, people[rule.basis] - {athlete_id}) if named else [],
+            self._named(rule.basis, people[rule.basis] - {athlete_id})
+            if self._memo is None
+            else [],
         )
 
     def _people(self, athlete_id: str, bases: set[str]) -> dict[str, frozenset[str]]:

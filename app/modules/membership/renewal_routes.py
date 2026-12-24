@@ -10,6 +10,8 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
@@ -79,7 +81,7 @@ def _sent(form: Any) -> _Sent:
 
     out = _Sent(
         ids=text("ids").split(),
-        blocked=set(text("blocked").split()),
+        blocked={v for v in form.getlist("blocked") if isinstance(v, str)},
         none=text("none").split(),
         back={k: text(k) for k in ("tab", "club", "plan", "from")},
     )
@@ -147,7 +149,6 @@ def _page(
         seen=seen,
         changed=changed or set(),
         error=error,
-        blocked=[r.id for r in seen.rows if r.plan is None],
         nobody=[s.athlete.id for s in seen.skips if not s.membership_id],
         **_context(svc, sent),
     )
@@ -191,6 +192,9 @@ def renewals_selected(db: DbSession, ctx: ClubCtx, perms: Perms, settings: Setti
     return redirect(f"{PAGE}?from={SELECTED}")
 
 
+# Hundreds of rows are counted off the event loop, so that nobody else waits for them.
+
+
 @web.post(f"{PAGE}/preview")
 async def renewals_preview(
     request: Request,
@@ -201,11 +205,15 @@ async def renewals_preview(
     settings: SettingsDep,
 ) -> Response:
     """The page again with what was changed on it. Changes nothing."""
-    svc = _service(db, ctx, perms, settings)
     sent = _sent(await request.form())
-    seen = _again(svc, sent)
-    _tick(seen.rows, sent)
-    return _page(page, svc, seen, sent)
+
+    def answer() -> Response:
+        svc = _service(db, ctx, perms, settings)
+        seen = _again(svc, sent)
+        _tick(seen.rows, sent)
+        return _page(page, svc, seen, sent)
+
+    return await run_in_threadpool(answer)
 
 
 @web.post(f"{PAGE}/row")
@@ -218,19 +226,23 @@ async def renewals_row(
     settings: SettingsDep,
 ) -> Response:
     """One row again (``row``): opened, or counted anew after a change in it."""
-    svc = _service(db, ctx, perms, settings)
     form = await request.form()
     sent = _sent(form)
     row_id = str(form.get("row") or form.get("edit") or "")
-    seen = svc.preview([row_id], sent.typed, sent.keep, sent.instead)
-    _tick(seen.rows, sent)
-    return page.render(
-        "membership/_renewal_row.html",
-        r=seen.rows[0] if seen.rows else None,
-        skip=seen.skips[0] if seen.skips else None,
-        changed=set(),
-        **_context(svc, sent),
-    )
+
+    def answer() -> Response:
+        svc = _service(db, ctx, perms, settings)
+        seen = svc.preview([row_id], sent.typed, sent.keep, sent.instead)
+        _tick(seen.rows, sent)
+        return page.render(
+            "membership/_renewal_row.html",
+            r=seen.rows[0] if seen.rows else None,
+            skip=seen.skips[0] if seen.skips else None,
+            changed=set(),
+            **_context(svc, sent),
+        )
+
+    return await run_in_threadpool(answer)
 
 
 @web.post(PAGE)
@@ -243,8 +255,11 @@ async def renewals_save(
     settings: SettingsDep,
 ) -> Response:
     """Everything that is ticked, or nothing: 409, when something is not what was shown."""
-    svc = _service(db, ctx, perms, settings)
     sent = _sent(await request.form())
+    return await run_in_threadpool(_saved, page, db, _service(db, ctx, perms, settings), sent)
+
+
+def _saved(page: Page, db: Session, svc: RenewalService, sent: _Sent) -> Response:
     try:
         done = svc.execute(sent.ids, sent.typed, sent.keep, sent.instead)
     except RenewalStale as exc:

@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.athletes.models import Athlete
@@ -195,8 +196,6 @@ def test_profile_widget_and_report(
 
 
 def test_the_rule_by_itself(db: Session, seed: Seed, ahead: dict[str, str]) -> None:
-    from sqlalchemy import select
-
     found = list(db.scalars(select(Membership)))
     now, coming = pick_current(found, TODAY)[ahead["a"]]
     assert now.id == ahead["now"] and [m.id for m in coming] == [ahead["next"]]
@@ -207,3 +206,44 @@ def test_the_rule_by_itself(db: Session, seed: Seed, ahead: dict[str, str]) -> N
         None,
         "active",
     )
+
+
+def test_a_debt_is_for_the_next_one_only_when_it_has_not_begun(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    """Two that run at once: the one that began later is not «the next one»."""
+    who = athlete(admin_client, "Дві секції", club(admin_client, "Дім"))
+    plan = _plan(admin_client)
+    year = _m(admin_client, who, plan, start_date=d(-100), end_date=d(200))
+    _pay(admin_client, year["id"], "1200")
+    _m(admin_client, who, plan, start_date=d(-10))
+    titles = [i["title"] for i in _of(admin_client, "membership.debt")]
+    assert titles == ["Борг за попередній абонемент"]
+    person = db.get(Athlete, who)
+    assert person is not None
+    card = portal.card(db, seed.club.id, person, TODAY)
+    assert card is not None and card["debt_next"] == "" and card["debt_earlier"]
+
+
+def test_a_valid_one_takes_the_place_of_the_used_up_one(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    from app.modules.membership import service
+    from app.modules.membership.domain import Status
+    from app.modules.membership.trainings import Usage
+
+    who = athlete(admin_client, "Вичерпаний", club(admin_client, "Дім"))
+    plan = _plan(admin_client)
+    long = _m(admin_client, who, plan, start_date=d(-30), end_date=d(60), sessions_total=1)
+    short = _m(admin_client, who, plan, start_date=d(0), end_date=d(29))
+    rows = list(db.scalars(select(Membership)))
+    spent = {long["id"]: Usage(total=1, before=1, counted=True)}
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            service.trainings,
+            "usage_of",
+            lambda _s, _c, asked: {m.id: spent[m.id] for m in asked if m.id in spent},
+        )
+        now = standings(db, seed.club.id, rows, TODAY)[who]
+    assert now.current.id == short["id"] and now.status == Status.ACTIVE

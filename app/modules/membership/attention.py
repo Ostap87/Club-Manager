@@ -47,7 +47,7 @@ def debts(q: AttentionQuery) -> Iterator[AttentionItem]:
         # next membership is issued, and after the athlete left.
         for m, owed in r.debts:
             other = "" if m.id == r.membership.id else "_earlier"
-            if other and m.start_date > r.membership.start_date:
+            if other and m.start_date > q.today:
                 other = "_next"  # issued in advance
             subject = _name(r)
             if r.left:

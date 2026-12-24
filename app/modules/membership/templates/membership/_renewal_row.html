@@ -9,6 +9,7 @@
 {% set moved = r.id in changed %}
 <li class="grid gap-2 px-5 py-3{% if moved %} bg-warning-soft{% endif %}" data-renewal="{{ r.id }}"{% if moved %} data-renewal-changed{% endif %}>
   <div class="flex flex-wrap items-start gap-x-3 gap-y-2">
+    {% if not r.plan %}<input type="hidden" name="blocked" value="{{ r.id }}">{% endif %}
     <input type="checkbox" class="checkbox mt-1 shrink-0" id="rn-keep-{{ r.id }}" name="keep" value="{{ r.id }}:{{ r.token }}" data-keep{% if r.keep and r.plan %} checked{% endif %}{% if not r.plan %} disabled{% endif %}>
     <div class="min-w-0 flex-1 basis-40">
       <label class="block font-medium break-words" for="rn-keep-{{ r.id }}">{{ r.athlete.full_name }}</label>

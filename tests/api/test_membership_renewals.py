@@ -72,7 +72,7 @@ def three(admin_client: TestClient) -> dict[str, str]:
 
 def _form(html: str) -> dict[str, Any]:
     """The fields of the renewal form as a browser would send them."""
-    out: dict[str, Any] = {"keep": []}
+    out: dict[str, Any] = {"keep": [], "blocked": []}
     form = html[html.index("data-renewals>") : html.rindex("</form>")]
     for tag in re.findall(r"<input[^>]*>", form):
         name = re.search(r' name="([^"]+)"', tag)
@@ -80,7 +80,9 @@ def _form(html: str) -> dict[str, Any]:
         if not name:
             continue
         text = unescape(value.group(1)) if value else ""
-        if name.group(1) == "keep":
+        if name.group(1) == "blocked":
+            out["blocked"].append(text)
+        elif name.group(1) == "keep":
             if " checked" in tag:
                 out["keep"].append(text)
         else:
@@ -387,8 +389,16 @@ def test_a_coach_who_proposes_sends_one_request(
     page = _text(admin_client.get(f"/changes/{cr.id}").text)
     assert "Альфа" in page and "Бета" in page and "Уже мають новіший абонемент" in page
     token = page_csrf(admin_client, f"/changes/{cr.id}")
+    # Somebody of the request gets nothing: said and confirmed first.
     r = admin_client.post(f"/changes/{cr.id}/approve", data={"csrf_token": token})
+    assert r.status_code == 409 and "буде пропущено 1 з 2" in _text(r.text)
+    confirm = re.search(r'name="confirm" value="([^"]+)"', r.text)
+    assert confirm
+    data = {"csrf_token": token, "confirm": confirm.group(1)}
+    r = admin_client.post(f"/changes/{cr.id}/approve", data=data)
     assert r.status_code == 200, r.text
+    # The decided request still says who was left out.
+    assert "Уже мають новіший абонемент" in _text(admin_client.get(f"/changes/{cr.id}").text)
     assert _count(db) == before + 2  # the one by hand and the one approved
     db.expire_all()
     assert db.get(ChangeRequest, cr.id).status == "approved"  # type: ignore[union-attr]
@@ -476,3 +486,85 @@ def test_two_single_forms_at_once_ask_the_second_one(
         t.join()
     assert sorted(answers) == [201, 409, 409]
     assert _count(db) == before + 1
+
+
+def test_an_old_request_does_not_issue_what_was_not_seen(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    seed: Seed,
+    three: dict[str, str],
+    db: Session,
+) -> None:
+    """The plan was moved to another currency, or switched off, or the term is over."""
+    mine = club(admin_client, "Мій", [seed.coach.id])
+    for key in ("a", "b", "c"):
+        admin_client.patch(f"/api/v1/athletes/{three[key]}", json={"member_club": mine})
+    set_level(admin_client, seed, "membership", "propose")
+    other = _plan(admin_client, "Інший", "500")
+    plans = {"ma": three["plan"], "mb": other, "mc": three["plan"]}
+    changes = [{"membership_id": three[k], "plan_id": p} for k, p in plans.items()]
+    changes[2] |= {"start_date": d(-60), "end_date": d(-31)}
+    body = {"membership_ids": [three[k] for k in plans], "changes": changes}
+    seen = _preview(coach_client, **body)
+    tokens = {r["membership_id"]: r["token"] for r in seen["rows"]}
+    rows = [{**c, "token": tokens[c["membership_id"]]} for c in changes]
+    r = coach_client.post(URL, json={"rows": rows})
+    assert r.status_code == 202, r.text
+    assert admin_client.delete(f"{API}/plans/{other}").status_code == 204
+    euro = {"name": "Місячний", "price": "30", "duration_months": 1, "currency": "EUR"}
+    assert admin_client.patch(f"{API}/plans/{three['plan']}", json=euro).status_code == 200
+    before = _count(db)
+    page = _text(admin_client.get(f"/changes/{r.json()['change_id']}").text)
+    for text in ("Змінилася валюта тарифу", "Тариф вимкнено або видалено", "1 200 ₴"):
+        assert text in page
+    url = f"/api/v1/changes/{r.json()['change_id']}/approve"
+    assert admin_client.post(url, json={"note": ""}).status_code == 409
+    assert admin_client.post(url, json={"note": "", "confirm": True}).status_code == 422
+    assert _count(db) == before
+
+
+def test_a_term_that_is_over_is_not_issued_from_a_request(
+    admin_client: TestClient, coach_client: TestClient, seed: Seed, three: dict[str, str]
+) -> None:
+    mine = club(admin_client, "Мій", [seed.coach.id])
+    admin_client.patch(f"/api/v1/athletes/{three['a']}", json={"member_club": mine})
+    set_level(admin_client, seed, "membership", "propose")
+    change = {"membership_id": three["ma"], "start_date": d(-60), "end_date": d(-31)}
+    [row] = _preview(coach_client, membership_ids=[three["ma"]], changes=[change])["rows"]
+    r = coach_client.post(URL, json={"rows": [{**change, "token": row["token"]}]})
+    assert r.status_code == 202, r.text
+    page = _text(admin_client.get(f"/changes/{r.json()['change_id']}").text)
+    assert "Запропонований термін уже минув" in page
+
+
+def test_a_late_start_is_not_ticked(admin_client: TestClient, three: dict[str, str]) -> None:
+    late = athlete(admin_client, "Пізній", three["home"])
+    old = _m(admin_client, late, three["plan"], start_date=d(-50), end_date=d(-20))
+    [row] = _preview(admin_client, membership_ids=[old["id"]])["rows"]
+    assert row["start_date"] == d(-19) and not row["proposed"]
+    assert row["notes"] == ["membership.renewals.note.late"]
+
+
+def test_an_opened_row_follows_the_plan_for_everybody(
+    admin_client: TestClient, three: dict[str, str]
+) -> None:
+    new = _plan(admin_client, "Новий", "1300")
+    off = {"name": "Місячний", "price": "1200", "duration_months": 1, "is_active": False}
+    assert admin_client.patch(f"{API}/plans/{three['plan']}", json=off).status_code == 200
+    sent = _form(admin_client.get(f"{PAGE}?tab=expiring").text)
+    sent = _form(admin_client.post(f"{PAGE}/preview", data={**sent, "edit": three["ma"]}).text)
+    assert sent[f"plan_id:{three['ma']}"] == ""
+    sent[f"instead:{three['plan']}"] = new
+    sent = _form(admin_client.post(f"{PAGE}/preview", data=sent).text)
+    assert sent[f"plan_id:{three['ma']}"] == new and len(sent["keep"]) == 3
+    # Unticked on purpose: another count of the page does not tick it again.
+    sent["keep"] = sent["keep"][1:]
+    assert len(_form(admin_client.post(f"{PAGE}/preview", data=sent).text)["keep"]) == 2
+
+
+def test_a_free_plan_has_a_sum_too(admin_client: TestClient, three: dict[str, str]) -> None:
+    free = _plan(admin_client, "Безкоштовний", "0")
+    who = athlete(admin_client, "Дарунок", three["home"])
+    _m(admin_client, who, free, start_date=d(-26), end_date=d(3))
+    sent = _form(admin_client.get(f"{PAGE}?tab=expiring&plan={free}").text)
+    assert "На суму 0 ₴." in _text(admin_client.post(PAGE, data=sent).text)

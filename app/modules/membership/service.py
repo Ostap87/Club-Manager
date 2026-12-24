@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -341,14 +342,41 @@ def standings(
 ) -> dict[str, Standing]:
     """Where every athlete stands, for the lists, the reports, the cabinet and whatever
     else shows a person's membership: one rule for all of them. On top of the dates
-    (``pick_current``): a membership whose trainings are used up is over as well, so the
-    next one takes its place; and one that is running out, or low on trainings, is simply
-    active once the next one is issued: there is nothing left to do about it."""
+    (``pick_current``): a membership whose trainings are used up is over as well, so another
+    one that is valid today, or else the next one, takes its place; and one that is running
+    out, or low on trainings, is simply active once the next one is issued: there is nothing
+    left to do about it."""
+    memberships = list(memberships)
     picked = pick_current(memberships, today, plan_id)
     asked = [m for now, ahead in picked.values() for m in (now, *ahead[:1])]
     usage = trainings.usage_of(session, club_id, asked)
+    # Who has used theirs up may have another one that runs today and ends earlier.
+    spent = {
+        a: now
+        for a, (now, _) in picked.items()
+        if trainings.state(now, today, usage.get(now.id)) == Status.USED_UP
+    }
+    beside = [
+        m
+        for m in memberships
+        if m.athlete_id in spent
+        and m is not spent[m.athlete_id]
+        and m.deleted_at is None
+        and m.start_date <= today <= domain.ends_on(m, today)
+        and (not plan_id or m.plan_id == plan_id)
+    ]
+    if beside:
+        usage = {**usage, **trainings.usage_of(session, club_id, beside)}
     out: dict[str, Standing] = {}
     for athlete_id, (now, ahead) in picked.items():
+        if athlete_id in spent:
+            valid = _latest(
+                m
+                for m in beside
+                if m.athlete_id == athlete_id
+                and trainings.state(m, today, usage.get(m.id)) != Status.USED_UP
+            )
+            now = valid or now
         used = usage.get(now.id)
         state = trainings.state(now, today, used)
         if state == Status.USED_UP and (after := _next_of(ahead, plan_id)) is not None:
@@ -370,8 +398,20 @@ class PlanService:
         self.session = session
         self.ctx = ctx
         self.repo = PlanRepository(session, ctx)
+        self._memo: Sequence[MembershipPlan] | None = None
+
+    @contextmanager
+    def remembered(self) -> Iterator[None]:
+        """Inside, the plans are read once: for many memberships in one go."""
+        self._memo = self.all()
+        try:
+            yield
+        finally:
+            self._memo = None
 
     def all(self, *, active_only: bool = False) -> Sequence[MembershipPlan]:
+        if self._memo is not None:
+            return [p for p in self._memo if p.is_active or not active_only]
         stmt = self.repo.query()
         if active_only:
             stmt = stmt.where(MembershipPlan.is_active.is_(True))
@@ -746,20 +786,30 @@ class MembershipService:
                 errors["sessions_total"] = "membership.error.sessions_below_used"
         return total, before
 
-    def overlapping(self, data: Mapping[str, Any], existing: Membership | None) -> list[Membership]:
+    def overlapping(
+        self,
+        data: Mapping[str, Any],
+        existing: Membership | None,
+        history: Iterable[Membership] | None = None,
+    ) -> list[Membership]:
         """The athlete's other live memberships that share a day with this term, the
         latest first. One whose trainings are all used is over whatever its dates say
-        (the next one is issued from that day on), so it is not in the way."""
+        (the next one is issued from that day on), so it is not in the way.
+        ``history``: the live memberships of the athlete, when the caller has read them."""
+        if history is None:
+            history = self.history(data["athlete_id"])
+        else:
+            history = sorted(history, key=lambda m: m.end_date, reverse=True)
         start = date.fromisoformat(data["start_date"])
         end = date.fromisoformat(data["end_date"])
         found = [
             m
-            for m in self.history(data["athlete_id"])
+            for m in history
             if (existing is None or m.id != existing.id)
             and m.start_date <= end
             and domain.last_day(m) >= start
         ]
-        usage = self.usage(found)
+        usage = self.usage(found) if found else {}
         return [m for m in found if not (m.id in usage and usage[m.id].spent)]
 
     def _ask_overlap(

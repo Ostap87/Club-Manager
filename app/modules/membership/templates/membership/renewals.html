@@ -9,8 +9,9 @@
 {# Everybody who gets the next membership, as it will be made; one confirmation. #}
 <form method="post" action="/membership/renewals" class="grid gap-4" data-ticks data-renewals>
   {{ csrf() }}
+  {# Enter in a field presses the first button of a form: it only counts the page anew. #}
+  <button type="submit" class="hidden" formaction="/membership/renewals/preview" formnovalidate tabindex="-1" aria-hidden="true"></button>
   <input type="hidden" name="ids" value="{{ seen.ids|join(' ') }}">
-  <input type="hidden" name="blocked" value="{{ blocked|join(' ') }}">
   <input type="hidden" name="none" value="{{ nobody|join(' ') }}">
   {% for k, v in sent.back.items() if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
   {% if changed %}

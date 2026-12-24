@@ -35,7 +35,7 @@ from app.core.changes.handlers import ChangeHandler, DiffRow
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
 from app.core.db import savepoint
-from app.core.errors import ValidationFailed
+from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.i18n import Translator
 from app.core.ids import new_id
 from app.core.models import ChangeRequest, ChangeStatus
@@ -72,6 +72,7 @@ SKIP = "membership.renewals.skip."
 RENEWED = SKIP + "renewed"
 WAITING = SKIP + "waiting"
 NOTE = "membership.renewals.note."
+LATE_DAYS = 14  # a term that began longer ago is not ticked by itself
 FIELDS = ("plan_id", "start_date", "end_date", "base_price")
 
 
@@ -188,7 +189,7 @@ class Done:
         sums: dict[str, Decimal] = {}
         for r in self.made:
             sums[r.currency] = sums.get(r.currency, Decimal("0")) + r.price
-        return money_text(sums)
+        return money_text(sums) or domain.fmt_money(Decimal("0"), self.made[0].currency)
 
     @property
     def skipped(self) -> int:
@@ -314,6 +315,7 @@ class RenewalService:
             stmt_a = select(Athlete).where(Athlete.id.in_(people[i : i + 500]))
             athletes.update({a.id: a for a in self.session.scalars(stmt_a)})
         live = self._live(people)
+        own = _by_athlete(live)
         stand = standings(self.session, self.ctx.club_id, live, self.today)
         debts = debts_by_athlete(live) if self.perms.can_read(PAYMENT) else {}
         waiting = _waiting(self.session, self.ctx.club_id)
@@ -324,7 +326,7 @@ class RenewalService:
             if new in plans and plans[new].is_active
         }
         out = Preview(gone=len(ids) - len(asked), proposes=self.decision == Decision.PROPOSE)
-        with self.svc.discounts.remembered():
+        with self.svc.discounts.remembered(), self.svc.plans.remembered():
             for m in (asked[i] for i in ids if i in asked):
                 a, now = athletes[m.athlete_id], stand.get(m.athlete_id)
                 reason = self._obstacle(m, a, now, waiting)
@@ -332,7 +334,7 @@ class RenewalService:
                     out.skips.append(Skip(a, reason, m.id))
                     continue
                 assert now is not None
-                row = self._row(m, a, now, plans, typed.get(m.id), takes)
+                row = self._row(m, a, now, plans, typed.get(m.id), takes, own.get(a.id, []))
                 row.debts = debts.get(a.id, [])
                 row.keep = (not row.notes and not row.errors) if ticked is None else m.id in ticked
                 out.rows.append(row)
@@ -365,6 +367,7 @@ class RenewalService:
         plans: Mapping[str, MembershipPlan],
         typed: Mapping[str, str] | None,
         instead: Mapping[str, MembershipPlan],
+        history: Sequence[Membership],
     ) -> Renewal:
         ends = domain.ends_on(m, self.today)
         start = self.svc.renew_defaults(m, self.today, now.usage)["start_date"]
@@ -380,6 +383,8 @@ class RenewalService:
             # The next term would be over as well: the person was away.
             start = self.today.isoformat()
             notes.append(NOTE + "break")
+        elif not chosen and (self.today - date.fromisoformat(start)).days > LATE_DAYS:
+            notes.append(NOTE + "late")
         values = {
             "plan_id": plan.id if plan is not None else "",
             "start_date": start,
@@ -387,7 +392,10 @@ class RenewalService:
             "base_price": "",
         }
         if typed is not None:
-            values.update({k: str(typed[k] or "").strip() for k in FIELDS if k in typed})
+            sent = {k: str(typed[k] or "").strip() for k in FIELDS if k in typed}
+            if not sent.get("plan_id"):  # not chosen in the row: what the row has
+                sent.pop("plan_id", None)
+            values.update(sent)
             plan = plans.get(values["plan_id"])
             if plan is not None and not plan.is_active:
                 plan = None
@@ -404,7 +412,7 @@ class RenewalService:
             return row
         values["end_date"] = row.data["end_date"]
         values["base_price"] = row.data["base_price"]
-        row.overlaps = self.svc.overlapping(row.data, None)
+        row.overlaps = self.svc.overlapping(row.data, None, history)
         if row.overlaps:
             row.notes.append(NOTE + "overlap")
         return row
@@ -424,7 +432,7 @@ class RenewalService:
         }
         base, start = domain.parse_money(raw["price"]), parse_date(values["start_date"])
         if base is not None and 0 <= base <= discounts.MAX_PRICE and start is not None:
-            offer = self.svc.discounts.offer(athlete_id, plan, start, base, named=False)
+            offer = self.svc.discounts.offer(athlete_id, plan, start, base)
             if offer is not None:
                 raw["base_price"] = raw.pop("price")
                 raw["discount_rule_id"] = offer.rule.id
@@ -467,21 +475,24 @@ class RenewalService:
                 done.change = self._propose(kept)
                 return done
             done.batch_id = new_id()
-            with audit_batch(self.session, ENTITY, done.batch_id):
+            with self.svc.plans.remembered(), audit_batch(self.session, ENTITY, done.batch_id):
                 for r in kept:
                     done.created[r.id] = self.svc.apply(r.data, None)
-            record(
-                self.session,
-                "bulk_update",
-                ENTITY,
-                done.batch_id,
-                changes={
-                    "batch_count": [None, len(kept)],
-                    "batch_skipped": [None, done.skipped],
-                    "athletes": [None, [r.athlete.id for r in kept]],
-                },
-            )
+            self._log(done.batch_id, [r.athlete.id for r in kept], done.skipped)
             return done
+
+    def _log(self, batch_id: str, athlete_ids: list[str], skipped: int) -> None:
+        record(
+            self.session,
+            "bulk_update",
+            ENTITY,
+            batch_id,
+            changes={
+                "batch_count": [None, len(athlete_ids)],
+                "batch_skipped": [None, skipped],
+                "athletes": [None, athlete_ids],
+            },
+        )
 
     def _lock(self, ids: Sequence[str]) -> None:
         """The athletes of the rows, in one order for everybody: two renewals of the same
@@ -496,7 +507,13 @@ class RenewalService:
         """One request about all of them. The payload is what people read; ``before`` keeps
         each next membership as it was shown, with the one it follows."""
         rows = [
-            {"renews": r.id, "data": r.data, "overlaps": [m.id for m in r.overlaps]} for r in kept
+            {
+                "renews": r.id,
+                "data": r.data,
+                "currency": r.currency,
+                "overlaps": [m.id for m in r.overlaps],
+            }
+            for r in kept
         ]
         return ChangeRequestService(self.session, self.ctx).propose(
             ENTITY, "create", {"athletes": [r.athlete.id for r in kept]}, before={"rows": rows}
@@ -517,7 +534,10 @@ class RenewalService:
             chunk = self.svc.repo.list(stmt.where(Membership.id.in_(ids[i : i + 500])))
             found.update({m.id: m for m in chunk})
         people = list({m.athlete_id for m in found.values()})
-        stand = self._standings(people)
+        live = self._live(people)
+        own = _by_athlete(live)
+        stand = standings(self.session, self.ctx.club_id, live, self.today)
+        plans = {p.id: p for p in self.svc.plans.all(active_only=True)}
         athletes = {a.id: a for a in self.session.scalars(_athletes(people))}
         waiting = _waiting(self.session, self.ctx.club_id, but=cr.id)
         out: list[tuple[dict[str, Any], Membership | None, str | None]] = []
@@ -529,8 +549,16 @@ class RenewalService:
             reason = self._obstacle(m, athletes[m.athlete_id], stand.get(m.athlete_id), waiting)
             if reason == WAITING:
                 reason = None  # whichever of the two requests is approved first renews
+            plan = plans.get(r["data"]["plan_id"])
+            if reason is None and plan is None:
+                reason = SKIP + "plan"
+            elif reason is None and plan is not None and plan.currency != r["currency"]:
+                reason = SKIP + "currency"
+            elif reason is None and r["data"]["end_date"] < self.today.isoformat():
+                reason = SKIP + "over"
             if reason is None:
-                now = {x.id for x in self.svc.overlapping(r["data"], None)}
+                found_now = self.svc.overlapping(r["data"], None, own.get(m.athlete_id, []))
+                now = {x.id for x in found_now}
                 if now - set(r.get("overlaps") or []):
                     reason = SKIP + "overlap"
             out.append((r, m, reason))
@@ -538,24 +566,36 @@ class RenewalService:
 
     def approve(self, cr: ChangeRequest) -> int:
         """Make what was proposed, at the prices the administrator saw. Who was renewed or
-        left meanwhile is left out (the page of the request said so)."""
-        made = 0
+        left meanwhile is left out: the administrator has confirmed that
+        (``RenewalsChangeHandler.confirmation``), and the request keeps who and why."""
+        made: list[str] = []
+        skipped: dict[str, str] = {}
         with savepoint(self.session):
             self.session.expire_all()
             if cr.status != ChangeStatus.PENDING.value:  # decided while we waited
                 raise ValidationFailed({"_": "membership.renewals.error.decided"})
             self._lock([str(r["renews"]) for r in cr.before.get("rows") or []])
-            with audit_batch(self.session, ENTITY, cr.id):
+            with self.svc.plans.remembered(), audit_batch(self.session, ENTITY, cr.id):
                 for r, _m, reason in self.proposed(cr):
                     if reason is not None:
+                        skipped[str(r["renews"])] = reason
                         continue
                     data = dict(r["data"])
                     money = {k: data.pop(k) for k in discounts.FIELDS if k in data}
                     self.svc.apply(self.svc.clean(data, None, proposed=money), None)
-                    made += 1
+                    made.append(str(r["data"]["athlete_id"]))
             if not made:
                 raise ValidationFailed({"_": "membership.renewals.error.nothing"})
-        return made
+            cr.before = {**cr.before, "skipped": skipped}
+            self._log(cr.id, made, len(skipped))
+        return len(made)
+
+
+def _by_athlete(memberships: Iterable[Membership]) -> dict[str, list[Membership]]:
+    out: dict[str, list[Membership]] = {}
+    for m in memberships:
+        out.setdefault(m.athlete_id, []).append(m)
+    return out
 
 
 def _athletes(ids: Sequence[str]) -> Any:
@@ -586,6 +626,34 @@ class RenewalsChangeHandler(ChangeHandler):
     def field_label_key(self, field: str) -> str:
         return f"membership.renewals.field.{field}"
 
+    def _obstacles(self, svc: MembershipService, cr: ChangeRequest) -> dict[str, str]:
+        """Who of the request gets nothing, and why, by the membership that is followed:
+        now, while it waits; as it was, once it is approved."""
+        if cr.status != ChangeStatus.PENDING.value:
+            return dict(cr.before.get("skipped") or {})
+        if svc.perms.decision(CREATE) == Decision.DENY:
+            return {}
+        found = RenewalService(svc).proposed(cr)
+        return {str(r["renews"]): reason for r, _m, reason in found if reason}
+
+    def confirmation(
+        self, session: Session, ctx: ClubContext, cr: ChangeRequest
+    ) -> NeedsConfirmation | None:
+        """Not everybody of the request can be renewed any more: seen before the others
+        are, and asked anew when it becomes somebody else."""
+        found = self._obstacles(self._service(session, ctx), cr)
+        if not found:
+            return None
+        total = len(cr.before.get("rows") or [])
+        token = hashlib.sha256(json.dumps(sorted(found.items())).encode()).hexdigest()[:32]
+        return NeedsConfirmation(
+            "renewals_partly",
+            {"skipped": len(found), "total": total},
+            token=token,
+            template="membership/_renewals_partly.html",
+            errors={"_": "membership.renewals.error.partly"},
+        )
+
     def rows(
         self, session: Session, ctx: ClubContext, cr: ChangeRequest, t: Translator
     ) -> list[DiffRow]:
@@ -593,15 +661,8 @@ class RenewalsChangeHandler(ChangeHandler):
         stands in the way. An athlete out of the viewer's reach is not named."""
         svc = self._service(session, ctx)
         plans = {p.id: p for p in svc.plans.repo.list(svc.plans.repo.query(include_deleted=True))}
-        pending = cr.status == ChangeStatus.PENDING.value
         sent = [dict(r) for r in cr.before.get("rows") or []]
-        problems: dict[str, str] = {}
-        if pending and svc.perms.decision(CREATE) != Decision.DENY:
-            problems = {
-                str(r["renews"]): reason
-                for r, _m, reason in RenewalService(svc).proposed(cr)
-                if reason
-            }
+        problems = self._obstacles(svc, cr)
         ids = [str(r["data"]["athlete_id"]) for r in sent]
         stmt = select(Athlete).where(Athlete.club_id == ctx.club_id, Athlete.id.in_(ids))
         people = {a.id: a for a in session.scalars(scoped(stmt, ctx))}
@@ -618,9 +679,7 @@ class RenewalsChangeHandler(ChangeHandler):
             data, m = r["data"], old.get(str(r["renews"]))
             plan, person = plans.get(data["plan_id"]), people.get(str(data["athlete_id"]))
             was = _term(m.plan.name, m.start_date, m.end_date) if m is not None else "—"
-            price = domain.fmt_money(
-                Decimal(data["price"]), plan.currency if plan is not None else svc.currency
-            )
+            price = domain.fmt_money(Decimal(data["price"]), str(r["currency"]))
             start, end = (
                 date.fromisoformat(data["start_date"]),
                 date.fromisoformat(data["end_date"]),

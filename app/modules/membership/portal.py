@@ -65,9 +65,8 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
     # currency is named beside it.
     owed = totals(debts)
     debt = owed.pop(current.currency, Decimal("0"))
-    begun = current.start_date
-    earlier = totals(d for d in debts if d[0].id != current.id and d[0].start_date <= begun)
-    ahead = totals(d for d in debts if d[0].start_date > begun)
+    earlier = totals(d for d in debts if d[0].id != current.id and d[0].start_date <= today)
+    ahead = totals(d for d in debts if d[0].id != current.id and d[0].start_date > today)
     return {
         "m": current,
         # The freeze: whether it is frozen now and until when, and the last day with it.
