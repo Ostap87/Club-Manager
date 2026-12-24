@@ -220,7 +220,8 @@ class PortalService:
     # ---- the athlete's (or the parent's) side ---------------------------------------------
 
     def mine(self, today: date) -> list[Mine]:
-        """Athletes linked to the signed-in user, by name."""
+        """Athletes linked to the signed-in user: the person's own card first (a parent who
+        trains opens their own cabinet and entry code, not a child's), then by name."""
         if not self.ctx.actor.user_id:
             return []
         rows = self.session.execute(
@@ -234,7 +235,7 @@ class PortalService:
                 Athlete.club_id == self.ctx.club_id,
                 Athlete.deleted_at.is_(None),
             )
-            .order_by(Athlete.sort_name)
+            .order_by(PortalLink.relation != "self", Athlete.sort_name)
         ).all()
         return [Mine(link, a) for link, a in rows if link_valid(link, a, today)]
 

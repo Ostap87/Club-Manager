@@ -343,6 +343,16 @@ def test_access_follows_the_parents_card_to_the_trash_and_back(fam: Family) -> N
     assert sees(fam.dad, fam.son)
 
 
+def test_the_own_cabinet_comes_before_the_child_s(fam: Family, db: Session) -> None:
+    row = db.get(Athlete, fam.son)
+    assert row is not None
+    row.sort_name = "абетковий"
+    db.commit()
+    fam.confirmed()
+    shown = fam.dad.get("/api/v1/my/athletes").json()
+    assert [a["id"] for a in shown] == [fam.father, fam.son]
+
+
 def test_a_corrected_card_that_breaks_the_rule_is_shown(fam: Family, db: Session) -> None:
     fam.confirmed()
     path = f"/athletes/{fam.son}/family"
