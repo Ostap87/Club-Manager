@@ -856,6 +856,108 @@ def on_decided(
     return q.queued
 
 
+ORDERS_PAGE = "/my/shop/orders"
+ORDER_AT = f"{ORDERS_PAGE}#order-"
+
+
+def _ready_owners(
+    session: Session, club_id: str, order: Any, owners: list[Owner], today: date
+) -> list[Owner]:
+    """Who hears that ``order`` can be picked up: the account that asked for it; when that
+    is the child's own account, or the staff recorded the order, also the parents and the
+    adult athlete. What one parent asked for is not told to the other (nor shown)."""
+    elders = [
+        o for o in owners if o.relation == "parent" or age_on(o.athlete.birth_date, today) >= 18
+    ]
+    author = next((o for o in owners if o.user_id == order.created_by), None)
+    if author in elders and author is not None:
+        return [author]
+    if author is not None:
+        return [author, *elders]
+    by_cabinet = session.scalar(
+        select(UserClub.role).where(
+            UserClub.user_id == order.created_by,
+            UserClub.club_id == club_id,
+            UserClub.role == Role.ATHLETE.value,
+        )
+    )
+    return [] if by_cabinet else elders
+
+
+def on_orders_ready(
+    session: Session,
+    club_id: str,
+    order_ids: Iterable[str],
+    athlete_id: str,
+    *,
+    cap: int,
+    timezone: str,
+) -> int:
+    """Things from the club's shop were put aside: the family can come for them. One
+    notice names all that became ready at one go; a thing is told about once."""
+    if "shop" not in registry or not cabinets_ready(session, club_id):
+        return 0
+    from app.modules.shop.models import ShopOrder
+
+    orders = session.scalars(
+        select(ShopOrder)
+        .where(
+            ShopOrder.club_id == club_id,
+            ShopOrder.id.in_(list(order_ids)),
+            ShopOrder.athlete_id == athlete_id,
+            ShopOrder.status == "ready",
+            ShopOrder.deleted_at.is_(None),
+        )
+        .order_by(ShopOrder.id)
+    ).all()
+    if not orders:
+        return 0
+    today = club_today(session, club_id)
+    owners = owners_of(session, club_id, [athlete_id], today).get(athlete_id, [])
+    names = [f"{o.item_name} ({o.size})" if o.size else o.item_name for o in orders]
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    q.add(
+        Notice(
+            kind=CHANGE_DECIDED,
+            athlete_id=athlete_id,
+            key=(CHANGE_DECIDED, "order", orders[0].id),
+            context={"what": "order", "approved": True, "note": "", "name": ", ".join(names)},
+            path=f"{ORDER_AT}{orders[0].id}",
+        ),
+        _ready_owners(session, club_id, orders[0], owners, today),
+    )
+    session.commit()
+    return q.queued
+
+
+def _order_waits(session: Session, d: Delivery) -> bool:
+    """What a queued notice says can be picked up still can: the thing it leads to, or
+    another one ordered together with it. It may have been handed over meanwhile."""
+    if "shop" not in registry:
+        return False
+    from app.modules.shop.models import ShopOrder
+
+    order = session.get(ShopOrder, (d.link or "").removeprefix(ORDER_AT))
+    if order is None or order.club_id != d.club_id:
+        return False
+    together = (
+        ShopOrder.basket_id == order.basket_id if order.basket_id else ShopOrder.id == order.id
+    )
+    return (
+        session.scalar(
+            select(ShopOrder.id)
+            .where(
+                ShopOrder.club_id == d.club_id,
+                together,
+                ShopOrder.status == "ready",
+                ShopOrder.deleted_at.is_(None),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 # What the own account of an athlete under 18 may do: the page of the cabinet where the
 # parent reads about it.
 MINOR_PAGES: dict[str, str] = {
@@ -998,6 +1100,8 @@ def still_allowed(session: Session, d: Delivery, today: date | None = None) -> b
     if kind == ANNOUNCEMENT and not _announcement_up(session, d, found.athlete, today):
         return False
     if kind == SESSION_CHANGE and not _session_change_up(session, d, today):
+        return False
+    if (d.link or "").startswith(ORDER_AT) and not _order_waits(session, d):
         return False
     if d.channel == Channel.IN_APP.value:
         return True

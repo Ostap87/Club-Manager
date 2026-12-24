@@ -10,11 +10,13 @@
   {% if hint %}<p class="text-xs text-fg-on-tint">{{ hint }}</p>{% endif %}
 </div>
 {%- endmacro %}
-<div class="grid gap-3 sm:grid-cols-{{ '3' if data.balance else '2' }}" data-summary-expenses>
+<div class="grid gap-3 {{ 'sm:grid-cols-2 lg:grid-cols-4' if data.balance and data.income and data.shop else ('sm:grid-cols-3' if data.balance else 'sm:grid-cols-2') }}" data-summary-expenses>
   {% if data.income %}{{ tile("income", _("expenses.summary.income"), data.income, _("expenses.summary.income_hint")) }}{% endif %}
+  {% if data.shop %}{{ tile("shop", _("expenses.summary.shop"), data.shop, _("expenses.summary.shop_hint")) }}{% endif %}
   {{ tile("expenses", _("expenses.summary.expenses"), data.expenses) }}
   {% if data.balance %}{{ tile("balance", _("expenses.summary.balance"), data.balance) }}{% endif %}
 </div>
+{% for key, n in data.shop_notes.items() if n %}<p class="mt-3 text-sm text-muted" data-shop-note="{{ key }}">{{ _("expenses.summary.shop_" ~ key, n=n) }}</p>{% endfor %}
 {% if data.by_category %}
 <ul class="mt-3 space-y-1 text-sm" data-summary-expense-categories>
   {% for c in data.by_category %}

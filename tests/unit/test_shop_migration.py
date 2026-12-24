@@ -74,9 +74,13 @@ def test_sizes_become_rows_and_back(tmp_path: Path) -> None:
         counted = conn.execute(text("SELECT count_stock, expected_on FROM shop_item")).all()
         assert all(not c and day is None for c, day in counted)  # nobody has to count
         order = conn.execute(
-            text("SELECT item_id, size, quantity, status, paid, stock_taken FROM shop_order")
+            text(
+                "SELECT item_id, size, quantity, status, paid, stock_taken, basket_id, paid_on,"
+                " paid_method FROM shop_order"
+            )
         ).one()
-        assert tuple(order) == ("item-s", "M", 2, "ready", 1, 0)
+        # Paid, and nobody makes up when.
+        assert tuple(order) == ("item-s", "M", 2, "ready", 1, 0, None, None, None)
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 
     command.downgrade(cfg, "shop@shop_0002")

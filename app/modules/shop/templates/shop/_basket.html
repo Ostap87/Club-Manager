@@ -2,7 +2,7 @@
    `url`: the page of the basket; `item_url`: the page of an item without its id. #}
 {% from "core/partials/_icons.html" import icon as basket_icon %}
 {% macro basket_lines(lines, sums, url, item_url, quantity_max, photo_url, money, csrf_token) -%}
-<ul class="card divide-y divide-line p-0" data-basket-lines>
+<ul class="card divide-y divide-line-soft p-0" data-basket-lines>
   {% for x in lines %}
   <li class="flex flex-wrap items-center gap-3 p-4" data-basket-line="{{ x.id }}">
     <span class="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-tint/70 text-ink-300 dark:text-ink-600">{% if x.item.photo_key %}<img class="size-full object-cover" src="{{ photo_url(x.item, 'thumb') }}" alt="" loading="lazy">{% else %}{{ basket_icon("package", "size-6") }}{% endif %}</span>

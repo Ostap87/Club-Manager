@@ -8,6 +8,7 @@
 {% block heading %}{{ item.name }}{% endblock %}
 {% block actions %}
 {% if can_manage %}<a class="btn btn-secondary" href="/shop/items/{{ item.id }}/stock" data-stock-link>{{ icon("package", "size-4") }}{{ _("shop.stock.title") }}</a>
+<a class="btn btn-secondary" href="/shop/items/{{ item.id }}/photos" data-photos-link>{{ icon("upload", "size-4") }}{{ _("shop.photos.manage") }}</a>
 <a class="btn btn-secondary" href="/shop/items/{{ item.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
 {% endblock %}
 {% block content %}

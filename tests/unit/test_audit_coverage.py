@@ -46,6 +46,7 @@ UNAUDITED = {
     "known_device": EXPLICIT,
     "device_pass": EXPLICIT,
     "sign_in_change": "addresses and encrypted keys kept 30 days to undo a stranger's change",
+    "shop_basket_line": "what an account is choosing: nothing is asked for until the order",
     "installation_mark": "a moment the program itself notes, once",
     "change_request": EXPLICIT,
     # Who belongs to what, written at once for the whole list.
