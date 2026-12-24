@@ -382,7 +382,7 @@ def test_attention_by_name(
     many = admin_client.get(f"{url}&q=строк").text
     assert subjects(many) == 15 and "page=2" in many
     assert subjects(admin_client.get(f"{url}&q=строк&page=2").text) == 2
-    nobody = admin_client.get("/attention?q=немає").text
+    nobody = admin_client.get("/attention?q=щщщ").text
     assert subjects(nobody) == 0 and "data-filter-reset" in nobody
     # The tabs count what is found.
     tab = r'data-attention-tab="open">[^<]*<span class="tabular-nums">(\d+)<'
