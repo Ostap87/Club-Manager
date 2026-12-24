@@ -34,6 +34,13 @@ MB = 1024 * 1024
 # Room for everything in a form that is not the file: the text fields, the boundaries.
 FORM_MARGIN_MB = 5
 BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+# In the state of a request once it was refused here: what its reader raises after that
+# is no failure of the application (``app.core.web.failures``).
+REFUSED = "body_refused"
+
+
+def was_refused(scope: Scope) -> bool:
+    return bool(scope.get("state", {}).get(REFUSED))
 
 
 class BodyTooLarge(Exception):
@@ -116,6 +123,7 @@ class BodyLimitMiddleware:
         seen = 0
         started = False
         refused = False
+        state = scope.setdefault("state", {})
 
         async def counted() -> Message:
             nonlocal seen, refused
@@ -128,6 +136,7 @@ class BodyLimitMiddleware:
                     # Answered here and now: what the reader makes of the error (a
                     # framework may turn it into an answer of its own) is not sent.
                     refused = True
+                    state[REFUSED] = True
                     if not started:
                         await self.refuse(scope, limit)(scope, receive, send)
                     raise BodyTooLarge(limit)
@@ -143,6 +152,8 @@ class BodyLimitMiddleware:
 
         try:
             await self.app(scope, counted, watched)
-        except BodyTooLarge:
+        except Exception:
+            # The error comes back as it was raised, or inside a group (a middleware that
+            # runs the application in a task), or as whatever a reader made of it.
             if not refused:
                 raise

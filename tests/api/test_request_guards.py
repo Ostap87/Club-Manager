@@ -90,6 +90,27 @@ def test_a_body_without_a_length_is_counted_as_it_comes(
     assert "content-security-policy" in r.headers
 
 
+def test_a_route_that_reads_the_form_before_its_fields_is_cut_off_too(
+    tmp_path: Path, template_db: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The check of the token reads the form; what it raises when the body is cut off
+    is neither raised on to the server nor logged as a failure."""
+    (tmp_path / "scm.db").write_bytes(template_db.read_bytes())
+    for env in ("test", "prod"):
+        application = create_app(make_settings(tmp_path, env=env))
+        try:
+            with TestClient(application) as c, caplog.at_level("ERROR", logger="scm"):
+                r = c.post(
+                    "/exchange/import",
+                    content=_chunks(40 * MB),
+                    headers={"Content-Type": "multipart/form-data; boundary=x"},
+                )
+            assert r.status_code == 413 and "content-security-policy" in r.headers
+            assert not [record for record in caplog.records if "Unhandled" in record.getMessage()]
+        finally:
+            get_db().engine.dispose()
+
+
 def test_the_api_is_refused_in_its_own_words(client: TestClient) -> None:
     r = client.post("/api/v1/auth/login", content=b"x" * (21 * MB))
     assert r.status_code == 413 and r.json() == {"detail": "too_large"}

@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.web.body_limit import BodyTooLarge
+from app.core.web.body_limit import was_refused
 
 log = logging.getLogger("scm")
 
@@ -68,9 +68,9 @@ class UnhandledErrors:
 
         try:
             await self.app(scope, receive, watched)
-        except BodyTooLarge:
-            raise  # answered by the limit itself, in front of everything
         except Exception as exc:
+            if was_refused(scope):
+                raise  # answered by the limit itself, in front of everything
             if not self.reraise:
                 log.error("%s", where_it_failed(scope, exc))
             if not started:
