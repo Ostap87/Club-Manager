@@ -5,7 +5,8 @@ manages them. Nothing is deleted: an item is taken off the catalogue.
 
 Orders: an administrator sees all of them; a coach sees the orders they recorded and
 those of the athletes in their member clubs. ``shop.order`` write records an order and
-moves it along: new -> ordered -> ready -> issued (or cancelled).
+moves it along: new -> ordered -> ready -> issued (or cancelled); what that does to the
+number left is in ``stock.py``.
 """
 
 from __future__ import annotations
@@ -15,13 +16,13 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import after_commit, after_rollback
+from app.core.db import after_commit, after_rollback, begin_write
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import Role, User, UserClub
@@ -34,7 +35,15 @@ from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.portal.minors import sent_by_minor
 from app.modules.shop.events import OrderRequested
-from app.modules.shop.models import ShopItem, ShopOrder
+from app.modules.shop.models import OUT, ShopItem, ShopOrder
+from app.modules.shop.stock import (
+    AVAILABILITY,
+    StockBook,
+    choice_errors,
+    clean_day,
+    clean_names,
+    row_named,
+)
 
 ITEM = "shop.item"
 ORDER = "shop.order"
@@ -48,11 +57,9 @@ CATEGORIES = (
     "merch",
     "other",
 )
-AVAILABILITY = ("in_stock", "to_order", "out")
 STATUSES = ("new", "ordered", "ready", "issued", "cancelled")
 OPEN = ("new", "ordered", "ready")  # still to be handled
-NAME_MAX, DESCRIPTION_MAX, NOTE_MAX, SIZE_MAX, SIZES = 160, 2000, 500, 20, 20
-SIZES_TEXT_MAX = 200  # the column
+NAME_MAX, DESCRIPTION_MAX, NOTE_MAX = 160, 2000, 500
 QUANTITY_MAX = 99
 PAGE = 300  # orders shown on the page and returned by the API at once
 PRICE_MAX = Decimal("9999999.99")
@@ -125,6 +132,9 @@ class OrderRow:
     item_open: bool = False  # the viewer can open the item's page
     # The name of the account that asked from a personal cabinet; None: recorded by the staff.
     from_cabinet: str | None = None
+    # How many of the size lie free, while the order still waits for its own; None: it has
+    # them, it is over, or nobody counts.
+    left: int | None = None
 
     @property
     def by_minor(self) -> bool:
@@ -154,6 +164,7 @@ class ShopService:
         self.max_upload_mb = max_upload_mb
         self.items_repo = _ItemRepo(session, ctx)
         self.orders_repo = _OrderRepo(session, ctx)
+        self.stock = StockBook(session, ctx)
 
     def can_manage(self) -> bool:
         return self.perms.can(f"{ITEM}.update")
@@ -234,22 +245,23 @@ class ShopService:
         currency = str(value("currency", "UAH") or "UAH")
         if currency not in CURRENCIES:
             errors["currency"] = "shop.error.currency"
-        raw_sizes = value("sizes") or ""
-        if isinstance(raw_sizes, (list, tuple)):
-            raw_sizes = ",".join(str(s) for s in raw_sizes)
-        sizes = list(
-            dict.fromkeys(
-                " ".join(s.split())
-                for s in str(raw_sizes).replace(";", ",").split(",")
-                if s.strip()
-            )
-        )
-        if (
-            len(sizes) > SIZES
-            or any(len(s) > SIZE_MAX for s in sizes)
-            or len(", ".join(sizes)) > SIZES_TEXT_MAX
-        ):
+        names: list[str] = []
+        try:
+            names = clean_names(value("sizes"))
+        except ValueError:
             errors["sizes"] = "shop.error.sizes"
+        else:
+            if existing is not None and self.stock.holds_goods(existing, names):
+                errors["sizes"] = "shop.error.size_has_stock"
+        expected_on = None
+        try:
+            expected_on = clean_day(
+                value("expected_on"),
+                existing.expected_on if existing is not None else None,
+                self.ctx.today(),
+            )
+        except ValueError:
+            errors["expected_on"] = "shop.error.expected_on"
         availability = str(value("availability", "to_order") or "to_order")
         if availability not in AVAILABILITY:
             errors["availability"] = "shop.error.availability"
@@ -268,8 +280,10 @@ class ShopService:
             "description": description or None,
             "price": price,
             "currency": currency,
-            "sizes": ", ".join(sizes) or None,
+            "sizes": ", ".join(names) or None,
+            "count_stock": _flag(value("count_stock", False)),
             "availability": availability,
+            "expected_on": expected_on,
             "is_active": _flag(value("is_active", True)),
             "sort_order": sort_order,
         }
@@ -287,6 +301,7 @@ class ShopService:
         processed by the caller (the import), so it is not decoded a second time."""
         self.perms.require(f"{ITEM}.{'update' if existing else 'create'}")
         values = self.clean_item(raw, existing)
+        names = clean_names(values.pop("sizes"))
         old_files: list[str | None] = []
         if photo is not None:
             prepared = PreparedPhoto(
@@ -314,8 +329,12 @@ class ShopService:
             if existing is None:
                 item = self.items_repo.add(ShopItem(**values))
             else:
+                self.stock.lock(existing.id)
+                if self.stock.holds_goods(existing, names):  # it came meanwhile
+                    raise ValidationFailed({"sizes": "shop.error.size_has_stock"})
                 item = self.items_repo.update(existing, values)
             self.session.flush()
+            self.stock.set_names(item, names)
         except BaseException:
             if discard is not None:
                 discard()
@@ -366,11 +385,16 @@ class ShopService:
             people = {a.id: a for a in self.session.scalars(names)}
         item_ids = {o.item_id for o in found if o.item_id}
         open_items: set[str] = set()
+        items: dict[str, ShopItem] = {}
         if item_ids:
-            on_offer = self.items_repo.query().where(ShopItem.id.in_(item_ids))
-            if not self.can_manage():
-                on_offer = on_offer.where(ShopItem.is_active.is_(True))
-            open_items = {i.id for i in self.items_repo.list(on_offer)}
+            known = select(ShopItem).where(
+                ShopItem.club_id == self.ctx.club_id, ShopItem.id.in_(item_ids)
+            )
+            items = {i.id: i for i in self.session.scalars(known)}
+            manage = self.can_manage()
+            open_items = {
+                i.id for i in items.values() if i.deleted_at is None and (i.is_active or manage)
+            }
         cabinets = self.cabinet_accounts({o.created_by for o in found if o.created_by})
         return [
             OrderRow(
@@ -378,9 +402,16 @@ class ShopService:
                 people.get(o.athlete_id or ""),
                 (o.item_id or "") in open_items,
                 cabinets.get(o.created_by or ""),
+                self._left(items.get(o.item_id or ""), o),
             )
             for o in found
         ]
+
+    def _left(self, item: ShopItem | None, order: ShopOrder) -> int | None:
+        if item is None or not item.count_stock or order.status not in ("new", "ordered"):
+            return None
+        size = self.stock.of_order(item, order)
+        return size.stock if size is not None else None
 
     def cabinet_accounts(self, user_ids: set[str]) -> dict[str, str]:
         """Which of these users are accounts of a personal cabinet in this club (an
@@ -444,7 +475,7 @@ class ShopService:
     def create_order(self, item: ShopItem, raw: Mapping[str, Any]) -> ShopOrder:
         self.perms.require(f"{ORDER}.create")
         errors: dict[str, str] = {}
-        if not item.is_active or item.availability == "out":
+        if not item.is_active or item.state == OUT:
             errors["item_id"] = "shop.error.unavailable"
         athlete_id = str(raw.get("athlete_id") or "") or None
         customer = " ".join(str(raw.get("customer") or "").split())
@@ -455,11 +486,6 @@ class ShopService:
         if len(customer) > NAME_MAX:
             errors["customer"] = "shop.error.customer_long"
         size = " ".join(str(raw.get("size") or "").split())
-        options = item.size_list
-        if options and size not in options:
-            errors["size"] = "shop.error.size"
-        elif not options and size:
-            errors["size"] = "shop.error.no_sizes"
         asked = raw.get("quantity")
         try:
             quantity = 1 if asked in (None, "") else int(str(asked))
@@ -467,6 +493,8 @@ class ShopService:
             quantity = 0
         if not 1 <= quantity <= QUANTITY_MAX:
             errors["quantity"] = "shop.error.quantity"
+        if "item_id" not in errors:
+            errors = {**choice_errors(item, size, quantity), **errors}
         note = str(raw.get("note") or "").strip()
         if len(note) > NOTE_MAX:
             errors["note"] = "shop.error.note_long"
@@ -479,6 +507,7 @@ class ShopService:
                 athlete_id=athlete_id,
                 customer=customer or None,
                 size=size or None,
+                size_id=getattr(row_named(item, size), "id", None),
                 quantity=quantity,
                 price=item.price,
                 currency=item.currency,
@@ -498,9 +527,24 @@ class ShopService:
         )
         return order
 
+    def lock_order(self, order: ShopOrder) -> ShopOrder:
+        """The order as it is now; whoever else changes it waits for this transaction."""
+        begin_write(self.session)
+        stmt = (
+            select(ShopOrder)
+            .where(ShopOrder.id == order.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return cast(ShopOrder, self.session.scalars(stmt).one())
+
     def update_order(self, order: ShopOrder, raw: Mapping[str, Any]) -> ShopOrder:
-        """Move the order along, mark it paid, change the note."""
+        """Move the order along, mark it paid, change the note. ``was``: the status the
+        person saw; when somebody (or the family) changed it since, nothing is written."""
         self.perms.require(f"{ORDER}.update")
+        order = self.lock_order(order)
+        if raw.get("was") not in (None, "", order.status):
+            raise ValidationFailed({"status": "shop.error.order_changed"})
         values: dict[str, Any] = {}
         if raw.get("status") is not None:
             status = str(raw["status"])
@@ -519,6 +563,8 @@ class ShopService:
                 if order.created_by and self.cabinet_accounts({order.created_by}):
                     raise ValidationFailed({"note": "shop.error.note_from_cabinet"})
                 values["note"] = note or None
+        if "status" in values:
+            self.stock.move_with(order, values["status"])
         return self.orders_repo.update(order, values) if values else order
 
 

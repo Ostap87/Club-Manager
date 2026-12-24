@@ -84,6 +84,7 @@ UNAUDITED = {
     "cloud_account": EXPLICIT,
     "cloud_settings": EXPLICIT,
     "cloud_object": QUEUE,
+    "shop_stock_move": "a history of its own; the number itself is recorded with the size",
     "exchange_upload": CACHE,
     "exchange_installation": "the number of this installation, made once by the program",
 }
