@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import read_once, utcnow
 from app.core.errors import ValidationFailed
 from app.core.jobs import partly_failed
 from app.core.rbac.service import PermissionService
@@ -225,6 +225,11 @@ class MyPoll:
 def polls_of(session: Session, club_id: str, athlete_id: str) -> list[MyPoll]:
     """The polls addressed to the athlete: the open ones, the nearest deadline first, then
     the latest closed ones. The caller has checked whose cabinet it is."""
+    key = ("polls.of", club_id, athlete_id)
+    return list(read_once(session, key, lambda: _polls_of(session, club_id, athlete_id)))
+
+
+def _polls_of(session: Session, club_id: str, athlete_id: str) -> list[MyPoll]:
     now = utcnow()
     found = [
         MyPoll(

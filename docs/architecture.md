@@ -797,6 +797,10 @@ access rules.
 * **Threads.** `SCM_REQUEST_THREADS` (16) requests are worked on at the same moment. The
   work is Python's, one thread at a time, so more threads make everybody slower; fewer
   leave no reserve when some of them wait for a mail server.
+* **Pages in turn.** Of the pages a module names in `ModuleSpec.in_turn` (the cabinet) three
+  are worked on at once; the others wait in `app.core.web.in_turn` without a thread and
+  without a connection. A hundred families then get their pages in half the time, and the
+  door does not wait among them. Nothing is kept between two requests.
 * **Read once a request.** `app.core.db.read_once(session, key, read)` keeps what a page,
   its menu and its cards all ask for (the switches of the functions, the athletes of the
   account, a preference) until the session writes, commits or rolls back. It works only in

@@ -650,26 +650,6 @@ class LessonService:
 # ---- the cabinets: no viewer, the caller owns the athlete ---------------------------------
 
 
-def _groups_of(session: Session, club_id: str, athlete: Athlete, today: date) -> set[str]:
-    """Training groups the athlete is in today (the groups module is on)."""
-    from app.modules.groups.models import TrainingGroup, TrainingGroupMember
-
-    return set(
-        session.scalars(
-            select(TrainingGroup.id)
-            .join(TrainingGroupMember, TrainingGroupMember.group_id == TrainingGroup.id)
-            .where(
-                TrainingGroup.club_id == club_id,
-                TrainingGroup.deleted_at.is_(None),
-                TrainingGroupMember.athlete_id == athlete.id,
-                TrainingGroupMember.deleted_at.is_(None),
-                TrainingGroupMember.joined_on <= today,
-                or_(TrainingGroupMember.left_on.is_(None), TrainingGroupMember.left_on >= today),
-            )
-        )
-    )
-
-
 def _addressed_to(
     session: Session, club_id: str, athlete: Athlete, today: date
 ) -> list[ColumnElement[bool]]:
@@ -682,7 +662,9 @@ def _addressed_to(
     if club is not None:
         audience.append(and_(Lesson.audience == CLUB, Lesson.audience_id == club.id))
     if groups_on(session, club_id):
-        groups = _groups_of(session, club_id, athlete, today)
+        from app.modules.groups.today import group_ids
+
+        groups = group_ids(session, club_id, athlete.id, today)
         if groups:
             audience.append(and_(Lesson.audience == GROUP, Lesson.audience_id.in_(groups)))
     return [

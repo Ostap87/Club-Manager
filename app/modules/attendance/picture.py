@@ -307,13 +307,14 @@ def picture(
             AttendanceMark.athlete_id == athlete_id,
         )
     )
+    last_visit = session.scalar(ever.where(AttendanceMark.status == PRESENT.value))
     months, months_cut = _months(q, days) if q.view == "calendar" else ([], False)
     return Picture(
         q=q,
         figures=figures(days.values()),
         days=days,
-        last_visit=session.scalar(ever.where(AttendanceMark.status == PRESENT.value)),
-        ever=session.scalar(ever) is not None,
+        last_visit=last_visit,
+        ever=last_visit is not None or session.scalar(ever) is not None,
         bars=_bars(q, days) if q.view == "chart" else [],
         months=months,
         months_cut=months_cut,

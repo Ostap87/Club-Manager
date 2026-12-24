@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import read_once, utcnow
 from app.core.prefs import get_pref, set_pref
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.competitions.models import (
@@ -82,6 +82,11 @@ def entering_closed(t: Tournament, today: date) -> bool:
 def requests_of(session: Session, club_id: str, athlete_id: str) -> dict[str, TournamentRequest]:
     """The newest request per tournament: a waiting one, an answered one, one declined
     lately. One that was taken back says nothing."""
+    key = ("competitions.requests", club_id, athlete_id)
+    return dict(read_once(session, key, lambda: _requests_of(session, club_id, athlete_id)))
+
+
+def _requests_of(session: Session, club_id: str, athlete_id: str) -> dict[str, TournamentRequest]:
     found: dict[str, TournamentRequest] = {}
     for r in session.scalars(
         select(TournamentRequest)
