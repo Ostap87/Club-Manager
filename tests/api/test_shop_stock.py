@@ -4,9 +4,12 @@ sizes, the numbers in the import, who may do it and what a family sees."""
 
 from __future__ import annotations
 
+import base64
+import json
 import re
 import threading
 from datetime import date, timedelta
+from html import unescape
 from typing import Any
 
 import pytest
@@ -614,6 +617,73 @@ def test_import_of_numbers(admin_client: TestClient, db: Session) -> None:
     off = _csv("CAP;Капа одношарова;protection;;in_stock;ні;", header=HEAD)
     _api(admin_client, off, dry_run=False)
     assert _left(admin_client, items["CAP"].id) == {"": None}
+
+
+def _hidden(html: str, name: str) -> str:
+    found = re.search(rf'name="{name}" value="([^"]*)"', html)
+    assert found, name
+    return unescape(found.group(1))
+
+
+def test_import_keeps_what_was_given_out_after_the_preview(
+    admin_client: TestClient, db: Session
+) -> None:
+    glv = _counted(admin_client, {"S": 5, "M": 5}, name="Рукавиці", code="GLV")
+    bag = _counted(admin_client, {"S": 2}, name="Сумка", code="BAG")
+    data = _csv(
+        "GLV;Рукавиці;gloves;S, M;in_stock;S=9, M=5;",
+        "BAG;Сумка;merch;S;in_stock;S=7;",
+        header=HEAD,
+    )
+    token = page_csrf(admin_client, "/shop/import")
+    form = {"csrf_token": token}
+    r = admin_client.post("/shop/import", data=form, files={"file": ("c.csv", data, "text/csv")})
+    payload, seen = _hidden(r.text, "payload"), _hidden(r.text, "seen")
+    assert json.loads(seen) == {"GLV": {"S": 5, "M": 5}, "BAG": {"S": 2}}
+    order = _order(admin_client, glv["id"], size="S", quantity=1)
+    _move(admin_client, order["id"], "issued")
+    apply = form | {"payload": payload, "commit": "1"}
+    r = admin_client.post("/shop/import", data=apply | {"seen": seen})
+    assert r.status_code == 200
+    assert 'id="import-done"' in r.text and 'id="import-changed"' in r.text
+    assert _left(admin_client, glv["id"]) == {"S": 4, "M": 5}  # as it was given out
+    assert _left(admin_client, bag["id"]) == {"S": 7}
+    # The second look shows the number of now, and then it is applied.
+    r = admin_client.post("/shop/import", data=form | {"payload": _hidden(r.text, "payload")})
+    assert "S: 4" in r.text and 'id="import-commit"' in r.text
+    r = admin_client.post("/shop/import", data=apply | {"seen": _hidden(r.text, "seen")})
+    assert 'id="import-changed"' not in r.text
+    assert _left(admin_client, glv["id"]) == {"S": 9, "M": 5}
+
+
+@pytest.mark.parametrize("seen", ["", "[]", "{", '{"GLV": 5}', '{"GLV": {"S": 4}}'])
+def test_import_that_saw_nothing_replaces_no_number(admin_client: TestClient, seen: str) -> None:
+    glv = _counted(admin_client, {"S": 5}, name="Рукавиці", code="GLV")
+    data = _csv("GLV;Рукавиці;gloves;S;in_stock;S=9;", header=HEAD)
+    payload = base64.b64encode(data).decode()
+    token = page_csrf(admin_client, "/shop/import")
+    r = admin_client.post(
+        "/shop/import",
+        data={"csrf_token": token, "payload": payload, "commit": "1", "seen": seen},
+    )
+    assert r.status_code == 200 and 'id="import-done"' not in r.text
+    assert 'id="import-changed"' in r.text
+    assert _left(admin_client, glv["id"]) == {"S": 5}
+
+
+def test_import_by_the_api_can_say_what_it_saw(admin_client: TestClient) -> None:
+    glv = _counted(admin_client, {"S": 5}, name="Рукавиці", code="GLV")
+    data = _csv("GLV;Рукавиці;gloves;S;in_stock;S=9;", header=HEAD)
+    seen = json.dumps(_api(admin_client, data)["stock_seen"])
+    _receive(admin_client, glv["id"], {"S": 1})
+    r = admin_client.post(
+        "/api/v1/shop/import",
+        params={"dry_run": "false"},
+        data={"stock_seen": seen},
+        files={"file": ("c.csv", data, "text/csv")},
+    )
+    assert r.json()["rows"][0]["outcome"] == "changed" and not r.json()["committed"]
+    assert _left(admin_client, glv["id"]) == {"S": 6}
 
 
 def test_import_does_not_drop_a_size_with_goods(admin_client: TestClient) -> None:

@@ -11,7 +11,7 @@ takes and gives back, the names of the sizes, the table of sizes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, cast
@@ -148,6 +148,13 @@ class StockBook:
         if item is None:
             raise NotFound(f"ShopItem {item_id}")
         return cast(ShopItem, item)
+
+    def lock_many(self, item_ids: Iterable[str]) -> None:
+        """The same for several items, always in one order: two who need the same items
+        wait for each other's end and never for each other."""
+        begin_write(self.session)
+        for item_id in sorted(set(item_ids)):
+            self.lock(item_id)
 
     @staticmethod
     def size(item: ShopItem, size_id: str) -> ShopSize:
