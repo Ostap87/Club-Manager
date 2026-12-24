@@ -749,8 +749,8 @@ class Page:
         ctx["theme_colors"] = styles.theme_colors(ctx["ui_style"])
         ctx.update(extra)
         bar = ctx.get("bar")
-        if isinstance(bar, FilterBar) and self.auth is not None:
-            bar.saved = saved_filters.sets(self.db, self.auth.actor, bar.key)
+        if isinstance(bar, FilterBar) and self.auth is not None and actor is not None:
+            bar.saved = saved_filters.sets(self.db, actor, bar.key)
         return ctx
 
     def render(
