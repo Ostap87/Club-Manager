@@ -1632,7 +1632,7 @@ def test_new_memberships_proposed_before_the_periods_can_be_approved(
     who, change = proposed("Майбутня", True, d(15), d(14, 4))
     approve(change)
     got = issued(who)
-    assert got is not None and got["status"] == "active"
+    assert got is not None and got["status"] == "upcoming"
     assert [(f["start_date"], f["state"]) for f in got["freezes"]] == [("2026-03-15", "planned")]
     who, change = proposed("Минула", True, d(1, 2), d(28, 2))
     approve(change)

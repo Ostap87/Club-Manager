@@ -333,7 +333,7 @@ def test_two_overlapping_memberships_and_one_by_time(admin_client: TestClient) -
     assert _numbers(admin_client, late) == (2, 2, 0, 1)
     assert _numbers(admin_client, by_time["id"]) == (None, None, None, None)
     assert _get(admin_client, by_time["id"])["status"] == "active"
-    # The current membership is the row of the list: the excess is seen there.
+    # The row of the list is the one with the excess, although the one by time is valid.
     page = admin_client.get("/membership?tab=all").text
     assert "Понад абонемент: 1 тренування" in _text(page)
     # ...on a phone and a tablet too, where the column folds under the name and the plan.

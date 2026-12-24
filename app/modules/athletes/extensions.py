@@ -144,7 +144,8 @@ class ProfileSection:
     key: str
     label_key: str
     template: str
-    context: Callable[[Session, ClubContext, Athlete], dict[str, Any]]
+    # None: nothing to show to this viewer, the block is left out.
+    context: Callable[[Session, ClubContext, Athlete], dict[str, Any] | None]
     resource: str  # read permission needed to see the section
     icon: str = "info"
     order: int = 100
@@ -355,6 +356,9 @@ PORTAL_TRAINING = "training"
 PORTAL_PAYMENT = "payment"
 PORTAL_DOCUMENTS = "documents"
 PORTAL_RESULTS = "results"
+# «Особисті дані»: the cards below the athlete's own data. Not one of the sections: the page
+# is always there, with a card or without.
+PORTAL_PROFILE = "profile"
 PORTAL_SECTIONS = (PORTAL_TRAINING, PORTAL_PAYMENT, PORTAL_DOCUMENTS, PORTAL_RESULTS)
 
 
@@ -464,7 +468,7 @@ class PortalCard:
     context: Callable[[Session, str, Athlete, date], dict[str, Any] | None] | None = None
     icon: str = "info"
     order: int = 100
-    # The page of the cabinet the card is on, one of ``PORTAL_SECTIONS``.
+    # The page of the cabinet the card is on: ``PORTAL_SECTIONS`` or ``PORTAL_PROFILE``.
     section: str = PORTAL_TRAINING
     # (session, ctx, athlete, what ``context`` returned, translator) -> the lines of the
     # first page; [] when nothing is to be done. Not asked when ``context`` said None.
@@ -585,6 +589,8 @@ class SelectionLink:
     # A POST route that does the same for one person: it reads the field ``athletes`` of
     # the form. The window of an athlete's contacts offers it; empty: only for a choice.
     one: str = ""
+    # Also for those who may only propose: the page behind sends a request for approval.
+    proposes: bool = False
 
 
 class BulkAction(ABC):

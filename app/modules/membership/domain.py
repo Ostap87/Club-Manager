@@ -45,6 +45,8 @@ def shift(day: date, days: int) -> date:
 
 
 class Status(StrEnum):
+    # The term has not begun: paid or issued in advance, nobody trains on it yet.
+    UPCOMING = "upcoming"
     ACTIVE = "active"
     # Ends within EXPIRING_DAYS (today included) or is running low on trainings.
     EXPIRING = "expiring"
@@ -54,6 +56,7 @@ class Status(StrEnum):
 
 
 STATUS_BADGE = {
+    Status.UPCOMING: "badge-info",
     Status.ACTIVE: "badge-success",
     Status.EXPIRING: "badge-warning",
     Status.EXPIRED: "badge-danger",
@@ -203,13 +206,21 @@ def expiry_due(end: date, periods: Iterable[Span], today: date, days: int) -> da
 
 
 def status_of(
-    end: date, frozen: bool, today: date, left: int | None = None, total: int | None = None
+    end: date,
+    frozen: bool,
+    today: date,
+    left: int | None = None,
+    total: int | None = None,
+    start: date | None = None,
 ) -> Status:
-    """The state of a membership; the first match wins: expired, used up, frozen,
-    expiring, active. ``end`` is the last day with the freeze periods (``ends_on``),
-    ``frozen``: a period covers today. ``left`` of ``total`` trainings are left; both
-    None for a membership by time only (or when trainings are not counted in the club).
+    """The state of a membership; the first match wins: not begun yet, expired, used up,
+    frozen, expiring, active. ``end`` is the last day with the freeze periods
+    (``ends_on``), ``frozen``: a period covers today. ``left`` of ``total`` trainings are
+    left; both None for a membership by time only (or when trainings are not counted in
+    the club). ``start``: the first day.
     """
+    if start is not None and start > today:
+        return Status.UPCOMING
     if end < today:
         return Status.EXPIRED
     if left is not None and left <= 0:
@@ -229,6 +240,7 @@ def status(m: Membership, today: date, left: int | None = None) -> Status:
         today,
         left,
         m.sessions_total,
+        m.start_date,
     )
 
 

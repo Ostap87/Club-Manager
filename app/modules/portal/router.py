@@ -29,6 +29,7 @@ from app.modules.athletes.domain import age_on, format_phone
 from app.modules.athletes.extensions import (
     PORTAL_DOCUMENTS,
     PORTAL_PAYMENT,
+    PORTAL_PROFILE,
     PORTAL_RESULTS,
     PORTAL_SECTIONS,
     PORTAL_TRAINING,
@@ -178,6 +179,7 @@ def cabinet_profile(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> 
         emergency_phone=format_phone(athlete.emergency_phone),
         parents=[(p, format_phone(p.phone)) for p in athlete.parents],
         requests=PortalService(db, ctx).requests(athlete, page.t),
+        cards=pages.cards(db, ctx, athlete, PORTAL_PROFILE),
     )
 
 

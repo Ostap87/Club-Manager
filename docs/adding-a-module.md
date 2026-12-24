@@ -316,7 +316,8 @@ module = ModuleSpec(
   show single visits only when `may_read_visits` allows), `athlete.family_links` (what ties
   athletes of one family besides the parents' contacts, for arithmetic only: read it with
   `athletes.family.family_links`), `athlete.portal_card` (a read-only
-  card in the personal cabinet of the athlete, see below), `athlete.files` (the documents
+  card in the personal cabinet of the athlete, see below), `portal.link` (an account
+  got an athlete's cabinet or lost it), `athlete.files` (the documents
   your module keeps for an athlete, with the keys of their files: named in the warning of a
   deletion for good and removed with it), `athletes.member_club` (what your module keeps
   about a member club, see `MemberClubData`), `athlete.bulk_action` (an action over the

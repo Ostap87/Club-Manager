@@ -155,6 +155,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // data-ticks-names="name name": their data-name, or data-none. Counted from the boxes
   // themselves, also when the browser's Back brings them back ticked ("pageshow").
   // data-ticks-need="name": a button that waits until a box of that name is ticked;
+  // data-ticks-all="name": the box that ticks them all is ticked while all of them are;
   // data-ticks-shown / data-ticks-hidden: words that are true only with / without scripts.
   function ticked(root, names) {
     return Array.prototype.filter.call(root.querySelectorAll("input[type=checkbox]:checked"), function (box) {
@@ -176,6 +177,11 @@ document.addEventListener("DOMContentLoaded", function () {
       root.querySelectorAll("[data-ticks-need]").forEach(function (el) {
         if (el.closest("[data-ticks]") !== root) return;
         el.disabled = !ticked(root, el.getAttribute("data-ticks-need")).length;
+      });
+      root.querySelectorAll("[data-ticks-all]").forEach(function (el) {
+        if (el.closest("[data-ticks]") !== root) return;
+        var name = el.getAttribute("data-ticks-all");
+        el.checked = !root.querySelector('input[name="' + name + '"]:not(:checked):not(:disabled)');
       });
       root.querySelectorAll("[data-ticks-shown]").forEach(function (el) { el.hidden = false; });
       root.querySelectorAll("[data-ticks-hidden]").forEach(function (el) { el.hidden = true; });

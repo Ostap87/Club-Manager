@@ -18,7 +18,7 @@ from app.modules.membership import domain
 from app.modules.membership.domain import EXPIRING_DAYS
 from app.modules.membership.events import MembershipExpiring
 from app.modules.membership.models import Membership, MembershipFreeze
-from app.modules.membership.service import current_by_athlete
+from app.modules.membership.service import pick_current
 from app.modules.membership.trainings import usage_of
 
 
@@ -27,7 +27,7 @@ def daily_check(session: Session, today: date | None = None) -> int:
     day (with its freeze periods) is ``EXPIRING_DAYS`` from today, across all clubs.
     "Today" is each club's own day (``today`` names one day for all of them: tests, a
     run by hand). A membership whose trainings are used up is over already and is not
-    announced by its date.
+    announced by its date, nor is one that has not begun or is followed by the next one.
 
     Around a freeze the rule is the reminders' (``domain.expiry_due``): when every
     freeze has a last day the end is certain, so the event goes out on its day also when
@@ -56,7 +56,9 @@ def daily_check(session: Session, today: date | None = None) -> int:
             )
         ).all()
         due = {}
-        for m in current_by_athlete(rows).values():
+        for m, ahead in pick_current(rows, day).values():
+            if ahead or m.start_date > day:
+                continue  # renewed already, or has not begun
             ends = domain.expiry_due(m.end_date, domain.spans(m), day, EXPIRING_DAYS)
             if ends is not None and m.expiring_told != ends:
                 due[m.id] = (m, ends)

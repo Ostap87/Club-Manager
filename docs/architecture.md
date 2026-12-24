@@ -221,13 +221,14 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
+| `portal.link` | portal | a function `(session, ctx, link)`, called before the commit when an account got an athlete's cabinet or lost it, whether the module is on or not | family: the cabinets of the children go with the parent's own account |
 | `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
 | `athlete.coach_contacts` | athletes | a function `(session, club id, user ids)` returning `CoachContact` by user id, only of those who agreed to be shown to families | the profiles; the cabinet asks through `family_contacts` ([contact-links.md](contact-links.md)) |
 | `athlete.family_coaches` | athletes | a function `(session, club id, today)` returning the ids of the coaches families would see | groups and private trainings: whom to remind |
 | `athlete.program_chat` | athletes | `ProgramChat` (`cabinet`, `staff`: the address of the thread of an athlete for each side) | the messages, for the way «Повідомлення в програмі» |
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
-| `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`) |
+| `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`). `proposes=True`: also for those at the level "propose" («Продовжити абонементи», membership) |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings` and `closed`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
 | `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
 | `attendance.absence_notice` | attendance | `AbsenceNotice` (`reasons(session, club id, source, day, time, athlete ids)`) | who said beforehand that they will not come to this training: «Повідомив(ла): хвороба» by the name on the marking sheet, and «Решта присутні» leaves them alone. Nobody is marked by it |
@@ -1156,6 +1157,38 @@ goes through `PortalService.my_athlete` (404 for anybody else's athlete).
   and the start day are checked when it is sent and again at the approval.
   `TournamentRequested` tells the staff who may answer, `TournamentRequestDecided` the
   family. Both notes are private data and stay out of the change log.
+
+### Relationships between athletes
+
+Module `family` (tables `family_invite`, `family_relation`): athletes of the club who are
+parent and child, brother and sister, relatives.
+
+- **The way of a relation.** One side says in the cabinet who the other is and shows a QR
+  code (`/my/family/join/<token>`; ten minutes, one use, stored as a hash, masked in the
+  access log by `MaskFamilyToken`). The other side reads it signed in, sees who asks and as
+  whom, and agrees or refuses. Then whoever holds `athlete.core.update` outright (a coach who may
+  only propose does not) and sees one of the two confirms or declines. Until then nobody
+  else is shown anything and no access is given. The staff may also write a relation down
+  (`StaffFamily.create`), which needs both cards.
+- **The rules by the cards** are pure (`rules.py`): a parent is an adult and at least 16
+  years older; a guardian is an adult, and a smaller difference needs the staff's tick
+  (`age_checked`); under 18 there are only brothers, sisters and relatives. They are asked
+  when the other side agrees and again at the confirmation.
+- **One relation per pair**: a partial unique index over the sorted ids. Of a parent's
+  relation `athlete_id` is always the child, whoever asked.
+- **The access.** A confirmed parent gets the cabinet of a child under 18 for the *own* account:
+  an ordinary `portal_link` of a parent, so the age rule and everything else about parents
+  work as they are. `sync_access` is the one place that gives and takes; the relation
+  remembers the link it made and never closes one the staff gave by hand. It also runs from
+  the portal's extension point `portal.link`, when an account gets a cabinet or loses it,
+  and when a card goes to the trash, comes back or gets another birth date. The staff's
+  word is `access_allowed`: only somebody with the right to cabinets gives it, and closing
+  the cabinet by hand takes it back.
+- **Ending.** The parent, a child of age, or the staff; a child under 18 and another
+  parent may not, for it would take the access away. A brother or a relative: either side.
+- **Events**: `FamilyInvited` and `FamilyAsked` (the parents hear what a minor does; those
+  who may confirm hear the second), `FamilyDecided` (both sides). The waiting ones are an
+  `attention.source`.
 
 ### Reminders for the cabinets
 

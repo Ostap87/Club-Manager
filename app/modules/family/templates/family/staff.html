@@ -1,0 +1,93 @@
+{# The family of an athlete for the staff: answer what waits, write down, end. #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_label, field_error, invalid_attrs with context %}
+{% from "family/_macros.html" import who with context %}
+{% block title %}{{ _("family.section.title") }} · {{ athlete.full_name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/athletes/{{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ athlete.full_name }}</a>{% endblock %}
+{% block heading %}{{ _("family.section.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("family.staff.lead") }}</p>{% endblock %}
+{% block content %}
+{% if errors._ %}<div class="alert alert-error mb-6 max-w-3xl" role="alert">{{ icon("alert") }}<p>{{ _(errors._) }}</p></div>{% endif %}
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+  <section class="card content-start p-0" aria-labelledby="family-h">
+    <h2 id="family-h" class="card-title p-5 pb-3">{{ icon("users", "size-5") }}{{ athlete.short_name }}</h2>
+    {% if rows %}
+    <ul class="divide-y divide-tint" data-family-rows>
+      {% for s in rows %}{% set r = s.relative %}{% set base = "/athletes/" ~ athlete.id ~ "/family/" ~ r.relation.id %}
+      <li class="grid gap-3 px-5 py-4" id="relation-{{ r.relation.id }}" data-family-relation="{{ r.relation.id }}">
+        <div class="flex flex-wrap items-center gap-3">
+          {{ who(r, "/athletes/" ~ r.other.id if s.other_visible else None) }}
+          <span class="text-sm text-muted tabular-nums">{{ ngettext("portal.age", ages[r.other.id]) }}</span>
+          <span class="badge {{ 'badge-warning' if r.relation.status == 'waiting' else 'badge-success' }}">{{ _("family.status." ~ r.relation.status) }}</span>
+        </div>
+        <p class="text-xs text-muted [overflow-wrap:anywhere]">
+          {% if r.relation.asked_name %}<span class="block">{{ _("family.staff.asked", asked=r.relation.asked_name, agreed=r.relation.agreed_name, when=fmt_dt(r.relation.created_at)) }}</span>{% endif %}
+          {% if r.relation.decided_at %}<span class="block">{{ _("family.staff.decided", name=r.relation.decided_name, when=fmt_dt(r.relation.decided_at)) }}</span>{% endif %}
+          {% if r.relation.age_checked %}<span class="block">{{ _("family.staff.age_checked") }}</span>{% endif %}
+        </p>
+        {% if s.doubt %}<div class="alert alert-warning text-sm" data-family-doubt>{{ icon("alert") }}<p>{{ _("family.staff.doubt") }}</p></div>{% endif %}
+        {% if r.relation.child_alone %}<p class="text-sm" data-family-child-alone>{{ _("family.staff.child_alone", child=r.child.short_name) }}</p>{% endif %}
+        {% if s.second and r.relation.status == "confirmed" %}<p class="text-sm" data-family-second>{{ _("family.staff.second", word=_("family.word." ~ r.relation.kind)) }}</p>{% endif %}
+        {% if s.access %}<p class="text-sm" data-family-access-state="{{ s.access }}">{{ _("family.staff.access." ~ s.access) }}</p>{% endif %}
+        {% if r.relation.status == "waiting" and not can_edit %}
+        <p class="text-sm text-muted" data-family-not-yours>{{ _("family.staff.not_yours") }}</p>
+        {% elif r.relation.status == "waiting" %}
+        {% if s.gives_access %}<div class="alert alert-info text-sm" data-family-access>{{ icon("key") }}<p>{{ _("family.staff.access", parent=r.parent.short_name, child=r.child.short_name) }}</p></div>{% endif %}
+        {% if s.second %}<div class="alert alert-warning text-sm" data-family-second>{{ icon("alert") }}<p>{{ _("family.staff.second", word=_("family.word." ~ r.relation.kind)) }}</p></div>{% endif %}
+        {% if s.needs_cabinet_right %}<div class="alert alert-warning text-sm">{{ icon("lock") }}<p>{{ _("family.error.cabinet_right") }}</p></div>{% endif %}
+        {% if s.problem and s.problem != guardian_gap %}<div class="alert alert-warning text-sm">{{ icon("alert") }}<p>{{ _(s.problem) }}</p></div>{% endif %}
+        <div class="flex flex-wrap items-end gap-3">
+          {% if not s.needs_cabinet_right and (not s.problem or s.problem == guardian_gap) %}
+          <form method="post" action="{{ base }}/confirm" class="grid gap-3">
+            {{ csrf() }}
+            {% if s.problem %}<label class="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name="checked" value="1" required><span>{{ _("family.staff.tick") }}</span></label>{% endif %}
+            <div><button class="btn btn-primary min-h-11" type="submit">{{ icon("check", "size-4") }}{{ _("family.staff.confirm") }}</button></div>
+          </form>
+          {% endif %}
+          <form method="post" action="{{ base }}/decline">{{ csrf() }}
+            <button class="btn btn-secondary min-h-11" type="submit">{{ icon("x", "size-4") }}{{ _("family.staff.decline") }}</button>
+          </form>
+        </div>
+        {% elif r.relation.status == "confirmed" and can_edit %}
+        <form method="post" action="{{ base }}/end" data-confirm="{{ _('family.end_confirm', name=r.other.short_name) }}">{{ csrf() }}
+          <button class="btn btn-ghost min-h-11" type="submit" aria-label="{{ _('family.end') }}: {{ r.other.short_name }}">{{ icon("x", "size-4") }}{{ _("family.end") }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="empty-state">{{ icon("users") }}<p>{{ _("family.section.none") }}</p></div>{% endif %}
+  </section>
+
+  {% if can_edit %}
+  <section class="card content-start p-5" aria-labelledby="add-h">
+    <h2 id="add-h" class="card-title mb-1">{{ icon("user-plus", "size-5") }}{{ _("family.staff.add") }}</h2>
+    <p class="mb-4 text-sm text-muted">{{ _("family.staff.add_lead") }}</p>
+    {% if errors.add %}<div class="alert alert-error mb-4" role="alert">{{ icon("alert") }}<p>{{ _(errors.add) }}</p></div>{% endif %}
+    <form method="post" action="/athletes/{{ athlete.id }}/family" class="grid gap-4" data-family-add>
+      {{ csrf() }}
+      <div>
+        {{ field_label("f-other", _("family.field.other"), True) }}
+        <select class="input{% if errors.other_id %} input-invalid{% endif %}" id="f-other" name="other_id" required{{ invalid_attrs(errors, "other_id") }}>
+          <option value="">{{ _("family.choose") }}</option>
+          {% for a in candidates %}<option value="{{ a.id }}"{% if v.get("other_id") == a.id %} selected{% endif %}>{{ a.full_name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "other_id") }}
+      </div>
+      <div>
+        {{ field_label("f-choice", _("family.add.who", name=athlete.short_name), True) }}
+        <select class="input{% if errors.choice %} input-invalid{% endif %}" id="f-choice" name="choice" required{{ invalid_attrs(errors, "choice") }}>
+          <option value="">{{ _("family.choose") }}</option>
+          {% for c in choices %}<option value="{{ c }}"{% if v.get("choice") == c %} selected{% endif %}>{{ _("family.choice." ~ c) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "choice") }}
+      </div>
+      {% if errors.add == guardian_gap %}<label class="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name="checked" value="1" required><span>{{ _("family.staff.tick") }}</span></label>{% endif %}
+      <div><button class="btn btn-primary min-h-11" type="submit">{{ icon("check", "size-4") }}{{ _("family.staff.add_button") }}</button></div>
+      <p class="text-xs text-muted">{{ _("family.staff.add_access") }}</p>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
