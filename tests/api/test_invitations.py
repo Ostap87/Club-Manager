@@ -7,6 +7,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -367,6 +368,34 @@ def test_the_token_stays_out_of_the_access_log() -> None:
     line = record.getMessage()
     assert "SeCrEt" not in line and '"GET /invite/***?x=1 HTTP/1.1" 200' in line
     assert logging.getLogger("uvicorn.access").filters  # installed with the application
+
+
+@pytest.mark.parametrize(
+    ("path", "shown"),
+    [
+        ("/api/v1/invitations/SeCrEt-tok_en123", "/api/v1/invitations/***"),
+        ("/api/v1/invitations/SeCrEt-tok_en123?x=1", "/api/v1/invitations/***?x=1"),
+        # A token that begins like the route without one is still a token.
+        ("/api/v1/invitations/acceptSeCrEt", "/api/v1/invitations/***"),
+        ("/api/v1/invitations/accept", "/api/v1/invitations/accept"),
+        ("/api/v1/invitations/accept?x=1", "/api/v1/invitations/accept?x=1"),
+        ("/password/reset/SeCrEt-tok_en123", "/password/reset/***"),
+        ("/sign-in/not-me/SeCrEt-tok_en123", "/sign-in/not-me/***"),
+    ],
+)
+def test_the_token_stays_out_of_the_access_log_on_every_route(path: str, shown: str) -> None:
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "GET", path, "1.1", 200),
+        None,
+    )
+    assert MaskInviteToken().filter(record) is True
+    line = record.getMessage()
+    assert "SeCrEt" not in line and f'"GET {shown} HTTP/1.1" 200' in line
 
 
 def test_invite_link_address(tmp_path: Any) -> None:
