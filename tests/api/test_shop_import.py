@@ -23,6 +23,7 @@ from tests.api.test_admin import set_level
 from tests.conftest import Seed, page_csrf
 
 HEADER = "code;name;category;price;currency;sizes;availability;description;photo;active"
+COLUMNS = f"{HEADER};stock;expected"
 
 
 def _png(color: tuple[int, int, int] = (200, 30, 30), size: tuple[int, int] = (300, 200)) -> bytes:
@@ -264,7 +265,7 @@ def test_page_preview_photos_step_and_apply(
     assert 'href="/shop/import"' in html
     template = admin_client.get("/shop/import/template.csv")
     assert template.status_code == 200 and template.content.startswith(b"\xef\xbb\xbf")
-    assert template.text.lstrip("\ufeff").splitlines()[0] == HEADER
+    assert template.text.lstrip("\ufeff").splitlines()[0] == COLUMNS
     # The sample can be imported as it is (its photo is a note without an archive).
     sample = _api(admin_client, template.content)
     assert sample["summary"] == {"create": 2, "update": 0, "same": 0, "error": 0}

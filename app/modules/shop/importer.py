@@ -1,10 +1,14 @@
 """Catalogue import: a CSV of items (and their photos), preview first, then apply.
 
 Columns: ``code; name; category; price; currency; sizes; availability; description;
-photo; active``. The ``code`` is the club's own short code of an item: a second import
-finds the item by it and updates it instead of creating a twin. Every row goes through
+photo; active; stock; expected``. The ``code`` is the club's own short code of an item: a
+second import finds the item by it and updates it instead of creating a twin. Every row goes through
 ``ShopService.save_item``, so the rules of the form apply; nothing is deleted (an item
 missing from the file stays, ``active=no`` takes it off the catalogue).
+
+``stock`` is the number left of each size, "S=3, M=0" (or "5" for an item with no sizes):
+the item begins to count, a number that differs is corrected with the import as the
+reason. A file without the column, or an empty cell, changes no number.
 
 Photos come from a zip (the page) or a folder (the command line), matched by file name.
 A zip that is not a plain set of images is refused whole; a single bad photo refuses its
@@ -21,6 +25,7 @@ import io
 import logging
 import re
 from dataclasses import dataclass, field, replace
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -30,12 +35,12 @@ from app.core.storage.images import square_photo
 from app.modules.shop.models import ShopItem
 from app.modules.shop.photos import MB, NoPhotos, PhotoRefused, Photos, photo_key, photo_name_ok
 from app.modules.shop.service import (
-    AVAILABILITY,
     CATEGORIES,
     PreparedPhoto,
     ShopService,
     clean_code,
 )
+from app.modules.shop.stock import AVAILABILITY, clean_names, clean_number
 
 log = logging.getLogger("scm.shop.import")
 
@@ -52,6 +57,8 @@ COLUMNS = (
     "description",
     "photo",
     "active",
+    "stock",
+    "expected",
 )
 REQUIRED = ("code", "name", "category")
 # Fields compared for "what changes", in the order of the preview.
@@ -61,10 +68,13 @@ COMPARED = (
     "price",
     "currency",
     "sizes",
+    "count_stock",
     "availability",
+    "expected_on",
     "description",
     "is_active",
 )
+_STOCK = re.compile(r"(.+?)\s*[=:]\s*(\d{1,5})")
 LABELS: dict[str, tuple[str, ...]] = {
     "code": ("shop.field.code",),
     "name": ("shop.field.name",),
@@ -76,6 +86,8 @@ LABELS: dict[str, tuple[str, ...]] = {
     "description": ("shop.field.description",),
     "photo": ("shop.field.photo",),
     "active": ("shop.field.is_active", "shop.import.col.active"),
+    "stock": ("shop.field.stock",),
+    "expected": ("shop.field.expected_on",),
 }
 YES = frozenset({"1", "yes", "y", "true", "+", "так", "т", "on", "x"})
 NO = frozenset({"0", "no", "n", "false", "-", "ні", "н", "off"})
@@ -91,6 +103,8 @@ SAMPLE_ROWS = (
         "Щільна тканина, підходить для змагань.",
         "KIM-A-WHITE.jpg",
         "yes",
+        "",
+        "",
     ),
     (
         "MERCH-TEE",
@@ -103,8 +117,29 @@ SAMPLE_ROWS = (
         "",
         "",
         "yes",
+        "S=3, M=5, L=0, XL=2",
+        "",
     ),
 )
+
+
+def parse_stock(text: str) -> dict[str, int] | None:
+    """The numbers of a cell by the name of the size ("": the item has no sizes); None
+    when they cannot be read."""
+    number = clean_number(text)
+    if number is not None:
+        return {"": number}
+    found: dict[str, int] = {}
+    for part in text.replace(";", ",").split(","):
+        if not part.strip():
+            continue
+        m = _STOCK.fullmatch(part.strip())
+        name = " ".join(m[1].split()) if m else ""
+        number = clean_number(m[2]) if m else None
+        if number is None or name in found:
+            return None
+        found[name] = number
+    return found or None
 
 
 def _norm(text: str) -> str:
@@ -246,7 +281,9 @@ def _display(field_name: str, value: Any, t: Translator) -> str:
         return t.gettext(f"shop.category.{value}")
     if field_name == "availability":
         return t.gettext(f"shop.availability.{value}")
-    if field_name == "is_active":
+    if isinstance(value, date):
+        return value.strftime("%d.%m.%Y")
+    if field_name in ("is_active", "count_stock"):
         return t.gettext("shop.import.yes" if value else "shop.import.no")
     return str(value)
 
@@ -365,7 +402,58 @@ class CatalogueImporter:
                 raw["is_active"] = False
             else:
                 errors["active"] = "shop.import.error.active"
+        if "expected" in rec:
+            raw["expected_on"] = rec["expected"]
         return raw
+
+    @staticmethod
+    def _stock(
+        rec: dict[str, str], raw: dict[str, Any], row: ImportRow, existing: ShopItem | None
+    ) -> dict[str, int]:
+        """The numbers of the row by the name of the size, checked against the sizes the
+        item will have. An item with no sizes yet gets those named with the numbers."""
+        cell = rec.get("stock", "")
+        if not cell:
+            return {}
+        if cell.casefold() in NO - {"0"}:
+            raw["count_stock"] = False
+            return {}
+        numbers = parse_stock(cell)
+        if numbers is None:
+            row.errors["stock"] = "shop.import.error.stock"
+            return {}
+        has_sizes = existing is not None and existing.size_list and "sizes" not in raw
+        if not raw.get("sizes") and not has_sizes and "" not in numbers:
+            raw["sizes"] = ", ".join(numbers)
+        try:
+            names = clean_names(raw["sizes"]) if "sizes" in raw else None
+        except ValueError:
+            return {}  # the row is refused for its sizes
+        if names is None:
+            names = existing.size_list if existing is not None else []
+        known = {n.casefold(): n for n in names or [""]}
+        if not {n.casefold() for n in numbers} <= set(known):
+            row.errors["stock"] = "shop.import.error.stock_sizes"
+            return {}
+        raw["count_stock"] = True
+        return {known[n.casefold()]: v for n, v in numbers.items()}
+
+    def _stock_changes(
+        self, row: ImportRow, numbers: dict[str, int], existing: ShopItem | None
+    ) -> None:
+        have = {s.name.casefold(): s.stock for s in existing.size_rows} if existing else {}
+        for name, number in numbers.items():
+            old = have.get(name.casefold(), 0)
+            if old != number:
+                label = f"{name}: " if name else ""
+                row.changes.append(Change("stock", f"{label}{old}", f"{label}{number}"))
+
+    def _write_stock(self, item: ShopItem, numbers: dict[str, int]) -> None:
+        for size in list(item.size_rows):
+            if size.name in numbers:
+                self.svc.stock.correct(
+                    item.id, size.id, numbers[size.name], self.t.gettext("shop.import.reason")
+                )
 
     def _photo(
         self, row: ImportRow, existing: ShopItem | None, files: _PhotoFiles
@@ -419,9 +507,9 @@ class CatalogueImporter:
         known: dict[str, ShopItem],
         seen: set[str],
         files: _PhotoFiles,
-    ) -> tuple[ImportRow, dict[str, Any], ShopItem | None, PreparedPhoto | None]:
+    ) -> tuple[ImportRow, dict[str, Any], ShopItem | None, PreparedPhoto | None, dict[str, int]]:
         """The row for the report, and what saving it takes: the values, the item it
-        updates and its new photo."""
+        updates, its new photo and the numbers left."""
         row = ImportRow(line=line, code=rec.get("code", ""), name=rec.get("name", ""))
         row.photo = rec.get("photo", "")
         try:
@@ -440,6 +528,7 @@ class CatalogueImporter:
         raw = self._raw(rec, row.errors)
         if code:
             raw["code"] = code
+        numbers = self._stock(rec, raw, row, existing)
         if not row.errors:
             try:
                 values = self.svc.clean_item(raw, existing)
@@ -454,6 +543,7 @@ class CatalogueImporter:
                             row.changes.append(
                                 Change(f, _display(f, old, self.t), _display(f, new, self.t))
                             )
+                    self._stock_changes(row, numbers, existing)
         prepared = self._photo(row, existing, files)
         if row.errors:
             row.outcome = "error"
@@ -463,7 +553,7 @@ class CatalogueImporter:
             row.outcome = "update"
         else:
             row.outcome = "same"
-        return row, raw, existing, prepared
+        return row, raw, existing, prepared, numbers
 
     def run(
         self, data: bytes, photos: Photos | None = None, *, write: bool = False
@@ -479,9 +569,10 @@ class CatalogueImporter:
         seen: set[str] = set()
         report = ImportReport([], ignored, len(photos) if photos.supplied else None)
         for line, rec in records:
-            row, raw, existing, prepared = self._row(line, rec, known, seen, files)
+            row, raw, existing, prepared, numbers = self._row(line, rec, known, seen, files)
             if write and row.outcome in ("create", "update"):
                 item = self.svc.save_item(raw, existing, prepared=prepared)
+                self._write_stock(item, numbers)
                 row.item_id = item.id
                 report.applied += 1
             report.rows.append(row)
