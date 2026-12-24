@@ -209,9 +209,7 @@ class ChangeRequestService:
 
     def _base(self) -> Any:
         # A request about something the program no longer knows cannot be shown or decided.
-        stmt = select(ChangeRequest).where(
-            ChangeRequest.club_id == self.ctx.club_id, self._known()
-        )
+        stmt = select(ChangeRequest).where(ChangeRequest.club_id == self.ctx.club_id, self._known())
         if not self.ctx.actor.is_admin:
             stmt = stmt.where(
                 or_(ChangeRequest.requested_by == self.ctx.actor.user_id, self._decidable())
