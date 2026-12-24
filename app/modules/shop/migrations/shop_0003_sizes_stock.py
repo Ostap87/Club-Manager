@@ -7,11 +7,11 @@ Create Date: 2026-12-24 13:00:00
 """
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from alembic import op
 
+from app.core.db import utcnow
 from app.core.ids import new_id
 
 revision: str = "shop_0003"
@@ -106,7 +106,7 @@ def upgrade() -> None:
     )
 
     bind = op.get_bind()
-    now = datetime.now(UTC)
+    now = utcnow()
     rows = [
         {
             "id": new_id(),

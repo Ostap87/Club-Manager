@@ -8,7 +8,7 @@ import base64
 import json
 import re
 import threading
-from datetime import date, timedelta
+from datetime import timedelta
 from html import unescape
 from typing import Any
 
@@ -33,7 +33,7 @@ from tests.api.test_admin import set_level
 from tests.api.test_shop import _item, _order
 from tests.api.test_shop_cabinet import _ask, _family
 from tests.api.test_shop_import import _api, _csv
-from tests.conftest import Seed, page_csrf
+from tests.conftest import Seed, club_day, page_csrf
 
 
 def _counted(client: TestClient, numbers: dict[str, int] | None = None, **over: Any) -> dict:
@@ -243,7 +243,7 @@ def test_saving_an_item_keeps_what_somebody_else_changed(
 ) -> None:
     """The item is read, a colleague saves a price, a new name of a size and an arrival,
     and only then the first person's change of the name is written."""
-    soon = (date.today() + timedelta(days=30)).isoformat()
+    soon = (club_day() + timedelta(days=30)).isoformat()
     item = _counted(admin_client, {"S": 1, "M": 0}, expected_on=soon)
     url = f"/api/v1/shop/items/{item['id']}"
     ids = _ids(admin_client, item["id"])
@@ -406,7 +406,7 @@ def test_table_of_sizes(admin_client: TestClient) -> None:
 
 def test_expected_day(app: FastAPI, admin_client: TestClient, db: Session) -> None:
     parent, first, _second = _family(app, admin_client, db)
-    today = date.today()
+    today = club_day()
     soon, over = today + timedelta(days=20), today - timedelta(days=2)
     item = _counted(admin_client, {"S": 1, "M": 0}, availability="to_order")
     url = f"/api/v1/shop/items/{item['id']}"
@@ -455,7 +455,7 @@ def test_one_size_to_order(admin_client: TestClient) -> None:
     """Without counting: one size is awaited, another is gone, the rest is there."""
     item = _item(admin_client, availability="in_stock")
     ids = _ids(admin_client, item["id"])
-    day = (date.today() + timedelta(days=9)).isoformat()
+    day = (club_day() + timedelta(days=9)).isoformat()
     base = f"/api/v1/shop/items/{item['id']}/sizes"
     r = admin_client.patch(
         f"{base}/{ids['M']}", json={"availability": "to_order", "expected_on": day}
@@ -581,7 +581,7 @@ HEAD = "code;name;category;sizes;availability;stock;expected"
 
 
 def test_import_of_numbers(admin_client: TestClient, db: Session) -> None:
-    soon = date.today() + timedelta(days=30)
+    soon = club_day() + timedelta(days=30)
     rows = (
         f"GLV;Рукавиці;gloves;S, M, L;to_order;S=3, m: 0;{soon:%d.%m.%Y}",
         "CAP;Капа;protection;;in_stock;12;",
@@ -729,7 +729,7 @@ def test_import_shows_what_it_understood(admin_client: TestClient) -> None:
 
 
 def test_the_day_is_over_when_the_goods_are_here(admin_client: TestClient) -> None:
-    soon = (date.today() + timedelta(days=30)).isoformat()
+    soon = (club_day() + timedelta(days=30)).isoformat()
     item = _counted(
         admin_client, {"M": 0, "L": 1}, code="KIM", availability="to_order", expected_on=soon
     )
