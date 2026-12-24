@@ -42,6 +42,7 @@ from app.modules.groups.service import (
     SOURCE_KEY,
     day_trainings,
     resolve_roster,
+    source_names,
     training_closed,
 )
 from app.modules.groups.summary import summary as block_summary
@@ -112,6 +113,7 @@ module = ModuleSpec(
                 trainings=day_trainings,
                 resource=GROUP,
                 closed=training_closed,
+                names=source_names,
             )
         ],
         SEARCH_EXTENSION_POINT: SEARCH,

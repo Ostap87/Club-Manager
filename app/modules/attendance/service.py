@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, time
 from typing import Any
@@ -20,7 +20,7 @@ from sqlalchemy import (
     union_all,
 )
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.core.audit.service import record
 from app.core.changes.service import ChangeRequestService
@@ -28,8 +28,9 @@ from app.core.context import ClubContext
 from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
-from app.core.models import ChangeRequest
+from app.core.models import ChangeRequest, User
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
@@ -46,6 +47,7 @@ from app.modules.attendance.extensions import (
     Closed,
     Roster,
     RosterSource,
+    SourceName,
     Training,
 )
 from app.modules.attendance.models import AttendanceMark, AttendanceSession, MarkStatus
@@ -326,6 +328,12 @@ class SessionFilter:
     date_from: date | None = None
     date_to: date | None = None
     deleted: bool = False
+    # The filters of the journal page only.
+    disciplines: Sequence[str] = ()  # any of them
+    coaches: Sequence[str] = ()
+    source: str = ""  # "group:<id>"
+    mine: Sequence[str] | None = None  # the viewer's own sources; also what they recorded
+    athletes: Select[tuple[str]] | None = None  # trainings with a mark of one of them
 
     @classmethod
     def from_params(cls, params: Mapping[str, str]) -> SessionFilter:
@@ -336,6 +344,30 @@ class SessionFilter:
             date_to=parse_date(params.get("to")),
             deleted=params.get("deleted") == "1",
         )
+
+
+class SessionRows(Sequence[AttendanceSession]):
+    """The sessions of a statement for ``paginate``: the database counts them and gives the
+    rows of one page only, without their marks."""
+
+    def __init__(self, session: Session, stmt: Select[tuple[AttendanceSession]]) -> None:
+        self._session = session
+        self._stmt = stmt.options(lazyload(AttendanceSession.marks))
+        ids = stmt.with_only_columns(AttendanceSession.id).order_by(None).subquery()
+        self._total = int(session.scalar(select(func.count()).select_from(ids)) or 0)
+
+    def __len__(self) -> int:
+        return self._total
+
+    def __getitem__(self, index: Any) -> Any:
+        if not isinstance(index, slice):
+            return self[index : index + 1][0]
+        start, stop, _step = index.indices(self._total)
+        stmt = self._stmt.offset(start).limit(max(stop - start, 0))
+        return list(self._session.scalars(stmt))
+
+    def __iter__(self) -> Iterator[AttendanceSession]:
+        return iter(self[:])
 
 
 @dataclass
@@ -404,7 +436,8 @@ class AttendanceService:
 
     # ---- queries ------------------------------------------------------------------------
 
-    def sessions(self, f: SessionFilter) -> Sequence[AttendanceSession]:
+    def _matching(self, f: SessionFilter) -> Select[tuple[AttendanceSession]]:
+        """The sessions of the filter, the latest first."""
         stmt = self.repo.query(include_deleted=f.deleted)
         if f.deleted:
             stmt = stmt.where(AttendanceSession.deleted_at.is_not(None))
@@ -416,12 +449,68 @@ class AttendanceService:
             stmt = stmt.where(AttendanceSession.held_on >= f.date_from)
         if f.date_to:
             stmt = stmt.where(AttendanceSession.held_on <= f.date_to)
-        stmt = stmt.order_by(
+        if f.disciplines:
+            stmt = stmt.where(AttendanceSession.discipline_id.in_(f.disciplines))
+        if f.coaches:
+            stmt = stmt.where(AttendanceSession.coach_user_id.in_(f.coaches))
+        if f.source:
+            stmt = stmt.where(AttendanceSession.source == f.source)
+        if f.mine is not None:
+            stmt = stmt.where(
+                or_(
+                    AttendanceSession.coach_user_id == self.ctx.actor.user_id,
+                    AttendanceSession.source.in_(f.mine),
+                )
+            )
+        if f.athletes is not None:
+            marked = select(AttendanceMark.session_id).where(
+                AttendanceMark.club_id == self.ctx.club_id,
+                AttendanceMark.athlete_id.in_(f.athletes),
+            )
+            stmt = stmt.where(AttendanceSession.id.in_(marked))
+        return stmt.order_by(
             AttendanceSession.held_on.desc(),
             AttendanceSession.start_time.desc(),
             AttendanceSession.id,  # the same order on every page of the journal
-        ).limit(500)
-        return self.repo.list(stmt)
+        )
+
+    def sessions(self, f: SessionFilter) -> Sequence[AttendanceSession]:
+        return self.repo.list(self._matching(f).limit(500))
+
+    def journal(self, f: SessionFilter) -> SessionRows:
+        """All of them, read page by page."""
+        return SessionRows(self.session, self._matching(f))
+
+    def journal_choices(self) -> tuple[list[User], dict[str, SourceName]]:
+        """Who recorded the sessions the viewer sees, and the groups they are of
+        (``source_names``): what the journal can be filtered by."""
+        seen = self.repo.query()
+        coaches = select(User).where(
+            User.id.in_(seen.with_only_columns(AttendanceSession.coach_user_id)),
+            User.deleted_at.is_(None),
+            visible_users(self.ctx.actor),
+        )
+        used = set(
+            self.session.scalars(seen.with_only_columns(AttendanceSession.source).distinct())
+        )
+        names = {k: v for k, v in self.source_names().items() if k in used}
+        return list(self.session.scalars(coaches.order_by(User.display_name))), names
+
+    def source_names(self) -> dict[str, SourceName]:
+        """The names of the roster sources' values the viewer may see: "group:<id>" -> the
+        training group."""
+        actor = self.ctx.actor
+        access = ModuleAccess(self.session, self.ctx.club_id)
+        return {
+            f"{item.key}:{found.value}": found
+            for module, item in registry.extensions(ROSTER_SOURCE)
+            if isinstance(item, RosterSource)
+            and item.names is not None
+            and access.is_enabled(module, actor.role)
+            and not module_hidden(self.session, actor, module)
+            and (not item.resource or self.perms.can_read(item.resource))
+            for found in item.names(self.session, self.ctx)
+        }
 
     def get(self, session_id: str, *, include_deleted: bool = False) -> AttendanceSession:
         return self.repo.get(session_id, include_deleted=include_deleted)
@@ -926,13 +1015,12 @@ def _changed(data: Mapping[str, Any], before: Mapping[str, Any]) -> dict[str, An
 def counts_by_session(session: Session, ids: Iterable[str]) -> dict[str, dict[str, int]]:
     ids = list(ids)
     out: dict[str, dict[str, int]] = {i: {s: 0 for s in STATUSES} for i in ids}
-    if not ids:
-        return out
-    rows = session.execute(
-        select(AttendanceMark.session_id, AttendanceMark.status, func.count())
-        .where(AttendanceMark.session_id.in_(ids))
-        .group_by(AttendanceMark.session_id, AttendanceMark.status)
-    ).all()
-    for sid, status, n in rows:
-        out[sid][status] = int(n)
+    for i in range(0, len(ids), 500):
+        rows = session.execute(
+            select(AttendanceMark.session_id, AttendanceMark.status, func.count())
+            .where(AttendanceMark.session_id.in_(ids[i : i + 500]))
+            .group_by(AttendanceMark.session_id, AttendanceMark.status)
+        )
+        for sid, status, n in rows:
+            out[sid][status] = int(n)
     return out

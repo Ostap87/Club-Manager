@@ -2,11 +2,16 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
 {% from "groups/_macros.html" import times, leader with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("groups.plan.title") }}{% endblock %}
 {% block heading %}{{ _("groups.plan.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.plan.lead") }}</p>{% endblock %}
 {% block content %}
 {% include "groups/_tabs.html" %}
+{% if bar.fields %}{{ filter_bar(bar, groups|length) }}{% endif %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
 <div class="mb-4 flex flex-wrap items-center gap-3">
   {% include "groups/_week_nav.html" %}
 </div>
@@ -36,8 +41,7 @@
     <form method="post" action="/schedule/plans/{{ g.id }}/copy" class="mt-3" data-plan-copy>
       {{ csrf() }}
       <input type="hidden" name="week" value="{{ monday.isoformat() }}">
-      <input type="hidden" name="club" value="{{ club_id }}">
-      <input type="hidden" name="mine" value="{{ '1' if mine else '' }}">
+      {% for name, value in bar.filter_params() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
       <button class="btn btn-secondary btn-sm" type="submit" title="{{ earlier[g.id].theme }}">{{ icon("restore", "size-4") }}{{ _("groups.plan.copy", date=fmt_date(earlier[g.id].week_start)) }}</button>
     </form>
     {% endif %}
@@ -50,8 +54,7 @@
           "content": _("groups.plan.field.content"),
         }, {"theme": "p-theme-" ~ g.id, "content": "p-content-" ~ g.id, "week": "p-theme-" ~ g.id}) }}{% endif %}
         <input type="hidden" name="week" value="{{ monday.isoformat() }}">
-        <input type="hidden" name="club" value="{{ club_id }}">
-        <input type="hidden" name="mine" value="{{ '1' if mine else '' }}">
+        {% for name, value in bar.filter_params() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
         <div>
           {{ field_label("p-theme-" ~ g.id, _("groups.plan.field.theme")) }}
           <input class="input{% if again and errors.theme %} input-invalid{% endif %}" id="p-theme-{{ g.id }}" name="theme" maxlength="200" value="{{ failed[1].theme if again else (plan.theme if plan else '') }}" placeholder="{{ _('groups.plan.field.theme_hint') }}"{% if again %}{{ invalid_attrs(errors, "theme") }}{% endif %}>
@@ -72,13 +75,14 @@
 {% else %}
 <div class="card empty-state">
   {{ icon("clipboard") }}
-  {% if club_id or mine %}
-  <p class="font-medium">{{ _("groups.plan.none_found") }}</p>
-  <a class="btn btn-secondary mt-3" href="/schedule/plans?week={{ monday.isoformat() }}" data-filter-reset>{{ _("groups.filter.reset") }}</a>
+  {% if bar.narrowed %}
+  <p class="font-medium">{{ _("groups.none_found") }}</p>
+  <a class="btn btn-secondary mt-3" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
   {% else %}
   <p class="font-medium">{{ _("groups.empty") }}</p><p class="text-sm">{{ _("groups.plan.no_groups") }}</p>
   {% if can_create_group %}<a href="/schedule/groups/new" class="btn btn-primary mt-3" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}
   {% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

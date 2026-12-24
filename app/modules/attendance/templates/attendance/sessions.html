@@ -1,46 +1,19 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
-{% from "core/partials/_form.html" import field_label with context %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.attendance") }} · {{ _("attendance.sessions.title") }}{% endblock %}
 {% block heading %}{{ _("nav.attendance") }}{% endblock %}
 {% block content %}
 {% include "attendance/_tabs.html" %}
-{% set filtered = f.member_club_id or f.discipline_id or f.date_from or f.date_to %}
-<details class="card fold mb-4 p-0" open data-fold-narrow="1" data-guide="attendance-history">
-<summary class="fold-summary sm:hidden">{{ icon("filter", "size-5") }}<span class="min-w-0 flex-1">{{ _("attendance.sessions.filter") }}</span>{% if filtered %}<span class="badge badge-accent">{{ _("attendance.sessions.filtered") }}</span>{% endif %}<span class="fold-chevron" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span></summary>
-<form method="get" action="/attendance/sessions" class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-  <div>
-    {{ field_label("f-club", _("attendance.field.member_club_id")) }}
-    <select class="input" id="f-club" name="club">
-      <option value="">{{ _("attendance.sessions.all_clubs") }}</option>
-      {% for c in clubs.values() %}<option value="{{ c.id }}"{% if c.id == f.member_club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
-    </select>
-  </div>
-  <div>
-    {{ field_label("f-disc", _("attendance.field.discipline_id")) }}
-    <select class="input" id="f-disc" name="discipline">
-      <option value="">{{ _("attendance.mark.any_discipline") }}</option>
-      {% for d in disciplines.values() %}<option value="{{ d.id }}"{% if d.id == f.discipline_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
-    </select>
-  </div>
-  <div>
-    {{ field_label("f-from", _("attendance.sessions.from")) }}
-    <input class="input tabular-nums" id="f-from" type="date" name="from" value="{{ f.date_from.isoformat() if f.date_from else '' }}">
-  </div>
-  <div>
-    {{ field_label("f-to", _("attendance.sessions.to")) }}
-    <input class="input tabular-nums" id="f-to" type="date" name="to" value="{{ f.date_to.isoformat() if f.date_to else '' }}">
-  </div>
-  <div class="flex flex-wrap items-end gap-2">
-    <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
-    {% if actor.is_admin %}
-    <a class="btn btn-ghost btn-sm" href="/attendance/sessions?deleted={{ '' if f.deleted else '1' }}">{{ icon("trash", "size-4") }}{{ _("attendance.sessions.deleted") if not f.deleted else _("attendance.sessions.active") }}</a>
-    {% endif %}
-  </div>
-</form>
-</details>
-
+{{ filter_bar(bar, total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+<div class="results-head" data-guide="attendance-history">
+{{ filter_found(total) }}
+{% if actor.is_admin %}<a class="btn btn-ghost btn-sm" href="{{ bar.address(deleted=none if deleted else '1') }}">{{ icon("trash", "size-4") }}{{ _("attendance.sessions.active") if deleted else _("attendance.sessions.deleted") }}</a>{% endif %}
+</div>
 {% if items %}
 <div class="card table-scroll p-0">
   <table class="table table-sticky">
@@ -48,6 +21,7 @@
       <tr>
         <th>{{ _("attendance.field.held_on") }}</th>
         <th class="max-sm:hidden">{{ _("attendance.field.member_club_id") }}</th>
+        {% if groups %}<th class="max-lg:hidden">{{ _("attendance.field.source") }}</th>{% endif %}
         <th class="max-sm:hidden">{{ _("attendance.field.discipline_id") }}</th>
         <th class="text-right">{{ _("attendance.status.present") }}</th>
         <th class="text-right max-xl:hidden">{{ _("attendance.status.absent") }}</th>
@@ -61,6 +35,7 @@
       <tr>
         <td class="tabular-nums">{{ fmt_date(s.held_on) }}{% if s.start_time %} <span class="text-muted">{{ s.start_time.strftime("%H:%M") }}</span>{% endif %}{% set c = clubs.get(s.member_club_id) %}{% if c %}<span class="chip chip-{{ c.color }} mt-1 w-fit sm:hidden">{{ c.label }}</span>{% endif %}</td>
         <td class="max-sm:hidden">{% if c %}<span class="chip chip-{{ c.color }}">{{ c.label }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+        {% if groups %}<td class="max-lg:hidden wrap-anywhere">{% set g = groups.get(s.source) %}{% if g %}{{ g.label }}{% else %}<span class="text-muted">—</span>{% endif %}</td>{% endif %}
         <td class="max-sm:hidden">{% set d = disciplines.get(s.discipline_id) %}{% if d %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
         <td class="text-right tabular-nums">{{ n.present }}</td>
         <td class="text-right tabular-nums max-xl:hidden">{{ n.absent }}</td>
@@ -76,8 +51,8 @@
 {% else %}
 <div class="card empty-state">
   {{ icon("calendar") }}<p>{{ _("attendance.sessions.empty") }}</p>
-  {% if f.member_club_id or f.discipline_id or f.date_from or f.date_to or f.deleted %}
-  <a class="btn btn-secondary mt-2" href="/attendance/sessions" data-filter-reset>{{ _("attendance.sessions.reset") }}</a>
+  {% if bar.narrowed or deleted %}
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url if bar.narrowed else bar.address(deleted=none) }}"{% if bar.narrowed %} data-filter-reset{% endif %}>{{ _("attendance.sessions.reset") if bar.narrowed else _("attendance.sessions.active") }}</a>
   {% else %}
   <p class="text-sm">{{ _("attendance.sessions.empty_hint") }}</p>
   {% if can_mark %}
@@ -86,4 +61,5 @@
   {% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

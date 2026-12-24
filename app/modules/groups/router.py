@@ -14,13 +14,22 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import MAX_QUERY, FilterBar, multi_params
 from app.core.i18n import get_translator
 from app.core.modules.registry import FactItem
+from app.core.names import finder
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.groups.change_routes import change_out
 from app.modules.groups.changes import ChangeService, off_note
+from app.modules.groups.filters import (
+    matching,
+    matching_days,
+    mine_field,
+    only,
+    quick_fields,
+)
 from app.modules.groups.models import TrainingGroup, TrainingSlot
 from app.modules.groups.plans import PlanService
 from app.modules.groups.schemas import (
@@ -36,6 +45,7 @@ from app.modules.groups.schemas import (
     WaitlistMoveIn,
 )
 from app.modules.groups.service import (
+    CANDIDATES,
     COLORS,
     DEFAULT_LENGTH,
     GROUP,
@@ -91,13 +101,12 @@ def _open_day(days: list[Day], asked: date | None, today: date) -> date | None:
 
 @web.get("/schedule")
 def schedule_page(
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
     week: str = "",
-    club: str = "",
-    mine: str = "",
     day: str = "",
 ) -> Response:
     """``day``: the week of this day, and the day itself open on a phone (a link to one
@@ -107,13 +116,15 @@ def schedule_page(
     today = ctx.today()
     asked = _day(day)
     monday = week_or_today(asked or _day(week), today)
-    club_id = _club(svc, club)
-    leads = svc.leads_any() or svc.substitutes_any(monday, monday + timedelta(days=6))
-    only_mine = leads and mine == "1"
-    days = svc.week(monday, today=today, member_club_id=club_id, mine=only_mine)
-    query = "".join(
-        f"&{k}={v}" for k, v in (("club", club_id), ("mine", "1" if only_mine else "")) if v
-    )
+    groups = svc.groups()
+    params = multi_params(request.query_params.multi_items())
+    fields = quick_fields(svc, groups, page.t, params)
+    if svc.leads_any() or svc.substitutes_any(monday, monday + timedelta(days=6)):
+        fields.append(mine_field(page.t))
+    keep = [("week", monday.isoformat())]
+    bar = FilterBar("schedule", "/schedule", fields, params, page.t, keep=keep)
+    days = svc.week(monday, today=today, mine=bool(bar.one("mine")))
+    matching_days(svc, bar, days)
     return page.render(
         "groups/schedule.html",
         days=days,
@@ -123,21 +134,16 @@ def schedule_page(
         prev=(monday - timedelta(days=7)).isoformat(),
         next=(monday + timedelta(days=7)).isoformat(),
         this_week=monday == monday_of(today),
-        base="/schedule",
-        themes=PlanService(db, ctx, perms).themes(monday, svc.groups()),
+        bar=bar,
+        themes=PlanService(db, ctx, perms).themes(monday, groups),
         today=today,
-        clubs=list(svc.clubs()),
-        club_id=club_id,
-        leads=leads,
-        mine=only_mine,
-        query=query,
         total=sum(len(d.cells) for d in days),
-        has_groups=bool(svc.groups()),
+        has_groups=bool(groups),
         coaches=svc.coach_names(c.group for d in days for c in d.cells),
         people=svc.people(
             c.change.substitute_user_id for d in days for c in d.cells if c.change is not None
         ),
-        club_labels={c.id: c.label for c in svc.clubs()} if not club_id else {},
+        club_labels={c.id: c.label for c in svc.clubs()} if not bar.one("club") else {},
         can_write=svc.can_write(),
         can_mark=any(c.href for d in days for c in d.cells),
     )
@@ -148,22 +154,50 @@ def schedule_page(
 
 @web.get("/schedule/groups")
 def groups_page(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, club: str = "", show: str = ""
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, show: str = ""
 ) -> Response:
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
-    club_id = _club(svc, club)
     show_all = show == "all"
-    groups = svc.groups(member_club_id=club_id, include_inactive=show_all)
+    everything = svc.groups(include_inactive=show_all)
+    places = svc.places(everything)
+    text = page.t.gettext
+    params = multi_params(request.query_params.multi_items())
+    fields = quick_fields(svc, everything, page.t, params)
+    if any(p.capacity is not None for p in places.values()):
+        label, free = text("groups.filter.places"), text("groups.filter.places_free")
+        fields.append(only("places", label, free, "training", "free"))
+    if any(svc.owns(g) for g in everything):
+        fields.append(mine_field(page.t, "training"))
+    if any(g.coach_user_id is None for g in everything):
+        label, nobody = text("groups.filter.leader"), text("groups.filter.leader_none")
+        fields.append(only("leader", label, nobody, "training", "none"))
+    bar = FilterBar(
+        "groups",
+        "/schedule/groups",
+        fields,
+        params,
+        page.t,
+        placeholder=text("groups.search.placeholder"),
+        keep=[("show", "all" if show_all else "")],
+    )
+    named = finder(bar.q)
+    groups = [
+        g
+        for g in matching(svc, bar, everything)
+        if named(g.name)
+        and not (bar.one("places") and places[g.id].full)
+        and not (bar.one("leader") and g.coach_user_id)
+    ]
     slots = svc.slots(groups, ctx.today())
     return page.render(
         "groups/list.html",
+        bar=bar,
         groups=groups,
         counts=svc.member_counts([g.id for g in groups]),
-        places=svc.places(groups),
+        places=places,
         summary={g.id: slot_summary(s for s in slots if s.group_id == g.id) for g in groups},
         clubs={c.id: c for c in svc.clubs()},
-        club_id=club_id,
         show_all=show_all,
         disciplines={d.id: d for d in svc.disciplines()},
         coaches=svc.coach_names(groups),
@@ -240,11 +274,13 @@ def _group_page(
     errors: dict[str, str],
     slot: dict[str, Any],
     picked: list[str] | None = None,
+    everyone: bool = False,
 ) -> Response:
     can_write = svc.can_write()
     sees_people = svc.sees_people()
     waiting = svc.waiting(group) if sees_people else []
-    in_queue = {w.athlete.id for w in waiting}
+    limit = None if everyone else CANDIDATES
+    offered, found = svc.offered(group, "", picked or (), limit) if can_write else ([], 0)
     plans = PlanService(svc.session, svc.ctx, svc.perms)
     today = svc.ctx.today()
     responsible = svc.responsible_person(group)
@@ -268,8 +304,8 @@ def _group_page(
         today=today,
         sees_people=sees_people,
         members=svc.members(group) if sees_people else [],
-        # Whoever waits already is not offered again.
-        candidates=[a for a in svc.candidates(group) if a.id not in in_queue] if can_write else [],
+        candidates=offered,
+        found=found,
         places=svc.places([group])[group.id],
         waiting=waiting,
         picked=set(picked or ()),
@@ -287,10 +323,28 @@ def _group_page(
 
 
 @web.get("/schedule/groups/{group_id}")
-def group_page(group_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
+def group_page(
+    group_id: str,
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    q: str = "",
+    candidates: str = "",
+) -> Response:
+    """The search of "add to the group" (static/js/group-candidates.js) asks for the names
+    alone; ``candidates=all`` offers everybody at once, for a browser without scripts."""
     perms.require(f"{GROUP}.read")
     svc = GroupService(db, ctx, perms)
-    return _group_page(page, svc, svc.get(group_id), {}, {})
+    group = svc.get(group_id)
+    if request.headers.get("HX-Target") == "candidates":
+        perms.require(f"{GROUP}.update")
+        rows, found = svc.offered(group, q[:MAX_QUERY])
+        return page.render(
+            "groups/_candidates.html", group=group, candidates=rows, found=found, picked=set()
+        )
+    return _group_page(page, svc, group, {}, {}, everyone=candidates == "all")
 
 
 @web.get("/schedule/groups/{group_id}/edit")

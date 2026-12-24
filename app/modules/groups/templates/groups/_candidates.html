@@ -1,0 +1,20 @@
+{# Whom to add to the group: the first ones the search finds. Needs: group, candidates,
+   found (how many there are), picked. #}
+<div id="candidates" class="grid gap-2">
+  <ul class="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2" role="list" data-candidates>
+    {% for a in candidates %}
+    <li>
+      <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-tint/75">
+        <input class="checkbox" type="checkbox" name="athlete_id" value="{{ a.id }}"{% if a.id in picked %} checked{% endif %}>
+        <span class="min-w-0 flex-1 break-words sm:truncate">{{ a.full_name }}</span>
+        <span class="text-xs tabular-nums text-ink-400">{{ a.birth_date.year }}</span>
+      </label>
+    </li>
+    {% endfor %}
+  </ul>
+  <div role="status" class="text-xs text-muted" data-candidates-note>
+    {% if not found %}<p>{{ _("groups.members.not_found") }}</p>
+    {% elif found > candidates|length %}<p>{{ _("groups.members.shown", n=candidates|length, total=found) }}</p>{% endif %}
+  </div>
+  {% if found > candidates|length %}<noscript><a class="btn btn-ghost btn-sm" href="/schedule/groups/{{ group.id }}?candidates=all#add-members">{{ _("groups.members.show_all") }}</a></noscript>{% endif %}
+</div>
