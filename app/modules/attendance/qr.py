@@ -82,7 +82,7 @@ from app.modules.attendance.models import (
     AttendanceMark,
     MarkStatus,
 )
-from app.modules.attendance.service import AttendanceService, parse_time
+from app.modules.attendance.service import AttendanceService, lock_marks, parse_time
 
 MODULE = "attendance"
 CODE_ENTITY = "attendance_code"
@@ -591,6 +591,11 @@ def _decide(
             session_id=existing.id,
             **told,
         )
+    if mark is not None and mark.status == MarkStatus.EXCUSED.value:
+        # The coach knows why the athlete is not training today (ill, let off). The card
+        # at the door does not turn that into "present", nor use up a training of the
+        # membership; if the athlete trains after all, the coach changes the mark.
+        return ScanOutcome(BY_COACH, session_id=existing.id if existing else None, **told)
     if existing is not None and _overruled(session, ctx, athlete.id, existing.id):
         # This card was counted for this training, and a person has changed or removed
         # the mark since (the athlete left, or somebody else's card was scanned). The
@@ -664,10 +669,6 @@ def public_name(athlete: Athlete) -> str:
     return f"{athlete.first_name.strip()} {initial}." if initial else athlete.first_name.strip()
 
 
-def _lock(session: Session, member_club_id: str) -> None:
-    session.scalar(select(MemberClub.id).where(MemberClub.id == member_club_id).with_for_update())
-
-
 def scan(
     session: Session, device: AttendanceDevice, raw: object, *, ip: str | None = None
 ) -> ScanOutcome:
@@ -680,11 +681,12 @@ def scan(
     "no sheet of this training yet" and each start one (the training would be counted
     twice). So the scan takes the write lock before it reads: ``savepoint`` begins the
     transaction with it on SQLite, and on PostgreSQL the row of the member club is
-    locked; the other scan waits and then finds the sheet the first one started."""
+    locked (``lock_marks``); the other scan waits and then finds the sheet the first one
+    started."""
     actor = _device_actor(device, ip)
     bind_actor(session, actor)
     with savepoint(session):
-        _lock(session, device.member_club_id)
+        lock_marks(session, device.member_club_id)
         ctx = club_context(session, device.club_id, actor)
         outcome = _decide(session, ctx, device.member_club_id, raw, public_name)
         remember_scan(session, device.club_id, outcome)
@@ -776,7 +778,7 @@ def scan_by_person(
     perms.require(f"{SCAN}.create")
     club = _scan_club(session, ctx, member_club_id)
     with savepoint(session):
-        _lock(session, club)
+        lock_marks(session, club)
         reader = replace(ctx, actor=replace(ctx.actor, role=Role.ADMIN))
         outcome = _decide(session, reader, club, raw, lambda athlete: athlete.short_name)
         remember_scan(session, ctx.club_id, outcome)
