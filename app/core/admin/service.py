@@ -134,7 +134,7 @@ class UserAdminService:
 
     def visible(self, *, include_deleted: bool = False) -> Select[Any]:
         """The accounts of the club this administrator is shown (``UserRow`` columns)."""
-        stmt = (
+        stmt: Select[Any] = (
             select(User, UserClub.role, UserClub.club_role, UserClub.admin_rights)
             .join(UserClub, UserClub.user_id == User.id)
             .where(UserClub.club_id == self.club_id)

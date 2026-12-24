@@ -353,7 +353,7 @@ def test_policies_are_found(
     seed: Seed,
 ) -> None:
     home, away = clubs
-    one, two, bare = _people(db, seed, home, "Мар'яненко", "Бойко", "Безполісний")
+    one, two, _bare = _people(db, seed, home, "Мар'яненко", "Бойко", "Безполісний")
     [foreign] = _people(db, seed, away, "Чужинець")
 
     def insure(a: Athlete, provider: str, days: int) -> None:
