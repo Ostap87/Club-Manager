@@ -48,3 +48,4 @@ audience: staff
 ## Дивіться також
 
 - [Кабінети спортсменів і батьків](/help/cabinet-accounts)
+- [Знижки на абонементи](/help/membership-discounts)

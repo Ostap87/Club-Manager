@@ -60,6 +60,14 @@
     {% else %}<div class="empty-state">{{ icon("users") }}<p>{{ _("family.section.none") }}</p></div>{% endif %}
   </section>
 
+  {% if can_edit or panels %}
+  <div class="grid content-start gap-6">
+  {% for item, ctx in panels %}
+  <section class="card content-start p-5" aria-labelledby="panel-{{ item.key }}">
+    <h2 id="panel-{{ item.key }}" class="card-title mb-3">{{ icon(item.icon, "size-5") }}{{ _(item.label_key) }}</h2>
+    {% include item.template %}
+  </section>
+  {% endfor %}
   {% if can_edit %}
   <section class="card content-start p-5" aria-labelledby="add-h">
     <h2 id="add-h" class="card-title mb-1">{{ icon("user-plus", "size-5") }}{{ _("family.staff.add") }}</h2>
@@ -88,6 +96,8 @@
       <p class="text-xs text-muted">{{ _("family.staff.add_access") }}</p>
     </form>
   </section>
+  {% endif %}
+  </div>
   {% endif %}
 </div>
 {% endblock %}
