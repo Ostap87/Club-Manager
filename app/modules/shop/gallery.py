@@ -105,9 +105,7 @@ class Gallery:
     def remove(self, item: ShopItem, photo_id: str) -> None:
         item = self._locked(item)
         photo = self.photo(item, photo_id)
-        delete_after_commit(
-            self.session, self.storage, [photo.photo_key, photo.photo_thumb_key]
-        )
+        delete_after_commit(self.session, self.storage, [photo.photo_key, photo.photo_thumb_key])
         self._drop(photo)
         self.session.flush()
         self.session.expire(item, ["more_photos"])

@@ -275,9 +275,7 @@ class CabinetShop:
 
     def cancel_together(self, order: ShopOrder) -> None:
         """What is still new of everything the account asked for with ``order``."""
-        stmt = self._own().where(
-            ShopOrder.basket_id == order.basket_id, ShopOrder.status == "new"
-        )
+        stmt = self._own().where(ShopOrder.basket_id == order.basket_id, ShopOrder.status == "new")
         rows = list(self.session.scalars(stmt)) if order.basket_id else [order]
         if not rows:
             raise ValidationFailed({"status": "shop.cabinet.error.not_new"})

@@ -84,8 +84,9 @@ def run(
     seen: Seen | None = None,
 ) -> ImportReport:
     """Check the file, and with ``commit`` write what it creates or changes and commit;
-    a dry run writes nothing. ``seen``: the numbers left as the preview showed them. Whatever fails, the transaction is rolled back here: that
-    is also what removes the photo files written for it."""
+    a dry run writes nothing. ``seen``: the numbers left as the preview showed them.
+    Whatever fails, the transaction is rolled back here: that is also what removes the
+    photo files written for it."""
     try:
         report = importer.run(data, photos, write=commit, seen_stock=seen if commit else None)
         if report.applied:
@@ -278,8 +279,10 @@ def api_import(
     dry_run: Annotated[bool, Query()] = True,
     stock_seen: Annotated[
         str | None,
-        Form(description="stock_seen of the dry run, as JSON: rows whose stock changed since "
-             "are not written (outcome \"changed\")"),
+        Form(
+            description="stock_seen of the dry run, as JSON: rows whose stock changed since "
+            'are not written (outcome "changed")'
+        ),
     ] = None,
 ) -> Response:
     """Import the catalogue from a CSV (and a zip of photos). ``dry_run=true`` (the

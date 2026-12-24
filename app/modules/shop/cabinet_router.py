@@ -20,8 +20,8 @@ from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
-from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
 from app.modules.shop.basket import LINES_MAX, Asked, totals, with_line
+from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
 from app.modules.shop.gallery import Gallery
 from app.modules.shop.models import OUT, ShopItem, ShopOrder, ShopPhoto
 from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE, chart_columns
@@ -172,9 +172,7 @@ def my_basket(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
 
 
 @web.post("/my/shop/basket", dependencies=CABINET)
-async def my_basket_place(
-    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx
-) -> Response:
+async def my_basket_place(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     shop = CabinetShop(db, ctx)
     form = await request.form()
     raw = {k: str(form.get(k) or "") for k in ("athlete_id", "note")}
@@ -190,9 +188,7 @@ async def my_basket_place(
 
 
 @web.post("/my/shop/basket/lines/{line_id}", dependencies=CABINET)
-async def my_basket_line(
-    line_id: str, request: Request, db: DbSession, ctx: ClubCtx
-) -> Response:
+async def my_basket_line(line_id: str, request: Request, db: DbSession, ctx: ClubCtx) -> Response:
     form = await request.form()
     try:
         CabinetShop(db, ctx).basket().change(line_id, str(form.get("quantity") or ""))
@@ -227,9 +223,7 @@ def my_orders(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
 
 
 @web.post("/my/shop/orders/{order_id}/cancel", dependencies=CABINET)
-async def my_order_cancel(
-    order_id: str, request: Request, db: DbSession, ctx: ClubCtx
-) -> Response:
+async def my_order_cancel(order_id: str, request: Request, db: DbSession, ctx: ClubCtx) -> Response:
     """One thing; with ``together`` everything asked for with it that is still new."""
     shop = CabinetShop(db, ctx)
     together = bool((await request.form()).get("together"))

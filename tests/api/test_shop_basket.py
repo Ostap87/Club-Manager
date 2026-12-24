@@ -132,9 +132,7 @@ def test_a_basket_is_its_owners(
     token = {"csrf_token": page_csrf(coach_client, "/shop")}
     assert "data-basket-line=" not in coach_client.get("/shop/basket").text
     for tail in ("", "/remove"):
-        r = coach_client.post(
-            f"/shop/basket/lines/{line}{tail}", data={**token, "quantity": "5"}
-        )
+        r = coach_client.post(f"/shop/basket/lines/{line}{tail}", data={**token, "quantity": "5"})
         assert r.status_code == 404
     # What was taken off sale since is named, and the order is not made.
     r = admin_client.patch(f"/api/v1/shop/items/{item['id']}", json={"is_active": False})
@@ -545,9 +543,7 @@ def test_who_sees_the_photos(
 
 
 @pytest.mark.parametrize("raw", ["0", "6", "-1", "багато", "1.5", "9" * 40])
-def test_odd_quantities(
-    app: FastAPI, admin_client: TestClient, db: Session, raw: str
-) -> None:
+def test_odd_quantities(app: FastAPI, admin_client: TestClient, db: Session, raw: str) -> None:
     parent, _first, _second = _family(app, admin_client, db)
     item = _item(admin_client, sizes=[])
     data = {"csrf_token": page_csrf(parent, "/my/shop"), "quantity": raw, "to_basket": "1"}

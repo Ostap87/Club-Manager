@@ -78,9 +78,7 @@ def upgrade() -> None:
         sa.Column("size_id", sa.String(length=26), nullable=False),
         sa.Column("quantity", sa.Integer(), nullable=False),
         *_business(),
-        sa.CheckConstraint(
-            "quantity >= 1", name=op.f("ck_shop_basket_line_quantity_positive")
-        ),
+        sa.CheckConstraint("quantity >= 1", name=op.f("ck_shop_basket_line_quantity_positive")),
         *_owned(
             "shop_basket_line",
             ("user_id", "user"),

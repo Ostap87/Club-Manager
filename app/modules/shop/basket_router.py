@@ -26,9 +26,7 @@ PAGE = "/shop/basket"
 FIELDS = ("athlete_id", "customer", "note", "issued", "paid", "paid_on", "paid_method")
 
 
-def _page(
-    page: Any, svc: ShopService, values: dict[str, str], errors: dict[str, str]
-) -> Response:
+def _page(page: Any, svc: ShopService, values: dict[str, str], errors: dict[str, str]) -> Response:
     lines = svc.basket().lines()
     errors = with_line(errors)
     return page.render(  # type: ignore[no-any-return]
@@ -107,9 +105,7 @@ def _gallery(db: Any, ctx: Any, perms: Any, storage: Any, settings: Any) -> Gall
     return Gallery(db, ctx, storage, settings.max_upload_mb)
 
 
-def _photos_page(
-    page: Any, svc: ShopService, item_id: str, errors: dict[str, str]
-) -> Response:
+def _photos_page(page: Any, svc: ShopService, item_id: str, errors: dict[str, str]) -> Response:
     return page.render(  # type: ignore[no-any-return]
         "shop/photos.html",
         status_code=422 if errors else 200,

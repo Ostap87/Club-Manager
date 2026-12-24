@@ -36,7 +36,15 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.portal.minors import sent_by_minor
-from app.modules.shop.basket import LINES_MAX, Asked, Basket, clean_quantity, order_row, problems, totals
+from app.modules.shop.basket import (
+    LINES_MAX,
+    Asked,
+    Basket,
+    clean_quantity,
+    order_row,
+    problems,
+    totals,
+)
 from app.modules.shop.events import OrderRequested, OrdersReady
 from app.modules.shop.models import ShopItem, ShopOrder
 from app.modules.shop.payment import clean_payment
@@ -540,9 +548,7 @@ class ShopService:
             .all()
         )
         out = {s: by.get(s, 0) for s in STATUSES}
-        out["open"] = int(
-            self.session.scalar(select(orders).where(base.c.status.in_(OPEN))) or 0
-        )
+        out["open"] = int(self.session.scalar(select(orders).where(base.c.status.in_(OPEN))) or 0)
         out["all"] = int(self.session.scalar(select(orders)) or 0)
         return out
 
@@ -719,9 +725,7 @@ class ShopService:
                 except ValidationFailed as exc:
                     short = exc.errors.get("status") == "shop.error.stock_short"
                     if short and len(rows) > 1:
-                        raise ValidationFailed(
-                            {"status": "shop.error.stock_short_one"}
-                        ) from exc
+                        raise ValidationFailed({"status": "shop.error.stock_short_one"}) from exc
                     raise
                 self.orders_repo.update(o, {"status": status})
             self.session.flush()
