@@ -262,7 +262,9 @@ def test_the_tables_of_a_team_and_a_tournament_need_no_scrolling(phone: Page) ->
     for name in ("travels", "needs_accommodation"):
         box = row.locator(f"[name={name}]")
         was = box.is_checked()
-        cell = phone.locator(f"[data-member] td:has([name={name}])").bounding_box()
+        whole = row.locator(f"td:has([name={name}])")
+        whole.evaluate("e => e.scrollIntoView({block: 'center'})")
+        cell = whole.bounding_box()
         assert cell is not None and cell["height"] >= 44 and cell["width"] >= 44
         with phone.expect_response(re.compile(r"/members/")):
             phone.touchscreen.tap(cell["x"] + cell["width"] - 6, cell["y"] + cell["height"] - 6)
