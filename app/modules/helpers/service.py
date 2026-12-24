@@ -34,10 +34,12 @@ from app.core.models import Role, User, UserClub
 from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import csv_safe
+from app.core.search import matches, words
 from app.core.tenancy import NotFound
 from app.core.watch import count_export
 from app.modules.athletes.domain import format_phone, normalize_email, normalize_phone
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import phone_digits
 from app.modules.athletes.queries import search as athlete_search
 from app.modules.athletes.service import CORE as ATHLETE_CORE
 from app.modules.athletes.service import AthleteRepository
@@ -198,16 +200,14 @@ class HelperService:
             Helper.deleted_at.is_not(None) if archived else Helper.deleted_at.is_(None)
         )
         rows: list[Helper] = list(self.session.scalars(stmt))
-        # Filtered in Python: SQLite lower() is ASCII-only, Cyrillic names need casefold().
-        needle = q.strip().casefold()
-        if needle:
+        # Filtered in Python: SQLite lower() is ASCII-only, Cyrillic names need folding.
+        if q.strip():
+            terms, digits = words(q), phone_digits(q)
             rows = [
                 h
                 for h in rows
-                if needle
-                in " ".join(
-                    (h.full_name, h.organization or "", h.position or "", h.place or "")
-                ).casefold()
+                if (terms and matches(terms, h.full_name, h.organization, h.position, h.place))
+                or (digits and digits in (h.phone or "").replace("+", ""))
             ]
         if area in AREAS:
             rows = [h for h in rows if area in (h.areas or [])]

@@ -1,5 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% from "equipment/_parts.html" import tabs as page_tabs, badge, about, period, terms, who, actions with context %}
 {% block title %}{{ _("equipment.issues.title") }}{% endblock %}
 {% block heading %}{{ _("equipment.issues.title") }}{% endblock %}
@@ -9,11 +12,15 @@
 {% endblock %}
 {% block content %}
 {{ page_tabs("issues") }}
+{{ filter_bar(bar, pager.total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
 <nav class="subtabs mb-4" aria-label="{{ _('equipment.issues.filter') }}">
   {% for t in tabs %}
-  <a class="subtab{% if t == status %} subtab-active{% endif %}" href="/equipment/issues?status={{ t }}"{% if t == status %} aria-current="page"{% endif %}>{{ _("equipment.issues.tab." ~ t) }}</a>
+  <a class="subtab{% if t == status %} subtab-active{% endif %}" href="{{ bar.address(status=t) }}"{% if t == status %} aria-current="page"{% endif %}>{{ _("equipment.issues.tab." ~ t) }}</a>
   {% endfor %}
 </nav>
+{{ filter_chips(bar) }}
+{{ filter_found(pager.total) }}
 {% if rows %}
 <ul class="card divide-y divide-tint p-0" data-equipment-issues>
   {% for r in rows %}
@@ -29,12 +36,14 @@
   </li>
   {% endfor %}
 </ul>
-{% if more %}<p class="mt-3 text-sm text-muted">{{ _("equipment.issues.more", n=page_size) }}</p>{% endif %}
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state">{{ icon("archive") }}
-  <p>{{ _("equipment.issues.empty." ~ status) }}</p>
-  {% if status == "overdue" %}<a class="btn btn-secondary mt-2" href="/equipment/issues" data-empty-reset>{{ _("equipment.issues.show_open") }}</a>
+  <p>{{ _("equipment.issues.not_found" if bar.narrowed else "equipment.issues.empty." ~ status) }}</p>
+  {% if bar.narrowed %}<a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-reset>{{ _("filter.reset_all") }}</a>
+  {% elif status == "overdue" %}<a class="btn btn-secondary mt-2" href="/equipment/issues" data-empty-reset>{{ _("equipment.issues.show_open") }}</a>
   {% elif can_issue %}<a class="btn btn-primary mt-2" href="/equipment/issues/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("equipment.issue.new") }}</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

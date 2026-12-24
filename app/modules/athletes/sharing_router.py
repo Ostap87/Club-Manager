@@ -15,10 +15,12 @@ from sqlalchemy import select
 from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
-from app.core.i18n import get_translator
+from app.core.filters import FilterBar, multi_params
+from app.core.i18n import Translator, get_translator
 from app.core.rbac.permissions import resources
 from app.core.rbac.service import PermissionDenied
 from app.core.reports import format_value, to_cell, to_csv
+from app.core.search import matches, words
 from app.core.watch import count_cards
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteShare
@@ -203,21 +205,43 @@ def sharing_delete(
     return redirect("/sharing", flash=("success", "athletes.sharing.flash.deleted"))
 
 
+def _shown(value: Any, t: Translator) -> str:
+    """The text of a cell of the table; yes and no are not searched."""
+    return "" if isinstance(value, bool) else format_value(value, t)
+
+
 @web.get("/sharing/{share_id}")
 def sharing_view(
-    share_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+    share_id: str, request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     svc = _svc(db, ctx, perms, page.t)
     share = svc.get(share_id)
     table = svc.table(share)
     mine = svc.my_clubs()
+    bar = FilterBar(
+        "share",
+        f"/sharing/{share.id}",
+        (),
+        multi_params(request.query_params.multi_items()),
+        page.t,
+        page.t.gettext("athletes.sharing.search"),
+    )
+    # Only what the table shows is searched: the club shared nothing else.
+    rows = [vals for _a, vals in table.rows]
+    if bar.q:
+        terms = words(bar.q)
+        rows = [v for v in rows if terms and matches(terms, *(_shown(x, page.t) for x in v))]
+    pager = bar.paginate(rows)
     return page.render(
         "athletes/sharing_view.html",
         share=share,
         columns=table.columns,
+        bar=bar,
+        pager=pager,
+        any_rows=bool(table.rows),
         rows=[
             [to_cell(v, c.kind, page.t) for c, v in zip(table.columns, vals, strict=True)]
-            for _a, vals in table.rows
+            for vals in pager.rows
         ],
         can_manage=svc.is_admin or (svc.can_manage() and share.from_member_club_id in mine),
         live=share.is_live(svc.today),

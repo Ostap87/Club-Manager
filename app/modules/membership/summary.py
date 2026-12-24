@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -19,7 +19,9 @@ from sqlalchemy.orm import selectinload
 
 from app.core.audit.service import record
 from app.core.reports import csv_safe
+from app.core.search import matches, words
 from app.core.watch import count_export
+from app.modules.athletes import queries
 from app.modules.athletes.models import Athlete
 from app.modules.membership import domain
 from app.modules.membership.models import Membership, Payment
@@ -233,6 +235,50 @@ def build(
     out.debt = sum((d.debt for d in debtors if d.currency == svc.currency), ZERO).quantize(CENT)
     out.debtors = debtors if show_debtors else []
     return out
+
+
+def search(
+    svc: MembershipService, summary: Summary, q: str, t: Any
+) -> tuple[list[Debtor], list[PaymentLine]]:
+    """The rows of the two tables that answer the search line: the name of the athlete, the
+    plan, the method of the payment. The sums of the page stay those of the month. A card
+    whose name the viewer is not told is not found by it."""
+    if not q.strip():
+        return summary.debtors, summary.lines
+    terms = words(q)
+
+    def found(*texts: str | None) -> bool:
+        return bool(terms) and matches(terms, *texts)
+
+    asked = queries.search(
+        q,
+        contacts=svc.perms.can_read("athlete.contacts"),
+        births=svc.perms.can_read("athlete.core"),
+    )
+    stmt = select(Athlete.id).where(
+        Athlete.club_id == svc.ctx.club_id, Athlete.deleted_at.is_(None), asked
+    )
+    people = set(svc.session.scalars(queries.scoped(stmt, svc.ctx)))
+    debtors = []
+    for d in summary.debtors:
+        debts = [
+            x
+            for x in d.debts
+            if d.athlete.id in people or found(d.athlete.search_text, x.membership.plan.name)
+        ]
+        if debts:
+            debtors.append(replace(d, debts=debts))
+    lines = [
+        line
+        for line in summary.lines
+        if (line.name and line.athlete.id in people)
+        or found(
+            line.athlete.search_text if line.name else None,
+            line.membership.plan.name,
+            t.gettext(f"membership.method.{line.payment.method}"),
+        )
+    ]
+    return debtors, lines
 
 
 def export_csv(svc: MembershipService, summary: Summary, t: Any) -> bytes:

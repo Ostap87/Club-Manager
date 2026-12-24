@@ -587,6 +587,7 @@ def _summary(
 
 @web.get("/membership/summary")
 def summary_page(
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
@@ -596,10 +597,25 @@ def summary_page(
 ) -> Response:
     data = _summary(db, ctx, perms, settings, page, month)
     today = page.today()
+    shown = summary.month_key(data.month)
+    bar = FilterBar(
+        "payments",
+        "/membership/summary",
+        (),
+        multi_params(request.query_params.multi_items()),
+        page.t,
+        page.t.gettext("membership.summary.search"),
+        keep=[("month", shown)],
+    )
+    svc = _svc(db, ctx, perms, settings.currency)
+    debtors, lines = summary.search(svc, data, bar.q, page.t)
     return page.render(
         "membership/summary.html",
         s=data,
-        month=summary.month_key(data.month),
+        bar=bar,
+        debtors=debtors,
+        lines=lines,
+        month=shown,
         prev=summary.month_key(data.prev_month),
         next=summary.month_key(data.next_month) if data.next_month <= today else "",
         this_month=summary.month_key(today.replace(day=1)),
