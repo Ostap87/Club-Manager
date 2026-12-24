@@ -155,7 +155,7 @@ def test_everything_that_happened_newest_first(
     a = athlete(admin_client, "Повний", north)
     life = Life(db, seed, a, north)
     out = told(admin_client, a)
-    assert out["lines"].pop(0)["text"] == "Початок занять у клубі"  # today, as every new athlete
+    assert out["lines"].pop(0)["text"] == "Початок тренувань у клубі"  # today, as every new athlete
     assert [(x["on"], x["kind"]) for x in out["lines"]] == [
         ("2026-03-10", "competition"),
         ("2026-03-06", "payment"),
