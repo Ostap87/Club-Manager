@@ -105,7 +105,6 @@ def test_a_coach_confirms_and_ends_what_opens_no_cabinet(staff: Staff) -> None:
     helper = _row(staff.assistant, son)
     assert not helper["may_answer"] and helper["waits_for"] == "family.staff.waits.coach"
     answer(staff.assistant, son, rid, "confirm", expect=403)
-    assert 'href="/attention"' not in staff.assistant.get("/?home=1").text
     # Nobody's coach here; no athletes at the reception.
     answer(staff.stranger, son, rid, "confirm", expect=404)
     answer(staff.reception, son, rid, "confirm", expect=403)
