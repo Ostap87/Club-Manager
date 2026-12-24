@@ -206,6 +206,7 @@ class UserClub(Base):
     __tablename__ = "user_club"
     __table_args__ = (CheckConstraint(CLUB_ROLE_TIER_CHECK, name="club_role_tier"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     user_id: Mapped[str] = mapped_column(
         String(26), ForeignKey("user.id", ondelete="CASCADE"), primary_key=True
@@ -471,6 +472,7 @@ class PermissionGrant(IdMixin, Base):
     __tablename__ = "permission_grant"
     __table_args__ = (UniqueConstraint("club_id", "user_id", "resource"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     user_id: Mapped[str] = mapped_column(String(26), ForeignKey("user.id", ondelete="CASCADE"))
@@ -489,6 +491,7 @@ class RoleGrant(IdMixin, Base):
     __tablename__ = "role_grant"
     __table_args__ = (UniqueConstraint("club_id", "role", "resource"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     role: Mapped[str] = mapped_column(String(16))
@@ -506,6 +509,7 @@ class ModuleSetting(IdMixin, Base):
     __tablename__ = "module_setting"
     __table_args__ = (UniqueConstraint("club_id", "module", "role"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     module: Mapped[str] = mapped_column(String(64))
@@ -523,6 +527,7 @@ class UiSetting(IdMixin, Base):
     __tablename__ = "ui_setting"
     __table_args__ = (UniqueConstraint("club_id", "element", "user_id"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     element: Mapped[str] = mapped_column(String(120))
@@ -541,6 +546,7 @@ class ClubOptionValue(IdMixin, Base):
     __tablename__ = "club_option"
     __table_args__ = (UniqueConstraint("club_id", "key"),)
     __audited__ = True
+    __audit_keep_values__ = True
 
     club_id: Mapped[str] = mapped_column(String(26), ForeignKey("club.id", ondelete="CASCADE"))
     key: Mapped[str] = mapped_column(String(64))

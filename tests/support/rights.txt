@@ -831,6 +831,7 @@ POST /broadcasts/{broadcast_id}/{action} login no none none none
 GET /changes login no yes yes yes
 GET /changes/{change_id} login no none none none
 POST /changes/{change_id}/approve login no none none none
+POST /changes/{change_id}/close login no none none none
 POST /changes/{change_id}/reject login no none none none
 POST /changes/{change_id}/withdraw login no none none none
 POST /cloud/upload login no no none none
