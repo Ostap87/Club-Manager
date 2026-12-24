@@ -447,6 +447,7 @@ def test_downgrade_undoes_only_what_the_old_version_does_not_know(
         "core_0022",
         "core_0023",
         "core_0024",
+        "core_0026",
         "cloud_0001",
         "cloud_0002",
     }

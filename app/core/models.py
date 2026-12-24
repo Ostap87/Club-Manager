@@ -354,6 +354,19 @@ class KnownDevice(IdMixin, Base):
     alarm_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # «Це не я» was said about it by the link of a letter. With ``answered_at`` empty the
+    # notice still stands: two-step sign-in goes back only by an answer in the program.
+    refused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def waiting(self) -> bool:
+        """A new device nobody has vouched for («Це я») yet."""
+        return self.noticed_at is not None and self.answered_at is None
+
+    @property
+    def trusted(self) -> bool:
+        """Remembered in silence or vouched for, and never refused."""
+        return self.refused_at is None and not self.waiting
 
 
 class SignInChange(IdMixin, Base):
@@ -395,6 +408,10 @@ class LoginAttempt(IdMixin, Base):
     ip: Mapped[str] = mapped_column(String(64))
     success: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # The trusted device (``KnownDevice.trusted``) whose cookie came with the try: such a
+    # browser is judged by its own tries (``AuthService.is_locked``). No FK: the device
+    # may be forgotten first.
+    device_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
 
 class PasswordReset(IdMixin, Base):

@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     password_min_length: int = 12
     login_max_attempts: int = 5
     login_lockout_minutes: int = 15
+    # New browsers one account may sign in from in a day (``app.core.auth.devices``). The
+    # next one is refused until the day is over; a browser the account knows always works.
+    new_devices_per_day: int = Field(default=10, ge=1)
     # Guided tours start by themselves the first time a user opens a page. False: only
     # from the help button.
     tours_auto: bool = True
