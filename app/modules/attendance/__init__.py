@@ -3,6 +3,8 @@ QR attendance: the athletes' personal codes and the entrance devices that scan t
 
 from pathlib import Path
 
+from fastapi import APIRouter
+
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import (
@@ -34,6 +36,7 @@ from app.modules.attendance.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
+from app.modules.attendance.picture_routes import my_api
 from app.modules.attendance.portal import CARD as PORTAL
 from app.modules.attendance.qr import SCAN
 from app.modules.attendance.qr_routes import DEVICES_PATH, install_log_mask
@@ -49,12 +52,17 @@ from app.modules.attendance.trash import KINDS as TRASH_KINDS
 
 __all__ = ["AttendanceRecorded", "AttendanceScanned", "module"]
 
+# ``qr_routes`` has put its routes on ``api`` by now; the cabinet's address is not under it.
+api_root = APIRouter()
+api_root.include_router(api)
+api_root.include_router(my_api)
+
 module = ModuleSpec(
     tours=list(TOURS),
     name="attendance",
     label_key="module.attendance",
     package_dir=Path(__file__).parent,
-    depends_on=["athletes"],
+    depends_on=["athletes", "portal"],
     resources=[
         Resource(ATTENDANCE, "perm.attendance", "attendance"),
         Resource(
@@ -131,7 +139,7 @@ module = ModuleSpec(
         )
     ],
     # ``qr_routes`` put the QR pages on these routers, the device's own (public) ones too.
-    api_router=api,
+    api_router=api_root,
     web_router=web,
     on_startup=install_log_mask,
     models="app.modules.attendance.models",

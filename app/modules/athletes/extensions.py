@@ -26,6 +26,9 @@ attendance and the private trainings answer; memberships count them against a nu
 trainings). The answer is for the asking module's own arithmetic and takes no viewer: what
 a person is shown of it is decided by :mod:`app.modules.athletes.training`.
 
+``athlete.pauses``: the days an athlete does not have to come (a frozen membership): an
+absence on such a day is not counted against them.
+
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
 
@@ -92,6 +95,7 @@ TRAINING_ACTION = "training.action"
 DAY_TRAINING = "training.day"
 TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
+PAUSES = "athlete.pauses"
 PORTAL_CARD = "athlete.portal_card"
 ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
@@ -310,6 +314,17 @@ class VisitSource:
     # without athletes.training.may_read_visits.
     visits: Callable[[Session, str, Sequence[str], date, date], list[TrainingVisit]]
     private: bool = False  # the source answers with private trainings only
+
+
+@dataclass(frozen=True)
+class PauseSource:
+    """``athlete.pauses``. The days are for arithmetic and take no viewer; that they are a
+    pause is told only to those who may read ``resource``; the others see a valid reason."""
+
+    resource: str
+    # (session, club id, athlete id, first day, last day) -> the days of the pause between
+    # them, both included
+    days: Callable[[Session, str, str, date, date], set[date]]
 
 
 @dataclass(frozen=True)

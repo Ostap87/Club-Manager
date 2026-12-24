@@ -21,9 +21,11 @@ from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
     FLAGS,
     MEMBER_CLUB_DATA,
+    PAUSES,
     PORTAL_CARD,
     PROFILE_SECTION,
     FlagProvider,
+    PauseSource,
     ProfileSection,
 )
 from app.modules.membership import widgets
@@ -40,6 +42,7 @@ from app.modules.membership.handlers import (
 )
 from app.modules.membership.jobs import daily_check
 from app.modules.membership.options import OPTIONS
+from app.modules.membership.pauses import pause_days
 from app.modules.membership.payment_details import CLUB_DETAILS, DETAILS, RIGHT
 from app.modules.membership.payment_routes import STAFF_PAGE
 from app.modules.membership.portal import CARD as PORTAL
@@ -180,6 +183,7 @@ module = ModuleSpec(
         KEEP_EXTENSION_POINT: RETENTION_KEEP,
         PORTAL_CARD: [PORTAL, PORTAL_DETAILS],
         MEMBER_CLUB_DATA: [CLUB_DETAILS],
+        PAUSES: [PauseSource(MEMBERSHIP, pause_days)],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "membership.daily_check",

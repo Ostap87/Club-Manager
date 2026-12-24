@@ -1,0 +1,133 @@
+{# How one athlete has been coming (attendance/picture.py). `picture`: a Picture; `base`: the
+   address its switches lead to. The answer to HTMX is this piece alone; it goes into the
+   `data-attendance-box` around it, which stays, so of two quick taps the last one wins.
+   No meaning by colour only: every bar has its number, every day its sign and its words. #}
+{% from "core/partials/_icons.html" import icon %}
+{% set p = picture %}{% set q = p.q %}{% set f = p.figures %}
+{% set signs = {"present": "check", "absent": "x", "excused": "clipboard", "paused": "clock"} %}
+{% set tones = {"present": "bg-success-soft text-success-fg", "absent": "bg-danger-soft text-danger-fg", "excused": "bg-warning-soft text-warning-fg", "paused": "bg-tint text-fg-on-tint"} %}
+{% macro month_name(d) %}{{ _("attendance.month." ~ d.month) }} {{ d.year }}{% endmacro %}
+{% macro go(id, on, href) %}id="att-{{ id }}" href="{{ href }}" hx-get="{{ href }}" hx-target="closest [data-attendance-box]" hx-sync="closest [data-attendance-box]:replace"{% if on %} aria-current="true"{% endif %}{% endmacro %}
+<div class="grid gap-4" data-attendance-picture="{{ q.view }}">
+  <nav class="segmented max-w-full justify-self-start print:hidden" aria-label="{{ _('attendance.picture.views') }}">
+    {% for v, ic in (("chart", "chart"), ("calendar", "calendar"), ("numbers", "table")) %}
+    <a class="segmented-item min-h-11 max-sm:px-2{% if v == q.view %} segmented-active{% endif %}" {{ go("view-" ~ v, v == q.view, q.href(base, view=v)) }}>{{ icon(ic) }}{{ _("attendance.picture.view." ~ v) }}</a>
+    {% endfor %}
+  </nav>
+  <div class="grid gap-2 print:hidden">
+    <nav class="flex flex-wrap gap-2" aria-label="{{ _('attendance.picture.periods') }}">
+      {% for x in ("month", "quarter", "season", "year", "dates") %}
+      <a class="pill min-h-11{% if x == q.period %} pill-active{% endif %}" {{ go("period-" ~ x, x == q.period, q.href(base, period=x, **({"from": q.first.isoformat(), "to": q.last.isoformat()} if x == "dates" else {}))) }}>{{ _("attendance.picture.period." ~ x) }}</a>
+      {% endfor %}
+    </nav>
+    {% if q.period == "dates" %}
+    {% set parts = base.split("?a=") %}
+    <form method="get" action="{{ parts[0] }}" hx-get="{{ parts[0] }}" hx-target="closest [data-attendance-box]" hx-sync="closest [data-attendance-box]:replace" class="flex flex-wrap items-end gap-2" data-attendance-dates>
+      {% if parts|length > 1 %}<input type="hidden" name="a" value="{{ parts[1] }}">{% endif %}
+      <input type="hidden" name="view" value="{{ q.view }}"><input type="hidden" name="period" value="dates">{% if q.weeks_fit %}<input type="hidden" name="by" value="{{ q.by }}">{% endif %}
+      <div class="min-w-0 flex-1 basis-32 sm:max-w-44"><label class="label" for="att-from">{{ _("attendance.picture.from") }}</label><input class="input" id="att-from" type="date" name="from" value="{{ q.first.isoformat() }}" required></div>
+      <div class="min-w-0 flex-1 basis-32 sm:max-w-44"><label class="label" for="att-to">{{ _("attendance.picture.to") }}</label><input class="input" id="att-to" type="date" name="to" value="{{ q.last.isoformat() }}" required></div>
+      <button class="btn btn-secondary min-h-11" type="submit" id="att-show">{{ _("attendance.picture.show") }}</button>
+    </form>
+    {% endif %}
+  </div>
+  <div role="status">
+    <p class="text-sm text-muted tabular-nums">{{ _("attendance.picture.span", first=fmt_date(q.first), last=fmt_date(q.last)) }}</p>
+    {% if f.counted %}
+    <p class="mt-1 flex flex-wrap items-baseline gap-x-2" data-attendance-head><span class="text-2xl font-semibold tabular-nums">{{ f.pct }}%</span><span class="font-medium">{{ ngettext("attendance.picture.head", f.counted, attended=f.attended) }}</span></p>
+    {% endif %}
+    <p class="mt-1 text-sm">{% if p.last_visit %}{{ _("attendance.picture.last", date=fmt_date(p.last_visit)) }}{% elif not p.ever and not f.private %}{{ _("attendance.picture.never") }}{% endif %}</p>
+    {% if q.period == "season" %}<p class="field-hint">{{ _("attendance.picture.season") }}</p>{% endif %}
+    {% if q.cut %}<p class="field-hint" data-attendance-cut>{{ _("attendance.picture.cut", n=36) }}</p>{% endif %}
+  </div>
+
+  {% if not p.days %}
+  {% if p.ever %}<p class="empty-state">{{ _("attendance.picture.empty") }}</p>{% endif %}
+
+  {% elif q.view == "chart" %}
+  {% if q.weeks_fit %}
+  <nav class="flex flex-wrap gap-2 print:hidden" aria-label="{{ _('attendance.picture.scales') }}">
+    {% for x in ("week", "month") %}<a class="pill min-h-11{% if x == q.by %} pill-active{% endif %}" {{ go("by-" ~ x, x == q.by, q.href(base, by=x)) }}>{{ _("attendance.picture.by." ~ x) }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+  <div class="grid gap-2">
+    <div class="overflow-x-auto">
+    <table class="w-full text-sm" data-attendance-chart="{{ q.by }}">
+      <caption class="sr-only">{{ _("attendance.picture.chart_caption") }}</caption>
+      <thead class="sr-only"><tr><th scope="col">{{ _("attendance.picture.col." ~ q.by) }}</th><td></td><th scope="col">{{ _("attendance.picture.col.attended") }}</th></tr></thead>
+      <tbody>
+        {% for b in p.bars %}
+        <tr class="border-b border-line-soft last:border-0">
+          <th scope="row" class="w-24 py-1.5 pr-2 text-left align-top text-xs font-medium tabular-nums">{% if q.by == "month" %}{{ month_name(b.first) }}{% else %}{{ b.first.strftime("%d.%m") }}{% if b.last != b.first %}–{{ b.last.strftime("%d.%m") }}{% endif %}{% endif %}</th>
+          <td class="py-1.5 align-top" aria-hidden="true">
+            <svg class="block h-4 w-full" width="100%" height="16">
+              {% if b.missed %}<rect class="fill-none stroke-fg-muted" x="{{ b.attended }}%" y="1.5" width="{{ b.missed }}%" height="13" stroke-width="1.5" stroke-dasharray="3 2"/>{% endif %}
+              {% if b.attended %}<rect class="fill-success-dot" x="0" y="1" width="{{ b.attended }}%" height="14" rx="2"/>{% endif %}
+            </svg>
+          </td>
+          <td class="w-24 py-1.5 pl-2 text-right align-top tabular-nums">
+            {% set n = b.figures %}
+            {% if n.counted %}<span class="font-semibold">{{ _("attendance.picture.of", attended=n.attended, total=n.counted) }}</span>{% elif not (n.excused or n.paused or n.private) %}<span class="text-muted">—</span>{% endif %}
+            {% if n.excused %}<span class="block text-xs text-muted">{{ _("attendance.picture.note.excused", n=n.excused) }}</span>{% endif %}
+            {% if n.paused %}<span class="block text-xs text-muted">{{ _("attendance.picture.note.paused", n=n.paused) }}</span>{% endif %}
+            {% if n.private %}<span class="block text-xs text-muted">{{ _("attendance.picture.note.private", n=n.private) }}</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-hidden="true">
+      <span class="inline-flex items-center gap-1.5"><svg width="20" height="12"><rect class="fill-success-dot" width="20" height="12" rx="2"/></svg>{{ _("attendance.picture.legend.attended") }}</span>
+      <span class="inline-flex items-center gap-1.5"><svg width="20" height="12"><rect class="fill-none stroke-fg-muted" x="1" y="1" width="18" height="10" stroke-width="1.5" stroke-dasharray="3 2"/></svg>{{ _("attendance.picture.legend.missed") }}</span>
+    </p>
+  </div>
+
+  {% elif q.view == "calendar" %}
+  {% macro words(d) %}{% if d.status %}{{ _("attendance.picture.day." ~ d.status) }}{% if d.trainings > 1 %}, {{ _("attendance.picture.day.trainings", n=d.trainings) }}{% endif %}{% endif %}{% if d.private %}{{ ", " if d.status }}{{ _("attendance.picture.day.private") }}{% endif %}{% endmacro %}
+  <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+    {% for s in ("present", "absent", "excused", "paused") if s in ("present", "absent") or f[s] %}
+    <li class="inline-flex items-center gap-1.5"><span class="grid size-5 place-items-center rounded {{ tones[s] }}">{{ icon(signs[s], "size-3.5") }}</span>{{ _("attendance.picture.day." ~ s) }}</li>
+    {% endfor %}
+    {% if f.private %}<li class="inline-flex items-center gap-1.5"><span class="grid size-5 place-items-center rounded ring-1 ring-line-strong">{{ icon("user", "size-3.5") }}</span>{{ _("attendance.picture.day.private") }}</li>{% endif %}
+  </ul>
+  <div class="grid gap-x-8 gap-y-5 sm:max-w-3xl sm:grid-cols-2">
+    {% for m in p.months %}
+    {% if m.empty %}
+    <p class="text-sm"><span class="font-semibold">{{ month_name(m.first) }}</span>: <span class="text-muted">{{ _("attendance.picture.month_empty") }}</span></p>
+    {% else %}
+    <div class="overflow-x-auto">
+    <table class="w-full table-fixed text-center text-sm" data-attendance-month="{{ m.first.strftime('%Y-%m') }}">
+      <caption class="mb-1 text-left font-semibold">{{ month_name(m.first) }}</caption>
+      <thead><tr>{% for i in range(1, 8) %}<th scope="col" class="pb-1 text-xs font-medium text-muted"><span aria-hidden="true">{{ _("attendance.weekday.short." ~ i) }}</span><span class="sr-only">{{ _("attendance.weekday." ~ i) }}</span></th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for week in m.weeks %}
+        <tr>
+          {% for d in week %}
+          <td class="p-0.5">{% if d %}<div class="grid h-11 content-center justify-items-center rounded-lg text-xs tabular-nums {{ tones[d.status] if d.status else ('ring-1 ring-line-strong' if d.private else 'text-muted') }}"{% if d.status or d.private %} data-attendance-day="{{ d.on.isoformat() }}" data-status="{{ d.status or 'private' }}" title="{{ words(d) }}"{% endif %}><span>{{ d.on.day }}</span>{% if d.status or d.private %}<span class="flex items-center gap-px" aria-hidden="true">{% if d.status %}{{ icon(signs[d.status], "size-3.5") }}{% if d.trainings > 1 %}<span class="font-semibold">{{ d.trainings }}</span>{% endif %}{% endif %}{% if d.private %}{{ icon("user", "size-3.5") }}{% endif %}</span><span class="sr-only">{{ words(d) }}</span>{% endif %}</div>{% endif %}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% if p.months_cut %}<p class="field-hint">{{ _("attendance.picture.months_cut", n=12) }}</p>{% endif %}
+
+  {% else %}
+  {% macro row(label, value) %}<div class="flex items-baseline justify-between gap-4 py-2"><dt class="text-sm">{{ label }}</dt><dd class="text-lg font-semibold tabular-nums">{{ value }}</dd></div>{% endmacro %}
+  <dl class="max-w-md divide-y divide-line-soft" data-attendance-numbers>
+    {{ row(_("attendance.picture.n.attended"), f.attended) }}
+    {{ row(_("attendance.picture.n.missed"), f.missed) }}
+    {{ row(_("attendance.picture.n.excused"), f.excused) }}
+    {% if f.paused %}{{ row(_("attendance.picture.n.paused"), f.paused) }}{% endif %}
+    {{ row(_("attendance.picture.n.share"), "—" if f.pct is none else f.pct ~ "%") }}
+    {{ row(_("attendance.picture.n.last"), fmt_date(p.last_visit) if p.last_visit else "—") }}
+    {{ row(_("attendance.picture.n.trainings"), f.trainings) }}
+    {% if f.private %}{{ row(_("attendance.picture.n.private"), f.private) }}{% endif %}
+  </dl>
+  <p class="field-hint max-w-prose">{{ _("attendance.picture.how") }}{% if f.paused %} {{ _("attendance.picture.how_paused") }}{% endif %}{% if f.private %} {{ _("attendance.picture.how_private") }}{% endif %}</p>
+  {% endif %}
+</div>
