@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Annotated, Any
 
@@ -15,14 +15,17 @@ from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import Field, Option, Params, multi_params
+from app.core.i18n import Translator
+from app.core.names import fold_name, sort_key
 from app.core.rbac.permissions import Decision
 from app.core.storage import StorageDep, file_response
-from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
-from app.modules.athletes.models import Athlete, AthleteStatus
+from app.modules.athletes.filters import PeopleBar, club_field, people_bar
+from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
 from app.modules.athletes.record_routes import form_values, mount_record_routes
 from app.modules.athletes.records import Saved
-from app.modules.athletes.service import CORE
+from app.modules.athletes.service import CORE, MemberClubService
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.insurance.schemas import InsuranceIn, InsuranceOut
 from app.modules.insurance.service import (
@@ -106,25 +109,78 @@ def _urgency(row: Mapping[str, Any]) -> tuple[int, date]:
     return URGENCY.index(status), policy.valid_until if policy is not None else date.max
 
 
+def _list_fields(
+    rows: list[dict[str, Any]], clubs: Sequence[MemberClub], t: Translator, params: Params
+) -> list[Field]:
+    """What the policy of a row says: its insurer and the day it ends."""
+    out = club_field(clubs, t, params)
+    insurers: dict[str, str] = {}  # one insurer typed in two ways is one choice
+    for r in rows:
+        if r["policy"] is not None:
+            insurers.setdefault(fold_name(r["policy"].provider), r["policy"].provider)
+    if insurers:
+        names = sorted(insurers.values(), key=sort_key)
+        label = t.gettext("insurance.field.provider")
+        options = tuple(Option(name, name) for name in names)
+        out.append(Field("insurer", label, "choice", options, place="papers"))
+        label = t.gettext("insurance.field.valid_until")
+        out.append(Field("until", label, "dates", place="papers"))
+    return out
+
+
+def _narrowed(db: Session, rows: list[dict[str, Any]], people: PeopleBar) -> list[dict[str, Any]]:
+    bar = people.bar
+    if (chosen := people.ids) is not None:
+        ids = set(db.scalars(chosen))
+        rows = [r for r in rows if r["a"].id in ids]
+    if club := bar.one("club"):
+        rows = [r for r in rows if r["a"].member_club_id == club]
+    if insurer := bar.one("insurer"):
+        wanted = fold_name(insurer)
+        rows = [r for r in rows if r["policy"] and fold_name(r["policy"].provider) == wanted]
+    first, last = bar.days("until")
+    if first or last:
+        rows = [
+            r
+            for r in rows
+            if r["policy"]
+            and (first is None or r["policy"].valid_until >= first)
+            and (last is None or r["policy"].valid_until <= last)
+        ]
+    return rows
+
+
 @web.get("/insurance")
 def insurance_page(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    status: Annotated[str, Query()] = "all",
-    number: Annotated[str, Query(alias="page")] = "",
+    page: PageDep, db: DbSession, ctx: ClubCtx, status: Annotated[str, Query()] = "all"
 ) -> Response:
     svc = _svc(db, ctx)
     svc.perms.require(f"{INSURANCE}.read")
+    if status not in FILTERS:
+        status = "all"
     today = ctx.today()
-    rows = _overview(db, ctx, today)
+    everybody = _overview(db, ctx, today)
+    params = multi_params(page.request.query_params.multi_items())
+    clubs = MemberClubService(db, ctx).visible()
+    # The state of the insurance is the tab.
+    people = people_bar(
+        db,
+        ctx,
+        svc.perms,
+        page.t,
+        page.request,
+        "insurance",
+        "/insurance",
+        _list_fields(everybody, clubs, page.t, params),
+        keep=[("status", "" if status == "all" else status)],
+        skip=("insurance",),
+    )
+    rows = _narrowed(db, everybody, people)
     counts = {s: 0 for s in FILTERS}
     counts["all"] = len(rows)
     for r in rows:
         key = "valid" if r["status"] == InsuranceStatus.UPCOMING.value else r["status"]
         counts[key] = counts.get(key, 0) + 1
-    if status not in FILTERS:
-        status = "all"
     if status != "all":
         rows = [
             r
@@ -133,7 +189,7 @@ def insurance_page(
             or (status == "valid" and r["status"] == InsuranceStatus.UPCOMING.value)
         ]
     rows.sort(key=_urgency)
-    pager = paginate(rows, number, "/insurance", {"status": "" if status == "all" else status})
+    pager = people.paginate(rows)
     uploads = StaffUploads(db, ctx, svc.perms, None).waiting()
     db.commit()
     return page.render(
@@ -141,6 +197,8 @@ def insurance_page(
         uploads=uploads,
         rows=pager.rows,
         pager=pager,
+        bar=people.bar,
+        total=pager.total,
         counts=counts,
         filters=FILTERS,
         current=status,

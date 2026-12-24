@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, Option, multi_params
 from app.core.rbac.permissions import Decision
-from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.service import CORE, MemberClubService
 from app.modules.regalia.grading import STATES, GradingService, Row, Rules
 from app.modules.regalia.schemas import GradingRowOut, GradingRulesIn, GradingRulesOut
 from app.modules.regalia.service import REGALIA
+from app.modules.sport.models import Rank
 from app.modules.sport.service import SCALES
 
 web = APIRouter(include_in_schema=False)
@@ -25,25 +27,49 @@ SHOW = (*STATES, "all")
 TONES = {"ready": "badge-success", "soon": "badge-warning", "early": "badge-muted"}
 
 
+def _bar(page: Any, db: Any, ctx: Any, svc: GradingService) -> PeopleBar:
+    t = page.t
+    params = multi_params(page.request.query_params.multi_items())
+    fields = club_field(MemberClubService(db, ctx).visible(), t, params)
+    if worn := svc.worn_belts():
+        several = len({r.scale for r in worn}) > 1  # «Білий» of the adults and of the children
+
+        def name(r: Rank) -> str:
+            scale = t.gettext(f"sport.scale.{r.scale}") if r.scale in SCALES else r.scale
+            return f"{r.label} ({scale})" if several else str(r.label)
+
+        belts = tuple(Option(r.id, name(r)) for r in worn)
+        label = t.gettext("regalia.grading.col.now")
+        fields.append(Field("belt", label, "choice", belts, place=QUICK))
+    # The belt worn now is a filter of the list itself.
+    return people_bar(
+        db, ctx, svc.perms, t, page.request, "grading", "/grading", fields, skip=("rank",)
+    )
+
+
 def _page(
     page: Any,
     db: Any,
     ctx: Any,
     svc: GradingService,
     show: str,
-    club: str,
     errors: dict[str, str],
     values: dict[str, Any] | None = None,
-    number: str = "",
 ) -> Response:
-    clubs = list(MemberClubService(db, ctx).visible())
-    club_id = club if club in {c.id for c in clubs} else ""
-    data = svc.readiness(ctx.today(), member_club_id=club_id)
+    people = _bar(page, db, ctx, svc)
+    bar = people.bar
+    data = svc.readiness(
+        ctx.today(),
+        member_club_id=bar.one("club"),
+        rank_id=bar.one("belt"),
+        narrow=people.ids,
+    )
     if show not in SHOW:  # the page opens on those who are ready, when there are any
         show = "ready" if data.counts["ready"] else "all"
+    bar.keep = [("show", show)]
     if show != "all":
         data.rows = [r for r in data.rows if r.state == show]
-    pager = paginate(data.rows, number, "/grading", {"show": show, "club": club_id})
+    pager = people.paginate(data.rows)
     data.rows = list(pager.rows)
     return page.render(  # type: ignore[no-any-return]
         "regalia/grading.html",
@@ -54,8 +80,8 @@ def _page(
         tabs=SHOW,
         total=sum(data.counts.values()),
         tones=TONES,
-        clubs=clubs,
-        club_id=club_id,
+        bar=bar,
+        many_clubs=len(MemberClubService(db, ctx).visible()) > 1,
         rules=svc.rules(),
         belts=svc.belts(),
         known_scales=SCALES,
@@ -73,12 +99,9 @@ def grading_page(
     ctx: ClubCtx,
     perms: Perms,
     show: str = "",
-    club: str = "",
-    number: Annotated[str, Query(alias="page")] = "",
 ) -> Response:
     perms.require(f"{REGALIA}.read")
-    svc = GradingService(db, ctx, perms)
-    return _page(page, db, ctx, svc, show, club, {}, number=number)
+    return _page(page, db, ctx, GradingService(db, ctx, perms), show, {})
 
 
 @web.post("/grading/rules")
@@ -93,7 +116,7 @@ async def grading_rules_save(
         svc.save_rules(raw)
     except ValidationFailed as exc:
         db.rollback()
-        return _page(page, db, ctx, svc, "all", "", exc.errors, raw)
+        return _page(page, db, ctx, svc, "all", exc.errors, raw)
     db.commit()
     return redirect("/grading?show=all", flash=("success", "regalia.grading.rules_saved"))
 

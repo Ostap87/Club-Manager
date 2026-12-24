@@ -60,7 +60,7 @@
           {% if weight.decision != "deny" %}
           <td class="row-wide pr-5 print:hidden" data-label="{{ _('competitions.weight.weigh') }}">
             <form method="post" action="/tournaments/{{ t.id }}/weigh" class="flex items-center gap-1.5">
-              {{ csrf() }}
+              {{ csrf() }}{{ kept() }}
               <input type="hidden" name="athlete_id" value="{{ c.athlete.id }}">
               <label class="sr-only" for="wk-{{ c.registration.id }}">{{ _("competitions.weight.weigh_label", name=c.athlete.full_name) }}</label>
               <input class="input input-sm w-20 text-sm tabular-nums" id="wk-{{ c.registration.id }}" name="weight_kg" inputmode="decimal" autocomplete="off" required placeholder="{{ _('competitions.weight.unit') }}">

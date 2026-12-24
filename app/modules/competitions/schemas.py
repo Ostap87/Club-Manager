@@ -43,7 +43,7 @@ class TournamentOut(BaseModel):
     notes: str | None
     member_club_id: str | None
     hidden: bool
-    registrations: int = 0
+    registrations: int | None = 0  # None: the caller may not read who takes part
 
 
 class RegistrationIn(BaseModel):

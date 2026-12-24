@@ -3,8 +3,13 @@
 {% from "core/partials/_form.html" import csrf, field_error, field_label with context %}
 {% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge, medal, record, result_fields, summary_stats with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
 {% set c = {"federations": federations, "levels": levels, "places": places, "disciplines": disciplines, "ranks": ranks, "tournaments": [], "clubs": clubs} %}
 
+{# What the lists are filtered by goes with a form of a row: its answer opens them the same. #}
+{% macro kept() -%}{% for name, value in bar.filter_params() %}<input type="hidden" name="back.{{ name }}" value="{{ value }}">{% endfor %}{%- endmacro %}
+
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ t.name }}{% endblock %}
 {% block heading %}{{ t.name }}{% endblock %}
 {% block subheading %}
@@ -28,16 +33,19 @@
 
     {% if asked %}{% include "competitions/_requests.html" %}{% endif %}
 
-    {# ---- registrations ---- #}
     {% if show_results %}
+    {% if with_bar %}<div class="print:hidden">{{ filter_bar(bar, total) }}</div>{% endif %}
+    <div id="results" class="results transition-opacity [&.htmx-request]:opacity-50 grid min-w-0 gap-6">
+    {% if with_bar and bar.narrowed %}<div class="print:hidden">{{ filter_chips(bar) }}{{ filter_found(total) }}</div>{% endif %}
+    {# ---- registrations ---- #}
     <section class="card p-5" id="registrations" aria-labelledby="reg-h">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 id="reg-h" class="card-title">{{ icon("users", "size-5") }}{{ _("competitions.tournament.registrations") }}</h2>
         <div class="flex items-center gap-2">
-          {% if registered_athletes %}
-          <a class="btn btn-ghost btn-sm" href="/athletes/sheets?ids={{ registered_athletes|map(attribute='id')|join(',') }}&amp;tournament={{ t.id }}" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("competitions.sheet.print") }}</a>
+          {% if shown_athletes %}
+          <a class="btn btn-ghost btn-sm" href="/athletes/sheets?ids={{ shown_athletes|map(attribute='id')|join(',') }}&amp;tournament={{ t.id }}" title="{{ _('athletes.sheet.open') }}">{{ icon("printer", "size-4") }}{{ _("competitions.sheet.print") }}</a>
           {% endif %}
-          <span class="pill tabular-nums">{{ registered_athletes|length }}<span class="sr-only"> {{ _("competitions.registered_count") }}</span></span>
+          <span class="pill tabular-nums" data-registered>{{ shown_athletes|length }}<span class="sr-only"> {{ _("competitions.registered_count") }}</span></span>
         </div>
       </div>
       {% if regs %}
@@ -46,10 +54,10 @@
         <li class="flex flex-wrap items-center gap-3 py-2.5{% if r.status == 'withdrawn' %} opacity-60{% endif %}">
           <a href="/athletes/{{ r.athlete_id }}#results" class="min-w-0 flex-1 basis-full break-words text-sm font-medium sm:basis-48 sm:truncate hover:text-accent-700 dark:hover:text-accent-300">{{ r.athlete.full_name }}</a>
           <span class="text-xs text-muted">{{ [r.discipline.name if r.discipline else none, r.weight_class, r.age_category]|select|join(" · ") }}</span>
-          {% for w in warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
+          {% for w in warnings.get(r.athlete_id, []) if r.status != "withdrawn" %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
           {% if reg_edit_decision != "deny" %}
           <form method="post" action="/tournaments/{{ t.id }}/registrations/{{ r.id }}/status" class="print:hidden" x-data>
-            {{ csrf() }}
+            {{ csrf() }}{{ kept() }}
             <label class="sr-only" for="st-{{ r.id }}">{{ _("competitions.status_of", name=r.athlete.full_name) }}</label>
             <select class="input input-sm text-xs" id="st-{{ r.id }}" name="status" @change="$el.form.requestSubmit()">
               {% for s in statuses %}<option value="{{ s }}"{% if r.status == s %} selected{% endif %}>{{ _("competitions.status." ~ s) }}</option>{% endfor %}
@@ -62,7 +70,7 @@
         {% endfor %}
       </ul>
       {% else %}
-      <div class="empty-state empty-state-inline">{{ icon("users") }}<p>{{ _("competitions.tournament.no_registrations") }}</p></div>
+      <div class="empty-state empty-state-inline">{{ icon("users") }}<p>{{ _("athletes.list.empty_filtered") if bar.narrowed else _("competitions.tournament.no_registrations") }}</p></div>
       {% endif %}
 
       {% if reg_decision != "deny" and not is_past and candidates %}
@@ -112,7 +120,7 @@
     {% if weight %}{% include "competitions/_weight.html" %}{% endif %}
 
     {# ---- results ---- #}
-    <section class="card p-5" id="results" aria-labelledby="res-h">
+    <section class="card p-5" id="tournament-results" aria-labelledby="res-h">
       <h2 id="res-h" class="card-title mb-4">{{ icon("trophy", "size-5") }}{{ _("competitions.tournament.results") }}</h2>
       {% if results %}
       {{ summary_stats(summary) }}
@@ -147,7 +155,7 @@
         </table>
       </div>
       {% else %}
-      <div class="empty-state empty-state-inline">{{ icon("trophy") }}<p>{{ _("competitions.tournament.no_results") }}</p></div>
+      <div class="empty-state empty-state-inline">{{ icon("trophy") }}<p>{{ _("athletes.list.empty_filtered") if bar.narrowed else _("competitions.tournament.no_results") }}</p></div>
       {% endif %}
 
       {% if res_decision != "deny" and is_past and (registered_athletes or candidates) %}
@@ -179,6 +187,7 @@
       </details>
       {% endif %}
     </section>
+    </div>
     {% endif %}
   </div>
 

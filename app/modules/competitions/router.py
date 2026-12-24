@@ -2,27 +2,44 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
-from typing import Annotated, Any
+from typing import Any
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import Response
-from sqlalchemy import extract
+from sqlalchemy import and_, extract
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import (
+    MAX_QUERY,
+    QUICK,
+    Field,
+    FilterBar,
+    Option,
+    Params,
+    multi_params,
+)
+from app.core.i18n import Translator
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.names import sort_key
+from app.core.search import matches, words
 from app.core.storage import StorageDep
 from app.core.tenancy import NotFound
 from app.core.ui import module_hidden
-from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import TimelineEntry
+from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
+from app.modules.athletes.records import fmt_date
 from app.modules.athletes.service import (
     CORE,
     WEIGHT,
@@ -116,6 +133,8 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
         and r.tournament.starts_on >= today
         and r.tournament.deleted_at is None
     ]
+    entries = [(athlete, r.tournament) for r in regs]
+    warned = registration_warnings(session, ctx, results_svc.perms, entries)
     over = (
         [c for c in weight.checks(session, ctx, standing, today) if c.over]
         if standing and results_svc.perms.can_read(WEIGHT)
@@ -129,7 +148,7 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
         "ages": {r.id: age_on(athlete.birth_date, r.event_date) for r in results},
         "registrations": regs,
         "warnings": {
-            r.id: registration_warnings(session, ctx, results_svc.perms, athlete, r.tournament)
+            r.id: warned.get((athlete.id, r.tournament_id), [])
             for r in regs
             if r.status != RegistrationStatus.WITHDRAWN.value
         },
@@ -167,6 +186,43 @@ def timeline(session: Session, ctx: ClubContext, athlete: Athlete, t: Any) -> li
 # ---- tournaments: web -----------------------------------------------------------------
 
 
+def _tournaments_bar(page: Any, every: Sequence[Tournament]) -> FilterBar:
+    t = page.t
+    years = sorted({x.starts_on.year for x in every}, reverse=True)
+    names = {x.federation_id: x.federation.name for x in every if x.federation is not None}
+    fields = []
+    if years:
+        options = tuple(Option(str(y), str(y)) for y in years)
+        label = t.gettext("competitions.results.year")
+        fields = [Field("year", label, "choice", options, place=QUICK), _level_field(t, QUICK)]
+    if names:
+        chosen = sorted(names.items(), key=lambda item: sort_key(item[1]))
+        options = tuple(Option(k, name) for k, name in chosen)
+        label = t.gettext("competitions.tfield.federation_id")
+        fields.append(Field("federation", label, "choice", options))
+    return FilterBar(
+        "tournaments",
+        "/tournaments",
+        fields,
+        multi_params(page.request.query_params.multi_items()),
+        t,
+        t.gettext("competitions.tournaments.search"),
+    )
+
+
+def _tournaments_found(bar: FilterBar, every: Sequence[Tournament]) -> list[Tournament]:
+    year, level, federation = (bar.one(k) for k in ("year", "level", "federation"))
+    terms = words(bar.q)
+    return [
+        t
+        for t in every
+        if (not bar.q or (terms and matches(terms, t.name, t.location)))
+        and (not year or t.starts_on.year == int(year))
+        and (not level or t.level == level)
+        and (not federation or t.federation_id == federation)
+    ]
+
+
 def _tournaments_page(
     page: Any,
     db: Session,
@@ -179,14 +235,26 @@ def _tournaments_page(
     today = ctx.today()
     upcoming = svc.list(upcoming=True, today=today)
     past = svc.list(upcoming=False, today=today)
+    every = [*upcoming, *past]
+    bar = _tournaments_bar(page, every)
+    found = {t.id for t in _tournaments_found(bar, every)}
+    pager = bar.paginate([t for t in past if t.id in found])
+    first = pager.page == 1
+    soon = [t for t in upcoming if t.id in found and first]
     common = _form_common(db, ctx)
     db.commit()
     return page.render(
         "competitions/tournaments.html",
         status_code=422 if errors else 200,
-        upcoming=upcoming,
-        past=past,
-        counts=svc.registration_counts([t.id for t in upcoming + past]),
+        bar=bar,
+        total=len(found),
+        nothing_yet=not every,
+        unseen=[t for t in upcoming if t.hidden],
+        upcoming=soon,
+        with_upcoming=first,
+        past=pager.rows,
+        pager=pager,
+        counts=svc.registration_counts([t.id for t in (*soon, *pager.rows)]),
         can_write=svc.can_write(),
         can_show=svc.can_show(),
         today=today,
@@ -252,16 +320,56 @@ def _weight_control(
     }
 
 
+def _of_people[T: (Registration, Result)](
+    db: Session, people: PeopleBar, rows: Sequence[T]
+) -> list[T]:
+    """The rows of the athletes the search and the club leave."""
+    chosen, club = people.ids, people.bar.one("club")
+    ids = set(db.scalars(chosen)) if chosen is not None else None
+    return [
+        r
+        for r in rows
+        if (ids is None or r.athlete_id in ids) and (not club or r.athlete.member_club_id == club)
+    ]
+
+
+def _back(t: str, form: Any, anchor: str) -> str:
+    """The page of the tournament as it was filtered when the form was sent."""
+    kept = [(k, str(form.get(f"back.{k}") or "")[:MAX_QUERY]) for k in ("q", "club")]
+    query = urlencode([(k, v) for k, v in kept if v])
+    return f"/tournaments/{t}{'?' if query else ''}{query}#{anchor}"
+
+
 def _detail_page(
     page: Any, db: Session, ctx: ClubContext, perms: Any, t: Tournament, errors: dict[str, str]
 ) -> Response:
     svc = TournamentService(db, ctx, perms)
-    regs = svc.registrations(t)
-    results = svc.results(t)
+    all_regs = svc.registrations(t)
+    all_results = svc.results(t)
+    people = people_bar(
+        db,
+        ctx,
+        perms,
+        page.t,
+        page.request,
+        "tournament",
+        f"/tournaments/{t.id}",
+        club_field(
+            MemberClubService(db, ctx).visible(),
+            page.t,
+            multi_params(page.request.query_params.multi_items()),
+        )
+        if perms.can_read(CORE)
+        else [],
+        filters_of_people=False,
+    )
+    bar = people.bar
+    regs, results = _of_people(db, people, all_regs), _of_people(db, people, all_results)
     reg_svc = registration_service(db, ctx)
     res_svc = result_service(db, ctx)
     show_results = perms.can_read(RESULTS)
-    registered = {r.athlete_id for r in regs if r.status != RegistrationStatus.WITHDRAWN.value}
+    standing = [r for r in all_regs if r.status != RegistrationStatus.WITHDRAWN.value]
+    registered = {r.athlete_id for r in standing}
     candidates = (
         list(
             svc.athletes.list(
@@ -279,6 +387,9 @@ def _detail_page(
     common = _form_common(db, ctx)
     sections = _sections(db, ctx, perms, t)
     weight_control = _weight_control(db, ctx, perms, t, regs, today) if show_results else None
+    entered = [r.athlete for r in standing] if show_results else []
+    entries = [(a, t) for a in (*entered, *(w.athlete for w in asked))]
+    warned = registration_warnings(db, ctx, perms, entries)
     db.commit()
     return page.render(
         "competitions/tournament.html",
@@ -286,9 +397,6 @@ def _detail_page(
         t=t,
         sections=sections,
         asked=asked,
-        asked_warnings={
-            w.request.id: registration_warnings(db, ctx, perms, w.athlete, t) for w in asked
-        },
         can_enter=asked_svc.can_enter(),
         note_max=NOTE_MAX,
         weight=weight_control,
@@ -296,16 +404,14 @@ def _detail_page(
         regs=regs if show_results else [],
         results=results if show_results else [],
         summary=summarize(results),
-        warnings={
-            r.id: registration_warnings(db, ctx, perms, r.athlete, t)
-            for r in regs
-            if r.status != RegistrationStatus.WITHDRAWN.value
-        }
-        if show_results
-        else {},
+        warnings={athlete_id: found for (athlete_id, _t), found in warned.items()},
         ages={r.id: age_on(r.athlete.birth_date, r.event_date) for r in results},
         candidates=[a for a in candidates if a.id not in registered],
-        registered_athletes=[r.athlete for r in regs if r.status != "withdrawn"],
+        registered_athletes=entered,
+        shown_athletes=[r.athlete for r in regs if r.status != "withdrawn"],
+        bar=bar,
+        with_bar=show_results and bool(all_regs or all_results),
+        total=len({r.athlete_id for r in (*regs, *results)}),
         show_results=show_results,
         can_write=svc.can_write(),
         reg_decision=reg_svc.decision("create").value,
@@ -408,8 +514,9 @@ async def registration_status(
 ) -> Response:
     svc = registration_service(db, ctx)
     reg = svc.get(registration_id)
-    back = f"/tournaments/{tournament_id}#registrations"
-    raw = {**svc.snapshot(reg), "status": (await request.form()).get("status")}
+    form = await request.form()
+    back = _back(tournament_id, form, "registrations")
+    raw = {**svc.snapshot(reg), "status": form.get("status")}
     try:
         saved = svc.update(reg, raw)
     except ValidationFailed as exc:
@@ -447,7 +554,7 @@ async def tournament_weigh(
     )
     if reg is None:
         raise NotFound(f"Registration of {athlete_id}")
-    back = f"/tournaments/{t.id}#weight"
+    back = _back(t.id, form, "weight")
     try:
         out = AthleteService(db, ctx, perms, storage).add_weight(
             reg.athlete, None, form.get("weight_kg"), None
@@ -469,7 +576,7 @@ async def tournament_result(
 ) -> Response:
     t = TournamentService(db, ctx, perms).get(tournament_id)
     form = form_values(await request.form())
-    back = f"/tournaments/{t.id}#results"
+    back = f"/tournaments/{t.id}#tournament-results"
     svc = result_service(db, ctx)
     athlete_id = str(form.pop("athlete_id", "") or "")
     if not athlete_id:
@@ -488,49 +595,103 @@ async def tournament_result(
 # ---- results overview -----------------------------------------------------------------
 
 
+def _result_fields(
+    db: Session, ctx: ClubContext, svc: ResultService, t: Translator, params: Params
+) -> list[Field]:
+    every = t.gettext("filter.any")
+    years = tuple(Option(str(y), str(y)) for y in svc.years())
+    disciplines = tuple(
+        Option(d.id, d.name) for d in DisciplineService(db, ctx).list(active_only=True)
+    )
+    places = (
+        Option("medal", t.gettext("competitions.filter.any_medal")),
+        *(Option(p, t.gettext(f"competitions.place.{p}")) for p in PLACES),
+    )
+    label = t.gettext("competitions.field.discipline_id")
+    out = []
+    if years:
+        name = t.gettext("competitions.results.year")
+        out.append(Field("year", name, "choice", years, place=QUICK, everything=every))
+    if disciplines:
+        out.append(Field("discipline", label, "choice", disciplines, place=QUICK))
+    out.append(Field("place", t.gettext("competitions.field.place"), "choice", places))
+    if svc.perms.can_read(TOURNAMENT):
+        held = tuple(Option(x.id, f"{x.name}, {fmt_date(x.starts_on)}") for x in svc.tournaments())
+        if held:
+            out.append(_level_field(t))
+            name = t.gettext("competitions.field.tournament_id")
+            out.append(Field("tournament", name, "choice", held))
+    if svc.perms.can_read(CORE):  # the list itself does not say whose club it is
+        clubs = MemberClubService(db, ctx).visible()
+        out += [replace(f, place="person") for f in club_field(clubs, t, params)]
+    return out
+
+
+def _level_field(t: Translator, place: str = "other") -> Field:
+    options = tuple(Option(x.value, t.gettext(f"competitions.level.{x}")) for x in TournamentLevel)
+    return Field("level", t.gettext("competitions.tfield.level"), "choice", options, place=place)
+
+
 @web.get("/results")
-def results_page(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    perms: Perms,
-    year: str = "",
-    discipline: str = "",
-    place: str = "",
-    number: Annotated[str, Query(alias="page")] = "",
-) -> Response:
+def results_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     perms.require(f"{RESULTS}.read")
     svc = result_service(db, ctx)
-    all_results = list(db.scalars(svc.visible()))
-    years = sorted({r.event_date.year for r in all_results}, reverse=True)
+    params = multi_params(page.request.query_params.multi_items())
+    people = people_bar(
+        db,
+        ctx,
+        perms,
+        page.t,
+        page.request,
+        "results",
+        "/results",
+        _result_fields(db, ctx, svc, page.t, params),
+        skip=("discipline",),  # that of the result is here
+    )
+    bar = people.bar
     stmt = svc.visible()
-    if year.isdigit():
-        stmt = stmt.where(extract("year", Result.event_date) == int(year))
-    if discipline:
-        stmt = stmt.where(Result.discipline_id == discipline)
+    if (ids := people.ids) is not None:
+        stmt = stmt.where(Result.athlete_id.in_(ids))
+    if club := bar.one("club"):
+        stmt = stmt.where(Result.athlete.has(Athlete.member_club_id == club))
+    if discipline := bar.one("discipline"):
+        stmt = stmt.where(Result.discipline_id.in_(expand_ids(db, ctx, [discipline])))
+    place = bar.one("place")
     if place == "medal":
         stmt = stmt.where(Result.place.in_((1, 2, 3)))
-    elif place in PLACES:
+    elif place:
         stmt = stmt.where(Result.place == int(place))
-    results = list(db.scalars(stmt.order_by(Result.event_date.desc(), Result.place, Result.id)))
-    chosen = {"year": year, "discipline": discipline, "place": place}
-    pager = paginate(results, number, "/results", chosen)
-    common = _form_common(db, ctx)
+    if tournament := bar.one("tournament"):
+        stmt = stmt.where(Result.tournament_id == tournament)
+    if level := bar.one("level"):
+        stmt = stmt.where(
+            Result.tournament.has(and_(Tournament.level == level, Tournament.deleted_at.is_(None)))
+        )
+    chart = svc.medals(stmt)  # of every year: it compares them
+    if year := bar.one("year"):
+        stmt = stmt.where(extract("year", Result.event_date) == int(year))
+    order = (Result.event_date.desc(), Result.place, Result.id)
+    pager = people.paginate(list(db.scalars(stmt.with_only_columns(Result.id).order_by(*order))))
+    results = svc.load(pager.rows)
+    summary = svc.summary(stmt)
     db.commit()
     return page.render(
         "competitions/results.html",
-        results=pager.rows,
+        results=results,
         pager=pager,
-        summary=summarize(results),
-        chart=medals_by_year(all_results),
-        ages={r.id: age_on(r.athlete.birth_date, r.event_date) for r in pager.rows},
-        years=years,
-        f=chosen,
-        **common,
+        bar=bar,
+        total=pager.total,
+        summary=summary,
+        chart=chart,
+        ages={r.id: age_on(r.athlete.birth_date, r.event_date) for r in results},
     )
 
 
 # ---- dashboard widget -----------------------------------------------------------------
+
+
+def _count(counts: dict[str, int] | None, t: Tournament) -> int | None:
+    return None if counts is None else counts.get(t.id, 0)
 
 
 def upcoming_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
@@ -541,8 +702,7 @@ def upcoming_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     counts = perms_svc.registration_counts([t.id for t in items])
     return {
         "tournaments": [
-            {"t": t, "n": counts.get(t.id, 0), "days": (t.starts_on - today).days}
-            for t in items[:6]
+            {"t": t, "n": _count(counts, t), "days": (t.starts_on - today).days} for t in items[:6]
         ],
         "more": max(0, len(items) - 6),
         "days": UPCOMING_DAYS,
@@ -618,7 +778,7 @@ def home_overweight(db: Session, ctx: ClubContext) -> list[tuple[str, str | None
 # ---- API: tournaments -----------------------------------------------------------------
 
 
-def _tournament_out(t: Tournament, n: int = 0) -> TournamentOut:
+def _tournament_out(t: Tournament, n: int | None = 0) -> TournamentOut:
     return TournamentOut(
         id=t.id,
         name=t.name,
@@ -645,7 +805,7 @@ def api_tournaments(
     svc = TournamentService(db, ctx, perms)
     items = svc.list(upcoming=upcoming)
     counts = svc.registration_counts([t.id for t in items])
-    return [_tournament_out(t, counts.get(t.id, 0)) for t in items]
+    return [_tournament_out(t, _count(counts, t)) for t in items]
 
 
 @api.post("/tournaments", response_model=TournamentOut, status_code=201)
@@ -662,7 +822,7 @@ def api_tournament(tournament_id: str, db: DbSession, ctx: ClubCtx, perms: Perms
     perms.require(f"{TOURNAMENT}.read")
     svc = TournamentService(db, ctx, perms)
     t = svc.get(tournament_id)
-    return _tournament_out(t, svc.registration_counts([t.id]).get(t.id, 0))
+    return _tournament_out(t, _count(svc.registration_counts([t.id]), t))
 
 
 @api.patch("/tournaments/{tournament_id}", response_model=TournamentOut)

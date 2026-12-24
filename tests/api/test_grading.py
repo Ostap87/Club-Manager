@@ -348,7 +348,7 @@ def test_page_marks_met_thresholds_and_empty_actions(admin_client: TestClient) -
     # On a phone one line under the name stands for the hidden columns.
     assert "data-grading-phone>Біл" in html and "1/1 міс. · 2/2 трен." in html
     html = admin_client.get("/grading", params={"club": club(admin_client, "Північ")}).text
-    assert 'href="/grading?show=all" data-empty-actions' in html and "Скинути фільтри" in html
+    assert 'href="/grading?show=all" data-filter-reset data-empty-actions' in html
     _rules(admin_client)  # the built-in defaults: nobody is ready
     html = admin_client.get("/grading", params={"show": "ready", "club": w["club"]}).text
     assert f'href="/grading?show=all&amp;club={w["club"]}" data-empty-actions' in html
