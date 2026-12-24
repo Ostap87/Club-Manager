@@ -3,6 +3,7 @@ middle, cards without padding, back links on two lines, small touch targets."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -10,7 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page
+from playwright.sync_api import Browser, Page, expect
 
 from tests.e2e.conftest import server_day
 from tests.e2e.test_attendance import _api
@@ -20,6 +21,8 @@ pytestmark = pytest.mark.e2e
 
 OVERFLOW = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
 WHOLE = "e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 4"
+WIDE = """() => [...document.querySelectorAll('main table')].filter(t => t.checkVisibility()
+  && t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).length"""
 NAME = "Відкритий чемпіонат області серед юніорів і дорослих"
 
 
@@ -180,3 +183,102 @@ def test_the_button_under_the_filters_is_whole(phone: Page) -> None:
     width = phone.evaluate("innerWidth")
     assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= width
     assert button.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+
+
+def test_a_closed_row_of_the_athlete_form_sends_what_it_holds(phone: Page) -> None:
+    last = f"Згорнутий{phone.viewport_size['width']}"  # type: ignore[index]
+    url = create_athlete(phone, last, "Тест", "1996-05-06")
+    phone.goto(f"{url}/edit")
+    assert phone.evaluate("document.documentElement.scrollHeight / innerHeight") < 3
+    notes = phone.locator("#g-notes")
+    expect(notes).not_to_have_attribute("open", "")
+    notes.locator("summary").tap()
+    phone.fill("#f-notes", "Лівша")
+    expect(notes.locator("[data-fold-filled]")).to_be_visible()
+    notes.locator("summary").tap()
+    expect(phone.locator("#f-notes")).to_be_hidden()
+    phone.locator("[data-save-bar] button[type=submit]").first.tap()
+    expect(phone).not_to_have_url(re.compile("/edit"))
+    phone.goto(f"{url}/edit")
+    expect(phone.locator("#f-notes")).to_have_value("Лівша")
+    expect(notes.locator("[data-fold-filled]")).to_be_visible()
+    assert phone.evaluate(OVERFLOW) <= 0
+
+
+def test_a_minor_opens_the_rows_with_required_fields(phone: Page) -> None:
+    phone.goto("/athletes/new")
+    needed = [phone.locator("#g-emergency"), phone.locator("#parents")]
+    for row in needed:
+        expect(row).not_to_have_attribute("open", "")
+    phone.fill("#f-birth_date", server_day().replace(day=1).isoformat())
+    for row in needed:
+        expect(row).to_have_attribute("open", "")
+    # Closed again and refused by the browser itself: the row opens, the reason has a place.
+    needed[0].locator("summary").tap()
+    phone.evaluate("document.querySelector('#f-emergency_name').checkValidity()")
+    expect(needed[0]).to_have_attribute("open", "")
+    # Closed again after the server refused: the link of the summary opens it too.
+    phone.fill("#f-last_name", "Малий")
+    phone.fill("#f-first_name", "Тест")
+    phone.locator("[data-save-bar] button[type=submit]").first.tap()
+    expect(phone.locator("[data-error-summary]")).to_be_focused()
+    needed[0].locator("summary").tap()
+    phone.locator("[data-error-link=emergency_name]").tap()
+    expect(phone.locator("#f-emergency_name")).to_be_focused()
+
+
+def test_the_button_opens_the_folded_form_of_a_tournament(phone: Page) -> None:
+    day = (server_day() + timedelta(days=20)).isoformat()
+    _api(phone, "POST", "/api/v1/tournaments", {"name": NAME, "starts_on": day})
+    phone.goto("/tournaments")
+    form = phone.locator("#new-t")
+    expect(form).not_to_have_attribute("open", "")
+    for _ in range(2):  # and again after the row was closed: the address is the same
+        phone.locator("[data-guide=tournament-add]").tap()
+        expect(phone.locator("#new-name")).to_be_visible()
+        form.locator("summary").tap()
+        expect(phone.locator("#new-name")).to_be_hidden()
+
+
+def test_the_tables_of_a_team_and_a_tournament_need_no_scrolling(phone: Page) -> None:
+    url = create_athlete(phone, "Табличенко", f"Лев{phone.viewport_size['width']}", "1996-05-06")  # type: ignore[index]
+    kid = url.rsplit("/", 1)[1]
+    day = (server_day() + timedelta(days=20)).isoformat()
+    team = _api(phone, "POST", "/api/v1/teams", {"name": NAME, "starts_on": day})["id"]
+    _api(phone, "POST", f"/api/v1/teams/{team}/members", {"athlete_ids": [kid]})
+    cup = _api(phone, "POST", "/api/v1/tournaments", {"name": NAME, "starts_on": day})["id"]
+    entry = {"tournament_id": cup, "weight_class": "-70"}
+    _api(phone, "POST", f"/api/v1/athletes/{kid}/registrations", entry)
+    # Who has to be weighed stands with the field open.
+    phone.goto(f"/tournaments/{cup}")
+    expect(phone.locator("[data-weight-control] [name=weight_kg]")).to_be_visible()
+    assert phone.evaluate(WIDE) == 0
+    phone.goto(f"/teams/{team}")
+    row = phone.locator("[data-member]")
+    boxes = row.locator("[data-cell-box]")
+    expect(boxes.first).to_be_hidden()
+    row.locator(".row-toggle summary").tap()
+    # Any place of the cell ticks the box, and the row stays open after the change.
+    for name in ("travels", "needs_accommodation"):
+        box = row.locator(f"[name={name}]")
+        was = box.is_checked()
+        whole = row.locator(f"td:has([name={name}])")
+        whole.evaluate("e => e.scrollIntoView({block: 'center'})")
+        cell = whole.bounding_box()
+        assert cell is not None and cell["height"] >= 44 and cell["width"] >= 44
+        with phone.expect_response(re.compile(r"/members/")):
+            phone.touchscreen.tap(cell["x"] + cell["width"] - 6, cell["y"] + cell["height"] - 6)
+        expect(row.locator(f"[name={name}]")).to_be_checked(checked=not was)
+        expect(row.locator(f"[name={name}]")).to_be_visible()
+    assert phone.evaluate(WIDE) == 0 and phone.evaluate(OVERFLOW) <= 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/admin/coaches", "/admin/weight-categories", "/admin/notifications", "/admin/2fa"],
+)
+def test_the_tables_of_the_settings_need_no_scrolling(phone: Page, path: str) -> None:
+    phone.goto(path)
+    phone.evaluate("document.querySelectorAll('main .row-toggle').forEach(d => d.open = true)")
+    assert phone.evaluate(WIDE) == 0
+    assert phone.evaluate(OVERFLOW) <= 0

@@ -1,6 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label with context %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge, medal, record, result_fields, summary_stats with context %}
 {% set c = {"federations": federations, "levels": levels, "places": places, "disciplines": disciplines, "ranks": ranks, "tournaments": [], "clubs": clubs} %}
 
@@ -116,7 +117,7 @@
       {% if results %}
       {{ summary_stats(summary) }}
       <div class="table-scroll -mx-5 max-w-none mt-4" tabindex="0" role="region" aria-labelledby="res-h">
-        <table class="table table-compact">
+        <table class="table table-compact row-list" data-results>
           <thead>
             <tr>
               <th scope="col" class="pl-5">{{ _("competitions.field.place") }}</th>
@@ -130,12 +131,16 @@
           <tbody>
             {% for r in results %}
             <tr>
-              <td class="pl-5">{{ medal(r.place, label=true) }}</td>
-              <td><a class="font-medium hover:text-link" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a></td>
-              <td class="text-muted">{{ r.discipline.name if r.discipline else "—" }}</td>
-              <td class="text-muted">{{ r.weight_class or "—" }}</td>
-              <td class="text-muted">{{ record(r) or "—" }}</td>
-              <td class="pr-5 tabular-nums text-muted">{{ ages[r.id] }}</td>
+              <td class="pl-5 max-sm:hidden">{{ medal(r.place, label=true) }}</td>
+              <td class="row-head">
+                <span class="flex min-w-0 items-center gap-2"><span class="shrink-0 sm:hidden">{{ medal(r.place, label=true) }}</span><a class="min-w-0 font-medium break-words hover:text-link" href="/athletes/{{ r.athlete_id }}#results">{{ r.athlete.full_name }}</a></span>
+                {{ row_toggle(r.athlete.full_name) }}
+              </td>
+              <td class="text-muted{% if not r.discipline %} cell-empty{% endif %}" data-label="{{ _('competitions.field.discipline_id') }}">{{ r.discipline.name if r.discipline else "—" }}</td>
+              <td class="text-muted{% if not r.weight_class %} cell-empty{% endif %}" data-label="{{ _('competitions.field.weight_class') }}">{{ r.weight_class or "—" }}</td>
+              <td class="text-muted{% if not r.fights %} cell-empty{% endif %}" data-label="{{ _('competitions.stat.record') }}">{{ record(r) or "—" }}</td>
+              <td class="pr-5 tabular-nums text-muted" data-label="{{ _('competitions.age') }}">{{ ages[r.id] }}</td>
+              <td class="row-wide sm:hidden"><a class="btn btn-ghost btn-sm" href="/athletes/{{ r.athlete_id }}#results" data-open-row>{{ _("competitions.open_athlete") }}{{ icon("chevron-right", "size-4") }}</a></td>
             </tr>
             {% endfor %}
           </tbody>

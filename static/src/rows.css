@@ -45,6 +45,11 @@
     .row-list > tbody > tr:not(:has(> td > .row-toggle[open])) > td:not(.row-head, :has(> .row-toggle)) { display: none; }
     .row-list > tbody > tr:has(> td > .row-toggle[open]) { @apply bg-tint/40; }
 
+    /* ---- A few short cells without headings: they follow one another ---- */
+    .table-stacked, .table-stacked > tbody { display: block; }
+    .table-stacked > tbody > tr { @apply flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-5 py-3; }
+    .table-stacked > tbody > tr > td { @apply min-w-0 border-0 p-0 text-left [overflow-wrap:anywhere]; }
+
     /* ---- A part of a page (important: the body may be a flex box on a wide screen) ---- */
     .phone-fold-head { @apply relative flex min-h-11 flex-col justify-center overflow-hidden pr-9; }
     .phone-fold-head > .row-toggle > summary { @apply right-1; }

@@ -56,6 +56,15 @@
     el.hidden = !text;
   }
 
+  // A code typed below the picture: the answer is above the screen, so the page goes to it.
+  // The focus stays in the field for the next code.
+  function bringIntoView() {
+    var box = result.getBoundingClientRect();
+    var bar = document.querySelector("[data-topbar-row]");
+    var hidden = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    if (box.top < hidden || box.bottom > window.innerHeight) result.scrollIntoView({ block: "center" });
+  }
+
   function show(answer) {
     var tone = TONES.indexOf(answer.tone) >= 0 ? answer.tone : "error";
     TONES.forEach(function (t) { result.classList.remove("alert-" + t); });
@@ -105,11 +114,11 @@
   // A queue at the door scans fast: a code read while the one before it is still on its
   // way waits its turn and is never dropped without a word. Only when the queue is full
   // the person is asked to scan again.
-  function send(code) {
+  function send(code, typed) {
     code = String(code || "").replace(/\s+/g, "").slice(0, CODE_MAX);
     if (!code) return;
     if (busy) {
-      if (queue.length < QUEUE_MAX) queue.push(code);
+      if (queue.length < QUEUE_MAX) queue.push([code, typed]);
       else show({ tone: "warning", message: root.dataset.scanRetry });
       return;
     }
@@ -148,13 +157,15 @@
         show(answer);
         remember(answer);
         focusInput();
+        if (typed) bringIntoView();
         if (!queue.length) {
           busy = false;
           return;
         }
         setTimeout(function () {
           busy = false;
-          send(queue.shift());
+          var next = queue.shift();
+          send(next[0], next[1]);
         }, NEXT_MS);
       });
   }
@@ -175,7 +186,7 @@
     e.preventDefault();
     var code = input.value;
     input.value = "";
-    send(code);
+    send(code, true);
   });
   // The field takes the focus back: after a tap on the page, after the window was left.
   input.addEventListener("blur", function () { setTimeout(focusInput, 150); });

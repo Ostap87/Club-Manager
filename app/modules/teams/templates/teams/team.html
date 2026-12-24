@@ -7,10 +7,10 @@
 
 {% macro roster_table(rows, label_id) -%}
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="{{ label_id }}">
-  <table class="table" data-roster>
+  <table class="table row-list" data-roster>
     <thead><tr>{% for c in roster.columns %}<th scope="col" class="whitespace-nowrap{{ ' text-right' if c.kind == 'number' else '' }}">{{ _(c.label_key) }}</th>{% endfor %}<th scope="col"><span class="sr-only">{{ _("teams.remove") }}</span></th></tr></thead>
     <tbody>
-      {% for r in rows %}{% with row_cells = cells[r.member.id], proposed = false %}{% include "teams/_member_row.html" %}{% endwith %}{% endfor %}
+      {% for r in rows %}{% with row_cells = cells[r.member.id], proposed = false, row_open = false %}{% include "teams/_member_row.html" %}{% endwith %}{% endfor %}
     </tbody>
   </table>
 </div>

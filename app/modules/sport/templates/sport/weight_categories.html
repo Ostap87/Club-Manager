@@ -2,6 +2,8 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% macro limits(w) %}{% if w.min_kg is not none and w.max_kg is not none %}{{ w.min_kg|num }}–{{ w.max_kg|num }}{% elif w.max_kg is not none %}≤ {{ w.max_kg|num }}{% elif w.min_kg is not none %}&gt; {{ w.min_kg|num }}{% else %}—{% endif %} {{ _("athletes.unit.kg") }}{% endmacro %}
 {% block settings_content %}
 {% if report %}
 <div class="card mb-4 p-4" role="status">
@@ -47,8 +49,9 @@
 </div>
 {{ field_error(errors, "file") }}
 
+{% if items %}
 <div class="card overflow-x-auto p-0">
-  <table class="table w-full text-sm">
+  <table class="table row-list w-full text-sm" data-weight-categories>
     <thead><tr>
       <th>{{ _("sport.field.discipline") }}</th><th>{{ _("sport.field.federation") }}</th>
       <th>{{ _("athletes.field.sex") }}</th><th>{{ _("sport.weights.age_group") }}</th>
@@ -58,25 +61,28 @@
     <tbody>
     {% for w in items %}
     <tr>
-      <td>{% if w.discipline %}<span class="chip chip-{{ w.discipline.color }}">{{ w.discipline.name }}</span>{% else %}—{% endif %}</td>
-      <td>{{ w.federation.short_name if w.federation else "—" }}</td>
-      <td>{{ _("athletes.sex." ~ w.sex) if w.sex else "—" }}</td>
-      <td>{{ w.age_group or "—" }}</td>
-      <td>{{ _("athletes.attire." ~ w.attire) if w.attire else "—" }}</td>
-      <td class="font-medium">{{ w.name }}</td>
-      <td class="text-right tabular-nums">{% if w.min_kg is not none and w.max_kg is not none %}{{ w.min_kg|num }}–{{ w.max_kg|num }}{% elif w.max_kg is not none %}≤ {{ w.max_kg|num }}{% elif w.min_kg is not none %}&gt; {{ w.min_kg|num }}{% else %}—{% endif %} {{ _("athletes.unit.kg") }}</td>
-      <td class="text-right">
+      <td class="max-sm:hidden">{% if w.discipline %}<span class="chip chip-{{ w.discipline.color }}">{{ w.discipline.name }}</span>{% else %}—{% endif %}</td>
+      <td class="{% if not w.federation %}cell-empty{% endif %}" data-label="{{ _('sport.field.federation') }}">{{ w.federation.short_name if w.federation else "—" }}</td>
+      <td class="{% if not w.sex %}cell-empty{% endif %}" data-label="{{ _('athletes.field.sex') }}">{{ _("athletes.sex." ~ w.sex) if w.sex else "—" }}</td>
+      <td class="{% if not w.age_group %}cell-empty{% endif %}" data-label="{{ _('sport.weights.age_group') }}">{{ w.age_group or "—" }}</td>
+      <td class="{% if not w.attire %}cell-empty{% endif %}" data-label="{{ _('athletes.disciplines.attire') }}">{{ _("athletes.attire." ~ w.attire) if w.attire else "—" }}</td>
+      <td class="row-head font-medium">{{ w.name }}
+        <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-muted sm:hidden">{% if w.discipline %}<span class="chip chip-{{ w.discipline.color }}">{{ w.discipline.name }}</span>{% endif %}{% if w.sex %}<span>{{ _("athletes.sex." ~ w.sex) }}</span>{% endif %}{% if w.age_group %}<span>{{ w.age_group }}</span>{% endif %}<span class="tabular-nums">{{ limits(w) }}</span></span>
+        {{ row_toggle(w.name) }}</td>
+      <td class="text-right tabular-nums" data-label="{{ _('sport.weights.range') }}">{{ limits(w) }}</td>
+      <td class="row-wide text-right">
         <form method="post" action="/admin/weight-categories/{{ w.id }}/delete" data-confirm="{{ _('sport.weights.delete_confirm') }}" data-confirm-label="{{ _('common.delete') }}">
-          {{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" title="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}<span class="sr-only">{{ _("common.delete") }}</span></button>
+          {{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit" title="{{ _('common.delete') }}">{{ icon("trash", "size-4") }}<span class="sm:sr-only">{{ _("common.delete") }}</span></button>
         </form>
       </td>
     </tr>
-    {% else %}
-    <tr><td colspan="8"><div class="empty-state">{{ icon("scale") }}<p>{{ _("sport.weights.empty") }}</p></div></td></tr>
     {% endfor %}
     </tbody>
   </table>
 </div>
+{% else %}
+<div class="card empty-state">{{ icon("scale") }}<p>{{ _("sport.weights.empty") }}</p></div>
+{% endif %}
 
 <div class="mt-6">
 {% call fold(_("sport.weights.add"), id="new-w", card=True, heading=True, open=(errors or not items), before=icon("plus", "size-5")) %}

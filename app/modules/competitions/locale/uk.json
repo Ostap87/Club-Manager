@@ -18,6 +18,7 @@
   "competitions.delete_confirm": "Видалити цей запис? Відновити: Налаштування → Резервні копії та дані → Видалені записи.",
   "competitions.athlete": "Спортсмен",
   "competitions.age": "Вік",
+  "competitions.open_athlete": "Відкрити картку",
   "competitions.age_n.one": "{n} рік",
   "competitions.age_n.few": "{n} роки",
   "competitions.age_n.many": "{n} років",

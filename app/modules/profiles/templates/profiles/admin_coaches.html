@@ -1,6 +1,11 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_rows.html" import row_toggle with context %}
+{% macro state(a) %}{% if a.deleted_at is not none %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
+{%- elif a.is_current(today) %}<span class="badge badge-success">{{ _("profiles.status.current") }}</span>
+{%- elif a.since > today %}<span class="badge badge-warning">{{ _("profiles.status.upcoming") }}</span>
+{%- else %}<span class="badge badge-muted">{{ _("profiles.status.former") }}</span>{% endif %}{% endmacro %}
 {% block settings_content %}
 {% for a in rows %}
 <form id="close-{{ a.id }}" method="post" action="/admin/coaches/{{ a.id }}/close" class="hidden" data-confirm="{{ _('profiles.admin.close_confirm', name=user_names.get(a.user_id, '')) }}" data-confirm-label="{{ _('profiles.admin.close_button') }}">{{ csrf() }}</form>
@@ -24,7 +29,7 @@
     <h2 id="list-h" class="card-title px-5 pt-5">{{ icon("id-badge", "size-5") }}{{ _("profiles.admin.list") }}</h2>
     {% if rows %}
     <div class="overflow-x-auto">
-      <table class="table mt-3">
+      <table class="table row-list mt-3" data-coach-list>
         <thead><tr>
           <th>{{ _("profiles.field.coach") }}</th>
           <th>{{ _("profiles.field.member_club") }}</th>
@@ -35,22 +40,21 @@
         {% for a in rows %}
         {% set deleted = a.deleted_at is not none %}
         <tr class="{{ 'opacity-60' if deleted }}">
-          <td>
+          <td class="row-head">
             <p class="font-medium">{{ user_names.get(a.user_id, "—") }}</p>
-            <div class="mt-1 flex flex-wrap gap-1">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</div>
-            {% if a.groups %}<p class="mt-1 text-xs text-muted">{{ a.groups|join(", ") }}</p>{% endif %}
+            <p class="mt-1 flex flex-wrap items-center gap-1 sm:hidden"><span class="chip chip-{{ a.member_club.color }}">{{ a.member_club.label }}</span>{{ state(a) }}</p>
+            {{ row_toggle(user_names.get(a.user_id, "—")) }}
+            <div class="mt-1 flex flex-wrap gap-1 max-sm:hidden">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</div>
+            {% if a.groups %}<p class="mt-1 text-xs text-muted max-sm:hidden">{{ a.groups|join(", ") }}</p>{% endif %}
           </td>
-          <td><span class="chip chip-{{ a.member_club.color }}">{{ a.member_club.label }}</span></td>
-          <td class="whitespace-nowrap tabular-nums text-sm">
+          <td class="max-sm:hidden"><span class="chip chip-{{ a.member_club.color }}">{{ a.member_club.label }}</span></td>
+          <td class="row-wide whitespace-nowrap tabular-nums text-sm" data-label="{{ _('profiles.field.period') }}">
             {{ fmt_date(a.since) }} – {{ fmt_date(a.until) if a.until else _("profiles.now") }}
-            <div class="mt-1">
-              {% if deleted %}<span class="badge badge-danger">{{ _("common.deleted_state") }}</span>
-              {% elif a.is_current(today) %}<span class="badge badge-success">{{ _("profiles.status.current") }}</span>
-              {% elif a.since > today %}<span class="badge badge-warning">{{ _("profiles.status.upcoming") }}</span>
-              {% else %}<span class="badge badge-muted">{{ _("profiles.status.former") }}</span>{% endif %}
-            </div>
+            <div class="mt-1 max-sm:hidden">{{ state(a) }}</div>
           </td>
-          <td class="whitespace-nowrap text-right">
+          <td class="row-wide sm:hidden{% if not a.disciplines %} cell-empty{% endif %}" data-label="{{ _('profiles.field.disciplines') }}"><span class="flex flex-wrap gap-1">{% for d in a.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}</span></td>
+          <td class="row-wide sm:hidden{% if not a.groups %} cell-empty{% endif %}" data-label="{{ _('profiles.field.groups') }}">{{ (a.groups or [])|join(", ") }}</td>
+          <td class="row-wide whitespace-nowrap text-right">
             {% if deleted %}
             {% if may_restore() %}<button class="btn btn-ghost btn-sm" type="submit" form="restore-{{ a.id }}">{{ icon("restore", "size-4") }}{{ _("common.restore") }}</button>{% endif %}
             {% else %}
