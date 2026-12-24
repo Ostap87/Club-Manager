@@ -21,8 +21,8 @@ MAX_SETS = 5
 MAX_NAME = 40
 MAX_QUERY = 1500
 _PARAM = re.compile(r"[a-z][\w.]{0,60}")
-# What says something of a person, and what is of one visit only.
-_LEFT_OUT = frozenset({"q", "f.born.min", "f.born.max", "panel", "page", "csrf_token"})
+# What says something of a person, and what is of one visit or of the look only.
+_LEFT_OUT = frozenset({"q", "f.born.min", "f.born.max", "panel", "page", "view", "csrf_token"})
 
 # The lists that keep sets: the key of the ``FilterBar`` and its address.
 LISTS = {

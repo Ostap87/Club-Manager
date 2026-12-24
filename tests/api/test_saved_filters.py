@@ -33,6 +33,9 @@ def test_a_set_is_kept_opened_and_let_go(
     assert value == [{"name": "Діти клубу", "query": "f.years.max=17&status=active"}]
     page = admin_client.get("/athletes?status=active&f.years.max=17").text
     assert "Мої фільтри" in page and 'action="/filters/athletes/remove"' in page
+    # The same set in the other look of the list.
+    page = admin_client.get("/athletes?status=active&f.years.max=17&view=table").text
+    assert 'action="/filters/athletes/remove"' in page
     assert "Діти клубу" not in coach_client.get("/athletes").text  # of one person only
 
     # The same name replaces the set.
