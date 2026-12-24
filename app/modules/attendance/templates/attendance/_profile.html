@@ -1,3 +1,3 @@
 {% from "core/partials/_icons.html" import icon %}
-{% with picture = ctx.picture, base = ctx.base %}{% include "attendance/_picture.html" %}{% endwith %}
+{% with picture = ctx.picture, base = ctx.base %}<div data-attendance-box>{% include "attendance/_picture.html" %}</div>{% endwith %}
 {% if ctx.code_href %}<p class="mt-5 print:hidden"><a class="btn btn-secondary btn-sm" href="{{ ctx.code_href }}" data-attendance-code-link>{{ icon("id-badge", "size-4") }}{{ _("attendance.code.open") }}</a></p>{% endif %}

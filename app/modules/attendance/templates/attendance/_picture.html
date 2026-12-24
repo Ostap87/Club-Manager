@@ -1,16 +1,17 @@
 {# How one athlete has been coming (attendance/picture.py). `picture`: a Picture; `base`: the
-   address its switches lead to. The answer to HTMX is this piece alone.
+   address its switches lead to. The answer to HTMX is this piece alone; it goes into the
+   `data-attendance-box` around it, which stays, so of two quick taps the last one wins.
    No meaning by colour only: every bar has its number, every day its sign and its words. #}
 {% from "core/partials/_icons.html" import icon %}
 {% set p = picture %}{% set q = p.q %}{% set f = p.figures %}
 {% set signs = {"present": "check", "absent": "x", "excused": "clipboard", "paused": "clock"} %}
 {% set tones = {"present": "bg-success-soft text-success-fg", "absent": "bg-danger-soft text-danger-fg", "excused": "bg-warning-soft text-warning-fg", "paused": "bg-tint text-fg-on-tint"} %}
 {% macro month_name(d) %}{{ _("attendance.month." ~ d.month) }} {{ d.year }}{% endmacro %}
-{% macro go(id, on, href) %}id="att-{{ id }}" href="{{ href }}" hx-get="{{ href }}" hx-target="closest [data-attendance-picture]" hx-swap="outerHTML"{% if on %} aria-current="true"{% endif %}{% endmacro %}
+{% macro go(id, on, href) %}id="att-{{ id }}" href="{{ href }}" hx-get="{{ href }}" hx-target="closest [data-attendance-box]" hx-sync="closest [data-attendance-box]:replace"{% if on %} aria-current="true"{% endif %}{% endmacro %}
 <div class="grid gap-4" data-attendance-picture="{{ q.view }}">
   <nav class="segmented max-w-full justify-self-start print:hidden" aria-label="{{ _('attendance.picture.views') }}">
     {% for v, ic in (("chart", "chart"), ("calendar", "calendar"), ("numbers", "table")) %}
-    <a class="segmented-item min-h-11 max-sm:px-2.5{% if v == q.view %} segmented-active{% endif %}" {{ go("view-" ~ v, v == q.view, q.href(base, view=v)) }}>{{ icon(ic) }}{{ _("attendance.picture.view." ~ v) }}</a>
+    <a class="segmented-item min-h-11 max-sm:px-2{% if v == q.view %} segmented-active{% endif %}" {{ go("view-" ~ v, v == q.view, q.href(base, view=v)) }}>{{ icon(ic) }}{{ _("attendance.picture.view." ~ v) }}</a>
     {% endfor %}
   </nav>
   <div class="grid gap-2 print:hidden">
@@ -21,9 +22,9 @@
     </nav>
     {% if q.period == "dates" %}
     {% set parts = base.split("?a=") %}
-    <form method="get" action="{{ parts[0] }}" hx-get="{{ parts[0] }}" hx-target="closest [data-attendance-picture]" hx-swap="outerHTML" class="flex flex-wrap items-end gap-2" data-attendance-dates>
+    <form method="get" action="{{ parts[0] }}" hx-get="{{ parts[0] }}" hx-target="closest [data-attendance-box]" hx-sync="closest [data-attendance-box]:replace" class="flex flex-wrap items-end gap-2" data-attendance-dates>
       {% if parts|length > 1 %}<input type="hidden" name="a" value="{{ parts[1] }}">{% endif %}
-      <input type="hidden" name="view" value="{{ q.view }}"><input type="hidden" name="period" value="dates">
+      <input type="hidden" name="view" value="{{ q.view }}"><input type="hidden" name="period" value="dates">{% if q.weeks_fit %}<input type="hidden" name="by" value="{{ q.by }}">{% endif %}
       <div class="min-w-0 flex-1 basis-32 sm:max-w-44"><label class="label" for="att-from">{{ _("attendance.picture.from") }}</label><input class="input" id="att-from" type="date" name="from" value="{{ q.first.isoformat() }}" required></div>
       <div class="min-w-0 flex-1 basis-32 sm:max-w-44"><label class="label" for="att-to">{{ _("attendance.picture.to") }}</label><input class="input" id="att-to" type="date" name="to" value="{{ q.last.isoformat() }}" required></div>
       <button class="btn btn-secondary min-h-11" type="submit" id="att-show">{{ _("attendance.picture.show") }}</button>

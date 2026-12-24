@@ -88,8 +88,10 @@ def ask(params: Mapping[str, Any], today: date) -> Query:
         first = months_back(today, 11)
     elif period == "dates":
         given = [parse_date(params.get(k)) for k in ("from", "to")]
-        ends = sorted((given[0] or first, given[1] or today))
-        first, last = (min(max(d, MIN_DAY), today) for d in ends)
+        known = [min(max(d, MIN_DAY), today) if d else None for d in given]
+        last = known[1] or today
+        first = known[0] or months_back(last, 2)  # only the end is given: three months to it
+        first, last = min(first, last), max(first, last)
         earliest = months_back(last, MAX_MONTHS - 1)
         cut = first < earliest
         first = max(first, earliest)
@@ -129,7 +131,10 @@ class Figures:
 
     @property
     def pct(self) -> int | None:
-        return round(100 * self.attended / self.counted) if self.counted else None
+        """100 only without a missed day, 0 only without an attended one."""
+        if not self.attended or not self.missed:
+            return 100 if self.attended else 0 if self.missed else None
+        return min(max(round(100 * self.attended / self.counted), 1), 99)
 
 
 def figures(days: Iterable[Day]) -> Figures:

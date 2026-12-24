@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
-from app.modules.attendance.picture import Query, ask
+from app.modules.attendance.picture import Figures, Query, ask
 from tests.api.conftest_b import athlete, club, disable_module, set_level
 from tests.api.test_groups import _group, _slot
 from tests.api.test_membership_freeze import _freeze, _membership, _plan
@@ -363,3 +363,16 @@ def test_a_parent_of_two(app: FastAPI, admin_client: TestClient, db: Session, se
     assert [told(c, k, "/api/v1/my")["present"] for k in kids] == [0, 1]
     assert "100%" in c.get(f"/my/attendance?a={kids[1]}").text
     assert "100%" not in c.get(f"/my/attendance?a={kids[0]}").text
+
+
+def test_the_share_is_round_only_when_it_is() -> None:
+    """300 days with one missed are not "100%", one day of 300 is not "0%"."""
+    share = [Figures(attended=a, missed=m).pct for a, m in ((299, 1), (1, 299), (5, 0), (0, 5))]
+    assert share == [99, 1, 100, 0] and Figures(excused=3).pct is None
+
+
+def test_only_the_end_of_own_dates() -> None:
+    q = ask({"period": "dates", "to": "2025-05-10"}, date(2026, 3, 18))
+    assert (q.first, q.last) == (date(2025, 3, 1), date(2025, 5, 10))
+    q = ask({"period": "dates", "from": "2026-03-20", "to": "2026-03-02"}, date(2026, 3, 18))
+    assert (q.first, q.last) == (date(2026, 3, 2), date(2026, 3, 18))

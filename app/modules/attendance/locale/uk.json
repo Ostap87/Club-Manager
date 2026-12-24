@@ -88,7 +88,7 @@
   "attendance.picture.note.excused": "поважна причина: {n}",
   "attendance.picture.note.paused": "пауза: {n}",
   "attendance.picture.note.private": "приватні: {n}",
-  "attendance.picture.day.present": "Був на тренуванні",
+  "attendance.picture.day.present": "Відвідано",
   "attendance.picture.day.absent": "Пропуск",
   "attendance.picture.day.excused": "Поважна причина",
   "attendance.picture.day.paused": "Пауза в абонементі, не рахується",
