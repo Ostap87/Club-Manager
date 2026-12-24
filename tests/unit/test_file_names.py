@@ -16,6 +16,8 @@ from app.core.storage.images import document
 from app.core.storage.names import MAX_NAME_BYTES, clean_name, content_disposition
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+_HEAD = b"%PDF-1.4\n1 0 obj<</Linearized 1/L 5000/N 1>>endobj\nstartxref\n0\n%%EOF\n"
+WEB = _HEAD + b"0" * (5000 - len(_HEAD) - 6) + b"%%EOF\n"  # made to open while it loads
 
 
 def _saved_as(header: str) -> str:
@@ -70,9 +72,9 @@ def test_a_program_without_cyrillic_gets_a_name_too() -> None:
 
 
 def test_a_pdf_is_kept_byte_for_byte_and_a_cut_one_is_refused() -> None:
-    for whole in (PDF, PDF + b"\0" * 9000, PDF + b"added by a scanner"):
+    for whole in (PDF, WEB, PDF + b"\0" * 9000, PDF + b"added by a scanner"):
         assert document(whole) == (whole, "pdf")
-    for cut in (PDF[:20], PDF.replace(b"%%EOF", b""), PDF + b"1 0 obj" * 1000):
+    for cut in (PDF[:20], PDF.replace(b"%%EOF", b""), WEB[:-500]):
         with pytest.raises(ValidationFailed) as e:
             document(cut)
         assert e.value.errors == {"file": "error.upload.damaged"}
@@ -83,6 +85,16 @@ def test_a_picture_cut_short_is_called_damaged() -> None:
     Image.effect_noise((300, 300), 60).convert("RGB").save(out, "JPEG")
     with pytest.raises(ValidationFailed) as e:
         document(out.getvalue()[:2000])
+    assert e.value.errors == {"file": "error.upload.damaged"}
+
+
+def test_a_png_broken_in_the_middle_is_called_damaged() -> None:
+    out = io.BytesIO()
+    Image.effect_noise((400, 400), 60).save(out, "PNG")
+    data = out.getvalue()
+    second = data.index(b"IDAT", data.index(b"IDAT") + 4)
+    with pytest.raises(ValidationFailed) as e:
+        document(data[:second] + b"\x00\xff\x01\x02" + data[second + 4 :])
     assert e.value.errors == {"file": "error.upload.damaged"}
 
 
@@ -101,6 +113,8 @@ def test_quotes_and_line_breaks_inside_a_cell() -> None:
     assert list(csv_rows(text)) == [["назва", "нотатка"], ['СК "Лідер"; Київ', "рядок\r\nдругий"]]
     assert list(csv_rows("a,b\n1,2\n")) == [["a", "b"], ["1", "2"]]
     assert list(csv_rows("a\tb\n1\t2\n")) == [["a", "b"], ["1", "2"]]
+    assert list(csv_rows('a, b\n1, "2, 3"\n')) == [["a", "b"], ["1", "2, 3"]]
+    assert list(csv_rows('a;"b, c, d"\n1;2\n')) == [["a", "b, c, d"], ["1", "2"]]
     assert list(csv_rows("")) == []
 
 

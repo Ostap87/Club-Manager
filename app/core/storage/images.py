@@ -16,6 +16,7 @@ over the limit is refused with a message of its own.
 from __future__ import annotations
 
 import io
+import re
 import warnings
 from dataclasses import dataclass
 
@@ -103,7 +104,8 @@ def _decode(data: bytes, field: str) -> tuple[Image.Image, float]:
     except ValueError as e:
         # Pillow's own limits on the text and colour-profile chunks of a PNG.
         raise ValidationFailed({field: "error.upload.not_image"}) from e
-    except (UnidentifiedImageError, OSError) as e:  # it began as a picture
+    except (UnidentifiedImageError, OSError, SyntaxError) as e:
+        # It began as a picture. SyntaxError: a PNG with a broken chunk in the middle.
         raise ValidationFailed({field: "error.upload.damaged"}) from e
     img: Image.Image = ImageOps.exif_transpose(src) or src
     return img, scale
@@ -158,9 +160,15 @@ def square_photo(
 
 def _whole_pdf(data: bytes) -> bool:
     """A PDF ends with ``%%EOF``: one cut short on its way (a download that stopped, a
-    message that lost its end) does not, and opens as an empty page or not at all. Some
-    programs add a little after the mark; what is inside is not judged."""
-    return b"%%EOF" in data.rstrip(b"\0\t\r\n ")[-4096:]
+    message that lost its end) has none and opens as an empty page or not at all. One made
+    for the web has a mark at its start too, but also says how long it is. Some programs
+    add something after the mark; what is inside is not judged."""
+    head = data[:1024]
+    if b"/Linearized" in head:
+        length = re.search(rb"/L\s+(\d{1,12})\b", head)
+        if length and len(data) < int(length.group(1)):
+            return False
+    return b"%%EOF" in data
 
 
 def document(data: bytes, *, max_mb: int = 15, field: str = "file") -> tuple[bytes, str]:

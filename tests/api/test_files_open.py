@@ -13,7 +13,11 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.core.context import Actor, ClubContext
+from app.core.models import Role
 from app.core.storage import current_storage
+from app.modules.mail.service import MailService
 from app.modules.medical.models import MedicalCertificate
 from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_expenses import API as EXPENSES
@@ -58,6 +62,24 @@ def test_pdfs_of_every_kind_come_back_whole_under_a_readable_name(
     page = admin_client.get(f"/athletes/{a}").text
     assert f'href="{url}" target' not in page and f'href="{url}"' in page
 
+    r = admin_client.post(
+        f"/athletes/{a}/edit",
+        data={
+            "csrf_token": token,
+            "last_name": "Д'яченко",
+            "first_name": "Ґалина",
+            "birth_date": "1999-01-01",
+        },
+        files={"consent_doc": file},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    url = f"/athletes/{a}/consent-doc"
+    _saved(admin_client.get(url), "Згода Д'яченко Ґалина.pdf")
+    page = admin_client.get(f"/athletes/{a}").text
+    link = next(x for x in page.split("<a ") if f'href="{url}"' in x)
+    assert "_blank" not in link.split(">")[0]
+
     spent = _add(admin_client, "2026-02-10", "100")
     r = admin_client.post(f"{EXPENSES}/{spent['id']}/receipt", files={"file": file})
     _saved(admin_client.get(r.json()["receipt_url"]), "Чек 10.02.2026.pdf")
@@ -81,6 +103,31 @@ def test_a_file_that_would_not_open_is_refused_in_words(
         f"{EXPENSES}/{spent['id']}/receipt", files={"file": (name, data, "application/pdf")}
     )
     assert r.status_code == 422 and error in r.text
+
+
+def test_an_empty_file_is_told_about_and_nothing_is_saved(admin_client: TestClient) -> None:
+    a = athlete(admin_client, "Порожній", None)
+    token = page_csrf(admin_client, f"/athletes/{a}")
+    empty = ("скан.pdf", b"", "application/pdf")
+    dates = {"valid_until": "2099-01-01", "csrf_token": token}
+    r = admin_client.post(
+        "/medical/new",
+        data={**dates, "athlete_id": a, "issued_on": TODAY.isoformat()},
+        files={"file": empty},
+    )
+    assert r.status_code == 422 and "Файл порожній" in r.text
+    assert admin_client.get(f"/api/v1/medical/athletes/{a}").json() == []
+    r = admin_client.post(
+        f"/athletes/{a}/insurance", data={**dates, "provider": "Компанія"}, files={"scan": empty}
+    )
+    assert "Файл порожній" in r.text
+    assert admin_client.get(f"/api/v1/athletes/{a}/insurance").json() == []
+    r = admin_client.post(
+        f"/athletes/{a}/edit",
+        data={**dates, "last_name": "Інше", "first_name": "Ім'я"},
+        files={"consent_doc": empty},
+    )
+    assert r.status_code == 422 and "Файл порожній" in r.text
 
 
 def test_a_picture_named_as_a_pdf_is_kept_as_a_picture(admin_client: TestClient) -> None:
@@ -164,6 +211,16 @@ def test_what_is_not_a_table_is_refused_in_words(
     assert r.status_code == 422 and error in r.text, r.text
 
 
+def test_a_document_goes_into_a_letter_under_a_readable_name(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    a = athlete(admin_client, "Листовий", None)
+    _cert(admin_client, a, TODAY, file=("скан.pdf", PDF, "application/pdf"))
+    ctx = ClubContext(seed.club.id, Actor(seed.admin.id, "admin", seed.club.id, Role.ADMIN))
+    (doc,) = MailService(db, ctx, get_settings()).athlete_documents(a)
+    assert doc["name"] == "Медична довідка Листовий Тест.pdf"
+
+
 def test_a_file_that_is_gone_is_not_an_empty_page(admin_client: TestClient, db: Session) -> None:
     a = athlete(admin_client, "Зниклий", None)
     cert = _cert(admin_client, a, TODAY, file=("скан.pdf", PDF, "application/pdf"))
@@ -172,6 +229,8 @@ def test_a_file_that_is_gone_is_not_an_empty_page(admin_client: TestClient, db: 
     current_storage().delete(row.file_key)
     r = admin_client.get(f"/medical/{cert['id']}/file", headers={"accept": "text/html"})
     assert r.status_code == 404 and "<html" in r.text and "Цього файлу немає" in r.text
+    r = admin_client.get(f"/medical/{cert['id']}/file", headers={"sec-fetch-dest": "image"})
+    assert (r.status_code, r.content) == (404, b"")
 
 
 def test_the_scan_of_a_proposal_is_saved_too(

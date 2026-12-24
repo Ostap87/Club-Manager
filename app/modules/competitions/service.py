@@ -333,6 +333,9 @@ class RegistrationService(RecordService[Registration]):
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "competitions")
         tournaments = {t.id for t in TournamentService(self.session, self.ctx, self.perms).list()}
+        kept = kept_tournament(self.session, Registration, athlete, raw)
+        if kept is not None:
+            tournaments.add(kept.id)
         disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
         values = {
             "tournament_id": c.choice("tournament_id", tournaments, required=True),

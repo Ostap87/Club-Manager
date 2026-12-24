@@ -164,8 +164,7 @@ def _form_values(form: FormData, fields: set[str]) -> dict[str, Any]:
 async def _file(form: FormData, name: str) -> bytes | None:
     up = form.get(name)
     if isinstance(up, UploadFile) and up.filename:
-        data = await up.read()
-        return data or None
+        return await up.read()  # an empty file is an error of its own, not "no file"
     return None
 
 
@@ -199,10 +198,10 @@ async def _uploads(form: FormData, ctx: ClubContext, settings: Settings) -> _Upl
     out = _Uploads()
     user = ctx.actor.user_id
     photo = await _file(form, "photo")
-    if photo:
+    if photo is not None:
         out.photo = PhotoUpload(photo, _crop(form))
     doc = await _file(form, "consent_doc")
-    if doc:
+    if doc is not None:
         out.consent_doc = doc
     for name in _KEPT_FIELDS:
         token = form.get(f"{name}_held")

@@ -458,6 +458,8 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
     async def _not_found(request: Request, exc: NotFound) -> Response:
         if _is_api(request):
             return JSONResponse({"detail": "not_found"}, status_code=404)
+        if request.headers.get("Sec-Fetch-Dest") == "image":  # nobody reads a page there
+            return Response(status_code=404)
         return _error_page(request, settings, 404, exc.message_key)
 
     @app.exception_handler(ValidationFailed)

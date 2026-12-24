@@ -242,7 +242,7 @@
   "competitions.portal.events.few": "з {n} турнірів",
   "competitions.portal.events.many": "з {n} турнірів",
   "competitions.trash.tournament": "Турнір",
-  "competitions.trash.tournament_note": "Разом із ним зникнуть заявки на цей турнір; результати спортсменів залишаться.",
+  "competitions.trash.tournament_note": "Разом із ним зникнуть реєстрації на цей турнір і запити спортсменів на участь. Результати, команди й страхові поліси залишаться, але поліс, оформлений лише на цей турнір, стане вважатися звичайним: перевірте такі поліси.",
   "competitions.trash.result": "Результат змагань",
   "competitions.trash.registration": "Реєстрація на турнір",
   "competitions.block.results": "Результати",

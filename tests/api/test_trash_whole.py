@@ -84,6 +84,10 @@ def test_records_corrected_meanwhile_keep_their_tournament(
         follow_redirects=False,
     )
     assert r.status_code == 303, r.text
+    r = admin_client.patch(
+        f"/api/v1/athletes/{a}/registrations/{ids['entry']}", json={"weight_class": "до 76 кг"}
+    )
+    assert r.status_code == 200 and r.json()["tournament_id"] == t["id"], r.text
     until = (club_day() + timedelta(days=90)).isoformat()
     r = admin_client.post(
         f"/athletes/{a}/insurance/{ids['policy']}",
@@ -145,7 +149,7 @@ def test_a_training_comes_back_with_its_marks(admin_client: TestClient, seed: Se
 def test_the_question_says_what_goes_with_a_tournament(admin_client: TestClient) -> None:
     t = _tournament(admin_client)
     assert admin_client.delete(f"/api/v1/tournaments/{t['id']}").status_code == 204
-    assert re.search(r"заявки на цей турнір", admin_client.get("/admin/trash").text)
+    assert re.search(r"реєстрації на цей турнір", admin_client.get("/admin/trash").text)
     assert admin_client.get(TRASH).json()["items"][0]["purge_note"]
 
 
@@ -160,4 +164,20 @@ def test_a_coach_without_tournaments_keeps_the_link_too(
         assert set_level(admin_client, seed, resource, level) == 204
     page = coach_client.get(f"/athletes/{a}")
     assert page.status_code == 200
-    assert f'<option value="{t["id"]}" selected>' in page.text, policy
+    assert f'<option value="{t["id"]}" selected>' in page.text
+    token = page_csrf(coach_client, f"/athletes/{a}")
+    r = coach_client.post(
+        f"/athletes/{a}/insurance/{policy['id']}",
+        data={
+            "csrf_token": token,
+            "tournament_id": t["id"],
+            "provider": "Нова компанія",
+            "valid_until": policy["valid_until"],
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    row = db.get(InsurancePolicy, policy["id"])
+    assert row is not None
+    db.refresh(row)
+    assert (row.provider, row.tournament_id) == ("Нова компанія", t["id"])

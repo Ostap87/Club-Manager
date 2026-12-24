@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import Any
 
 from app.core.errors import ValidationFailed
@@ -21,7 +22,9 @@ def refuse_not_csv(data: bytes, field: str = "file") -> None:
 
 
 def csv_rows(text: str) -> Any:
-    """A reader of ``text``; the separator is the one its first line has most of. Only the
-    separator is guessed: quotes always work as Excel writes them."""
+    """A reader of ``text``; the separator is the one its first line has most of, outside
+    quotes. Only the separator is guessed: quotes always work as Excel writes them."""
     first = text.lstrip().splitlines()[0] if text.strip() else ""
-    return csv.reader(io.StringIO(text, newline=""), delimiter=max(";,\t", key=first.count))
+    delimiter = max(";,\t", key=re.sub(r'"[^"]*"', "", first).count)
+    # A space after the separator, as people write by hand, is not a part of the cell.
+    return csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, skipinitialspace=True)

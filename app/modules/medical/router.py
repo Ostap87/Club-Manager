@@ -53,7 +53,10 @@ def _values(form: FormData) -> dict[str, Any]:
 async def _file(form: FormData, name: str = "file") -> bytes | None:
     up = form.get(name)
     if isinstance(up, UploadFile) and up.filename:
-        return (await up.read()) or None
+        data = await up.read()
+        if not data:
+            raise ValidationFailed({name: "error.upload.empty"})
+        return data
     return None
 
 

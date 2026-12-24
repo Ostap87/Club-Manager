@@ -435,8 +435,9 @@ async def _uploads(form: FormData) -> list[Upload]:
             continue
         up: UploadFile = item  # type: ignore[assignment]
         data = await up.read()
-        if data:
-            out.append(Upload(up.filename or "file", up.content_type or "", data))
+        if not data:  # the letter would go without it
+            raise ValidationFailed({"attachments": "error.upload.empty"})
+        out.append(Upload(up.filename or "file", up.content_type or "", data))
     if len(out) > MAX_UPLOADS:
         raise ValidationFailed({"attachments": "mail.error.too_many_files"})
     return out

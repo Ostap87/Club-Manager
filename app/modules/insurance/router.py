@@ -179,7 +179,10 @@ def expiry_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
 async def _upload(request: Request, name: str = "scan") -> bytes | None:
     up = (await request.form()).get(name)
     if isinstance(up, StarletteUpload) and up.filename:
-        return (await up.read()) or None
+        data = await up.read()
+        if not data:
+            raise ValidationFailed({name: "error.upload.empty"})
+        return data
     return None
 
 
@@ -200,8 +203,8 @@ async def insurance_web_create(
     svc = _svc(db, ctx)
     a = svc.athlete(athlete_id)
     form = await request.form()
-    data = await _upload(request)
     try:
+        data = await _upload(request)
         saved: Saved[InsurancePolicy] = svc.create(a, form_values(form))
         if data and saved.record is not None:
             svc.attach_scan(saved.record, data, storage, max_mb=settings.max_upload_mb)
@@ -227,10 +230,10 @@ async def insurance_web_scan(
     svc = _svc(db, ctx)
     a = svc.athlete(athlete_id)
     obj = svc.get(record_id, a)
-    data = await _upload(request)
-    if not data:
-        return _back(a.id, "error", "insurance.error.no_file")
     try:
+        data = await _upload(request)
+        if data is None:
+            return _back(a.id, "error", "insurance.error.no_file")
         svc.attach_scan(obj, data, storage, max_mb=settings.max_upload_mb)
     except ValidationFailed as exc:
         db.rollback()

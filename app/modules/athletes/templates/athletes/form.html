@@ -101,7 +101,7 @@
         </div>
         <div x-show="isNew" class="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-white/70"></div>
       </div>
-      <input type="file" name="photo" x-ref="file" accept="image/jpeg,image/png,image/webp,image/heic" class="sr-only" tabindex="-1" @change="pick($event.target.files)">
+      <input type="file" name="photo" x-ref="file" accept="image/jpeg,image/png,image/webp" class="sr-only" tabindex="-1" @change="pick($event.target.files)">
       <input type="hidden" name="crop_x" :value="cropX">
       <input type="hidden" name="crop_y" :value="cropY">
       <input type="hidden" name="crop_size" :value="cropSize">

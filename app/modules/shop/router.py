@@ -79,7 +79,10 @@ def _orders_access(perms: Any, action: str = "read") -> None:
 async def _file(form: FormData, name: str) -> bytes | None:
     f = form.get(name)
     if isinstance(f, StarletteUpload) and f.filename:
-        return (await f.read()) or None
+        data = await f.read()
+        if not data:
+            raise ValidationFailed({name: "error.upload.empty"})
+        return data
     return None
 
 
