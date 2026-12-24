@@ -101,12 +101,19 @@ All in `app/core/auth/`; the tables come with `core_0023`.
   more tries than the limit and nobody waits for the hashing. In a test sign in first, or set `confirmed_at`.
 - `devices.py`: `signed_in(...)` after every `set_session_cookie` of a complete session
   remembers the browser by a hash of a random cookie and tells the person about a new
-  one. The link «Це не я» acts by POST only, once, and never shows the link for the new
+  one. A new route that takes a password calls `admit(...)` before it makes the session
+  (the day's limit of new browsers) and passes the cookie's device to
+  `AuthService.authenticate` / `create_session`: a browser the account knows
+  (`KnownDevice.trusted`) is judged by its own wrong tries. A change of the account's own
+  sign-in data calls `AuthService.end_other_sessions`; a reset by somebody else calls
+  `AuthService.forget_answers`. The link «Це не я» acts by POST only, once, and never shows the link for the new
   password. In the program it takes the new password in the same step.
 - `sign_in_changes.py`: whatever changes a way into the account (address, two-step
   sign-in, recovery codes, a linked chat) calls `note(...)`, which keeps the value before
-  and after with the device of the session. «Це не я» puts back what was changed from that
-  device; a later change from a known device stays. A new way into the account needs a kind
+  and after with the device of the session. «Це не я» puts back the address and the linked
+  chat changed from any new device nobody vouched for, whichever device the answer is about,
+  and two-step sign-in changed from the device itself; a later change from a known device
+  stays. A new way into the account needs a kind
   of its own there. A reset channel does it with `LinkedChannel` (`reset_channels.py`): the
   earlier chat is linked again unless the bot is known to be blocked there, and then the page
   says so. The link of a letter never touches the second step or the recovery codes: only an
