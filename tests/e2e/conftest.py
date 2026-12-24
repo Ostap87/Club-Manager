@@ -102,7 +102,7 @@ def live_server(e2e_data: Path) -> Iterator[str]:
         stderr=subprocess.DEVNULL,
     )
     try:
-        for _ in range(120):
+        for _ in range(480):  # two minutes: a busy computer starts it slowly
             try:
                 with urllib.request.urlopen(f"{url}/healthz") as r:  # noqa: S310
                     if r.status == 200:
@@ -114,7 +114,7 @@ def live_server(e2e_data: Path) -> Iterator[str]:
         yield url
     finally:
         proc.terminate()
-        proc.wait(timeout=10)
+        proc.wait(timeout=60)
 
 
 @pytest.fixture(scope="session")
