@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -515,5 +515,17 @@ def test_a_function_switched_off_and_on_again_is_a_new_kind(
     assert _marks(db)[-1].entity_id == club_day().isoformat() != began
 
 
-def test_the_dates() -> None:
-    assert isinstance(club_day(), date)
+def test_the_question_says_what_goes_with_the_card_and_what_does_not(
+    admin_client: TestClient, db: Session
+) -> None:
+    gone = _deleted(admin_client, db, "Звичайний", 5)
+    said = [
+        _items(admin_client)[gone]["purge_note"],
+        admin_client.get("/admin/trash").text,
+        admin_client.get(f"/athletes/{gone}").text,
+    ]
+    for text in said:
+        for words in ("відвідування", "результати змагань", "розряди та звання"):
+            assert words in text
+        # The account of the cabinet stays, and the question says so.
+        assert "Обліковий запис кабінету спортсмена або батьків при цьому не видаляється" in text
