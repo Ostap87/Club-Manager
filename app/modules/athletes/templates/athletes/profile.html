@@ -360,7 +360,7 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
   <div {{ panel_attrs("history") }}>
   {% if events.total %}
   {% call block("events", _("athletes.history.title"), "history", False) %}
-    {% with base = "/athletes/" ~ a.id ~ "/history" %}{% include "athletes/_events.html" %}{% endwith %}
+    {% with base = "/athletes/" ~ a.id ~ "/history" %}<div data-events-box>{% include "athletes/_events.html" %}</div>{% endwith %}
   {% endcall %}
   {% endif %}
   {% if has_progress %}

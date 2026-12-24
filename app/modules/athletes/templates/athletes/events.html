@@ -5,5 +5,5 @@
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/athletes/{{ a.id }}?tab=history">{{ icon("chevron-left", "size-4") }}{{ a.short_name }}</a>{% endblock %}
 {% block heading %}{{ _("athletes.history.of", name=a.short_name) }}{% endblock %}
 {% block content %}
-<section class="card max-w-3xl p-4 sm:p-5">{% include "athletes/_events.html" %}</section>
+<section class="card max-w-3xl p-4 sm:p-5"><div data-events-box>{% include "athletes/_events.html" %}</div></section>
 {% endblock %}

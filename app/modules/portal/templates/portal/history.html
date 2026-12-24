@@ -7,5 +7,5 @@
 {% block subheading %}{% if mine|length == 1 %}<p class="mt-1 text-sm text-fg-faint">{{ athlete.full_name }}</p>{% endif %}{% endblock %}
 {% block content %}
 {% set here = "/my/history" %}{% include "portal/_switch.html" %}
-<section class="card max-w-3xl p-4 sm:p-5">{% include "athletes/_events.html" %}</section>
+<section class="card max-w-3xl p-4 sm:p-5"><div data-events-box>{% include "athletes/_events.html" %}</div></section>
 {% endblock %}

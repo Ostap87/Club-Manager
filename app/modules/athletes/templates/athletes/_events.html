@@ -1,8 +1,9 @@
 {# The history of an athlete (athletes/history.py). `events`: a History; `base`: the address
-   its filter leads to. The answer to HTMX is this piece alone. #}
+   its filter leads to. The answer to HTMX is this piece alone; it goes into the
+   `data-events-box` around it, which stays, so of two quick taps the last one wins. #}
 {% from "core/partials/_icons.html" import icon %}
 {% set icons = {"payment": "wallet", "membership": "id-badge", "group": "users", "competition": "trophy", "rank": "star", "document": "document", "club": "shield"} %}
-{% macro go(id, kind, n="") %}{% set href = base ~ ("&" if "?" in base else "?") ~ "kind=" ~ kind ~ ("&n=" ~ n if n else "") %}id="ev-{{ id }}" href="{{ href }}" hx-get="{{ href }}" hx-target="closest [data-events]" hx-swap="outerHTML"{% endmacro %}
+{% macro go(id, kind, n="") %}{% set href = base ~ ("&" if "?" in base else "?") ~ "kind=" ~ kind ~ ("&n=" ~ n if n else "") %}id="ev-{{ id }}" href="{{ href }}" hx-get="{{ href }}" hx-target="closest [data-events-box]" hx-sync="closest [data-events-box]:replace"{% endmacro %}
 <div class="grid gap-4" data-events="{{ events.kind }}">
   {% if events.kinds|length > 1 %}
   <nav class="flex flex-wrap gap-2 print:hidden" aria-label="{{ _('athletes.history.filter') }}">
