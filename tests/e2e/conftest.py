@@ -102,7 +102,9 @@ def live_server(e2e_data: Path) -> Iterator[str]:
         stderr=subprocess.DEVNULL,
     )
     try:
-        for _ in range(480):  # two minutes: a busy computer starts it slowly
+        # A busy computer starts the program slowly; a program that fell is not waited for.
+        deadline = time.monotonic() + 120
+        while proc.poll() is None and time.monotonic() < deadline:
             try:
                 with urllib.request.urlopen(f"{url}/healthz") as r:  # noqa: S310
                     if r.status == 200:
@@ -110,11 +112,11 @@ def live_server(e2e_data: Path) -> Iterator[str]:
             except OSError:
                 time.sleep(0.25)
         else:
-            pytest.fail("server did not start")
+            pytest.fail(f"server did not start (exit code {proc.poll()})")
         yield url
     finally:
         proc.terminate()
-        proc.wait(timeout=60)
+        proc.wait(timeout=10)
 
 
 @pytest.fixture(scope="session")

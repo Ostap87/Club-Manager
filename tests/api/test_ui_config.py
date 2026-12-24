@@ -137,6 +137,9 @@ def test_hidden_membership_tab_and_plan_filter(
 ) -> None:
     set_level(admin_client, seed, "membership", "read")
     set_level(admin_client, seed, "membership.payment", "read")  # for the tab of debtors
+    # A single club is no choice: its filter is shown from two on.
+    club(admin_client, "Перший", [seed.coach.id])
+    club(admin_client, "Другий", [seed.coach.id])
     ui_set(admin_client, "ui:membership.tab.expiring", False)
     ui_set(admin_client, "ui:membership.filter.plan", False)
     page = coach_client.get("/membership").text

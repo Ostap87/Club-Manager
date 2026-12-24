@@ -33,6 +33,7 @@ from app.modules.portal import entry_code, pages
 from app.modules.portal.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.portal.family import links as family_links
 from app.modules.portal.minors import author_note
+from app.modules.portal.reports import EXTENSION
 from app.modules.portal.router import api, profile_context, web
 from app.modules.portal.service import (
     ACCOUNT,
@@ -99,6 +100,7 @@ module = ModuleSpec(
     athlete_paths=("/my", "/api/v1/my"),
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        "report.extension": [EXTENSION],
         HOME_PAGE_EXTENSION_POINT: [HomePage(roles=ATHLETE_ROLES, href="/my")],
         INVITE_OPTION_POINT: [INVITE_OPTION],
         FIRST_STEP: [first_step],

@@ -19,9 +19,10 @@ from app.core.reports import (
     RunContext,
 )
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import scoped
 from app.modules.athletes.reports import DATASET
 from app.modules.regalia.grading import awards_by_athlete
-from app.modules.regalia.models import Title
+from app.modules.regalia.models import RankAward, Title
 from app.modules.regalia.service import REGALIA, CurrentRank, current_ranks
 from app.modules.sport.service import SCALES, RankService
 
@@ -94,6 +95,25 @@ def _rank_options(session: Session, ctx: ClubContext, t: Translator) -> list[tup
     return out
 
 
+def _held_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    """The belts and ranks that athletes the viewer sees were given."""
+    held = set(
+        session.scalars(
+            scoped(
+                select(RankAward.rank_id)
+                .join(Athlete, Athlete.id == RankAward.athlete_id)
+                .where(
+                    RankAward.club_id == ctx.club_id,
+                    RankAward.deleted_at.is_(None),
+                    Athlete.deleted_at.is_(None),
+                ),
+                ctx,
+            ).distinct()
+        )
+    )
+    return [o for o in _rank_options(session, ctx, t) if o[0] in held] if held else []
+
+
 def _has_rank(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     """Athletes whose *current* rank (latest award in its group) is one of the values."""
     wanted = set(value)
@@ -126,7 +146,17 @@ EXTENSION = DatasetExtension(
     dataset=DATASET.key,
     filters=[
         ReportFilter(
-            "rank", "regalia.report.rank", "multi", REGALIA, _has_rank, _rank_options, GROUP, 10
+            "rank",
+            "regalia.report.rank",
+            "multi",
+            REGALIA,
+            _has_rank,
+            _rank_options,
+            GROUP,
+            order=10,
+            list_filter=True,
+            section="training",
+            list_options=_held_options,
         ),
         ReportFilter(
             "stripes",
@@ -136,7 +166,7 @@ EXTENSION = DatasetExtension(
             _min_stripes,
             _stripe_options,
             GROUP,
-            20,
+            order=20,
         ),
     ],
     columns=[

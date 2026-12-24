@@ -699,7 +699,7 @@ def api_list(
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
     size: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> AthletePage:
     perms.require(f"{CORE}.read")

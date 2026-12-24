@@ -17,6 +17,8 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
+from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess
 from app.core.money import CURRENCIES
@@ -27,6 +29,7 @@ from app.core.ui import hidden_ui
 from app.core.web.paging import paginate
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import TrainingVisit
+from app.modules.athletes.filters import PERSON, athlete_filters, search_placeholder
 from app.modules.athletes.models import AthleteStatus
 from app.modules.athletes.training import may_read_visits
 from app.modules.membership import (
@@ -242,6 +245,45 @@ def _visible_filters(hidden: frozenset[str], club: str, plan: str) -> tuple[str,
 ACTION_STATUSES = ("expiring", "expired", "used_up")  # the row offers the next membership
 
 
+def _list_fields(
+    svc: MembershipService, hidden: frozenset[str], t: Translator, *, in_club: bool = False
+) -> list[Field]:
+    """What the list itself is filtered by: the club, the plan, the last day. The rest
+    are the filters of people. A single club is no choice, but an address that names it
+    (``in_club``) keeps its filter."""
+    clubs, plans = svc.clubs(), svc.plans.all()
+    fields = []
+    if (len(clubs) > 1 or in_club) and UI_FILTER_CLUB not in hidden:
+        options = tuple(Option(c.id, c.label, c.color) for c in clubs)
+        label = t.gettext("membership.filter.club")
+        fields.append(
+            Field(
+                "club",
+                label,
+                "choice",
+                options,
+                place=QUICK,
+                everything=t.gettext("membership.filter.all_clubs"),
+            )
+        )
+    if plans and UI_FILTER_PLAN not in hidden:
+        options = tuple(Option(p.id, p.name) for p in plans)
+        label = t.gettext("membership.field.plan_id")
+        fields.append(
+            Field(
+                "plan",
+                label,
+                "choice",
+                options,
+                place=QUICK,
+                everything=t.gettext("membership.filter.all_plans"),
+            )
+        )
+    label = t.gettext("membership.field.end_date")
+    fields.append(Field("ends", label, "dates", place="money"))
+    return fields
+
+
 @web.get("/membership")
 def list_page(
     request: Request,
@@ -254,14 +296,32 @@ def list_page(
     perms.require(f"{MEMBERSHIP}.read")
     svc = _svc(db, ctx, perms, settings.currency)
     q = request.query_params
+    params = multi_params(q.multi_items())
     hidden = hidden_ui(db, ctx.actor)
     has_sessions = svc.has_sessions()
     _require_tab(perms, q.get("tab"))
     tabs = visible_tabs(hidden, has_sessions, payments=perms.can_read(PAYMENT))
     tab = str(q.get("tab")) if q.get("tab") in tabs else "active"
-    club_id, plan_id = _visible_filters(hidden, q.get("club") or "", q.get("plan") or "")
     today = page.today()
-    rows = svc.rows(today, tab=tab, member_club_id=club_id, plan_id=plan_id)
+    people = athlete_filters(db, ctx, perms, page.t, params, own=PERSON, skip=("membership_state",))
+    bar = FilterBar(
+        "membership",
+        "/membership",
+        [*_list_fields(svc, hidden, page.t, in_club=bool(q.get("club"))), *people.fields],
+        params,
+        page.t,
+        placeholder=page.t.gettext(search_placeholder(perms)),
+        keep=[("tab", tab)],
+    )
+    rows = svc.rows(
+        today,
+        tab=tab,
+        member_club_id=bar.one("club"),
+        plan_id=bar.one("plan"),
+        narrow=people.ids(people.read(params), bar.q),
+    )
+    first, last = bar.days("ends")
+    rows = [r for r in rows if (first or r.ends) <= r.ends <= (last or r.ends)]
     caps = _caps(perms)
     # What needs an action stands first; inside, by the last day as before.
     rows.sort(key=lambda r: not (r.status in ACTION_STATUSES or (caps["can_pay_read"] and r.owes)))
@@ -270,7 +330,7 @@ def list_page(
         rows,
         q.get("page"),
         "/membership",
-        {"tab": tab, "club": club_id, "plan": plan_id},
+        [("tab", tab), *bar.filter_params()],
     )
     rows = list(pager.rows)
     shown = bool(state and caps["can_pay"]) and any(
@@ -280,13 +340,11 @@ def list_page(
         "membership/list.html",
         rows=rows,
         pager=pager,
+        bar=bar,
+        total=pager.total,
         has_sessions=has_sessions,
         tab=tab,
         tabs=tabs,
-        club_id=club_id,
-        plan_id=plan_id,
-        clubs=svc.clubs(),
-        plans=svc.plans.all(),
         badge=domain.STATUS_BADGE,
         money=domain.fmt_money,
         methods=METHODS,

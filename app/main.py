@@ -66,6 +66,7 @@ from app.core.web import search as search_router
 from app.core.web import tours as tours_router
 from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
 from app.core.web.failures import UnhandledErrors
+from app.core.web.log_mask import install_query_mask
 from app.core.web.public import mount_public_routers
 from app.core.web.templating import Page, init_templates, login_redirect, templates
 
@@ -238,6 +239,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_router.web)
     app.include_router(admin_router.api)
     install_log_mask()
+    install_query_mask()
     app.include_router(invitations_router.web)
     app.include_router(invitations_router.api)
     app.include_router(changes_router.web)

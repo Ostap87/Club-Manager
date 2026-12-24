@@ -4,7 +4,7 @@ closed when the cabinets are off."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -21,8 +21,9 @@ from app.core.web.templating import PageDep, redirect
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
 from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
-from app.modules.shop.models import ShopItem, ShopOrder
-from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE
+from app.modules.shop.models import OUT, ShopItem, ShopOrder
+from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE, chart_columns
+from app.modules.shop.stock import size_views
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/my/shop", tags=["shop: cabinet"])
@@ -80,7 +81,9 @@ def _item_page(
         "shop/my_item.html",
         status_code=422 if errors else 200,
         item=item,
-        orderable=item.availability != "out" and bool(for_whom),
+        orderable=item.state != OUT and bool(for_whom),
+        sizes=size_views(item, shop.today),
+        chart=chart_columns(item),
         for_whom=for_whom,
         v=values,
         errors=errors,
@@ -151,6 +154,15 @@ def my_order_cancel(order_id: str, db: DbSession, ctx: ClubCtx) -> Response:
 # ---- API ------------------------------------------------------------------------------
 
 
+class MySizeOut(BaseModel):
+    name: str
+    availability: str = Field(description="in_stock | to_order | out")
+    expected_on: date | None = Field(description="About when it should arrive; never a past day")
+    height: str | None
+    weight: str | None
+    ounces: str | None
+
+
 class MyItemOut(BaseModel):
     id: str
     name: str
@@ -159,7 +171,9 @@ class MyItemOut(BaseModel):
     price: Decimal | None
     currency: str
     sizes: list[str]
+    size_rows: list[MySizeOut]
     availability: str
+    expected_on: date | None
     photo_url: str | None
     thumb_url: str | None
 
@@ -190,7 +204,7 @@ class MyOrderOut(BaseModel):
     created_at: datetime
 
 
-def _item_out(item: ShopItem) -> MyItemOut:
+def _item_out(item: ShopItem, today: date) -> MyItemOut:
     return MyItemOut(
         id=item.id,
         name=item.name,
@@ -199,7 +213,19 @@ def _item_out(item: ShopItem) -> MyItemOut:
         price=item.price,
         currency=item.currency,
         sizes=item.size_list,
-        availability=item.availability,
+        size_rows=[
+            MySizeOut(
+                name=v.name,
+                availability=v.state,
+                expected_on=v.expected,
+                height=v.row.height,
+                weight=v.row.weight,
+                ounces=v.row.ounces,
+            )
+            for v in size_views(item, today)
+        ],
+        availability=item.state,
+        expected_on=item.expected(today),
         photo_url=my_photo_url(item),
         thumb_url=my_photo_url(item, "thumb"),
     )
@@ -224,12 +250,14 @@ def _order_out(o: ShopOrder) -> MyOrderOut:
 @api.get("/items", dependencies=CABINET)
 def api_my_items(db: DbSession, ctx: ClubCtx, category: str = "") -> list[MyItemOut]:
     """The active catalogue."""
-    return [_item_out(i) for i in CabinetShop(db, ctx).items(category)]
+    shop = CabinetShop(db, ctx)
+    return [_item_out(i, shop.today) for i in shop.items(category)]
 
 
 @api.get("/items/{item_id}", dependencies=CABINET)
 def api_my_item(item_id: str, db: DbSession, ctx: ClubCtx) -> MyItemOut:
-    return _item_out(CabinetShop(db, ctx).item(item_id))
+    shop = CabinetShop(db, ctx)
+    return _item_out(shop.item(item_id), shop.today)
 
 
 @api.get("/orders", dependencies=CABINET)

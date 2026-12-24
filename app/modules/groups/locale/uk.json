@@ -1,4 +1,8 @@
 {
+  "groups.report.group": "Групи",
+  "groups.filter.group": "Група",
+  "groups.filter.coach": "Тренер групи",
+  "groups.filter.none": "Без групи",
   "module.groups": "Групи та розклад",
   "entity.training_group": "Група",
   "entity.training_group_member": "Склад групи",

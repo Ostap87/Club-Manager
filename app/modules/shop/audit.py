@@ -18,11 +18,23 @@ ENTITIES: list[AuditEntity] = [
         url=path("/shop/items/{id}"),
     ),
     AuditEntity(
+        "shop_size",
+        "entity.shop_size",
+        fields={
+            "item_id": "entity.shop_item",
+            "name": "shop.field.size",
+            "position": "shop.field.size_position",
+        },
+        values={"availability": choice("shop.availability.")},
+        title=owned("shop_size", "item_id", "shop_item", "name"),
+    ),
+    AuditEntity(
         "shop_order",
         "entity.shop_order",
         important=True,
         fields={
             "item_id": "entity.shop_item",
+            "size_id": "entity.shop_size",
             "item_name": "shop.field.item_name",
             "status": "shop.orders.col.status",
             "paid": "shop.orders.paid",

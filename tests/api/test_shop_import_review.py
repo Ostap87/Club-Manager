@@ -14,6 +14,7 @@ import struct
 import time
 import unicodedata
 import zipfile
+from html import unescape
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,7 @@ def _apply(client: TestClient, token: str, page: str) -> Any:
         "csrf_token": token,
         "payload": _field(page, "payload"),
         "token": _field(page, "token"),
+        "seen": unescape(_field(page, "seen")),
         "commit": "1",
     }
     return client.post("/shop/import", data=form)

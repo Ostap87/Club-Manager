@@ -1,119 +1,18 @@
-/* The athlete list: filter groups, the filter panel and phone sheet, chips. Owner: stage 2, task S2.AL. */
+/* The athlete list: the club switch, the order, cards and the table, the chosen athletes. */
 @layer components {
-  /* ---- The bar above the results: club switch, toolbar, filters ---- */
-  .athletes-bar { @apply mb-4 flex flex-col gap-3; }
+  /* ---- The bar above the results (its shared parts: filters.css) ---- */
   .club-switch { @apply max-w-full self-start overflow-x-auto; scrollbar-width: none; }
   .club-switch .segmented-item { min-height: var(--control-h-field); }
-  .athletes-toolbar { @apply flex flex-wrap items-center gap-3; }
-  .athletes-search { @apply min-w-0 basis-full; }
   .athletes-sort { @apply w-auto min-w-0 flex-1; }
-  .athletes-toolbar .btn, .athletes-toolbar .input, .view-switch .segmented-item { min-height: var(--control-h-field); }
+  .view-switch .segmented-item { min-height: var(--control-h-field); }
   .view-switch { @apply hidden; }
-  .filter-toggle-wide { @apply hidden; }
   @media (min-width: 640px) {
-    .athletes-search { @apply flex-1 basis-auto; min-width: 16rem; }
     .athletes-sort { @apply flex-none; }
     .view-switch { @apply inline-flex; }
   }
   @media (min-width: 1024px) {
     .athletes-sort { @apply w-56; }
-    .filter-toggle-wide { @apply inline-flex; }
-    .filter-toggle-narrow { @apply hidden; }
   }
-
-  /* ---- Groups and controls ---- */
-  .filter-group { @apply flex min-w-0 flex-col gap-1.5; }
-  .filter-group .label { @apply mb-0; }
-  .filter-label { @apply flex items-center gap-1; }
-  .filter-controls { @apply flex min-w-0 flex-wrap gap-1.5; }
-  /* Names the club gives (tags) may be long: they wrap instead of being cut. */
-  .filter-controls .pill { @apply whitespace-normal; overflow-wrap: anywhere; }
-  .pill-check { @apply hidden; }
-  .pill:has(:checked) .pill-check { @apply inline-flex; }
-  /* A field that holds a value is marked, like a checked pill. */
-  .filter-input:not(:placeholder-shown), .filter-select:has(option:checked:not([value=""])) {
-    @apply border-accent-500 ring-1 ring-accent-500/30;
-  }
-  .filter-input { @apply w-24 min-w-0 flex-1; }
-
-  /* ---- The panel: groups 3-10 in one wrapper ----
-     Under 640 px: a full-screen sheet when open. 640-1023: an inline card with every
-     group. From 1024 px: the primary row always, the other groups in a card when open. */
-  .filter-panel { @apply hidden; }
-  .filter-sheet-head, .filter-sheet-foot { @apply hidden; }
-  /* The sheet is as large as the screen, never larger (dvh: without the browser's own
-     bars), and covers the bottom bar. Its head (title, close) sticks to the top and its
-     foot (reset, done) to the bottom; only the groups between them scroll. The edges keep
-     clear of a notch and of the home indicator. */
-  .filter-panel.is-open {
-    @apply fixed top-0 left-0 z-40 flex flex-col gap-5 overflow-y-auto bg-white py-0 dark:bg-surface-900;
-    --sheet-x: 1rem;
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
-    overscroll-behavior: contain;
-    padding-left: calc(var(--sheet-x) + env(safe-area-inset-left));
-    padding-right: calc(var(--sheet-x) + env(safe-area-inset-right));
-  }
-  .filter-panel.is-open .filter-sheet-head, .filter-panel.is-open .filter-sheet-foot {
-    @apply sticky z-10 flex shrink-0 items-center gap-2 bg-inherit;
-    margin-left: calc(-1 * (var(--sheet-x) + env(safe-area-inset-left)));
-    margin-right: calc(-1 * (var(--sheet-x) + env(safe-area-inset-right)));
-    padding-left: calc(var(--sheet-x) + env(safe-area-inset-left));
-    padding-right: calc(var(--sheet-x) + env(safe-area-inset-right));
-  }
-  .filter-panel.is-open .filter-sheet-head {
-    @apply top-0 justify-between border-b border-surface-200 pb-2 dark:border-white/10;
-    padding-top: calc(0.5rem + env(safe-area-inset-top));
-  }
-  .filter-panel.is-open .filter-sheet-foot {
-    @apply bottom-0 mt-auto border-t border-surface-200 pt-3 dark:border-white/10;
-    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
-  }
-  .filter-primary-row, .filter-more { @apply flex flex-col gap-5; }
-  .filter-noscript { @apply flex; }
-  html.filter-sheet-open { overflow: hidden; }
-
-  @media (min-width: 640px) {
-    .filter-panel.is-open {
-      @apply static z-auto grid grid-cols-2 gap-x-6 gap-y-4 overflow-visible rounded-[var(--radius-card)] border
-        border-card-line bg-card p-5 shadow-[var(--shadow-soft)] dark:bg-card;
-      width: auto;
-      height: auto;
-      overscroll-behavior: auto;
-    }
-    .filter-panel.is-open .filter-sheet-head, .filter-panel.is-open .filter-sheet-foot { @apply hidden; }
-    .filter-primary-row, .filter-more { display: contents; }
-    .filter-noscript { @apply col-span-full; }
-  }
-
-  @media (min-width: 1024px) {
-    .filter-panel, .filter-panel.is-open {
-      @apply static flex flex-col gap-3 overflow-visible rounded-none border-0 bg-transparent p-0 shadow-none;
-    }
-    .filter-primary-row { @apply flex flex-row flex-wrap gap-x-6 gap-y-2; }
-    .filter-primary-row .filter-group { @apply flex-row flex-wrap items-center gap-x-3; }
-    .filter-more { @apply hidden; }
-    .filter-panel.is-open .filter-more, .filter-panel.is-remembered .filter-more {
-      @apply grid grid-cols-4 gap-x-6 gap-y-4 rounded-[var(--radius-card)] border border-card-line bg-card p-5
-        shadow-[var(--shadow-soft)];
-    }
-  }
-
-  /* ---- Chips of the active filters (the first thing of the results) ---- */
-  .filter-chips-row { @apply mb-3 flex flex-wrap items-center gap-2; }
-  .filter-chips { @apply flex max-w-full min-w-0 flex-wrap items-center gap-2; }
-  .filter-chip {
-    @apply inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-accent-50 pr-1 pl-3 text-xs font-medium
-      text-accent-800 ring-1 ring-accent-600/20 dark:bg-accent-500/15 dark:text-accent-200;
-  }
-  .filter-chip-remove {
-    @apply relative grid size-6 shrink-0 place-items-center rounded-full hover:bg-accent-600/15
-      focus-visible:outline-2 focus-visible:outline-accent-500;
-  }
-
-  .results-head { @apply mb-3 flex flex-wrap items-center justify-between gap-x-4; }
-  .results-count { @apply text-sm text-ink-500 outline-none dark:text-ink-400; scroll-margin-top: 5rem; }
 
   /* ---- Results: the table hides columns by width; their content moves to the name cell ---- */
   .athletes-table .col-club, .athletes-table .col-weight, .athletes-table .col-phone { @apply hidden; }
@@ -212,13 +111,9 @@
     body:has([data-bulk-bar]) { --save-bar: 4.5rem; }
   }
 
-  /* A finger needs 44 px: chips and their remove control. */
+  /* A finger needs 44 px. */
   @media (pointer: coarse) {
     .bulk-bar .btn { min-height: var(--control-h-touch); min-width: var(--control-h-touch); }
-    .filter-chip { min-height: var(--control-h-touch); }
-    .filter-chip-remove { @apply size-9; }
-    .athletes-toolbar .btn, .athletes-toolbar .input, .view-switch .segmented-item, .club-switch .segmented-item {
-      min-height: var(--control-h-touch);
-    }
+    .view-switch .segmented-item, .club-switch .segmented-item { min-height: var(--control-h-touch); min-width: var(--control-h-touch); }
   }
 }
