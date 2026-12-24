@@ -13,14 +13,18 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
+from sqlalchemy.schema import CreateIndex
 
 from app.core.context import Actor, ClubContext
 from app.core.db import get_db
 from app.core.errors import ValidationFailed
 from app.core.models import AuditLog, Role
+from app.modules.shop.importer import parse_stock
 from app.modules.shop.models import ShopItem, ShopOrder, ShopSize
-from app.modules.shop.service import shop_service
+from app.modules.shop.service import order_lock, shop_service
+from app.modules.shop.stock import item_lock
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin import set_level
 from tests.api.test_shop import _item, _order
@@ -229,6 +233,108 @@ def test_a_page_that_is_old_changes_nothing(admin_client: TestClient) -> None:
     )
     assert "щойно змінив хтось інший" in r.text
     assert _left(admin_client, item["id"]) == {"S": 2}
+
+
+def test_saving_an_item_keeps_what_somebody_else_changed(
+    admin_client: TestClient, seed: Seed
+) -> None:
+    """The item is read, a colleague saves a price, a new name of a size and an arrival,
+    and only then the first person's change of the name is written."""
+    soon = (date.today() + timedelta(days=30)).isoformat()
+    item = _counted(admin_client, {"S": 1, "M": 0}, expected_on=soon)
+    url = f"/api/v1/shop/items/{item['id']}"
+    ids = _ids(admin_client, item["id"])
+    with get_db().session() as session:
+        ctx = ClubContext(seed.club.id, Actor(seed.admin.id, "a", seed.club.id, Role.ADMIN))
+        svc = shop_service(session, ctx)
+        old = svc.item(item["id"])
+        assert admin_client.patch(url, json={"price": "777"}).status_code == 200
+        r = admin_client.patch(f"{url}/sizes/{ids['M']}", json={"name": "Medium"})
+        assert r.status_code == 200, r.text
+        _receive(admin_client, item["id"], {"S": 1, "Medium": 1})
+        svc.save_item({"name": "Нова назва"}, old)
+        session.commit()
+    now = admin_client.get(url).json()
+    assert (now["name"], now["price"], now["expected_on"]) == ("Нова назва", "777.00", None)
+    assert _left(admin_client, item["id"]) == {"S": 2, "Medium": 1}
+    assert _ids(admin_client, item["id"])["Medium"] == ids["M"]
+
+
+def test_goods_return_to_a_size_added_again(admin_client: TestClient) -> None:
+    item = _counted(admin_client, {"S": 1, "M": 0})
+    url = f"/api/v1/shop/items/{item['id']}"
+    order = _order(admin_client, item["id"], customer="Гість", size="S")
+    _move(admin_client, order["id"], "ready")
+    sid = _ids(admin_client, item["id"])["S"]
+    assert admin_client.patch(f"{url}/sizes/{sid}", json={"name": "Small"}).status_code == 200
+    for sizes in (["M"], ["small", "M"]):
+        assert admin_client.patch(url, json={"sizes": sizes}).status_code == 200
+    _move(admin_client, order["id"], "cancelled")
+    assert _left(admin_client, item["id"]) == {"small": 1, "M": 0}
+
+
+def test_an_order_for_a_size_that_is_gone_is_not_given_out_in_silence(
+    admin_client: TestClient,
+) -> None:
+    item = _counted(admin_client, {"": 2})
+    order = _order(admin_client, item["id"], customer="Гість")
+    url = f"/api/v1/shop/items/{item['id']}"
+    sid = _ids(admin_client, item["id"])[""]
+    r = admin_client.put(f"{url}/sizes/{sid}/stock", json={"stock": 0, "reason": "Перерахували"})
+    assert r.status_code == 200
+    assert admin_client.patch(url, json={"sizes": ["S", "M"]}).status_code == 200
+    _move(admin_client, order["id"], "issued", 422)
+    _move(admin_client, order["id"], "cancelled")
+
+
+def test_in_stock_said_of_a_size_means_nothing_once_counted(admin_client: TestClient) -> None:
+    item = _item(admin_client, availability="to_order", sizes=["S", "M"])
+    url = f"/api/v1/shop/items/{item['id']}"
+    sid = _ids(admin_client, item["id"])["S"]
+    r = admin_client.patch(f"{url}/sizes/{sid}", json={"availability": "in_stock"})
+    assert r.status_code == 200 and _states(admin_client, item["id"])["S"] == "in_stock"
+    assert admin_client.patch(url, json={"count_stock": True}).status_code == 200
+    assert _states(admin_client, item["id"]) == {"S": "to_order", "M": "to_order"}
+    _order(admin_client, item["id"], customer="Гість", size="S", quantity=2)
+
+
+def test_names_that_differ_in_capitals_only(admin_client: TestClient, db: Session) -> None:
+    item = _counted(admin_client, {"S": 1, "M": 0})
+    url = f"/api/v1/shop/items/{item['id']}"
+    assert admin_client.patch(url, json={"sizes": ["S", "s"]}).status_code == 422
+    # Such a pair from before stays while nobody touches the sizes.
+    db.add(ShopSize(club_id=db.get(ShopItem, item["id"]).club_id, item_id=item["id"], name="s"))
+    db.commit()
+    assert admin_client.patch(url, json={"price": "5"}).status_code == 200
+    assert set(_left(admin_client, item["id"])) == {"S", "M", "s"}
+
+
+def test_names_never_grow_past_one_line(admin_client: TestClient) -> None:
+    names = ["A", *(f"розмір-{n:02}-довга" for n in range(11))]
+    item = _item(admin_client, sizes=names)
+    sid = _ids(admin_client, item["id"])[names[0]]
+    url = f"/api/v1/shop/items/{item['id']}/sizes/{sid}"
+    long = admin_client.patch(url, json={"name": "я" * 20})
+    assert len(", ".join(names)) <= 200 < len(", ".join(["я" * 20, *names[1:]]))
+    assert long.status_code == 422, long.text
+
+
+def test_the_cell_of_numbers() -> None:
+    assert parse_stock("S=3, M: 0") == {"S": 3, "M": 0} and parse_stock("7") == {"": 7}
+    for bad in ("S=3, s=5", "S=3, S=3", "S", "S=-1", "S=1.5", "=3"):
+        assert parse_stock(bad) is None, bad
+
+
+def test_the_locks_as_postgresql_gets_them() -> None:
+    """A new request refers to the item and must not wait for it; two changes of the same
+    numbers, or of the same order, must."""
+    item = str(item_lock("I", "C").compile(dialect=postgresql.dialect()))
+    assert item.rstrip().endswith("FOR NO KEY UPDATE OF shop_item")
+    order = str(order_lock("O").compile(dialect=postgresql.dialect()))
+    assert order.rstrip().endswith("FOR UPDATE")
+    only = next(i for i in ShopSize.__table__.indexes if i.name == "uq_shop_size_item_name")
+    sql = str(CreateIndex(only).compile(dialect=postgresql.dialect()))
+    assert "UNIQUE" in sql and "WHERE deleted_at IS NULL" in sql
 
 
 # ---- sizes -------------------------------------------------------------------------------
