@@ -19,6 +19,7 @@ from app.core.rbac.permissions import Resource
 from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
+    FAMILY_PANEL,
     FLAGS,
     MEMBER_CLUB_DATA,
     PAUSES,
@@ -40,6 +41,8 @@ from app.modules.membership.events import (
     PaymentDetailsChanged,
     PaymentRecorded,
 )
+from app.modules.membership.family_discount import CARD as PORTAL_FAMILY
+from app.modules.membership.family_discount import panel_context
 from app.modules.membership.handlers import (
     MembershipChangeHandler,
     MembershipFreezeChangeHandler,
@@ -185,7 +188,7 @@ module = ModuleSpec(
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         KEEP_EXTENSION_POINT: RETENTION_KEEP,
-        PORTAL_CARD: [PORTAL, PORTAL_DETAILS],
+        PORTAL_CARD: [PORTAL, PORTAL_DETAILS, PORTAL_FAMILY],
         MEMBER_CLUB_DATA: [CLUB_DETAILS],
         PAUSES: [PauseSource(MEMBERSHIP, pause_days)],
         JOB_EXTENSION_POINT: [
@@ -220,6 +223,16 @@ module = ModuleSpec(
         FLAGS: [
             FlagProvider(MEMBERSHIP, sheet_flags, training_only=True),
             FlagProvider(PAYMENT, debt_flags, today_only=True),
+        ],
+        FAMILY_PANEL: [
+            ProfileSection(
+                key="family_discount",
+                label_key="membership.family.title",
+                template="membership/_family_panel.html",
+                context=panel_context,
+                resource=MEMBERSHIP,
+                icon="wallet",
+            )
         ],
         PROFILE_SECTION: [
             ProfileSection(
