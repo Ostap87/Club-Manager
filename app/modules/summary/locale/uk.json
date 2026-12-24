@@ -75,5 +75,6 @@
   "audit.action.summary_auto": "Підсумок місяця 1-го числа",
   "audit.action.summary_auto_early": "Передчасний підсумок місяця не враховано",
   "entity.summary_letter": "Підсумок місяця",
-  "notifications.kind.summary_monthly": "Підсумок місяця"
+  "notifications.kind.summary_monthly": "Підсумок місяця",
+  "job.summary.monthly": "Щомісячний підсумок"
 }

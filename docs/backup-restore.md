@@ -41,9 +41,12 @@ Not included, on purpose:
 | `SCM_BACKUP_CRON_HOUR`       | `3`     | Hour of the day (0-23) in `SCM_TIMEZONE`.          |
 | `SCM_BACKUP_RETENTION_COUNT` | `14`    | Keep this many newest zips; older ones are deleted.  |
 
-- The scheduler runs inside the web process. The app must be running at that hour; if it
-  is not (PC switched off, container stopped), that day's backup is skipped and the
-  dashboard turns amber after 48 hours. Make a manual backup in that case.
+- The scheduler runs inside the web process. If the app is not running at that hour (PC
+  switched off or asleep, container stopped), the backup is made a few minutes after it
+  starts, unless more than 20 hours have passed (then the next night's is near) or a
+  backup newer than 12 hours exists.
+- When a backup fails, or there has been none for 48 hours, the super-administrator is
+  told in the application and by the channels he has set up.
 - The scheduler is not started when `SCM_ENV=test` or when the database is not SQLite.
 - With several uvicorn workers each worker schedules the job. A lock file
   (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup

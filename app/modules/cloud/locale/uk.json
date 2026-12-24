@@ -136,5 +136,7 @@
   "audit.action.cloud_retry": "Повтор надсилання в хмару",
   "audit.action.cloud_restore_requested": "Запит на відновлення з хмари",
   "audit.action.cloud_restored": "Файл відновлено з хмари",
-  "audit.action.cloud_restore_missing": "Відновлення відсутніх файлів з хмари"
+  "audit.action.cloud_restore_missing": "Відновлення відсутніх файлів з хмари",
+  "job.cloud.sync": "Копіювання файлів у хмару",
+  "job.cloud.verify": "Перевірка копій у хмарі"
 }

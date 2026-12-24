@@ -1521,5 +1521,11 @@
   "personal.error.changed": "Список змінився. Перегляньте його ще раз: нічого не видалено.",
   "personal.error.number": "Введіть ціле число в дозволених межах.",
   "personal.error.unknown": "Такого налаштування немає.",
-  "personal.audit.removed": "{kind}: видалено старших за строк — {n}"
+  "personal.audit.removed": "{kind}: видалено старших за строк — {n}",
+  "job.core.backup": "Нічна резервна копія",
+  "job.core.held_uploads": "Прибирання тимчасових файлів форм",
+  "job.core.sign_in_changes": "Прибирання старих записів про зміну даних для входу",
+  "job.core.trash_retention": "Остаточне видалення старих вилучених записів",
+  "job.core.audit_retention": "Прибирання старих записів журналу змін",
+  "job.core.watch": "Перевірка доступу до особистих даних"
 }

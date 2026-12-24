@@ -1,4 +1,4 @@
-"""attention_0001: fresh upgrade, downgrade of the attention branch to base, upgrade again, no
+"""attention_0001, attention_0002: fresh upgrade, downgrade of the attention branch to base, upgrade again, no
 difference between the migrations and the models, and no table rebuild."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from app.core import migrate
 from app.core.db import Base
 from tests.conftest import make_settings
 
-TABLES = {"attention_mark"}
+TABLES = {"attention_mark", "attention_trouble"}
 MIGRATIONS = Path(__file__).resolve().parents[2] / "app" / "modules" / "attention" / "migrations"
 
 

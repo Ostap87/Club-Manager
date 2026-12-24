@@ -534,5 +534,6 @@
   "membership.renewals.field.batch_skipped": "Пропущено",
   "membership.renewals.field.athletes": "Спортсмени",
   "membership.renewals.audit.made": "Продовжено абонементів: {n}",
-  "membership.renewals.audit.request": "Запропоновано продовжити абонементів: {n}"
+  "membership.renewals.audit.request": "Запропоновано продовжити абонементів: {n}",
+  "job.membership.daily_check": "Перевірка строків абонементів"
 }

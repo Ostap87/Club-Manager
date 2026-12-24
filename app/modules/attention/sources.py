@@ -1,4 +1,4 @@
-"""The core's own sources: backups, accounts that opened or took out unusually many personal
+"""The core's own sources: backups, the program's regular jobs, accounts that opened or took out unusually many personal
 cards, and the change log's old entries. They belong to no module, so the page brings them
 itself; backups cover every club and the log is read by the super-administrator alone, so
 only that role sees them."""
@@ -6,6 +6,8 @@ only that role sees them."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC
 
 from app.core.attention import (
     DANGER,
@@ -22,12 +24,19 @@ from app.core.backup import (
     mirror,
     second_copy_behind,
 )
+from app.core.backup.scheduler import backup_job
 from app.core.backup.keys import MISSING
+from app.core.backup.service import STALE_AFTER
+from app.core.db import utcnow
+from app.core.jobs import collect_jobs, failing
+from app.core.modules.registry import registry
+from app.core.storage import storage_settings
 from app.core.watch import PAGE as PERSONAL_PAGE
 from app.core.watch import alerts
 
 PAGE = "/admin/backups"
 STORAGE_PAGE = "/setup/storage"
+JOBS_PAGE = "/help/troubles"
 
 
 def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
@@ -83,6 +92,37 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
         )
 
 
+def backup_troubles(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """The same, without a program so new that its first night has not come yet."""
+    first = mirror.primary_club(q.session)
+    created = first.created_at if first is not None else None
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    new = created is not None and utcnow() - created < STALE_AFTER
+    for item in backups(q):
+        if not (new and item.occurrence == "never"):
+            yield replace(item, installation=True)
+
+
+def failing_jobs(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """The program's own regular work that ends with an error (``app.core.jobs``)."""
+    settings = storage_settings()
+    backup = backup_job(settings)
+    for f in failing(settings, [*collect_jobs(registry), *([backup] if backup else [])]):
+        name = f"job.{f.job.id}"
+        yield AttentionItem(
+            key=f.job.id,
+            occurrence="failing",
+            title=q.t.gettext("attention.jobs.failing"),
+            subject=q.t.gettext(name if name in q.t.catalog else "attention.jobs.other"),
+            since=q.day(f.since),
+            tone=DANGER,
+            href=JOBS_PAGE,
+            action_key="attention.jobs.read",
+            installation=True,
+        )
+
+
 def many_cards(q: AttentionQuery) -> Iterator[AttentionItem]:
     """An account opened or took out unusually many cards: who and how many, never whose."""
     for a in alerts(q.session, q.ctx.club_id):
@@ -132,6 +172,16 @@ SOURCES = [
         icon="save",
         order=90,
         superadmin_only=True,
+        troubles=backup_troubles,
+    ),
+    AttentionSource(
+        "attention.jobs",
+        "attention.jobs.title",
+        failing_jobs,
+        icon="refresh",
+        order=89,
+        superadmin_only=True,
+        troubles=failing_jobs,
     ),
     AttentionSource(
         "attention.audit",

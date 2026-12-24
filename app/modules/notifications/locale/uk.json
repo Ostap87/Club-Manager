@@ -437,5 +437,11 @@
   "notifications.msg.payment_details.money": "За цими реквізитами батьки переказують гроші клубу.",
   "notifications.msg.payment_details.club_deleted": "Клуб видалено: для його спортсменів тепер діють реквізити всього клубу.",
   "notifications.msg.payment_details.club_restored": "Клуб відновлено: для його спортсменів знову діють його власні реквізити.",
-  "notifications.msg.payment_details.ask": "Якщо ця зміна для вас несподівана, уточніть її в того, хто відповідає за оплати."
+  "notifications.msg.payment_details.ask": "Якщо ця зміна для вас несподівана, уточніть її в того, хто відповідає за оплати.",
+  "job.notifications.daily_scan": "Підготовка нагадувань",
+  "job.notifications.dispatch": "Надсилання сповіщень",
+  "job.notifications.telegram_poll": "Отримання повідомлень бота",
+  "notifications.attention.down": "Повідомлення не надсилаються",
+  "notifications.attention.channel.email": "Електронна пошта",
+  "notifications.attention.channel.telegram": "Telegram"
 }

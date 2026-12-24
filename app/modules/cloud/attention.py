@@ -93,5 +93,6 @@ SOURCES = [
         icon="cloud",
         order=80,
         admin_right="admin.options",
+        troubles=failures,
     )
 ]

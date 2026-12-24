@@ -18,9 +18,13 @@ from app.core.attention import (
     AttentionSource,
 )
 from app.core.db import utcnow
+from app.modules.notifications.guard import INTERRUPTED
 from app.modules.notifications.models import Channel, Delivery, DeliveryStatus
 
 DELAYED_AFTER = timedelta(hours=1)
+# How the errors of :mod:`.channels` begin that say nothing about the channel, and one that
+# says nothing at all (the program was stopped on the way).
+OF_ONE_ADDRESS = ("SMTP: recipient refused", "Telegram 400", "Telegram 403", INTERRUPTED)
 CHANNELS = (Channel.EMAIL.value, Channel.TELEGRAM.value)
 
 
@@ -82,6 +86,40 @@ def _items(
         )
 
 
+def channels_down(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """A channel by which nothing leaves the program: after the last message that arrived,
+    one has been failing for ``DELAYED_AFTER``, and not because of its own address (a
+    mistyped address or a person who blocked the bot is an item of the page, no alarm).
+    There is no last day: silence after a failure does not mean that it works again."""
+    now = utcnow()
+    for channel in CHANNELS:
+        here = (Delivery.club_id == q.ctx.club_id, Delivery.channel == channel)
+        arrived = q.session.scalar(
+            select(func.max(Delivery.sent_at)).where(*here, Delivery.sent_at <= now)
+        )
+        failed = select(Delivery.created_at).where(
+            *here,
+            Delivery.status == DeliveryStatus.FAILED.value,
+            Delivery.created_at < now - DELAYED_AFTER,
+            Delivery.last_error.is_not(None),
+            *(Delivery.last_error.not_like(f"{error}%") for error in OF_ONE_ADDRESS),
+        )
+        if arrived is not None:
+            failed = failed.where(Delivery.updated_at > arrived)
+        since = q.session.scalar(failed.order_by(Delivery.created_at).limit(1))
+        if since is not None:
+            yield AttentionItem(
+                key=f"down:{channel}",
+                occurrence="down",
+                title=q.t.gettext("notifications.attention.down"),
+                subject=q.t.gettext(f"notifications.attention.channel.{channel}"),
+                since=q.day(since),
+                tone=DANGER,
+                href=f"/admin/notifications?status={DeliveryStatus.FAILED.value}",
+                channel=channel,
+            )
+
+
 SOURCES = [
     AttentionSource(
         "notifications.delivery",
@@ -90,5 +128,6 @@ SOURCES = [
         icon="bell",
         order=70,
         admin_right="admin.options",
+        troubles=channels_down,
     )
 ]

@@ -310,5 +310,6 @@
   "shop.import.col.expected_on": "Дата надходження",
   "shop.import.reason": "Імпорт каталогу",
   "shop.import.error.stock": "Залишок: число або «S=3, M=0» для кожного розміру.",
-  "shop.import.error.stock_sizes": "У залишку є розмір, якого немає в товару."
+  "shop.import.error.stock_sizes": "У залишку є розмір, якого немає в товару.",
+  "job.shop.import_cleanup": "Прибирання файлів завантаження каталогу"
 }

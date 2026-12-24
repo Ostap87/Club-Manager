@@ -72,5 +72,16 @@
   "attention.watch.title": "Доступ до особистих даних",
   "attention.watch.cards": "Відкрито незвично багато карток",
   "attention.watch.records": "Вивантажено незвично багато даних",
-  "attention.widget.all": "Усі пункти: {n}"
+  "attention.widget.all": "Усі пункти: {n}",
+  "job.attention.sweep": "Оновлення сторінки «Потребує уваги»",
+  "job.attention.tell": "Сповіщення про збої",
+  "attention.jobs.title": "Регулярна робота програми",
+  "attention.jobs.failing": "Не виконується через помилку",
+  "attention.jobs.other": "Службове завдання",
+  "attention.jobs.read": "Що робити",
+  "attention.tell.title": "{subject}: {title}",
+  "attention.tell.hint": "Програма напише ще раз, коли проблему буде усунуто.",
+  "attention.tell.over": "Проблему усунуто: {subject}",
+  "attention.tell.was": "Було: {title}.",
+  "notifications.kind.program_trouble": "Збій у роботі програми"
 }

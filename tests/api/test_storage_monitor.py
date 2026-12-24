@@ -1,23 +1,20 @@
 """Storage monitor: thresholds (fake disk), admin page and API, banner (the
 super-administrator only,
-cached), dashboard widget, hard upload guard, "storage low" notification de-duplicated,
+cached), dashboard widget, hard upload guard (the notice: ``test_troubles.py``),
 cloud quota warning, module toggle."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.models import Role
 from app.core.storage import space
 from app.core.storage.space import MB, DiskUsage, evaluate
-from app.modules.notifications.models import Delivery
 from app.modules.storage_monitor import service as monitor
 from tests.api.conftest_b import athlete, club, disable_module
 from tests.conftest import Seed, add_user, make_settings, web_login
@@ -132,25 +129,6 @@ def test_upload_refused_below_hard_minimum(admin_client: TestClient, disk: FakeD
     # without a file the app keeps working
     r = admin_client.post("/api/v1/medical/certificates", data=data)
     assert r.status_code == 201
-
-
-def test_storage_low_notification_deduplicated(
-    admin_client: TestClient, db: Session, seed: Seed, disk: FakeDisk
-) -> None:
-    from app.core.storage import storage_settings
-
-    # An administrator of the club who is not the super-administrator gets no notice.
-    add_user(db, seed.club, "clubadmin", "Club-Admin-Pass-2026!", Role.ADMIN)
-    assert monitor.daily_check(db, storage_settings()) == 0
-    _low(disk, 5 * GB)
-    today = date(2026, 12, 12)
-    n = monitor.daily_check(db, storage_settings(), today)
-    assert n == 1  # the admin, in-app channel; the coach gets nothing
-    assert monitor.daily_check(db, storage_settings(), today) == 0
-    rows = db.scalars(select(Delivery).where(Delivery.kind == "storage_low")).all()
-    assert [r.recipient_user_id for r in rows] == [seed.admin.id]
-    assert "5,0 ГБ" in rows[0].body and rows[0].link == "/admin/storage"
-    assert monitor.daily_check(db, storage_settings(), date(2026, 12, 13)) == 1
 
 
 def test_cloud_quota_low_warns(

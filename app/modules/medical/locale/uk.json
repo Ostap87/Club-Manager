@@ -140,5 +140,6 @@
   "medical.portal.brief.expired": "Медична довідка закінчилася {date}",
   "medical.portal.brief.expiring": "Медична довідка діє до {date}",
   "medical.portal.brief.photo_waiting": "Фото довідки чекає на перевірку клубом",
-  "medical.portal.brief.photo_declined": "Фото довідки не підійшло: надішліть інше"
+  "medical.portal.brief.photo_declined": "Фото довідки не підійшло: надішліть інше",
+  "job.medical.daily_check": "Перевірка строків медичних довідок"
 }

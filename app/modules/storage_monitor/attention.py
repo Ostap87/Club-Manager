@@ -34,6 +34,7 @@ def space(q: AttentionQuery) -> Iterator[AttentionItem]:
             ),
             tone=DANGER if status.level == "critical" else WARNING,
             href=PAGE,
+            installation=True,
         )
     for quota in quotas(q.session, q.ctx.club_id):
         if quota.low:
@@ -55,5 +56,6 @@ SOURCES = [
         icon="server",
         order=91,
         superadmin_only=True,
+        troubles=space,
     )
 ]

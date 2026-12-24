@@ -12,14 +12,14 @@ from apscheduler.triggers.cron import CronTrigger
 from app.core.backup.service import (
     BackupError,
     BackupLocked,
-    UnsupportedDatabase,
     create_backup,
+    is_supported,
     list_backups,
-    sqlite_path,
     sweep_leftovers,
 )
 from app.core.config import Settings
 from app.core.db import utcnow
+from app.core.jobs import ScheduledJob, run_due
 
 log = logging.getLogger("scm.backup")
 
@@ -43,23 +43,36 @@ def run_scheduled_backup(settings: Settings) -> None:
         log.error("Scheduled backup failed; see data/backups/status.json")
 
 
+def backup_job(settings: Settings) -> ScheduledJob | None:
+    """The nightly backup as a job, so that a night the computer slept through is made up
+    like the others (``jobs.catch_up``); None when the program makes no backups itself. Its
+    failures are in ``data/backups/status.json``, not in the record of the jobs."""
+    if not settings.backup_enabled or not is_supported(settings):
+        return None
+    return ScheduledJob(
+        "core.backup",
+        lambda: run_scheduled_backup(settings),
+        {"hour": settings.backup_cron_hour, "minute": 0},
+        description="Make the nightly backup",
+    )
+
+
 def start_backup_scheduler(settings: Settings) -> BackgroundScheduler | None:
     """Start the daily job unless disabled, in tests, or on a non-SQLite database."""
     if settings.env != "test":
         sweep_leftovers(settings)
     if not settings.backup_enabled or settings.env == "test":
         return None
-    try:
-        sqlite_path(settings)
-    except UnsupportedDatabase:
+    job = backup_job(settings)
+    if job is None:
         log.warning("Automatic backups disabled: the database is not SQLite (use pg_dump)")
         return None
     tz = ZoneInfo(settings.timezone)
     scheduler = BackgroundScheduler(timezone=tz)
     scheduler.add_job(
-        run_scheduled_backup,
-        CronTrigger(hour=settings.backup_cron_hour, minute=0, timezone=tz),
-        args=[settings],
+        run_due,
+        CronTrigger(timezone=tz, **job.cron),
+        args=[settings, job],
         id="scm-daily-backup",
         coalesce=True,
         max_instances=1,
