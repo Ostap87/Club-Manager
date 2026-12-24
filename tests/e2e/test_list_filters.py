@@ -154,7 +154,11 @@ def test_the_first_click_after_a_search_is_not_lost(page: Page) -> None:
     _child_and_adult(page)
     page.goto("/athletes")
     page.locator("#q").press_sequentially("фільтренко", delay=20)
+    # The answer has come: the list may be long, so a name that is not on it says nothing.
+    expect(page).to_have_url(re.compile(r"[?&]q="))
+    expect(page.locator("#results")).to_contain_text("Фільтренко")
     expect(page.locator("#results")).not_to_contain_text("Фільтрович")
+    expect(page.locator("#results")).not_to_have_attribute("aria-busy", "true")
     asked: list[str] = []
     page.on("request", lambda r: asked.append(r.url))
     page.locator("#q").evaluate("e => e.blur()")
