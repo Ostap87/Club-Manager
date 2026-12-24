@@ -7,7 +7,7 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from app.modules.attendance.models import MarkStatus
-from app.modules.attendance.schemas import ClosedOut, FlagOut, RestOut, TapIn
+from app.modules.attendance.schemas import TWICE, ClosedOut, FlagOut, RestOut, TapIn
 
 
 class TrainingKey(BaseModel):
@@ -26,6 +26,7 @@ class MarkIn(TrainingKey, TapIn):
 
 class RestIn(TrainingKey):
     status: MarkStatus
+    twice: bool = Field(default=False, description=TWICE)
 
 
 class ScanIn(TrainingKey):

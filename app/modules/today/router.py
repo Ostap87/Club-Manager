@@ -166,9 +166,12 @@ def mark_rest(
     time: Time,
     status: Annotated[str, Form(max_length=16)],
     day: Day = "",
+    twice: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     try:
-        rest = TodayService(db, ctx, perms).mark_rest(source, time, status, _day(day), page.t)
+        rest = TodayService(db, ctx, perms).mark_rest(
+            source, time, status, _day(day), page.t, twice == "1"
+        )
     except ValidationFailed as exc:
         return refused(page, db, exc, PATH)
     db.commit()
@@ -300,7 +303,7 @@ def api_rest(
     train now). ``excused``: those who may not train and got `excused`, not `absent`."""
     t = get_translator(settings.default_locale)
     svc = TodayService(db, ctx, perms)
-    rest = svc.mark_rest(body.source, body.time, body.status.value, body.day, t)
+    rest = svc.mark_rest(body.source, body.time, body.status.value, body.day, t, body.twice)
     db.commit()
     return _sheet_out(svc, svc.sheet(body.source, body.time, t), t, rest)
 

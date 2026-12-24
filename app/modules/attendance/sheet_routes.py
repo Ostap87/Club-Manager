@@ -40,7 +40,7 @@ from app.modules.attendance.schemas import (
     SheetRestIn,
     SkippedOut,
 )
-from app.modules.attendance.service import ATTENDANCE, AttendanceService, parse_date
+from app.modules.attendance.service import ATTENDANCE, MIN_DAY, AttendanceService, parse_date
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter()
@@ -145,7 +145,7 @@ def day_page(
     bar = tabs(db, ctx)
     # Beside «Сьогодні» the other day starts with yesterday; alone, with today.
     start = today if bar[0].key == "day" else today - timedelta(days=1)
-    day = min(parse_date(request.query_params.get("date")) or start, today)
+    day = max(min(parse_date(request.query_params.get("date")) or start, today), MIN_DAY)
     trainings = [t for t in svc.trainings(day, every=True) if t.source]
     has_schedule = svc.has_schedule()
     return page.render(
@@ -154,7 +154,7 @@ def day_page(
         tab="day",
         day=day,
         today=today,
-        before=day - timedelta(days=1) if day.year > 1 else None,
+        before=day - timedelta(days=1) if day > MIN_DAY else None,
         after=day + timedelta(days=1) if day < today else None,
         trainings=trainings,
         # A closed training whose hour another one of the group took has no page.
@@ -225,11 +225,12 @@ async def mark_rest(
     ctx: ClubCtx,
     perms: Perms,
     status: Annotated[str, Form(max_length=16)],
+    twice: Annotated[str, Form(max_length=1)] = "",
 ) -> Response:
     key = SheetKey(ctx.today())
     try:
         key = await _key(request, ctx, perms)
-        rest = MarkingService(db, ctx, perms).mark_rest(key, status, page.t)
+        rest = MarkingService(db, ctx, perms).mark_rest(key, status, page.t, twice=twice == "1")
     except ValidationFailed as exc:
         return refused(page, db, exc, key.href() if key.chosen else DAY)
     db.commit()
@@ -289,6 +290,7 @@ def sheet_values(sheet: Sheet) -> dict[str, Any]:
                 status=MarkStatus(r.status) if r.status else None,
                 flags=flags_out(r.flags),
                 notice=r.notice,
+                elsewhere=r.elsewhere,
             )
             for r in sheet.rows
         ],
@@ -351,9 +353,10 @@ def api_rest(
 ) -> RestOut:
     """Give everybody who has no mark yet the same one. ``skipped``: those left without a
     mark for the coach to decide (a notice of absence; for `present` also whoever may not
-    train now). ``excused``: those who may not train and got `excused`, not `absent`."""
+    train now, or who is present on another sheet of the day unless ``twice`` is sent).
+    ``excused``: those who may not train and got `excused`, not `absent`."""
     svc, key, t = MarkingService(db, ctx, perms), _day_of(body), _t(settings)
-    rest = svc.mark_rest(key, body.status.value, t)
+    rest = svc.mark_rest(key, body.status.value, t, twice=body.twice)
     db.commit()
     sheet = svc.sheet(key, t)
     return RestOut(**sheet_values(sheet), **rest_values(sheet, rest))

@@ -28,7 +28,7 @@ from app.core.tenancy import NotFound
 from app.core.ui import blocked_path, module_hidden
 from app.modules.athletes.extensions import AthleteFlag
 from app.modules.athletes.flags import athlete_flags, held
-from app.modules.athletes.models import Athlete, MemberClub
+from app.modules.athletes.models import Athlete
 from app.modules.attendance.extensions import (
     ABSENCE_NOTICE,
     TAB,
@@ -46,11 +46,14 @@ from app.modules.attendance.models import (
 )
 from app.modules.attendance.service import (
     ATTENDANCE,
+    EARLY,
     STATUSES,
     AttendanceService,
     closed_key,
+    lock_marks,
     parse_date,
     parse_time,
+    too_early,
     training_closed,
 )
 
@@ -126,6 +129,7 @@ class SheetKey:
 
 HELD_NOTICE = "notice"
 HELD_TRAINING = "training"
+HELD_ELSEWHERE = "elsewhere"
 
 
 @dataclass
@@ -146,10 +150,15 @@ class Row:
     # What the athlete (or a parent) said beforehand: the reason in words.
     notice: str = ""
     # Whom «the rest are present» does not decide about: ``HELD_NOTICE`` (nor does «the
-    # rest are absent») or ``HELD_TRAINING`` (that one gives a valid reason). ``why`` may
-    # be empty when the viewer has no right to the reason.
+    # rest are absent»), ``HELD_TRAINING`` (that one gives a valid reason) or
+    # ``HELD_ELSEWHERE`` (unless the coach says to mark them too). ``why`` may be empty
+    # when the viewer has no right to the reason.
     held: str = ""
     why: str = ""
+    # Present on another sheet of the same day already: "18:00, <the group or the list>".
+    # A second "present" uses up a second training of the membership; two trainings in a
+    # day happen, so it is shown and not refused.
+    elsewhere: str = ""
 
     @property
     def search(self) -> str:
@@ -239,6 +248,8 @@ class MarkingService:
             return _Target(
                 s.member_club_id, s.discipline_id, s.source, s.held_on, s.start_time, listed, s
             )
+        if too_early(key.day):
+            raise ValidationFailed({"date": EARLY})
         if key.source:
             listed = svc.source_roster(key.source, key.day)
             if listed is None:
@@ -294,6 +305,54 @@ class MarkingService:
                 out.update({i: reason for i, reason in found.items() if i in ids})
         return out
 
+    def _elsewhere(self, target: _Target, ids: list[str], t: Any) -> dict[str, str]:
+        """Who of ``ids`` is marked present on another sheet of the same day, and where:
+        "18:00, <the group>" or the list of a member club. The door's scanner marks the
+        group's sheet and a coach may mark the same child on the list of the club: each
+        mark uses up a training. One query for the whole sheet, and the name of each
+        other sheet is looked up once."""
+        if not ids:
+            return {}
+        stmt = (
+            select(
+                AttendanceMark.athlete_id,
+                AttendanceSession.start_time,
+                AttendanceSession.source,
+                AttendanceSession.member_club_id,
+            )
+            .join(AttendanceSession, AttendanceSession.id == AttendanceMark.session_id)
+            .where(
+                AttendanceSession.club_id == self.ctx.club_id,
+                AttendanceSession.deleted_at.is_(None),
+                AttendanceSession.held_on == target.day,
+                AttendanceMark.status == MarkStatus.PRESENT.value,
+            )
+            .order_by(AttendanceSession.start_time, AttendanceSession.id)
+        )
+        if target.existing is not None:
+            stmt = stmt.where(AttendanceSession.id != target.existing.id)
+        wanted = set(ids)
+        found = [row for row in self.session.execute(stmt) if row[0] in wanted]
+        if not found:
+            return {}
+        clubs = {c.id: c.label for c in self.attendance.clubs()}
+        names: dict[tuple[str | None, str], str] = {}
+        out: dict[str, list[str]] = {}
+        for athlete_id, start, source, club_id in found:
+            if (source, club_id) not in names:
+                listed = self.attendance.source_roster(source, target.day) if source else None
+                # A group or a member club the viewer has no access to is not named.
+                names[source, club_id] = (
+                    listed.label
+                    if listed is not None
+                    else t.gettext("attendance.elsewhere.other")
+                    if source
+                    else clubs.get(club_id) or t.gettext("attendance.elsewhere.other")
+                )
+            where = ", ".join(p for p in (_hhmm(start), names[source, club_id]) if p)
+            out.setdefault(athlete_id, []).append(where)
+        return {athlete_id: "; ".join(places) for athlete_id, places in out.items()}
+
     def sheet(
         self, key: SheetKey, t: Any, *, training: Training | None = None, today: bool = False
     ) -> Sheet:
@@ -318,10 +377,12 @@ class MarkingService:
         )
         notices = self._notices(target, ids)
         stay = held(self.session, self.ctx, self.perms, ids, t, day)
+        elsewhere = self._elsewhere(target, ids, t)
         rows = []
         for a in athletes:
             mark = marks.get(a.id)
             notice = notices.get(a.id, "")
+            other = elsewhere.get(a.id, "")
             rows.append(
                 Row(
                     a,
@@ -330,13 +391,24 @@ class MarkingService:
                     flags.get(a.id, []),
                     notice=notice,
                     held=(
-                        HELD_NOTICE if a.id in notices else HELD_TRAINING if a.id in stay else ""
+                        HELD_NOTICE
+                        if a.id in notices
+                        else HELD_TRAINING
+                        if a.id in stay
+                        else HELD_ELSEWHERE
+                        if other
+                        else ""
                     ),
                     why=(
                         t.gettext("attendance.notice.told", reason=notice)
                         if a.id in notices
-                        else stay.get(a.id, "")
+                        else stay[a.id]
+                        if a.id in stay
+                        else t.gettext("attendance.elsewhere", where=other)
+                        if other
+                        else ""
                     ),
+                    elsewhere=other,
                 )
             )
         decision = self.attendance.decision(existing)
@@ -386,10 +458,14 @@ class MarkingService:
         self.write(key, tap, **how)
         return fresh
 
-    def mark_rest(self, key: SheetKey, status: str, t: Any, **how: Any) -> Rest:
+    def mark_rest(
+        self, key: SheetKey, status: str, t: Any, *, twice: bool = False, **how: Any
+    ) -> Rest:
         """Everybody who has no mark yet gets this one. Whoever said they will not come is
         left for the coach. Whoever may not train now is left too when the mark is
-        "present", and gets "excused" when it is "absent"."""
+        "present", and gets "excused" when it is "absent". Whoever is present on another
+        sheet of the day already is left when the mark is "present", unless the coach
+        said to mark them too (``twice``): it would use up a second training."""
         if status not in STATUSES:
             raise ValidationFailed({"marks": "attendance.error.status"})
         done = Rest()
@@ -400,6 +476,8 @@ class MarkingService:
             ids = [i for i in ids if i not in marked]
             told = self._notices(target, ids)
             stay = held(self.session, self.ctx, self.perms, ids, t, target.day)
+            ask = status == MarkStatus.PRESENT.value and not twice
+            elsewhere = self._elsewhere(target, ids, t) if ask else {}
             marks: dict[str, str] = {}
             for i in ids:
                 if i in told:
@@ -410,6 +488,9 @@ class MarkingService:
                 elif i in stay and status == MarkStatus.ABSENT.value:
                     done.excused.append((i, stay[i]))
                     marks[i] = MarkStatus.EXCUSED.value
+                elif i in elsewhere:
+                    why = t.gettext("attendance.elsewhere", where=elsewhere[i])
+                    done.left.append((i, why))
                 else:
                     marks[i] = status
             return marks
@@ -423,7 +504,7 @@ class MarkingService:
         def keep(existing: AttendanceSession | None, _ids: list[str]) -> dict[str, str]:
             if existing is None:
                 raise ValidationFailed({"note": "attendance.error.note_first"})
-            self.attendance.save({"note": note}, existing, today=self.ctx.today())
+            self.attendance.save({"note": note}, existing, today=self.ctx.today(), locked=True)
             return {}
 
         self.write(key, keep, **how)
@@ -442,17 +523,14 @@ class MarkingService:
         A coach taps faster than the server answers, and two coaches may mark one
         training: two requests must not each find "no record yet" and start one. So the
         write lock is taken before anything is read (``savepoint`` on SQLite, the row of
-        the member club on PostgreSQL: the one an entrance device locks, and no other, or
-        the two would wait for each other), and what the request read before it is read
-        again."""
+        the member club on PostgreSQL: ``lock_marks``, the one lock of everything that
+        writes a sheet), and what the request read before it is read again."""
         self.perms.require(f"{ATTENDANCE}.read")
         with savepoint(self.session):
             if check is not None:
                 check()
             club_id = self._target(key).club_id
-            self.session.scalar(
-                select(MemberClub.id).where(MemberClub.id == club_id).with_for_update()
-            )
+            lock_marks(self.session, club_id)
             # Only what is written here: the signed-in user's session stays loaded for the
             # page that a refusal shows after this database session is closed.
             for row in list(self.session.identity_map.values()):
@@ -482,7 +560,9 @@ class MarkingService:
                     "start_time": _hhmm(target.start) or None,
                     "marks": marks,
                 }
-                self.attendance.save(raw, existing, today=today, mark_source=mark_source)
+                self.attendance.save(
+                    raw, existing, today=today, mark_source=mark_source, locked=True
+                )
         return marks
 
 

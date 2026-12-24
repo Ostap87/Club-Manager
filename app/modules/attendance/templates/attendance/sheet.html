@@ -71,6 +71,11 @@
         <button type="{{ 'button' if batch else 'submit' }}" class="btn btn-secondary flex-1" name="status" value="present" data-rest="present"{% if not sheet.rest %} hidden{% endif %}>{{ _("attendance.rest.present") }}</button>
         <button type="{{ 'button' if batch else 'submit' }}" class="btn btn-secondary flex-1" name="status" value="absent" data-rest="absent">{{ _("attendance.rest.absent") }}</button>
       </div>
+      {# Present on another sheet of the day: «Решта присутні» leaves them out until the
+         coach says to mark them too (a second mark uses up a second training). #}
+      {% if sheet.held|selectattr("held", "equalto", "elsewhere")|list %}
+      <label class="flex min-h-11 items-center gap-2 text-sm" data-rest-ask{% if not sheet.left|selectattr("held", "equalto", "elsewhere")|list %} hidden{% endif %}><input class="checkbox" type="checkbox" name="twice" value="1" data-rest-twice><span>{{ _("attendance.rest.twice") }}</span></label>
+      {% endif %}
       {% if sheet.held %}
       <div class="text-sm" id="marks-left" data-marks-left{% if not sheet.left %} hidden{% endif %}>
         <p class="font-medium" data-left-some{% if not sheet.rest %} hidden{% endif %}>{{ _("attendance.rest.left") }}</p>

@@ -4,6 +4,9 @@
    reason; the pressed one again takes the mark back. The name opens the window with the
    card and the phones. Needs: sheet, row, post_base, fields, opens_athlete.
 
+   Whoever is marked present on another sheet of the same day is told so here, before the
+   coach marks them a second time (row.elsewhere).
+
    A coach taps the next athletes before the first answer comes. Each button sends its own
    request (a queued form forgets which button was pressed once the focus moves on), the
    rows do not wait for each other (the server puts the writes in order), and a second tap
@@ -39,6 +42,7 @@
   </div>
   <div class="flex flex-wrap items-center gap-1 pb-1 empty:hidden [&_.chip]:whitespace-normal">
     {%- if not row.status %}<span class="text-xs text-muted" data-row-unmarked>{{ _("attendance.mark.unmarked") }}</span>{% endif -%}
+    {%- if row.elsewhere %}<span class="chip chip-amber whitespace-normal wrap-break-word" data-elsewhere>{{ icon("alert", "size-3.5") }}{{ _("attendance.elsewhere", where=row.elsewhere) }}</span>{% endif -%}
     {%- if row.notice %}<span class="chip chip-sky whitespace-normal wrap-break-word" data-absence-notice>{{ icon("message", "size-3.5") }}{{ _("attendance.notice.told", reason=row.notice) }}</span>{% endif -%}
     {%- for f in row.flags %}<span class="chip chip-{{ f.color }}" title="{{ f.title }}" data-athlete-flag>{{ icon(f.icon, "size-3.5") }}{{ f.label }}</span>{% endfor -%}
     {%- if row.scanned %}<span class="badge badge-muted" title="{{ _('attendance.qr.mark_title') }}" data-qr-mark>{{ _("attendance.qr.mark") }}</span>{% endif -%}
