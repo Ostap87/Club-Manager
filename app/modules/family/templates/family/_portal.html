@@ -1,0 +1,7 @@
+{# «Особисті дані» of the cabinet: the confirmed family. card: family, athlete. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "family/_macros.html" import who with context %}
+<ul class="divide-y divide-tint" data-family-portal>
+  {% for r in card.family %}<li class="flex flex-wrap items-center gap-3 py-3 first:pt-0">{{ who(r) }}</li>{% endfor %}
+</ul>
+<a class="btn btn-secondary min-h-11 mt-2" href="/my/family?a={{ card.athlete.id }}">{{ icon("users", "size-4") }}{{ _("nav.my.family") }}</a>
