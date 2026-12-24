@@ -102,10 +102,17 @@ class CandidateOut(BaseModel):
     user_id: str
     display_name: str
     username: str
+    relations: list[str] = Field(
+        description="As whom the account can be linked: self, parent. An account that "
+        "is a parent's is not offered as the own account of an athlete under 18"
+    )
 
 
 class AccountOut(BaseModel):
-    relations: list[str] = Field(description="Who can be invited now: self, parent")
+    relations: list[str] = Field(
+        description="Who can be invited now: self, parent. Without self when the athlete "
+        "has an own account already: there is one at most"
+    )
     links: list[LinkOut]
     invitations: list[WaitingOut]
     candidates: list[CandidateOut] = Field(

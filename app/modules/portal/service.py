@@ -2,7 +2,10 @@
 the staff gives and takes away the access.
 
 The age rule: until 15 only a parent can have the account; from 15 the athlete can have
-their own; a parent's access ends when the athlete turns 18.
+their own; a parent's access ends when the athlete turns 18. So that the rule cannot be
+gone round, an athlete has one own account at most, an account is the own one of one
+athlete at most, and an account that looks after a child is not made the own account of
+somebody under 18 (that link would outlive the 18th birthday).
 """
 
 from __future__ import annotations
@@ -24,7 +27,12 @@ from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
-from app.core.invitations.service import InvitationService, InviteOption, state_of
+from app.core.invitations.service import (
+    InvitationGone,
+    InvitationService,
+    InviteOption,
+    state_of,
+)
 from app.core.models import ChangeRequest, ClubRole, Invitation, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
@@ -108,6 +116,46 @@ def allowed_relations(athlete: Athlete, today: date) -> tuple[str, ...]:
     return ("self", "parent") if age < ADULT_AGE else ("self",)
 
 
+def _live(club_id: str) -> tuple[Any, ...]:
+    """The links in force (a parent's one of a grown child is among them: see
+    ``link_valid``)."""
+    return (
+        PortalLink.club_id == club_id,
+        PortalLink.deleted_at.is_(None),
+        PortalLink.ended_at.is_(None),
+    )
+
+
+def own_taken(session: Session, club_id: str, athlete_id: str) -> bool:
+    """The athlete has an own account already: there is one at most."""
+    found = session.scalar(
+        select(PortalLink.id)
+        .where(*_live(club_id), PortalLink.athlete_id == athlete_id, PortalLink.relation == "self")
+        .limit(1)
+    )
+    return found is not None
+
+
+def open_relations(session: Session, athlete: Athlete, today: date) -> tuple[str, ...]:
+    """Who can be given the cabinet now: what the age allows, without the own account
+    when the athlete has one."""
+    allowed = allowed_relations(athlete, today)
+    if "self" in allowed and own_taken(session, athlete.club_id, athlete.id):
+        return tuple(r for r in allowed if r != "self")
+    return allowed
+
+
+def relation_error(session: Session, athlete: Athlete, relation: str, today: date) -> str | None:
+    """Why nobody can be given the athlete's cabinet as ``relation`` (a message key)."""
+    if relation not in RELATIONS:
+        return "portal.error.relation"
+    if relation not in allowed_relations(athlete, today):
+        return f"portal.error.relation.{relation}"
+    if relation == "self" and own_taken(session, athlete.club_id, athlete.id):
+        return "portal.error.relation.self_taken"
+    return None
+
+
 def link_valid(link: PortalLink, athlete: Athlete, today: date) -> bool:
     """A link works while it is not ended; a parent's one only while the child is a minor."""
     if link.ended_at is not None or link.deleted_at is not None:
@@ -143,6 +191,14 @@ class LinkRow:
     link: PortalLink
     user: User
     valid: bool
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """An account that can be given the athlete's cabinet, and as whom."""
+
+    user: User
+    relations: tuple[str, ...]
 
 
 class PortalService:
@@ -252,15 +308,12 @@ class PortalService:
             for link, user in rows
         ]
 
-    def candidates(self, athlete: Athlete) -> list[User]:
+    def candidates(self, athlete: Athlete, today: date) -> list[Candidate]:
         """Accounts of athletes and parents of this club that have no access to this
-        athlete yet: a parent of two children needs one account, not two. A coach is
-        offered only the accounts that already see an athlete of the coach's own."""
-        live = (
-            PortalLink.club_id == self.ctx.club_id,
-            PortalLink.deleted_at.is_(None),
-            PortalLink.ended_at.is_(None),
-        )
+        athlete yet, each with the relations it can be linked as: a parent of two
+        children needs one account, not two. A coach is offered only the accounts that
+        already see an athlete of the coach's own."""
+        live = _live(self.ctx.club_id)
         linked = select(PortalLink.user_id).where(*live, PortalLink.athlete_id == athlete.id)
         stmt = (
             select(User)
@@ -282,7 +335,22 @@ class PortalService:
                 self.ctx,
             )
             stmt = stmt.where(User.id.in_(known))
-        return list(self.session.scalars(stmt))
+        users = list(self.session.scalars(stmt))
+        held: dict[str, set[str]] = {}
+        for user_id, relation in self.session.execute(
+            select(PortalLink.user_id, PortalLink.relation).where(*live)
+        ):
+            held.setdefault(user_id, set()).add(relation)
+        offered = open_relations(self.session, athlete, today)
+        minor = age_on(athlete.birth_date, today) < ADULT_AGE
+        out = []
+        for user in users:
+            fit = tuple(
+                r for r in offered if _fit_error(held.get(user.id, set()), r, minor) is None
+            )
+            if fit:
+                out.append(Candidate(user, fit))
+        return out
 
     def link_account(
         self, athlete: Athlete, user_id: str, relation: str, today: date
@@ -290,15 +358,25 @@ class PortalService:
         """Give an account that exists already the cabinet of one more athlete. The
         caller has checked the actor's right, as for ``invite``."""
         errors: dict[str, str] = {}
-        if relation not in RELATIONS:
-            errors["relation"] = "portal.error.relation"
-        elif relation not in allowed_relations(athlete, today):
-            errors["relation"] = f"portal.error.relation.{relation}"
-        user = next((u for u in self.candidates(athlete) if u.id == user_id), None)
-        if user is None:
+        wrong = relation_error(self.session, athlete, relation, today)
+        if wrong:
+            errors["relation"] = wrong
+        found = next((c for c in self.candidates(athlete, today) if c.user.id == user_id), None)
+        if found is None:
             errors["user_id"] = "portal.error.account"
-        if errors or user is None:
+        elif not wrong and relation not in found.relations:
+            kinds = set(
+                self.session.scalars(
+                    select(PortalLink.relation).where(
+                        *_live(self.ctx.club_id), PortalLink.user_id == found.user.id
+                    )
+                )
+            )
+            minor = age_on(athlete.birth_date, today) < ADULT_AGE
+            errors["relation"] = _fit_error(kinds, relation, minor) or "portal.error.relation"
+        if errors or found is None:
             raise ValidationFailed(errors)
+        user = found.user
         link = PortalLink(
             club_id=self.ctx.club_id, user_id=user.id, athlete_id=athlete.id, relation=relation
         )
@@ -306,7 +384,9 @@ class PortalService:
             with savepoint(self.session):
                 self.links.add(link)
                 self.session.flush()
-        except IntegrityError as exc:  # the same form sent twice
+        except IntegrityError as exc:  # the same form sent twice, or two at one moment
+            if relation == "self" and own_taken(self.session, self.ctx.club_id, athlete.id):
+                raise ValidationFailed({"relation": "portal.error.relation.self_taken"}) from exc
             raise ValidationFailed({"user_id": "portal.error.account"}) from exc
         sync_cabinet_role(self.session, self.ctx.club_id, user.id)
         return link
@@ -350,10 +430,9 @@ class PortalService:
     ) -> tuple[Invitation, str]:
         """An invitation to the athlete's cabinet and its token. The caller has checked
         that the actor may give this access (``athlete.account`` and the athlete)."""
-        if relation not in RELATIONS:
-            raise ValidationFailed({"relation": "portal.error.relation"})
-        if relation not in allowed_relations(athlete, today):
-            raise ValidationFailed({"relation": f"portal.error.relation.{relation}"})
+        wrong = relation_error(self.session, athlete, relation, today)
+        if wrong:
+            raise ValidationFailed({"relation": wrong})
         return InvitationService(self.session, settings).create(
             self.ctx.actor,
             role=Role.ATHLETE.value,
@@ -361,6 +440,22 @@ class PortalService:
             option_values={OPTION_KEY: [athlete.id, relation]},
             authorized=True,
         )
+
+
+def _fit_error(held: set[str], relation: str, minor: bool) -> str | None:
+    """Why an account that holds live links of the kinds ``held`` cannot get one more as
+    ``relation`` (a message key). An account is one person: it is the own account of
+    one athlete. An account that looks after a child is a parent's: as the "own" account
+    of somebody under 18 it would keep the access after the 18th birthday, when a
+    parent's ends. An adult who trains and has a child in the club keeps one account for
+    both: the own record as ``self``, the child as ``parent``."""
+    if relation != "self":
+        return None
+    if "self" in held:
+        return "portal.error.account"
+    if "parent" in held and minor:
+        return "portal.error.relation.self_parent"
+    return None
 
 
 def _option(inv: Invitation) -> dict[str, Any]:
@@ -384,16 +479,17 @@ def _clean(session: Session, club_id: str, values: Sequence[str]) -> dict[str, s
     )
     if athlete is None:
         raise ValidationFailed({"athlete_id": "portal.error.athlete"})
-    if relation not in RELATIONS:
-        raise ValidationFailed({"relation": "portal.error.relation"})
-    if relation not in allowed_relations(athlete, club_today(session, club_id)):
-        raise ValidationFailed({"relation": f"portal.error.relation.{relation}"})
+    wrong = relation_error(session, athlete, relation, club_today(session, club_id))
+    if wrong:
+        raise ValidationFailed({"relation": wrong})
     return {"athlete_id": athlete.id, "relation": relation}
 
 
 def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
     """The account exists now: link it to the athlete, when the invitation still fits
-    (the athlete may have been removed, or have grown out of a parent's access)."""
+    (the athlete may have been removed, have grown out of a parent's access, or have got
+    an own account by another invitation). Two own invitations accepted at one moment:
+    the index lets one through and the other acceptance is undone as a whole."""
     data = value if isinstance(value, dict) else {}
     athlete = session.scalar(
         select(Athlete).where(
@@ -405,18 +501,25 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
     relation = str(data.get("relation") or "")
     if athlete is None:
         return
-    if relation not in allowed_relations(athlete, club_today(session, club_id)):
+    if relation_error(session, athlete, relation, club_today(session, club_id)):
         return
     session.add(
         PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
     )
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        # Another own invitation of the same athlete was accepted at this very moment.
+        # Nothing of this acceptance stays: no account without a cabinet.
+        session.rollback()
+        raise InvitationGone("revoked") from exc
     sync_cabinet_role(session, club_id, user.id)
 
 
 def _usable(session: Session, inv: Invitation) -> bool:
     """A cabinet invitation is good while the athlete is there and of an age for this
-    relation, and while the person who issued it could still issue it today."""
+    relation, while the athlete has no own account yet (for an own one), and while the
+    person who issued it could still issue it today."""
     data = _option(inv)
     athlete = session.scalar(
         select(Athlete).where(
@@ -428,7 +531,7 @@ def _usable(session: Session, inv: Invitation) -> bool:
     if athlete is None:
         return False
     today = club_today(session, inv.club_id)
-    if data.get("relation") not in allowed_relations(athlete, today):
+    if relation_error(session, athlete, str(data.get("relation") or ""), today):
         return False
     issuer = session.execute(
         select(User, UserClub.role)
