@@ -43,11 +43,17 @@ def _child_and_adult(page: Page) -> None:
     for last, born in (("Фільтренко", "2016-04-03"), ("Фільтрович", "1990-04-03")):
         made = page.request.post(
             "/api/v1/athletes",
-            data={"last_name": last, "first_name": "Мар’яна", "birth_date": born},
+            data={
+                "last_name": last,
+                "first_name": "Мар’яна",
+                "birth_date": born,
+                "emergency_name": "Олена",
+                "emergency_phone": "+380670000001",
+            },
             headers={"X-CSRF-Token": token},
         )
         # Already there: another test of this file made them.
-        assert made.status in (201, 409, 422), made.text()
+        assert made.status in (201, 409), made.text()
 
 
 def test_filters_with_one_thumb(thumb: Page) -> None:
