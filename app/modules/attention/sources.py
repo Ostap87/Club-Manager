@@ -1,7 +1,7 @@
 """The core's own sources: backups, the program's regular jobs, accounts that opened or
 took out unusually many personal cards, and the change log's old entries. They belong to no
-module, so the page brings them itself; backups cover every club and the log is read by the super-administrator alone, so
-only that role sees them."""
+module, so the page brings them itself; backups cover every club and the log is read by the
+super-administrator alone, so only that role sees them."""
 
 from __future__ import annotations
 

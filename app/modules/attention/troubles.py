@@ -19,8 +19,9 @@ application always (written at once, so also when the queue itself does not work
 the channels each has set up for himself (``notifications.delivery``: retries, the check
 right before sending, the log). A problem of a channel is not sent by that channel, and a
 beginning still waiting for its next try is taken back when the problem is over. What
-concerns the whole installation is told once, in the first club that can tell it. The page «Потребує уваги» switched off for the club changes
-nothing here: it is a list, this is an alarm.
+concerns the whole installation is told once, in the first club that can tell it. The page
+«Потребує уваги» switched off for the club changes nothing here: it is a list, this is an
+alarm.
 
 The text says what does not work, never whose data it was about, an address, a path or what
 a server answered. A source that cannot answer now leaves its problems as they are.
