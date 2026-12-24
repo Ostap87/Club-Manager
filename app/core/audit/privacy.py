@@ -11,7 +11,9 @@ mapper registry and never imports a module.
 The entry of a removal for good (``purge``) holds no value of any field, private or not:
 the writer (``service._removed``) stores the record's title in ``changes["_title"]`` and
 the names of the fields that were filled in ``_private``. An entry an older version stored
-with the whole record is masked here the same way when it is read.
+with the whole record is masked here the same way when it is read. The exception is a right
+or a setting of the club (``__audit_keep_values__`` of its model): its row is deleted when
+the default comes back, and the log must say which right or setting it was.
 """
 
 from __future__ import annotations
@@ -56,6 +58,16 @@ def private_fields(entity_type: str | None) -> frozenset[str]:
         if getattr(mapper.local_table, "name", None) == entity_type:
             found.update(getattr(mapper.class_, "__audit_private__", frozenset()))
     return frozenset(found)
+
+
+def keeps_values(entity_type: str | None) -> bool:
+    """Whether the table is one of rights or settings (``__audit_keep_values__``), whose
+    removal is recorded with its values."""
+    return bool(entity_type) and any(
+        getattr(mapper.local_table, "name", None) == entity_type
+        and getattr(mapper.class_, "__audit_keep_values__", False)
+        for mapper in Base.registry.mappers
+    )
 
 
 def _pair(value: Any) -> tuple[Any, Any]:
@@ -140,7 +152,7 @@ def _visible(
     """``visible_changes`` and the private fields without a file among them."""
     changes = without_flag(entity_type, changes, superadmin)
     fields = private_fields(entity_type)
-    if action == PURGE:
+    if action == PURGE and not keeps_values(entity_type):
         # Every field a removed record had is private, whatever its table says: what an
         # older version stored as ``[value, None]``. Counts of a job are ``[None, n]``.
         fields = fields | {
