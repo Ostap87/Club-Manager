@@ -62,8 +62,8 @@ from app.core.web import branding as branding_router
 from app.core.web import help as help_router
 from app.core.web import prefs as prefs_router
 from app.core.web import pwa as pwa_router
-from app.core.web import search as search_router
 from app.core.web import saved_filters as saved_filters_router
+from app.core.web import search as search_router
 from app.core.web import tours as tours_router
 from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
 from app.core.web.failures import UnhandledErrors
