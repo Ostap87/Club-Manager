@@ -14,20 +14,22 @@ from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
 from app.modules.athletes.models import Athlete
-from app.modules.membership import domain, trainings
+from app.modules.membership import domain
 from app.modules.membership.models import Membership
 from app.modules.membership.service import (
     MEMBERSHIP,
     PAYMENT,
-    current_by_athlete,
+    Standing,
     debt_number,
     debts_by_athlete,
+    standings,
+    status_text,
     totals,
 )
 from app.modules.membership.trainings import Usage
 
 GROUP = "membership.report.group"
-STATES = ("debtors", "expired", "used_up", "expiring", "active", "frozen", "none")
+STATES = ("debtors", "expired", "used_up", "expiring", "active", "upcoming", "frozen", "none")
 
 
 def _live(session: Session, ctx: ClubContext) -> Sequence[Membership]:
@@ -36,9 +38,9 @@ def _live(session: Session, ctx: ClubContext) -> Sequence[Membership]:
     ).all()
 
 
-def _current(session: Session, ctx: ClubContext) -> dict[str, Membership]:
-    """The current membership of every athlete."""
-    return current_by_athlete(_live(session, ctx))
+def _current(session: Session, ctx: ClubContext, today: date) -> dict[str, Standing]:
+    """The current membership of every athlete, and the next one."""
+    return standings(session, ctx.club_id, _live(session, ctx), today)
 
 
 def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
@@ -50,8 +52,7 @@ def _options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[st
 
 
 def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
-    current = _current(rc.session, rc.ctx)
-    today = rc.today
+    current = _current(rc.session, rc.ctx, rc.today)
     if value == "none":
         return stmt.where(Athlete.id.not_in(list(current)))
     if value == "debtors":
@@ -60,9 +61,11 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
             return stmt.where(false())
         # Who owes for any live membership, an earlier one too.
         ids = list(debts_by_athlete(_live(rc.session, rc.ctx)))
+    elif value == "upcoming":
+        # As the tab of the list: whose membership has not begun, and who has the next one.
+        ids = [a for a, s in current.items() if s.status == value or s.next is not None]
     elif value in ("expired", "used_up", "expiring", "active", "frozen"):
-        usage = trainings.usage_of(rc.session, rc.ctx.club_id, current.values())
-        ids = [a for a, m in current.items() if trainings.state(m, today, usage.get(m.id)) == value]
+        ids = [a for a, s in current.items() if s.status == value]
     else:
         return stmt
     return stmt.where(Athlete.id.in_(ids))
@@ -70,31 +73,30 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
 
 def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping[str, Any]:
     live = _live(session, ctx) if rows else []
-    current = current_by_athlete(live)
     return {
-        "membership": current,
+        "membership": standings(session, ctx.club_id, live, ctx.today()),
         "membership_debts": debts_by_athlete(live),
-        "membership_usage": trainings.usage_of(session, ctx.club_id, current.values()),
     }
 
 
+def _standing(a: Athlete, rc: RunContext) -> Standing | None:
+    found: Standing | None = rc.data.get("membership", {}).get(a.id)
+    return found
+
+
 def _m(a: Athlete, rc: RunContext) -> Membership | None:
-    m: Membership | None = rc.data.get("membership", {}).get(a.id)
-    return m
+    found = _standing(a, rc)
+    return found.current if found else None
 
 
 def _usage(a: Athlete, rc: RunContext) -> Usage | None:
-    m = _m(a, rc)
-    usage: Usage | None = rc.data.get("membership_usage", {}).get(m.id) if m else None
-    return usage
+    found = _standing(a, rc)
+    return found.usage if found else None
 
 
 def _status(a: Athlete, rc: RunContext) -> str | None:
-    m = _m(a, rc)
-    if m is None:
-        return None
-    state = trainings.state(m, rc.today, _usage(a, rc))
-    return rc.t.gettext(f"membership.status.{state}")
+    found = _standing(a, rc)
+    return status_text(rc.t, found.status, found.current.start_date) if found else None
 
 
 def _sessions_total(a: Athlete, rc: RunContext) -> int | None:

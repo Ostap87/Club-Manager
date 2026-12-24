@@ -1,0 +1,29 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("membership.renewals.title") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="/membership">{{ icon("chevron-left", "size-4") }}{{ _("nav.membership") }}</a>{% endblock %}
+{% block heading %}{{ _("membership.renewals.title") }}{% endblock %}
+{% block content %}
+<div class="grid gap-4" data-renewals-done>
+  <div class="alert {{ 'alert-info' if done.change else 'alert-success' }}" role="status">{{ icon("inbox" if done.change else "check") }}<div>
+    <p class="font-medium" data-renewals-made>{{ _("membership.renewals.sent" if done.change else "membership.renewals.made", n=done.made|length) }}</p>
+    <p class="text-sm">{{ _("membership.renewals.sent_hint" if done.change else "membership.renewals.total", sum=done.total) }}</p>
+  </div></div>
+  <section class="card p-0" aria-labelledby="rn-made">
+    <h2 id="rn-made" class="card-title px-5 py-3">{{ _("membership.renewals.sent_list" if done.change else "membership.renewals.made_list") }}</h2>
+    <ul class="divide-y divide-line-soft border-t border-line-soft">
+      {% for r in done.made %}
+      {% set m = done.created.get(r.id) %}
+      <li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-5 py-3">
+        <span class="min-w-0 break-words"><a class="font-medium hover:underline" href="{{ '/membership/' ~ m.id if m else '/athletes/' ~ r.athlete.id }}">{{ r.athlete.full_name }}</a>
+          <span class="block text-sm text-muted">{{ r.plan.name }}, <span class="tabular-nums">{{ fmt_date(r.start) }} – {{ fmt_date(r.end) }}</span></span></span>
+        <span class="font-semibold tabular-nums">{{ money(r.price, r.currency) }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% set skips, gone, left_out = done.skips, done.gone, done.left_out %}
+  {% include "membership/_renewal_skips.html" %}
+  <div><a class="btn btn-secondary" href="{{ back }}">{{ _("membership.renewals.back") }}</a></div>
+</div>
+{% endblock %}

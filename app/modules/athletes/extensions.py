@@ -585,6 +585,8 @@ class SelectionLink:
     # A POST route that does the same for one person: it reads the field ``athletes`` of
     # the form. The window of an athlete's contacts offers it; empty: only for a choice.
     one: str = ""
+    # Also for those who may only propose: the page behind sends a request for approval.
+    proposes: bool = False
 
 
 class BulkAction(ABC):

@@ -26,7 +26,7 @@ names its kind («меню», «блок», «частина сторінки»)
       of the chosen filters and the filters other modules add to it (the membership
       state).
   - **Абонементи:**
-    - the tabs "Закінчуються", "Прострочені", "Боржники" and "Усі" ("Активні" always
+    - the tabs "Закінчуються", "Прострочені", "Вичерпані", "Ще не почались", "Боржники" and "Усі" ("Активні" always
       stays);
     - the member-club filter and the plan filter.
   - **Сьогодні:** «"Сьогодні" відкривається першою». On (the default): a coach who may read
