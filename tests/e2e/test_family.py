@@ -46,7 +46,7 @@ def _fits(page: Page) -> None:
 def test_code_camera_answer_confirmation(page: Page, browser: Browser, live_server: str) -> None:
     login(page)
     father = _person(page, "Родинний", 41, "male")
-    son = _person(page, "Родинненко", 12, "male")
+    son = _person(page, "Родинненко-Старокостянтинівський", 12, "male")
     dad = _cabinet(page, browser, live_server, father, "self", "tato.r")
     mum = _cabinet(page, browser, live_server, son, "parent", "mama.r")
     try:
@@ -82,6 +82,7 @@ def test_code_camera_answer_confirmation(page: Page, browser: Browser, live_serv
         # The son's cabinet is now one of the father's.
         dad.goto("/my/family")
         expect(dad.locator("[data-portal-switch]")).to_contain_text("Родинненко")
+        _fits(dad)
         dad.goto("/my/profile")
         expect(dad.locator("[data-family-portal]")).to_contain_text("Син")
         _fits(dad)
