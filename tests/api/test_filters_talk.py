@@ -281,7 +281,7 @@ def test_recipients_of_a_broadcast_by_name_and_page(
     assert rows(nobody) == 0
     # The numbers of the tabs are of those found, on every tab.
     for page in (found, nobody):
-        assert re.search(r'status=pending"[^>]*>[^<]*<span class="tabular-nums">1</span>', page)
+        assert re.search(r'status=pending[^>]*>[^<]*<span class="tabular-nums">1</span>', page)
 
     # The athlete goes to another club: the name finds nothing, and the number of those
     # left out does not follow the search.

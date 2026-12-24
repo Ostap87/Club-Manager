@@ -292,6 +292,12 @@ def test_trash_by_title_person_and_page(
     assert "data-trash-purge-all" in first
     for query in ("?q=жива", "?kind=athlete", f"?who={deputy_id}"):
         assert "data-trash-purge-all" not in admin_client.get(f"/admin/trash{query}").text
+
+    # The super-administrator stays a neutral word for the others, in the choice as well.
+    page = _signed_in(app, "deputy").get("/admin/trash").text
+    assert seed.admin.id not in page
+    assert 'value="admin">адміністратор' in page
+
     # A button of a row leads back to the list as it was filtered, and nowhere else.
     r = admin_client.post(
         f"/admin/trash/athlete/{gone}/restore",
@@ -299,11 +305,6 @@ def test_trash_by_title_person_and_page(
         follow_redirects=False,
     )
     assert r.headers["location"] == "/admin/trash?kind=athlete&q=x"
-
-    # The super-administrator stays a neutral word for the others, in the choice as well.
-    page = _signed_in(app, "deputy").get("/admin/trash").text
-    assert seed.admin.id not in page
-    assert 'value="admin">адміністратор' in page
 
 
 def test_a_record_restored_while_the_trash_opens_is_left_out(
