@@ -41,6 +41,8 @@ def test_the_whole_list_is_renewed(page: Page) -> None:
     page.goto(f"/membership?tab=expiring&plan={plan}")
     _fits(page)
     page.locator("[data-renew-all]").click()
+    # A row that has just come is ready at once, however long the page takes to settle.
+    page.evaluate("htmx.config.defaultSettleDelay = 1000")
     rows = page.locator("[data-renewal]")
     expect(rows).to_have_count(3)
     button = page.locator("[data-renewals-do]")

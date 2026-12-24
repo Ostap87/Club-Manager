@@ -29,7 +29,7 @@
     {% endif %}
     {% if not r.open %}
     <button class="btn btn-ghost btn-sm" type="submit" formaction="/membership/renewals/preview" formnovalidate name="edit" value="{{ r.id }}" aria-label="{{ _('membership.renewals.edit_for', name=r.athlete.full_name) }}" data-renewal-edit
-            hx-post="/membership/renewals/row" hx-target="closest li" hx-swap="outerHTML">{{ icon("pencil", "size-4") }}{{ _("membership.renewals.edit") }}</button>
+            hx-post="/membership/renewals/row" hx-target="closest li" hx-swap="outerHTML settle:0ms">{{ icon("pencil", "size-4") }}{{ _("membership.renewals.edit") }}</button>
     {% endif %}
   </div>
   {% for note in r.notes %}
@@ -38,7 +38,7 @@
   {% if moved %}<p class="text-sm font-medium text-warning-fg sm:pl-8">{{ _("membership.renewals.row_counted" if stale == "counted" else "membership.renewals.row_changed") }}</p>{% endif %}
   {% if r.open %}
   {% set v = r.values %}
-  <div class="grid gap-3 sm:grid-cols-4 sm:pl-8" data-renewal-fields hx-post="/membership/renewals/row" hx-trigger="change" hx-target="closest li" hx-swap="outerHTML" hx-sync="this:replace" hx-vals='{"row": "{{ r.id }}"}'>
+  <div class="grid gap-3 sm:grid-cols-4 sm:pl-8" data-renewal-fields hx-post="/membership/renewals/row" hx-trigger="change" hx-target="closest li" hx-swap="outerHTML settle:0ms" hx-sync="this:replace" hx-vals='{"row": "{{ r.id }}"}'>
     <input type="hidden" name="was:{{ r.id }}" value="{{ v.plan_id }}|{{ v.start_date }}|{{ v.end_date }}|{{ v.base_price }}">
     <input type="hidden" name="own:{{ r.id }}" value="{{ sent.own.get(r.id, [])|sort|join(' ') }}">
     {% macro bad(name) %}{% if r.errors.get(name) %} aria-invalid="true" aria-describedby="rn-{{ name }}-{{ r.id }}-error"{% endif %}{% endmacro %}

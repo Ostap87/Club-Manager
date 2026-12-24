@@ -343,7 +343,8 @@ def standings(
     """Where every athlete stands, for the lists, the reports, the cabinet and whatever
     else shows a person's membership: one rule for all of them. On top of the dates
     (``pick_current``): a membership whose trainings are used up is over as well, so another
-    one that is valid today, or else the next one, takes its place; and one that is running
+    one that is valid today, or else the next one, takes its place (a valid one does not
+    while there are trainings beyond the number: they are to be seen); and one that is running
     out, or low on trainings, is simply active once the next one is issued: there is nothing
     left to do about it."""
     memberships = list(memberships)
@@ -360,6 +361,7 @@ def standings(
         m
         for m in memberships
         if m.athlete_id in spent
+        and not usage[spent[m.athlete_id].id].over
         and m is not spent[m.athlete_id]
         and m.deleted_at is None
         and m.start_date <= today <= domain.ends_on(m, today)
