@@ -1,0 +1,35 @@
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% block title %}{{ _("shop.photos.title") }}: {{ item.name }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/shop/items/{{ item.id }}">{{ icon("chevron-left", "size-4") }}{{ item.name }}</a>{% endblock %}
+{% block heading %}{{ _("shop.photos.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.photos.lead", n=more_max) }}</p>{% endblock %}
+{% block content %}
+<div class="grid max-w-3xl gap-6">
+  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3" data-photos>
+    {% if item.photo_key %}<li class="card overflow-hidden p-0"><img class="aspect-square w-full object-cover" src="{{ photo_url(item, 'thumb') }}" alt="{{ _('shop.photos.main') }}"><p class="p-3 text-sm font-medium">{{ _("shop.photos.main") }}</p></li>{% endif %}
+    {% for p in item.more_photos %}
+    <li class="card overflow-hidden p-0" data-photo="{{ p.id }}">
+      <img class="aspect-square w-full object-cover" src="{{ more_photo_url(p, 'thumb') }}" alt="{{ _('shop.photos.one', n=loop.index + 1) }}" loading="lazy">
+      <div class="flex flex-wrap gap-1 p-2">
+        <form method="post" action="/shop/items/{{ item.id }}/photos/{{ p.id }}/main">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ _("shop.photos.make_main") }}</button></form>
+        <form method="post" action="/shop/items/{{ item.id }}/photos/{{ p.id }}/remove">{{ csrf() }}<button class="btn btn-ghost btn-sm" type="submit">{{ _("shop.photos.remove") }}</button></form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if item.more_photos|length < more_max or not item.photo_key %}
+  <form method="post" action="/shop/items/{{ item.id }}/photos" enctype="multipart/form-data" class="card grid gap-3 p-5" data-photos-form>
+    {{ csrf() }}
+    <div>
+      <label class="label" for="p-files">{{ _("shop.photos.add") }}</label>
+      <input class="input{% if errors.photos %} input-invalid{% endif %}" id="p-files" name="photos" type="file" multiple required accept="image/jpeg,image/png,image/webp">
+      <p class="field-hint">{{ _("shop.field.photo_hint") }}</p>
+      {{ field_error(errors, "photos") }}
+    </div>
+    <div><button class="btn btn-primary" type="submit">{{ _("shop.photos.submit") }}</button></div>
+  </form>
+  {% else %}<p class="text-sm text-muted">{{ _("shop.photos.full") }}</p>{% endif %}
+</div>
+{% endblock %}
