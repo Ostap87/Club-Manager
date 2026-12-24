@@ -19,6 +19,7 @@ from app.core.auth.passwords import (
     hash_password,
     needs_rehash,
     password_policy_errors,
+    unknown_password_hash,
     verify_password,
 )
 from app.core.auth.reset_channels import forget_channels
@@ -369,8 +370,12 @@ class AuthService:
         wrong, or what is left to do (``Accept``). That runs with the account held again:
         it uses the code up, or returns a key when another request was quicker.
 
+        A right answer never counts as a wrong try, whatever the caller refuses afterwards:
+        the try is taken back in a commit of its own, before the account is held again. So
+        call this before anything is written.
+
         Returns the refusal with the account let go, or None: the account stays held until
-        the commit, and the try no longer counts."""
+        the commit."""
         hold_own_account(self.db, user)
         if self.too_many_tries(user, ip, session):
             let_go(self.db)
@@ -389,6 +394,9 @@ class AuthService:
             raise
         problem = found if isinstance(found, str) else None
         if not isinstance(found, str):
+            if tried is not None:
+                self.take_back(tried)
+                self.db.commit()
             hold_account(self.db, user)
             there = session is None or self.db.scalar(
                 select(UserSession.id).where(UserSession.id == session.id)
@@ -398,9 +406,9 @@ class AuthService:
                 raise NotAuthenticated()
             problem = found()
             if problem is None:
-                if tried is not None:
-                    self.take_back(tried)
                 return None
+            if tried is not None:  # the code was used up meanwhile: a wrong one after all
+                self.begin_try(user, ip, session)
         if tried is not None:
             self.record_failure(user, ip, "confirm_failed")
         let_go(self.db)
@@ -467,7 +475,7 @@ class AuthService:
         password by a link to the confirmed address, or gets a temporary one. Two-step
         sign-in stays when it is on; a setup that was not finished starts again. The
         caller holds the account. Not committed."""
-        user.password_hash = hash_password(secrets.token_urlsafe(32))
+        user.password_hash = unknown_password_hash()
         user.must_change_password = True
         user.totp_next_secret = None
         if not user.totp_enabled:

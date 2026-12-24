@@ -226,6 +226,10 @@ def device_not_mine(
         return _not_mine_page(page, auth, row, list(answer.errors))
     if answer.letters:
         tasks.add_task(send_letters, answer.letters, settings)
+    if answer.second_step_kept and answer.lost:
+        return redirect("/", flash=("warning", "auth.device.not_mine_done_kept_chat_lost"))
+    if answer.second_step_kept:
+        return redirect("/", flash=("warning", "auth.device.not_mine_done_kept"))
     if answer.lost:
         return redirect("/", flash=("warning", "auth.device.not_mine_done_chat_lost"))
     return redirect("/", flash=("success", "auth.device.not_mine_done"))

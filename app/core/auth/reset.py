@@ -37,7 +37,7 @@ from app.core import clock
 from app.core.audit.service import record
 from app.core.auth.account_lock import hold_account
 from app.core.auth.email import InvalidEmail, looks_like_email, normalize_email
-from app.core.auth.passwords import hash_password
+from app.core.auth.passwords import hash_password, unknown_password_hash
 from app.core.auth.reset_channels import ResetChannel, channel_by_key, channels_for, reaching
 from app.core.auth.service import AuthService, hash_token, normalize_username
 from app.core.config import Settings
@@ -108,6 +108,18 @@ class _Letter:
     club_id: str
     to: str
     links: list[tuple[str, str]] = field(default_factory=list)  # (login, token)
+
+
+@dataclass(frozen=True)
+class AlarmLink:
+    """The link for a new password after «Це не я», ready to be sent, with the hash the
+    account had and the one it has while the message is on its way."""
+
+    token: str = field(repr=False)
+    club_id: str
+    before: str = field(repr=False)
+    shut: str = field(repr=False)
+    letters: list[OutgoingMail | OutgoingNotice] = field(repr=False)
 
 
 class PasswordResetService:
@@ -345,20 +357,20 @@ class PasswordResetService:
             self._drop(token, user.id, club_id)
         return result
 
-    def send_after_alarm(self, user: User, ip: str) -> bool:
-        """«Це не я» (``app.core.auth.devices``): a link for a new password goes to the
-        account by its own ways, never to the page that asked. True when some channel took
-        it: only then the old password stops working too, so that nobody is left without
-        a way in. No limit is counted against the person: the alarm works once. Commits."""
+    def shut_after_alarm(self, user: User, ip: str) -> AlarmLink | None:
+        """«Це не я» (``app.core.auth.devices``): a link for a new password, and the old
+        password stops working at once, so nobody signs in with it while the message is on
+        its way. None: this installation makes no links. When no way reaches the account the
+        old password stays, and ``send_after_alarm`` answers False. The caller
+        holds the account, has ended its sessions, commits, and then calls
+        ``send_after_alarm``. Stopped in between, the account has a password nobody knows:
+        "forgot password" uses the same ways. No limit is counted against the person: the
+        alarm works once."""
         if not self.settings.public_url:
-            return False
-        hold_account(self.db, user)
-        before = user.password_hash
+            return None
+        self.db.flush()  # the ways to the account are the ones just put back
         now = utcnow()
         token = self._issue(user, ip[:64], now)
-        club_id = self._mail_club(user) or self._clubs(user)[0]
-        record(self.db, "password_reset_link", "user", user.id, club_id=club_id)
-        self.db.commit()
         t = self.t
 
         def text(club: str) -> str:
@@ -381,19 +393,26 @@ class PasswordResetService:
                 ]
             )
 
+        club_id = self._mail_club(user) or self._clubs(user)[0]
         letters = self.messages(user, "auth.reset.mail.subject", text)
-        sent = [deliver(self.db, self.settings, [letter]) for letter in letters]
-        if not any(sent):
-            self._drop(token, user.id, club_id)
-            return False
-        nobody_knows = hash_password(secrets.token_urlsafe(32))
+        link = AlarmLink(token, club_id, user.password_hash, unknown_password_hash(), letters)
+        if letters:
+            record(self.db, "password_reset_link", "user", user.id, club_id=club_id)
+            user.password_hash = link.shut
+        return link
+
+    def send_after_alarm(self, user: User, link: AlarmLink) -> bool:
+        """Send the link of ``shut_after_alarm``, after its commit. True when some channel
+        took it. Otherwise the old password works again, so that nobody is left without a
+        way in, unless a new one was set meanwhile. Commits."""
+        sent = [deliver(self.db, self.settings, [letter]) for letter in link.letters]
+        if any(sent):
+            return True
         hold_account(self.db, user)
-        if user.password_hash == before:
-            user.password_hash = nobody_knows
-            AuthService(self.db, self.settings).revoke_all(user.id)
-        # Otherwise the person was quicker: the new password is set already.
-        self.db.commit()
-        return True
+        if user.password_hash == link.shut:
+            user.password_hash = link.before
+        self._drop(link.token, user.id, link.club_id)  # commits both
+        return False
 
     def _drop(self, token: str, user_id: str, club_id: str) -> None:
         """A link that could not be sent: it stops working, and only the administrator's

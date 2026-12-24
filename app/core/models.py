@@ -359,7 +359,8 @@ class KnownDevice(IdMixin, Base):
 class SignInChange(IdMixin, Base):
     """A change a person made to their own sign-in data and the device it was made from
     (``app.core.auth.sign_in_changes``). ``before`` / ``after``: an address, or the
-    encrypted key of two-step sign-in. No FK to the device: it may be forgotten first."""
+    encrypted key of two-step sign-in. No FK to the device: it may be forgotten first;
+    ``sign_in_changes.REFUSED`` stands there when it was refused."""
 
     __tablename__ = "sign_in_change"
 

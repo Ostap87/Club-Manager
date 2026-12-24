@@ -361,7 +361,8 @@ def _settle(db: Session, row: KnownDevice, kept: frozenset[str]) -> None:
     comes back is new again. The row of a later one stays while its own link works, since
     what was changed from there goes back by that link; its cookie is worth nothing. So does
     the row of a device whose change of the second step stays (``kept``), with its notice:
-    a session on a known device can still answer about it."""
+    a session on a known device can still answer about it. What a forgotten one changed
+    stays in doubt (``sign_in_changes.refuse``)."""
     later = db.scalars(
         select(KnownDevice).where(
             KnownDevice.user_id == row.user_id,
@@ -374,6 +375,7 @@ def _settle(db: Session, row: KnownDevice, kept: frozenset[str]) -> None:
         if sign_in_changes.link_works(other) or other.id in kept:
             other.token_hash = hash_token(secrets.token_urlsafe(32))
         else:
+            sign_in_changes.refuse(db, other)
             db.delete(other)
     if row.id in kept:
         row.token_hash = hash_token(secrets.token_urlsafe(32))
@@ -429,8 +431,10 @@ def raise_alarm(db: Session, settings: Settings, token: str, ip: str) -> Answer 
         undone = sign_in_changes.undo(db, user, row, second_step=False)
         _settle(db, row, undone.kept)
         record(db, "login_not_mine", "user", user.id, club_id=club_id)
+        resets = PasswordResetService(db, settings)
+        link = resets.shut_after_alarm(user, ip)
         db.commit()
-        sent = PasswordResetService(db, settings).send_after_alarm(user, ip)
+        sent = link is not None and resets.send_after_alarm(user, link)
         return Answer(
             sent=sent,
             lost=undone.lost,

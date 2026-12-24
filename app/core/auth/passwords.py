@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import secrets
 import unicodedata
 from collections.abc import Iterable
@@ -19,6 +20,19 @@ _DUMMY_HASH = _hasher.hash("timing-equaliser-not-a-password")
 
 def hash_password(password: str) -> str:
     return _hasher.hash(password)
+
+
+def unknown_password_hash() -> str:
+    """A hash no password fits, for an account whose old password must stop working. Random
+    instead of computed, so it is ready at once, also while the account is held; comparing
+    with it takes as long as with any other."""
+
+    def text(length: int) -> str:
+        return base64.b64encode(secrets.token_bytes(length)).decode().rstrip("=")
+
+    h = _hasher
+    cost = f"m={h.memory_cost},t={h.time_cost},p={h.parallelism}"
+    return f"$argon2id$v=19${cost}${text(h.salt_len)}${text(h.hash_len)}"
 
 
 def verify_password(password_hash: str | None, password: str) -> bool:

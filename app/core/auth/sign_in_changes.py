@@ -18,6 +18,12 @@ stays: an old link can end sessions, but not undo a later protection.
   (``second_step``): the link of a letter may be read by whoever has a former mailbox. They
   go back for the very device the person answers about, and for a later one whose own link
   does not work (``link_works``). A later device whose link works has its own notice.
+
+What stands after all the answers does not depend on their order. A change that was put back
+is forgotten, so the one before it is the newest again; the other changes of a refused device
+are marked ``REFUSED`` and stay in doubt for every later answer, also when the device itself
+is forgotten. The second step is marked only by an answer inside the program: after the link
+of a letter its changes stay with the device, whose notice can still be answered.
 """
 
 from __future__ import annotations
@@ -38,6 +44,9 @@ from app.core.models import KnownDevice, RecoveryCode, SignInChange, User
 EMAIL = "email"
 SECOND_STEP = "second_step"
 CODES = "codes"
+
+# Instead of the device: whoever made the change was not the owner.
+REFUSED = "refused"
 
 KEEP_DAYS = 30  # as long as a notice in the program stands
 # A sign-in that must set two-step sign-in up does it before its device is known.
@@ -120,15 +129,28 @@ def adopt(db: Session, user_id: str, device_id: str) -> None:
     )
 
 
+def refuse(db: Session, device: KnownDevice) -> None:
+    """The device is forgotten without an answer of its own, together with an earlier one:
+    its changes stay in doubt. Not committed."""
+    db.execute(
+        update(SignInChange)
+        .where(SignInChange.user_id == device.user_id, SignInChange.device_id == device.id)
+        .values(device_id=REFUSED)
+        .execution_options(synchronize_session=False)
+    )
+
+
 def _back(
     rows: list[SignInChange], value: str | None, doubted: Callable[[SignInChange], bool]
-) -> str | None:
-    """The value before the newest unbroken run of doubted changes."""
+) -> tuple[str | None, list[SignInChange]]:
+    """The value before the newest unbroken run of doubted changes, and that run."""
+    run = []
     for row in rows:
         if row.after != value or not doubted(row):
             break
         value = row.before
-    return value
+        run.append(row)
+    return value, run
 
 
 @dataclass(frozen=True)
@@ -162,7 +184,7 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
         return [r for r in rows if r.kind in kinds]
 
     def wide(row: SignInChange) -> bool:
-        if row.device_id == device.id:
+        if row.device_id in (device.id, REFUSED):
             return True
         if row.device_id is None:
             return False  # a session from before the devices were remembered
@@ -178,7 +200,9 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
         return row.device_id == device.id or other is None or not link_works(other)
 
     done: list[str] = []
-    email = _back(of(EMAIL), user.email, wide)
+    gone: list[SignInChange] = []
+    email, run = _back(of(EMAIL), user.email, wide)
+    gone += run
     if email != user.email:
         user.email = email
         done.append(EMAIL)
@@ -191,19 +215,30 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
             channel.stop_linking(db, user.id)
         now = channel.linked(db, user.id)
         # A code nobody used changed nothing.
-        address = _back([r for r in notes if r.before != r.after], now, wide)
+        notes = [r for r in notes if r.before != r.after]
+        address, run = _back(notes, now, wide)
+        gone += run
         if address != now:
             done.append(channel.key)
             if not channel.put_back(db, user.id, address):
                 lost.append(channel.key)
+                # Nothing is linked now. The change before goes on from there, so an
+                # answer about it still finds the way to what was linked earlier.
+                earlier = next(iter(notes[len(run) :]), None)
+                if earlier is not None and earlier.after == address:
+                    earlier.after = None
     newest = next(iter(of(SECOND_STEP, CODES)), None)
-    key = _back(of(SECOND_STEP), key_of(user), narrow)
-    if key != key_of(user):
+    key, run = _back(of(SECOND_STEP), key_of(user), narrow)
+    gone += run
+    moved = key != key_of(user)
+    if moved:
         user.totp_secret = key
         user.totp_enabled = key is not None
         user.totp_last_step = totp.current_step() if key else None
         done.append(SECOND_STEP)
-    if newest is not None and narrow(newest):
+    # The codes go with the key they belong to, also when a later device made them.
+    if newest is not None and (narrow(newest) or (moved and wide(newest))):
+        gone += [r for r in of(CODES) if narrow(r) or (moved and wide(r))]
         db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
         done.append(CODES)
     # A key somebody was shown but nobody confirmed is worth nothing any more.
@@ -213,14 +248,24 @@ def undo(db: Session, user: User, device: KnownDevice, *, second_step: bool) -> 
     if done:
         record(db, "sign_in_restored", "user", user.id, summary=", ".join(done))
     kept = {
-        r.device_id for r in of(SECOND_STEP, CODES) if wide(r) and not narrow(r) and r.device_id
+        r.device_id
+        for r in of(SECOND_STEP, CODES)
+        if r not in gone and wide(r) and not narrow(r) and r.device_id and r.device_id != REFUSED
     }
+    left = [r for r in rows if r not in gone]
+    for row in gone:
+        db.delete(row)
+    for row in left:
+        if row.device_id == device.id and (second_step or row.kind not in (SECOND_STEP, CODES)):
+            row.device_id = REFUSED
+    db.flush()
     return Undone(tuple(done), tuple(lost), frozenset(kept))
 
 
 __all__ = [
     "CODES",
     "EMAIL",
+    "REFUSED",
     "SECOND_STEP",
     "adopt",
     "drop_old",
@@ -228,5 +273,6 @@ __all__ = [
     "link_made",
     "link_works",
     "note",
+    "refuse",
     "undo",
 ]
