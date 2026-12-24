@@ -247,6 +247,9 @@ def test_the_reception_reads_code_after_code(
         desk.locator("[data-scan-input]").fill(codes[1])
         desk.locator("[data-scan-input]").press("Enter")
         expect(desk.locator("[data-scan-name]")).to_have_text("Гостюк Павло")
+        # The field is under the picture: the page goes to the answer, the focus stays.
+        expect(result).to_be_in_viewport(ratio=1)
+        expect(desk.locator("[data-scan-input]")).to_be_focused()
         assert desk.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
     finally:
         desk.context.close()
