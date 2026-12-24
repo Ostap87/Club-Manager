@@ -400,18 +400,20 @@ async def staff_family_answer(
     return redirect(_staff_path(athlete_id), flash=("success", VERDICTS[verdict]))
 
 
-def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
-    """The block «Родина» of the athlete's card."""
+def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any] | None:
+    """The block «Родина» of the athlete's card; none for a reader with nothing to read."""
     perms = PermissionService(session, ctx.actor)
     svc = StaffFamily(session, ctx, perms)
     rows = svc.of(athlete)
-    can_edit = svc.can_edit()
+    manage = svc.can_edit() or bool(_panels(session, ctx, perms, athlete))
+    if not rows and not manage:
+        return None
     waiting = sum(1 for r in rows if r.relative.relation.status == WAITING)
     return {
         "athlete": athlete,
         "family": [r for r in rows if r.relative.relation.status == CONFIRMED],
         "waiting": waiting,
-        "manage": can_edit or waiting or bool(_panels(session, ctx, perms, athlete)),
+        "manage": manage or waiting,
     }
 
 

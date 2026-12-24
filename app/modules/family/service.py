@@ -739,10 +739,13 @@ class StaffFamily:
             raise PermissionDenied(EDIT)
 
     def _seen(self, ids: Iterable[str]) -> set[str]:
+        wanted = set(ids)
+        if not wanted:
+            return set()
         stmt = select(Athlete.id).where(
             Athlete.club_id == self.ctx.club_id,
             Athlete.deleted_at.is_(None),
-            Athlete.id.in_(set(ids)),
+            Athlete.id.in_(wanted),
         )
         return set(self.session.scalars(scoped(stmt, self.ctx)))
 
