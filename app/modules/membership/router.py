@@ -253,11 +253,29 @@ def _list_fields(svc: MembershipService, hidden: frozenset[str], t: Translator) 
     if len(clubs) > 1 and UI_FILTER_CLUB not in hidden:
         options = tuple(Option(c.id, c.label, c.color) for c in clubs)
         label = t.gettext("membership.filter.club")
-        fields.append(Field("club", label, "choice", options, place=QUICK))
+        fields.append(
+            Field(
+                "club",
+                label,
+                "choice",
+                options,
+                place=QUICK,
+                everything=t.gettext("membership.filter.all_clubs"),
+            )
+        )
     if plans and UI_FILTER_PLAN not in hidden:
         options = tuple(Option(p.id, p.name) for p in plans)
         label = t.gettext("membership.field.plan_id")
-        fields.append(Field("plan", label, "choice", options, place=QUICK))
+        fields.append(
+            Field(
+                "plan",
+                label,
+                "choice",
+                options,
+                place=QUICK,
+                everything=t.gettext("membership.filter.all_plans"),
+            )
+        )
     label = t.gettext("membership.field.end_date")
     fields.append(Field("ends", label, "dates", place="money"))
     return fields

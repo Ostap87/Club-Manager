@@ -66,6 +66,7 @@ class Field:
     step: str = "0.1"
     hint: str = ""  # a message key, shown under the control
     about: str = ""  # the key of a hint() by the label
+    everything: str = ""  # the text of "no choice"; empty: «Усі»
 
     @property
     def name(self) -> str:
@@ -258,6 +259,12 @@ class FilterBar:
     @property
     def cookie(self) -> str:
         return f"scm_{self.key}_filters"
+
+    def typed(self, end: Any) -> str:
+        """An end of a range as the input holds it."""
+        if end is None:
+            return ""
+        return end if isinstance(end, str) else fmt_number_param(end)
 
     def text(self, f: Field, value: str) -> str:
         if f.kind == "bool" and not f.options:

@@ -47,7 +47,7 @@
 </div>
 {%- endmacro %}
 
-{% macro _ends(f, value) -%}
+{% macro _ends(bar, f, value) -%}
 {% set dates = f.kind == "dates" %}
 {% set low = (value["min"] if dates else value[0]) if value else none %}
 {% set high = (value["max"] if dates else value[1]) if value else none %}
@@ -56,7 +56,7 @@
   {% if dates %}
   <label class="filter-day"><span class="text-xs text-muted">{{ word }}</span><input class="input filter-input" type="date" min="1900-01-01" name="{{ name }}" value="{{ end or '' }}" aria-label="{{ f.label }}: {{ word }}"></label>
   {% else %}
-  <input class="input filter-input" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" step="{{ f.step }}" min="0" name="{{ name }}" value="{{ end if end is not none else '' }}" placeholder="{{ word }}" aria-label="{{ f.label }}: {{ word }}">
+  <input class="input filter-input" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" step="{{ f.step }}" min="0" name="{{ name }}" value="{{ bar.typed(end) }}" placeholder="{{ word }}" aria-label="{{ f.label }}: {{ word }}">
   {% endif %}
   {% if loop.first and not dates %}<span class="text-ink-400" aria-hidden="true">–</span>{% endif %}
   {% endfor %}
@@ -82,15 +82,15 @@
   <div class="filter-controls">
     {% if f.kind == "multi" %}
     {% for o in f.options %}{{ filter_pill(f.name, o.value, o.text, value and o.value in value, o.dot) }}{% endfor %}
-    {% elif f.is_range %}{{ _ends(f, value) }}
+    {% elif f.is_range %}{{ _ends(bar, f, value) }}
     {% elif f.segmented %}
-    {% set options = [("", _("filter.any"))] %}
+    {% set options = [("", f.everything or _("filter.any"))] %}
     {% if f.options %}{% for o in f.options %}{% set _x = options.append((o.value, o.text)) %}{% endfor %}
     {% else %}{% set _x = options.append(("yes", _("common.yes"))) %}{% set _x = options.append(("no", _("common.no"))) %}{% endif %}
     {{ _segment(f.name, options, value or "") }}
     {% else %}
     <select class="input filter-select" name="{{ f.name }}" aria-label="{{ f.label }}">
-      <option value=""{% if not value %} selected{% endif %}>{{ _("filter.any") }}</option>
+      <option value=""{% if not value %} selected{% endif %}>{{ f.everything or _("filter.any") }}</option>
       {% for o in f.options %}<option value="{{ o.value }}"{% if value == o.value %} selected{% endif %}>{{ o.text }}</option>{% endfor %}
     </select>
     {% endif %}

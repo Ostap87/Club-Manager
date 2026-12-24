@@ -26,6 +26,8 @@
   "membership.tab.debtors": "Боржники",
   "membership.tab.all": "Усі",
   "membership.filter.club": "Клуб",
+  "membership.filter.all_clubs": "Усі клуби",
+  "membership.filter.all_plans": "Усі тарифи",
   "membership.status.active": "Активний",
   "membership.status.expiring": "Закінчується",
   "membership.status.expired": "Прострочений",
