@@ -103,6 +103,8 @@
   "competitions.timeline.place_2": "🥈 2 місце — {event}",
   "competitions.timeline.place_3": "🥉 3 місце — {event}",
   "competitions.timeline.place_0": "Участь у змаганнях — {event}",
+  "competitions.history.entered": "Заявлено на турнір «{event}», {date}",
+  "competitions.history.withdrawn": "Знято з турніру «{event}»",
 
   "competitions.stat.events": "Змагань",
   "competitions.stat.record": "Перемоги–поразки",

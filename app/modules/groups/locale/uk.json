@@ -295,6 +295,8 @@
   "groups.search.inactive": "Неактивна",
   "groups.profile.title": "Групи",
   "groups.profile.empty": "Не входить до жодної групи.",
+  "groups.history.joined": "Додано до групи «{group}»",
+  "groups.history.left": "Більше не займається в групі «{group}»",
   "groups.tour.title": "Як працює розклад",
   "groups.tour.tabs.title": "Розклад, плани, групи",
   "groups.tour.tabs.text": "Розклад складається з груп. У «Групах» задається склад і час тренувань, у «Плані тижня» записується, що група відпрацьовує.",

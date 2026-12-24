@@ -24,7 +24,7 @@
 <ul class="divide-y divide-tint text-sm"{% if tag %} {{ tag }}{% endif %}>
   {% for r in rows %}
   {% set t = r.tournament %}
-  <li class="py-3 first:pt-0 last:pb-0 [overflow-wrap:anywhere]" data-coming="{{ t.id }}">
+  <li class="py-3 first:pt-0 last:pb-0 [overflow-wrap:anywhere]" id="tournament-{{ t.id }}" data-coming="{{ t.id }}">
     <p class="flex flex-wrap items-center gap-x-2 gap-y-1"><span class="font-medium">{{ t.name }}</span>{% for e in r.entries %}<span class="badge badge-success">{{ _("competitions.status." ~ e.status) }}{% if e.weight_class %} · {{ e.weight_class }}{% endif %}</span>{% endfor %}</p>
     <p class="text-muted"><span class="tabular-nums">{{ fmt_date(t.starts_on) }}{% if t.ends_on and t.ends_on != t.starts_on %} – {{ fmt_date(t.ends_on) }}{% endif %}</span>{% if t.location %} · {{ t.location }}{% endif %}{% if r.club %} · {{ r.club.label }}{% endif %}</p>
     {% if r.only_listed %}<p class="mt-1" data-asked="accepted">{{ _("competitions.request.accepted") }}</p>{% endif %}

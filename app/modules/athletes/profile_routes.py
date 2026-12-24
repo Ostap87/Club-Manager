@@ -29,7 +29,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep, file_response
 from app.core.watch import count_card
 from app.core.web.templating import Page, PageDep, redirect
-from app.modules.athletes import documents
+from app.modules.athletes import documents, history
 from app.modules.athletes.basket import basket_state
 from app.modules.athletes.charts import LineChart, line_chart
 from app.modules.athletes.coach_contacts import staff_chat
@@ -108,8 +108,8 @@ def _timeline(
 ) -> list[TimelineEntry]:
     entries: list[TimelineEntry] = []
     for item in _visible(db, ctx, perms, TIMELINE):
-        if isinstance(item, TimelineProvider):
-            entries.extend(item.entries(db, ctx, a, t))
+        if isinstance(item, TimelineProvider) and item.progress:
+            entries.extend(history.opened(db, ctx, perms, e) for e in item.entries(db, ctx, a, t))
     if a.joined_date:
         entries.append(
             TimelineEntry(
@@ -175,8 +175,11 @@ def _progress(
     a: Athlete,
     t: Any,
     weights: list[Any] | None,
+    *,
+    with_timeline: bool = True,
 ) -> dict[str, Any]:
-    """Context of the progress history; ``weights`` is None without weight permission."""
+    """Context of the progress history; ``weights`` is None without weight permission. The
+    profile has no timeline in it: the history next to it says the same."""
     blocks = sorted(
         (
             (item, item.context(db, ctx, a))
@@ -188,7 +191,7 @@ def _progress(
     return {
         "weight": weight_progress(weights) if weights is not None else None,
         "blocks": blocks,
-        "timeline": _timeline(db, ctx, perms, a, t, weights or []),
+        "timeline": _timeline(db, ctx, perms, a, t, weights or []) if with_timeline else [],
     }
 
 
@@ -209,6 +212,27 @@ def athlete_progress(
     progress = _progress(db, ctx, perms, a, page.t, weights)
     template = "athletes/_progress_dialog.html" if page.is_htmx else "athletes/progress.html"
     return page.render(template, a=a, progress=progress)
+
+
+@web.get("/athletes/{athlete_id}/history")
+def athlete_history(
+    athlete_id: str,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    kind: str = "",
+    n: str = "",
+) -> Response:
+    """The athlete's history: the block alone for HTMX, or a page of its own."""
+    perms.require(f"{CORE}.read")
+    svc = _service(db, ctx, perms, storage, 0)
+    a = svc.repo.get(athlete_id, include_deleted=ctx.actor.is_admin)
+    events = history.staff(db, ctx, perms, a, page.t, kind, n)
+    template = "athletes/_events.html" if page.is_htmx else "athletes/events.html"
+    response: Response = page.render(template, a=a, events=events, base=f"/athletes/{a.id}/history")
+    return history.unkept(response)
 
 
 # Tabs of the athlete profile: key, label, icon. Modules place their sections with
@@ -252,11 +276,11 @@ def _weight_summary(weights: Sequence[Any], t: Translator) -> BlockSummary:
     return BlockSummary(text)
 
 
-def _changes_summary(history: Sequence[AuditEntry], page: Any) -> BlockSummary:
-    if not history:
+def _changes_summary(rows: Sequence[AuditEntry], page: Any) -> BlockSummary:
+    if not rows:
         return BlockSummary(page.t.gettext("athletes.profile.no_history"))
     return BlockSummary(
-        page.t.gettext("athletes.summary.changes", when=page.fmt_dt(history[0].created_at))
+        page.t.gettext("athletes.summary.changes", when=page.fmt_dt(rows[0].created_at))
     )
 
 
@@ -330,7 +354,7 @@ def athlete_profile(
     chart = line_chart([(w.measured_on, w.weight_kg) for w in weights[-60:]])
     changes = ChangeRequestService(db, ctx)
     pending, _ = changes.list(ChangeStatus.PENDING.value, entity_id=a.id)
-    history: list[dict[str, Any]] = []
+    log_rows: list[dict[str, Any]] = []
     # The audit entries about the athlete: every administrator's short history (settings
     # specification 4.5); its link to the full log is the super-administrator's.
     can_audit = ctx.actor.is_admin
@@ -351,10 +375,12 @@ def athlete_profile(
                 .limit(15)
             )
         ]
-        history = _history(rows, a, page.t)
+        log_rows = _history(rows, a, page.t)
     by_tab = _sections_by_tab(_sections(db, ctx, perms, a, page.t))
-    progress = _progress(db, ctx, perms, a, page.t, weights if view.can_weight else None)
-    has_progress = progress["weight"] is not None or progress["blocks"] or progress["timeline"]
+    seen_weights = weights if view.can_weight else None
+    progress = _progress(db, ctx, perms, a, page.t, seen_weights, with_timeline=False)
+    has_progress = progress["weight"] is not None or progress["blocks"]
+    events = history.staff(db, ctx, perms, a, page.t)
     shown = {
         "overview": True,
         "training": bool(by_tab.get("training")),
@@ -362,7 +388,7 @@ def athlete_profile(
         "sport": view.can_weight or bool(by_tab.get("sport")),
         "competitions": bool(by_tab.get("competitions")),
         "contact": bool(by_tab.get("contact")),
-        "history": bool(has_progress) or can_audit or bool(by_tab.get("history")),
+        "history": bool(has_progress or events.total) or can_audit or bool(by_tab.get("history")),
     }
     tabs = [t for t in PROFILE_TABS if shown[t[0]]]
     tab_keys = [t[0] for t in tabs]
@@ -385,11 +411,12 @@ def athlete_profile(
         pending=changes.views(pending, page.t),
         pending_fields=_pending_fields(pending),
         doc_tiles=documents.tiles(a, view, pending, today),
-        history=history,
+        history=log_rows,
         can_audit=can_audit,
         history_kept=kept_text(db, ctx.club_id, page.t) if can_audit else "",
-        changes_summary=_changes_summary([item["h"] for item in history], page),
+        changes_summary=_changes_summary([item["h"] for item in log_rows], page),
         has_progress=bool(has_progress),
+        events=events,
         verifiers=verifier_names(db, view),
         header_badges=_header_badges(db, ctx, perms, a),
         progress=progress,

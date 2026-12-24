@@ -17,13 +17,14 @@ from app.core.contact_ways import FIELD as WAYS_FIELD
 from app.core.contact_ways import FORM_FIELD, MOBILE_NEEDED, ways_from_form
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
-from app.core.i18n import get_translator
+from app.core.i18n import Translator, get_translator
 from app.core.invitations.links import forget_link, invite_link, stash_link, stashed_link
 from app.core.invitations.service import InvitationService
 from app.core.models import Invitation, Role
 from app.core.storage import StorageDep, file_response
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes import history
 from app.modules.athletes.coach_contacts import out as contact_out
 from app.modules.athletes.domain import age_on, format_phone
 from app.modules.athletes.extensions import (
@@ -35,6 +36,7 @@ from app.modules.athletes.extensions import (
     PORTAL_TRAINING,
 )
 from app.modules.athletes.models import MAX_PARENTS, Athlete
+from app.modules.athletes.schemas import HistoryOut
 from app.modules.athletes.selfedit import SELF_FIELDS
 from app.modules.athletes.service import (
     RELATIONS,
@@ -158,6 +160,34 @@ def cabinet_documents(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -
 @web.get("/my/results")
 def cabinet_results(page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "") -> Response:
     return _section(page, db, ctx, a, PORTAL_RESULTS)
+
+
+def _history(
+    db: Session, ctx: ClubContext, current: Mine, t: Translator, kind: str, n: str
+) -> history.History:
+    today = ctx.today()
+    hidden = minors.parents_pay(db, current, today)
+    return history.cabinet(db, ctx, current.athlete, t, kind, n, parents_pay=hidden)
+
+
+@web.get("/my/history")
+def cabinet_history(
+    page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "", kind: str = "", n: str = ""
+) -> Response:
+    """What happened and when: the block alone for HTMX, or the page."""
+    if not _is_athlete(ctx):
+        return redirect("/")
+    mine, current = _current(page, db, ctx, a)
+    if current is None:
+        return redirect(pages.HOME)
+    response: Response = page.render(
+        "athletes/_events.html" if page.is_htmx else "portal/history.html",
+        mine=mine,
+        athlete=current.athlete,
+        events=_history(db, ctx, current, page.t, kind, n),
+        base=f"/my/history?a={current.athlete.id}",
+    )
+    return history.unkept(response)
 
 
 @web.get("/my/profile")
@@ -510,6 +540,15 @@ def api_my_cards(
         )
         for c in pages.cards(db, ctx, athlete, section)
     ]
+
+
+@api.get("/my/athletes/{athlete_id}/history", response_model=HistoryOut)
+def api_my_history(
+    athlete_id: str, db: DbSession, ctx: ClubCtx, kind: str = "", n: int = history.PAGE
+) -> HistoryOut:
+    """What happened and when, newest first; `n` lines, by twenty; `kind` is one of `kinds`."""
+    current = PortalService(db, ctx).my_athlete(athlete_id, ctx.today())
+    return HistoryOut.of(_history(db, ctx, current, get_translator("uk"), kind, str(n)))
 
 
 def _payload_text(value: Any) -> str | None:

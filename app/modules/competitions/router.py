@@ -35,7 +35,7 @@ from app.core.ui import module_hidden
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on
-from app.modules.athletes.extensions import TimelineEntry
+from app.modules.athletes.extensions import TimelineEntry, in_cabinet
 from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.record_routes import form_values, mount_record_routes
@@ -49,6 +49,7 @@ from app.modules.athletes.service import (
 )
 from app.modules.competitions import weight
 from app.modules.competitions.extensions import TOURNAMENT_SECTION, TournamentSection
+from app.modules.competitions.history import tournament_href
 from app.modules.competitions.models import (
     Registration,
     RegistrationStatus,
@@ -162,7 +163,6 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
 
 
 def timeline(session: Session, ctx: ClubContext, athlete: Athlete, t: Any) -> list[TimelineEntry]:
-    href = f"/athletes/{athlete.id}#results"
     out = []
     for r in result_service(session, ctx).for_athlete(athlete):
         title = t.gettext(f"competitions.timeline.place_{r.place}", event=r.event_name)
@@ -177,7 +177,8 @@ def timeline(session: Session, ctx: ClubContext, athlete: Athlete, t: Any) -> li
                 sub,
                 "trophy",
                 MEDAL_COLORS.get(r.place, "muted"),
-                href,
+                None if in_cabinet(ctx) else tournament_href(r.tournament),
+                TOURNAMENT,
             )
         )
     return out
