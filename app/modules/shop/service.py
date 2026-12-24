@@ -23,7 +23,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import after_commit, after_rollback, begin_write
+from app.core.db import after_commit, after_rollback, begin_write, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.ids import new_id
@@ -188,6 +188,16 @@ class OrderGroup:
     @property
     def paid(self) -> bool:
         return all(o.paid for o in self.live)
+
+    @property
+    def due(self) -> list[tuple[Decimal, str]]:
+        """What is still to be paid."""
+        return totals([(o.total, o.currency) for o in self.live if not o.paid])
+
+    @property
+    def paid_apart(self) -> bool:
+        """Its things were not paid all at once and the same way: each says its own."""
+        return len({(o.paid, o.paid_on, o.paid_method) for o in self.live}) > 1
 
     @property
     def paid_undated(self) -> bool:
@@ -403,7 +413,12 @@ class ShopService:
             discard = discard_on_rollback(self.session, self.storage, (full, thumb))
         elif remove_photo and existing is not None:
             old_files = [existing.photo_key, existing.photo_thumb_key]
-            values["photo_key"] = values["photo_thumb_key"] = values["photo_sha256"] = None
+            # The next one takes its place: the others are not left without a main one.
+            heir = next(iter(existing.more_photos), None)
+            for key in ("photo_key", "photo_thumb_key", "photo_sha256"):
+                values[key] = getattr(heir, key) if heir is not None else None
+            if heir is not None:
+                heir.deleted_at, heir.deleted_by = utcnow(), self.ctx.actor.user_id
         try:
             if prepared is not None and self.storage is not None:
                 self.storage.put(values["photo_key"], prepared.image.full)
@@ -420,6 +435,7 @@ class ShopService:
             raise
         if self.storage is not None:
             delete_after_commit(self.session, self.storage, old_files)
+        self.session.expire(item, ["more_photos"])
         return item
 
     # ---- orders -------------------------------------------------------------------------
@@ -666,6 +682,11 @@ class ShopService:
                 raise ValidationFailed({"status": "shop.error.status"})
             values["status"] = status
         values |= clean_payment(raw, order, self.ctx.today())
+        if raw.get("price") not in (None, ""):  # agreed since, or never known before
+            price = parse_money(raw["price"])
+            if price is None or not 0 <= price <= PRICE_MAX:
+                raise ValidationFailed({"price": "shop.error.price"})
+            values["price"] = price
         if raw.get("note") is not None:
             note = str(raw["note"]).strip()
             if len(note) > NOTE_MAX:

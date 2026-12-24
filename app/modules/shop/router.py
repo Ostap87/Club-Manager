@@ -430,10 +430,14 @@ async def order_update(
     order = svc.order(order_id)
     form = await request.form()
     back = _back(form)
+    # Only what was changed on the form: somebody may have written the payment or the price
+    # while the page was open.
+    paid = bool(form.get("paid"))
     raw = {
         "status": form.get("status"),
         "was": form.get("was"),
-        "paid": bool(form.get("paid")),
+        "paid": None if form.get("paid_was") == ("1" if paid else "0") else paid,
+        "price": None if form.get("price") == form.get("price_was") else form.get("price"),
         "note": form.get("note"),
     }
     try:

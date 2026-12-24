@@ -1315,7 +1315,7 @@ def on_decided(session: Session, club_id: str, what: str, record_id: str) -> int
 
 
 def on_orders_ready(
-    session: Session, club_id: str, order_ids: Iterable[str], athlete_id: str
+    session: Session, club_id: str, order_ids: Iterable[str], athlete_id: str, moment: datetime
 ) -> int:
     if not enabled_for(session, club_id, {}):
         return 0
@@ -1324,6 +1324,7 @@ def on_orders_ready(
         club_id,
         order_ids,
         athlete_id,
+        moment,
         cap=get_notify_settings().cabinet_daily_cap,
         timezone=_timezone(session, club_id),
     )

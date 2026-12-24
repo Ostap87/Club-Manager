@@ -1,7 +1,9 @@
 {# The things in a basket, for the staff and the cabinet. Import WITH CONTEXT.
-   `url`: the page of the basket; `item_url`: the page of an item without its id. #}
+   `url`: the page of the basket; `item_url`: the page of an item without its id. The
+   numbers belong to the form of the order below ("basket-form"): what is typed counts also
+   when nobody presses "count again". #}
 {% from "core/partials/_icons.html" import icon as basket_icon %}
-{% macro basket_lines(lines, sums, url, item_url, quantity_max, photo_url, money, csrf_token) -%}
+{% macro basket_lines(lines, sums, url, item_url, quantity_max, photo_url, money, csrf_token, typed) -%}
 <ul class="card divide-y divide-line-soft p-0" data-basket-lines>
   {% for x in lines %}
   <li class="flex flex-wrap items-center gap-3 p-4" data-basket-line="{{ x.id }}">
@@ -12,11 +14,7 @@
       {% if x.error %}<p class="field-error" data-line-error>{{ _(x.error) }}</p>{% endif %}
     </div>
     <div class="flex items-center gap-2">
-      <form method="post" action="{{ url }}/lines/{{ x.id }}" class="flex items-center gap-2">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input class="input w-16 text-right tabular-nums" name="quantity" type="number" inputmode="numeric" min="1" max="{{ quantity_max }}" value="{{ x.quantity }}" aria-label="{{ x.item.name }}: {{ _('shop.field.quantity') }}">
-        <button class="btn btn-secondary btn-sm" type="submit" aria-label="{{ x.item.name }}: {{ _('shop.basket.change') }}">{{ _("shop.basket.change") }}</button>
-      </form>
+      <input class="input w-16 text-right tabular-nums" form="basket-form" name="quantity.{{ x.id }}" type="number" inputmode="numeric" min="1" max="{{ quantity_max }}" value="{{ typed.get(x.id, x.quantity) }}" aria-label="{{ x.item.name }}: {{ _('shop.field.quantity') }}">
       <form method="post" action="{{ url }}/lines/{{ x.id }}/remove">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ x.item.name }}: {{ _('shop.basket.remove') }}" title="{{ _('shop.basket.remove') }}" data-basket-remove>{{ basket_icon("trash", "size-4") }}</button>
@@ -24,6 +22,6 @@
     </div>
   </li>
   {% endfor %}
-  <li class="flex items-baseline justify-between gap-3 p-4"><span class="text-sm text-muted">{{ _("shop.basket.total") }}</span><span class="text-right text-lg font-semibold tabular-nums" data-basket-total>{% for amount, currency in sums %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}{% if lines|rejectattr("total", "none")|list|length < lines|length %}<span class="block text-xs font-normal text-muted">{{ _("shop.basket.some_unpriced") }}</span>{% endif %}</span></li>
+  <li class="flex flex-wrap items-center justify-between gap-3 p-4"><button class="btn btn-ghost btn-sm" type="submit" form="basket-form" formaction="{{ url }}/lines" formnovalidate data-recount>{{ _("shop.basket.recount") }}</button><span class="ml-auto text-sm text-muted">{{ _("shop.basket.total") }}</span><span class="text-right text-lg font-semibold tabular-nums" data-basket-total>{% for amount, currency in sums %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% else %}—{% endfor %}{% if lines|rejectattr("total", "none")|list|length < lines|length %}<span class="block text-xs font-normal text-muted">{{ _("shop.basket.some_unpriced") }}</span>{% endif %}</span></li>
 </ul>
 {%- endmacro %}

@@ -133,6 +133,7 @@ class OrderPatch(BaseModel):
     )
     paid_on: date | None = None
     paid_method: str | None = Field(default=None, description="cash | card | transfer | other")
+    price: str | float | None = Field(default=None, description="Of one piece, as agreed")
     note: str | None = Field(
         default=None,
         description="Not for a request made from a cabinet: its note is the account's own",

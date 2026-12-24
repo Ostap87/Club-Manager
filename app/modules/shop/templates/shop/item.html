@@ -74,6 +74,7 @@
           {{ field_error(errors, "note") }}
         </div>
         <div class="flex flex-wrap gap-2"><button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("shop.order.submit") }}</button><button class="btn btn-secondary" type="submit" name="to_basket" value="1" data-to-basket>{{ icon("plus", "size-4") }}{{ _("shop.basket.add") }}</button></div>
+        <p class="field-hint" data-basket-hint>{{ _("shop.basket.one_person") }}</p>
       </form>
     </section>
     {% elif item.state == "out" and item.is_active %}

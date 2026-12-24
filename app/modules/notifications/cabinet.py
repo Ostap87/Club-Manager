@@ -37,7 +37,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.clock import club_today
@@ -860,6 +860,9 @@ ORDERS_PAGE = "/my/shop/orders"
 ORDER_AT = f"{ORDERS_PAGE}#order-"
 
 
+READY_NAMES = 3  # the title of a notice is short
+
+
 def _ready_owners(
     session: Session, club_id: str, order: Any, owners: list[Owner], today: date
 ) -> list[Owner]:
@@ -889,21 +892,25 @@ def on_orders_ready(
     club_id: str,
     order_ids: Iterable[str],
     athlete_id: str,
+    moment: datetime,
     *,
     cap: int,
     timezone: str,
 ) -> int:
-    """Things from the club's shop were put aside: the family can come for them. One
-    notice names all that became ready at one go; a thing is told about once."""
+    """Things from the club's shop were put aside at ``moment``: the family can come for
+    them. The notice names all that waits for them of that order. A thing that went back
+    and is ready again is told about again, instead of what was not sent about it yet."""
     if "shop" not in registry or not cabinets_ready(session, club_id):
         return 0
     from app.modules.shop.models import ShopOrder
 
+    named = ShopOrder.id.in_(list(order_ids))
+    baskets = select(ShopOrder.basket_id).where(named, ShopOrder.basket_id.is_not(None))
     orders = session.scalars(
         select(ShopOrder)
         .where(
             ShopOrder.club_id == club_id,
-            ShopOrder.id.in_(list(order_ids)),
+            or_(named, ShopOrder.basket_id.in_(baskets)),
             ShopOrder.athlete_id == athlete_id,
             ShopOrder.status == "ready",
             ShopOrder.deleted_at.is_(None),
@@ -915,13 +922,27 @@ def on_orders_ready(
     today = club_today(session, club_id)
     owners = owners_of(session, club_id, [athlete_id], today).get(athlete_id, [])
     names = [f"{o.item_name} ({o.size})" if o.size else o.item_name for o in orders]
+    shown = ", ".join(names[:READY_NAMES])
+    if len(names) > READY_NAMES:
+        shown += f" (+{len(names) - READY_NAMES})"
+    session.execute(
+        update(Delivery)
+        .where(
+            Delivery.club_id == club_id,
+            Delivery.athlete_id == athlete_id,
+            Delivery.link.in_([f"{ORDER_AT}{o.id}" for o in orders]),
+            Delivery.status == DeliveryStatus.QUEUED.value,
+        )
+        .values(status=DeliveryStatus.CANCELLED.value, last_error="Replaced by a newer notice")
+        .execution_options(synchronize_session=False)
+    )
     q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
     q.add(
         Notice(
             kind=CHANGE_DECIDED,
             athlete_id=athlete_id,
-            key=(CHANGE_DECIDED, "order", orders[0].id),
-            context={"what": "order", "approved": True, "note": "", "name": ", ".join(names)},
+            key=(CHANGE_DECIDED, "order", orders[0].id, moment.isoformat()),
+            context={"what": "order", "approved": True, "note": "", "name": shown},
             path=f"{ORDER_AT}{orders[0].id}",
         ),
         _ready_owners(session, club_id, orders[0], owners, today),

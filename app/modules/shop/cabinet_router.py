@@ -20,7 +20,14 @@ from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
-from app.modules.shop.basket import LINES_MAX, Asked, totals, with_line
+from app.modules.shop.basket import (
+    LINES_MAX,
+    Asked,
+    seen_lines,
+    totals,
+    typed_quantities,
+    with_line,
+)
 from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
 from app.modules.shop.gallery import Gallery
 from app.modules.shop.models import OUT, ShopItem, ShopOrder, ShopPhoto
@@ -149,7 +156,11 @@ async def my_order_create(
 
 
 def _basket_page(
-    page: Any, shop: CabinetShop, values: dict[str, str], errors: dict[str, str]
+    page: Any,
+    shop: CabinetShop,
+    values: dict[str, str],
+    errors: dict[str, str],
+    typed: dict[str, str] | None = None,
 ) -> Response:
     lines = shop.basket().lines()
     errors = with_line(errors)
@@ -157,6 +168,8 @@ def _basket_page(
         "shop/my_basket.html",
         status_code=422 if errors else 200,
         lines=lines,
+        seen=seen_lines(lines),
+        typed=typed or {},
         sums=totals([(x.total, x.item.currency) for x in lines]),
         for_whom=shop.for_whom(),
         quantity_max=QUANTITY_MAX,
@@ -176,27 +189,31 @@ async def my_basket_place(request: Request, page: PageDep, db: DbSession, ctx: C
     shop = CabinetShop(db, ctx)
     form = await request.form()
     raw = {k: str(form.get(k) or "") for k in ("athlete_id", "note")}
-    basket = shop.basket()
+    typed = typed_quantities(form)
+    seen = form.get("seen")
     try:
-        shop.place(basket.asked(), raw)
-        basket.clear()
+        shop.place(shop.basket().take(typed, None if seen is None else str(seen)), raw)
     except ValidationFailed as exc:
         db.rollback()
-        return _basket_page(page, shop, raw, exc.errors)
+        return _basket_page(page, shop, raw, exc.errors, typed)
     db.commit()
     return redirect("/my/shop/orders", flash=("success", "shop.cabinet.flash.requested"))
 
 
-@web.post("/my/shop/basket/lines/{line_id}", dependencies=CABINET)
-async def my_basket_line(line_id: str, request: Request, db: DbSession, ctx: ClubCtx) -> Response:
+@web.post("/my/shop/basket/lines", dependencies=CABINET)
+async def my_basket_lines(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+    """Count the sum again with the numbers typed; the rest of the form stays as typed."""
+    shop = CabinetShop(db, ctx)
     form = await request.form()
+    raw = {k: str(form.get(k) or "") for k in ("athlete_id", "note")}
+    typed = typed_quantities(form)
     try:
-        CabinetShop(db, ctx).basket().change(line_id, str(form.get("quantity") or ""))
+        shop.basket().change(typed)
     except ValidationFailed as exc:
         db.rollback()
-        return redirect(BASKET, flash=("error", next(iter(exc.errors.values()))))
+        return _basket_page(page, shop, raw, exc.errors, typed)
     db.commit()
-    return redirect(BASKET)
+    return _basket_page(page, shop, raw, {})
 
 
 @web.post("/my/shop/basket/lines/{line_id}/remove", dependencies=CABINET)

@@ -13,7 +13,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep, file_response
 from app.core.web.templating import PageDep, redirect
-from app.modules.shop.basket import totals, with_line
+from app.modules.shop.basket import seen_lines, totals, typed_quantities, with_line
 from app.modules.shop.gallery import MORE_MAX, Gallery
 from app.modules.shop.payment import METHODS
 from app.modules.shop.router import ItemOut, _common, _item_out, _orders_access, _svc
@@ -26,13 +26,21 @@ PAGE = "/shop/basket"
 FIELDS = ("athlete_id", "customer", "note", "issued", "paid", "paid_on", "paid_method")
 
 
-def _page(page: Any, svc: ShopService, values: dict[str, str], errors: dict[str, str]) -> Response:
+def _page(
+    page: Any,
+    svc: ShopService,
+    values: dict[str, str],
+    errors: dict[str, str],
+    typed: dict[str, str] | None = None,
+) -> Response:
     lines = svc.basket().lines()
     errors = with_line(errors)
     return page.render(  # type: ignore[no-any-return]
         "shop/basket.html",
         status_code=422 if errors else 200,
         lines=lines,
+        seen=seen_lines(lines),
+        typed=typed or {},
         sums=totals([(x.total, x.item.currency) for x in lines]),
         athletes=svc.athletes() if lines else [],
         can_hand_over=svc.perms.can(f"{ORDER}.update"),
@@ -61,32 +69,36 @@ async def basket_place(
     raw = {k: str(form.get(k) or "") for k in FIELDS}
     # The day and the way stand on the form filled in; without the mark they say nothing.
     sent = raw if raw["paid"] else {**raw, "paid_on": "", "paid_method": ""}
-    basket = svc.basket()
+    typed = typed_quantities(form)
+    seen = form.get("seen")
     try:
-        svc.place(basket.asked(), sent)
-        basket.clear()
+        svc.place(svc.basket().take(typed, None if seen is None else str(seen)), sent)
     except ValidationFailed as exc:
         db.rollback()
-        return _page(page, svc, raw, exc.errors)
+        return _page(page, svc, raw, exc.errors, typed)
     db.commit()
     back = "/shop/orders" if perms.can(f"{ORDER}.read") else "/shop"
     done = "shop.flash.handed_over" if raw["issued"] else "shop.flash.ordered"
     return redirect(back, flash=("success", done))
 
 
-@web.post("/shop/basket/lines/{line_id}")
-async def basket_line(
-    line_id: str, request: Request, db: DbSession, ctx: ClubCtx, perms: Perms
+@web.post("/shop/basket/lines")
+async def basket_lines(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
+    """Count the sum again with the numbers typed; the rest of the form stays as typed."""
     _orders_access(perms, "create")
+    svc = _svc(db, ctx, perms)
     form = await request.form()
+    raw = {k: str(form.get(k) or "") for k in FIELDS}
+    typed = typed_quantities(form)
     try:
-        _svc(db, ctx, perms).basket().change(line_id, str(form.get("quantity") or ""))
+        svc.basket().change(typed)
     except ValidationFailed as exc:
         db.rollback()
-        return redirect(PAGE, flash=("error", next(iter(exc.errors.values()))))
+        return _page(page, svc, raw, exc.errors, typed)
     db.commit()
-    return redirect(PAGE)
+    return _page(page, svc, raw, {})
 
 
 @web.post("/shop/basket/lines/{line_id}/remove")

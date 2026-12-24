@@ -10,9 +10,9 @@
 {% if lines %}
 <div class="grid max-w-3xl gap-6">
   {{ field_error(errors, "basket") }}{{ field_error(errors, "lines") }}{{ field_error(errors, "status") }}
-  {{ basket_lines(lines, sums, "/shop/basket", "/shop/items/", quantity_max, photo_url, money, csrf_token) }}
-  <form method="post" action="/shop/basket" class="card grid gap-4 p-5" data-basket-form>
-    {{ csrf() }}
+  {{ basket_lines(lines, sums, "/shop/basket", "/shop/items/", quantity_max, photo_url, money, csrf_token, typed) }}
+  <form method="post" action="/shop/basket" id="basket-form" class="card grid gap-4 p-5" data-basket-form>
+    {{ csrf() }}<input type="hidden" name="seen" value="{{ seen }}">
     <div class="grid gap-4 sm:grid-cols-2">
       <div>
         <label class="label" for="b-athlete">{{ _("shop.field.athlete_id") }}</label>
@@ -43,6 +43,7 @@
 <div class="card empty-state">
   {{ icon("package") }}
   <p>{{ _("shop.basket.empty") }}</p>
+  {% if errors.basket %}<p class="text-sm" data-basket-gone>{{ _("shop.basket.maybe_sent") }} <a class="link" href="/shop/orders">{{ _("shop.basket.to_orders") }}</a></p>{% endif %}
   <a href="/shop" class="btn btn-secondary mt-3">{{ _("shop.tab.catalogue") }}</a>
 </div>
 {% endif %}

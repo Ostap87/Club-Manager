@@ -3,6 +3,7 @@ of an item, and the notice that an order can be picked up."""
 
 from __future__ import annotations
 
+import re
 import threading
 from datetime import date, timedelta
 from pathlib import Path
@@ -91,8 +92,10 @@ def test_basket_of_the_staff(admin_client: TestClient, db: Session) -> None:
     r = post(f"/shop/items/{tee['id']}/order", size="XXL", quantity="1", to_basket="1")
     assert r.status_code == 422
     line = lines[tee["id"]].id
-    assert post(f"/shop/basket/lines/{line}", quantity="0").status_code == 303
-    post(f"/shop/basket/lines/{line}", quantity="2")
+    r = post("/shop/basket/lines", customer="Мама", **{f"quantity.{line}": "0"})
+    assert r.status_code == 422 and 'value="0"' in r.text and 'value="Мама"' in r.text
+    r = post("/shop/basket/lines", customer="Мама", **{f"quantity.{line}": "2"})
+    assert r.status_code == 200 and 'value="Мама"' in r.text
     db.expire_all()
     assert db.get(ShopBasketLine, line).quantity == 2  # type: ignore[union-attr]
 
@@ -131,9 +134,11 @@ def test_a_basket_is_its_owners(
     line = db.scalar(select(ShopBasketLine.id))
     token = {"csrf_token": page_csrf(coach_client, "/shop")}
     assert "data-basket-line=" not in coach_client.get("/shop/basket").text
-    for tail in ("", "/remove"):
-        r = coach_client.post(f"/shop/basket/lines/{line}{tail}", data={**token, "quantity": "5"})
-        assert r.status_code == 404
+    r = coach_client.post(f"/shop/basket/lines/{line}/remove", data=token)
+    assert r.status_code == 404
+    coach_client.post("/shop/basket/lines", data={**token, f"quantity.{line}": "5"})
+    db.expire_all()
+    assert db.scalar(select(ShopBasketLine.quantity)) == 1
     # What was taken off sale since is named, and the order is not made.
     r = admin_client.patch(f"/api/v1/shop/items/{item['id']}", json={"is_active": False})
     assert r.status_code == 200
@@ -293,6 +298,53 @@ def test_payment_of_an_order(admin_client: TestClient, db: Session) -> None:
     assert _patch(admin_client, order["id"], paid=True, paid_on=day)["paid_on"] == day
 
 
+def _field(html: str, name: str) -> str:
+    found = re.search(rf'name="{re.escape(name)}" value="([^"]*)"', html)
+    assert found, name
+    return found.group(1)
+
+
+def test_an_old_page_does_not_undo_a_payment(admin_client: TestClient) -> None:
+    item = _item(admin_client, sizes=[], price="100")
+    order = _order(admin_client, item["id"], customer="Гість")
+    html = admin_client.get("/shop/orders").text
+    names = ("csrf_token", "was", "paid_was", "price", "price_was")
+    form = {n: _field(html, n) for n in names} | {"status": "ordered"}
+    _patch(admin_client, order["id"], paid=True, paid_method="card", price="80")
+    url = f"/shop/orders/{order['id']}"
+    admin_client.post(url, data=form)
+    row = admin_client.get("/api/v1/shop/orders").json()[0]
+    assert (row["status"], row["paid"], row["paid_method"]) == ("ordered", True, "card")
+    assert row["price"] == "80.00"
+    # What was changed on the form is written.
+    form |= {"was": "ordered", "paid_was": "1", "price_was": "80,00", "price": "75,50"}
+    admin_client.post(url, data=form)
+    row = admin_client.get("/api/v1/shop/orders").json()[0]
+    assert (row["paid"], row["price"]) == (False, "75.50")
+    _patch(admin_client, order["id"], 422, price="дорого")
+
+
+def test_an_order_paid_in_part_says_what_is_due(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    parent, first, _second = _family(app, admin_client, db)
+    a = _item(admin_client, "Дорога", sizes=[], price="500")
+    b = _item(admin_client, "Дешева", sizes=[], price="300")
+    rows = _place(parent, _line(a), _line(b), url=f"{MINE}/together", athlete_id=first)
+    early = (date.today() - timedelta(days=5)).isoformat()
+    _patch(admin_client, rows[0]["id"], paid=True, paid_on=early, paid_method="cash")
+    page = admin_client.get("/shop/orders").text
+    assert page.count("data-line-paid") == 1 and "Залишилося сплатити" in page
+    assert "data-due" in parent.get("/my/shop/orders").text
+    # Paid on two days: the form of both shows neither, and an empty one changes nothing.
+    _patch(admin_client, rows[1]["id"], paid=True, paid_method="card")
+    page = admin_client.get("/shop/orders").text
+    assert page.count("data-line-paid") == 2 and "оплатили по-різному" in page
+    done = _step(admin_client, rows[0]["id"], paid=True)
+    assert {o["paid_method"] for o in done} == {"cash", "card"}
+    assert early in {o["paid_on"] for o in done}
+
+
 def test_payment_of_several_things(admin_client: TestClient) -> None:
     item = _item(admin_client, sizes=[])
     first, second, third = _place(admin_client, *[_line(item)] * 3)
@@ -384,6 +436,58 @@ def test_basket_of_a_cabinet(app: FastAPI, admin_client: TestClient, db: Session
     assert {o.status for o in db.scalars(select(ShopOrder))} == {"cancelled"}
 
 
+def test_what_is_typed_and_seen_counts(app: FastAPI, admin_client: TestClient, db: Session) -> None:
+    parent, first, _second = _family(app, admin_client, db)
+    tee = _item(admin_client, "Футболка", sizes=[], price="100")
+    token = {"csrf_token": page_csrf(parent, "/my/shop"), "athlete_id": first}
+    url = "/my/shop/basket"
+    parent.post(f"/my/shop/items/{tee['id']}/order", data={**token, "to_basket": "1"})
+    line = db.scalar(select(ShopBasketLine.id))
+    form = {**token, "seen": _field(parent.get(url).text, "seen"), f"quantity.{line}": "3"}
+    # The price has changed since the page was opened: nothing is ordered, it is said.
+    admin_client.patch(f"/api/v1/shop/items/{tee['id']}", json={"price": "150"})
+    r = parent.post(url, data=form)
+    assert r.status_code == 422 and "змінилися ціна" in r.text and 'value="3"' in r.text
+    assert db.scalars(select(ShopOrder)).all() == []
+    r = parent.post(url, data=form | {"seen": _field(r.text, "seen")}, follow_redirects=False)
+    assert r.status_code == 303
+    (order,) = db.scalars(select(ShopOrder))
+    assert (order.quantity, order.price) == (3, 150)
+    # The same page sent once more.
+    r = parent.post(url, data=form)
+    assert r.status_code == 422 and "data-basket-gone" in r.text
+    r = _place(parent, _line(tee, None, 5), _line(tee, None, 5), url=f"{MINE}/together", expect=422)
+    assert "lines.1" in r["errors"]
+
+
+def test_a_basket_sent_twice_at_once(admin_client: TestClient, seed: Seed, db: Session) -> None:
+    item = _counted(admin_client, {"S": 5})
+    data = {"csrf_token": page_csrf(admin_client, "/shop"), "size": "S", "to_basket": "1"}
+    admin_client.post(f"/shop/items/{item['id']}/order", data=data)
+    actor = Actor(seed.admin.id, seed.admin.username, Role.ADMIN)
+    start, results = threading.Barrier(2), []
+
+    def send() -> None:
+        with get_db().session() as session:
+            svc = shop_service(session, ClubContext(seed.club.id, actor))
+            start.wait(10)
+            try:
+                svc.place(svc.basket().take({}), {"customer": "Гість", "issued": "1", "paid": "1"})
+                session.commit()
+                results.append("ok")
+            except ValidationFailed as exc:
+                session.rollback()
+                results.append(exc.errors["basket"])
+
+    threads = [threading.Thread(target=send) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert sorted(results) == ["ok", "shop.error.basket_empty"]
+    assert _left(admin_client, item["id"]) == {"S": 4}
+
+
 def test_limits_count_a_basket_once(app: FastAPI, admin_client: TestClient, db: Session) -> None:
     parent, first, second = _family(app, admin_client, db)
     items = [_item(admin_client, f"Річ {n}", sizes=[]) for n in range(10)]
@@ -423,7 +527,9 @@ def test_what_a_family_reads(
 
 
 def _texts(db: Session, username: str) -> list[str]:
-    return [f"{d.subject} {d.body}" for d in _told(db, username, READY) if "#order-" in d.link]
+    """What waits to be sent: a notice that a newer one replaces is cancelled."""
+    told = [d for d in _told(db, username, READY) if d.status != "cancelled"]
+    return [f"{d.title} {d.body}" for d in told if "#order-" in (d.link or "")]
 
 
 def test_the_family_hears_that_it_is_ready(
@@ -440,7 +546,7 @@ def test_the_family_hears_that_it_is_ready(
     (text,) = _texts(db, "mum")
     assert "Замовлення готове: Рашгард (M)" in text and "забрати в клубі" in text
     assert _texts(db, "dad") == [] and _texts(db, "teen") == []  # the other parent's request
-    # Said once, whatever is done with it later.
+    # Put back by mistake and ready again: told again, once.
     _patch(admin_client, hers, status="ordered")
     _patch(admin_client, hers, status="ready")
     assert len(_texts(db, "mum")) == 1
@@ -465,6 +571,30 @@ def test_the_family_hears_that_it_is_ready(
     _patch(admin_client, order[1]["id"], status="issued")
     db.expire_all()
     assert not cabinet.still_allowed(db, d)
+
+
+def test_no_ready_thing_is_forgotten(
+    admin_client: TestClient,
+    teen: Teen,  # noqa: F811
+    db: Session,
+) -> None:
+    teen.parent()
+    things = [_item(admin_client, f"Річ {n}", sizes=[]) for n in range(5)]
+    order = _place(admin_client, *[_line(t) for t in things], athlete_id=teen.id)
+    first, second = order[0]["id"], order[1]["id"]
+    _patch(admin_client, first, status="ready")
+    told = _told(db, "mum", READY)
+    for d in told:
+        d.status = "sent"  # and it went back after that
+    db.commit()
+    _patch(admin_client, first, status="ordered")
+    _step(admin_client, first, status="ready")
+    text = _texts(db, "mum")[-1]
+    assert "Річ 0, Річ 1, Річ 2 (+2)" in text
+    # One of them moves back and forth before the notice is sent: the others stay in it.
+    _patch(admin_client, second, status="ordered")
+    _patch(admin_client, second, status="ready")
+    assert len(_texts(db, "mum")) == 2 and "Річ 0, Річ 1, Річ 2 (+2)" in _texts(db, "mum")[-1]
 
 
 def test_nobody_is_told_of_a_guests_order(admin_client: TestClient, db: Session) -> None:
@@ -511,6 +641,9 @@ def test_photos_of_an_item(admin_client: TestClient, db: Session, settings: Sett
     r = admin_client.post(f"{page}/{photo['id']}/remove", data=token)
     assert r.status_code == 200 and admin_client.get(photo["url"]).status_code == 404
     assert len(_files(settings)) == 4
+    # Without the main one the next takes its place.
+    r = admin_client.delete(f"/api/v1/shop/items/{item['id']}/photo")
+    assert r.json()["photo_url"] and r.json()["photos"] == [] and len(_files(settings)) == 2
     assert "data-gallery" in admin_client.get(f"/shop/items/{item['id']}").text
 
 

@@ -17,7 +17,7 @@
       <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2" id="order-{{ o.id }}" data-my-order="{{ o.id }}">
         <div class="min-w-0">
           <p class="break-words font-semibold">{{ o.item_name }}</p>
-          <p class="mt-0.5 text-sm text-muted">{% if o.size %}{{ _("shop.field.size") }} {{ o.size }} · {% endif %}{{ _("shop.orders.qty", n=o.quantity) }}{% if o.total is not none %} · {{ money(o.total, o.currency) }}{% endif %}</p>
+          <p class="mt-0.5 text-sm text-muted">{% if o.size %}{{ _("shop.field.size") }} {{ o.size }} · {% endif %}{{ _("shop.orders.qty", n=o.quantity) }}{% if o.total is not none %} · {{ money(o.total, o.currency) }}{% endif %}{% if o.paid and live|rejectattr("paid")|list %} · {{ _("shop.orders.paid")|lower }}{% endif %}</p>
         </div>
         <div class="flex items-center gap-2">
           <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
@@ -33,7 +33,7 @@
     </div>
     {% if own and head.note %}<p class="mt-2 break-words text-sm">{{ head.note }}</p>{% endif %}
     <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-      <p>{% if mine|length > 1 %}{{ names.get(head.athlete_id, "") }} · {% endif %}{{ fmt_dt(head.created_at) }}{% if g|length > 1 %}{% for amount, currency in sums(live) %} · {{ _("shop.basket.total") }}: {{ money(amount, currency) }}{% endfor %}{% endif %}{% if live|rejectattr("paid")|list|length == 0 %} · {{ _("shop.orders.paid") }}{% endif %}{% if not own %} · <span data-not-own>{{ _("shop.cabinet.not_own") }}</span>{% endif %}</p>
+      <p>{% if mine|length > 1 %}{{ names.get(head.athlete_id, "") }} · {% endif %}{{ fmt_dt(head.created_at) }}{% if g|length > 1 %}{% for amount, currency in sums(live) %} · {{ _("shop.basket.total") }}: {{ money(amount, currency) }}{% endfor %}{% endif %}{% set unpaid = live|rejectattr("paid")|list %}{% if not unpaid %} · {{ _("shop.orders.paid") }}{% elif unpaid|length < live|length %}{% for amount, currency in sums(unpaid) %} · <span data-due>{{ _("shop.orders.due") }} {{ money(amount, currency) }}</span>{% endfor %}{% endif %}{% if not own %} · <span data-not-own>{{ _("shop.cabinet.not_own") }}</span>{% endif %}</p>
       {% if own and fresh|length > 1 %}
       <form method="post" action="/my/shop/orders/{{ fresh[0].id }}/cancel">
         {{ csrf() }}<input type="hidden" name="together" value="1">

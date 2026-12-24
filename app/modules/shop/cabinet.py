@@ -202,6 +202,8 @@ class CabinetShop:
         for n, a in enumerate(asked):
             quantity = clean_quantity(a.quantity, QUANTITY_MAX)
             found = problems(a.item, a.size, quantity, "shop.cabinet.error.quantity")
+            if not found and any(b.item is a.item and b.size == a.size for b in asked[:n]):
+                found = {"item_id": "shop.cabinet.error.twice"}  # else no limit of pieces
             if found:
                 errors[f"lines.{n}"] = next(iter(found.values()))
         return self._make(asked, raw, errors, "basket")
@@ -281,6 +283,8 @@ class CabinetShop:
     def cancel_together(self, order: ShopOrder) -> None:
         """What is still new of everything the account asked for with ``order``."""
         stmt = self._own().where(ShopOrder.basket_id == order.basket_id, ShopOrder.status == "new")
+        # In the order in which the staff locks them: nobody waits for the other.
+        stmt = stmt.order_by(ShopOrder.id)
         rows = list(self.session.scalars(stmt)) if order.basket_id else [order]
         if not rows:
             raise ValidationFailed({"status": "shop.cabinet.error.not_new"})

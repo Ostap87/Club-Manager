@@ -256,6 +256,7 @@ def _on_orders_ready(evt: object) -> None:
             evt.club_id,  # type: ignore[attr-defined]
             evt.order_ids,  # type: ignore[attr-defined]
             evt.athlete_id,  # type: ignore[attr-defined]
+            evt.occurred_at,  # type: ignore[attr-defined]
         )
 
 

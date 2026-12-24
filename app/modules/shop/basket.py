@@ -7,7 +7,7 @@ price of now. An order made of it is several rows of ``ShopOrder`` with one ``ba
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -17,13 +17,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import savepoint
+from app.core.db import begin_write, savepoint
 from app.core.errors import ValidationFailed
 from app.core.tenancy import NotFound
 from app.modules.shop.models import OUT, ShopBasketLine, ShopItem, ShopOrder, ShopSize
 from app.modules.shop.stock import choice_errors, row_named
 
 LINES_MAX = 10
+QUANTITY = "quantity."  # the fields of the page of a basket: + the id of the line
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,16 @@ def with_line(errors: dict[str, str]) -> dict[str, str]:
     return errors
 
 
+def typed_quantities(form: Mapping[str, Any]) -> dict[str, str]:
+    """The numbers typed on the page of a basket, by the id of the line."""
+    return {k.removeprefix(QUANTITY): str(v) for k, v in form.items() if k.startswith(QUANTITY)}
+
+
+def seen_lines(lines: Sequence[BasketLine]) -> str:
+    """What a page of a basket showed: the things and their prices."""
+    return "|".join(f"{x.id}:{x.item.price}:{x.item.currency}" for x in lines)
+
+
 class Basket:
     def __init__(self, session: Session, ctx: ClubContext, most: int, bad_quantity: str) -> None:
         """``most``: how many of one thing this account may ask for; ``bad_quantity``: what
@@ -192,28 +203,40 @@ class Basket:
         except IntegrityError:
             return  # the same tap sent twice: it is there
 
-    def change(self, line_id: str, raw_quantity: Any) -> None:
-        line = self._line(line_id)
-        quantity = clean_quantity(raw_quantity, self.most)
-        if quantity is None:
-            raise ValidationFailed({"quantity": self.bad_quantity})
-        line.quantity = quantity
+    def change(self, quantities: Mapping[str, Any]) -> None:
+        """The numbers typed on the page, by line; a line that is gone is passed over."""
+        for line in self._locked():
+            if line.id in quantities:
+                quantity = clean_quantity(quantities[line.id], self.most)
+                if quantity is None:
+                    raise ValidationFailed({"basket": self.bad_quantity})
+                line.quantity = quantity
         self.session.flush()
+
+    def _locked(self) -> list[ShopBasketLine]:
+        """The lines as they are now; the same basket sent twice waits here."""
+        begin_write(self.session)
+        stmt = self._own().order_by(ShopBasketLine.id).with_for_update()
+        return list(self.session.scalars(stmt.execution_options(populate_existing=True)))
 
     def remove(self, line_id: str) -> None:
         self.session.delete(self._line(line_id))
         self.session.flush()
 
-    def clear(self) -> None:
-        for line in self.session.scalars(self._own()):
-            self.session.delete(line)
-        self.session.flush()
-
-    def asked(self) -> list[Asked]:
-        """What an order is made of. Refused as long as something in it cannot be had."""
-        lines = self.lines()
+    def take(self, quantities: Mapping[str, Any], seen: str | None = None) -> list[Asked]:
+        """Everything out of the basket, to make an order of it. Refused as long as
+        something in it cannot be had, or when it is not what the page showed (``seen``):
+        nobody orders at a price they have not read."""
+        self.change(quantities)
+        rows = {row.id: row for row in self._locked()}
+        lines = [x for x in self.lines() if x.id in rows]
         if not lines:
             raise ValidationFailed({"basket": "shop.error.basket_empty"})
+        if seen is not None and seen != seen_lines(lines):
+            raise ValidationFailed({"basket": "shop.error.basket_changed"})
         if any(line.error for line in lines):
             raise ValidationFailed({"basket": "shop.error.basket_line"})
+        for line in lines:
+            self.session.delete(rows[line.id])
+        self.session.flush()
         return [line.asked for line in lines]
