@@ -25,7 +25,7 @@ from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import athlete, club
 from tests.api.test_admin_rights import _signed_in, _staff
 from tests.api.test_admin_rights_followups import _give
-from tests.conftest import Seed
+from tests.conftest import Seed, club_day
 
 ACCOUNTS = "/admin/users"
 
@@ -266,8 +266,8 @@ def test_trash_by_title_person_and_page(
         MedicalCertificate(
             club_id=seed.club.id,
             athlete_id=kept,
-            issued_on=now.date(),
-            valid_until=now.date(),
+            issued_on=club_day(),
+            valid_until=club_day(),
             deleted_at=now,
             deleted_by=seed.admin.id,
         )
@@ -348,8 +348,8 @@ def test_trash_asks_the_database_the_same_for_many(
             MedicalCertificate(
                 club_id=seed.club.id,
                 athlete_id=one,
-                issued_on=utcnow().date(),
-                valid_until=utcnow().date(),
+                issued_on=club_day(),
+                valid_until=club_day(),
                 deleted_at=utcnow(),
             )
         )
