@@ -15,12 +15,19 @@ from app.core.attention import (
     AttentionSource,
 )
 from app.core.audit.retention import AuditRetention
-from app.core.backup import current_health, current_success, encryption_state, mirror
+from app.core.backup import (
+    current_health,
+    current_success,
+    encryption_state,
+    mirror,
+    second_copy_behind,
+)
 from app.core.backup.keys import MISSING
 from app.core.watch import PAGE as PERSONAL_PAGE
 from app.core.watch import alerts
 
 PAGE = "/admin/backups"
+STORAGE_PAGE = "/setup/storage"
 
 
 def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
@@ -30,6 +37,8 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
     level = health.level
     if level == "ok" and current_success(health) is None:
         level = "missing"  # the last archive is not where it was written
+    elif level == "warn" and health.note == "clock":
+        level = "clock"  # the backup is there; its date is before that of older ones
     since = q.day(health.last_success_at) if health.last_success_at else None
     subject = q.t.gettext("attention.backup.subject")
     if level != "ok":
@@ -39,7 +48,7 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
             title=q.t.gettext(f"attention.backup.{level}"),
             subject=subject,
             since=since,
-            tone=WARNING if level == "warn" else DANGER,
+            tone=WARNING if level in ("warn", "clock") else DANGER,
             href=PAGE,
         )
     first = mirror.primary_club(q.session)
@@ -51,6 +60,17 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
             subject=subject,
             tone=DANGER,
             href=PAGE,
+        )
+    elif second_copy_behind(first):
+        # No error on record (the last copy went well, or none was tried), and yet the
+        # newest backups are not there. Looked up each time: it ends with the copies.
+        yield AttentionItem(
+            key="mirror",
+            occurrence="behind",
+            title=q.t.gettext("attention.backup.behind"),
+            subject=subject,
+            tone=DANGER,
+            href=STORAGE_PAGE,
         )
     if encryption_state(first) == MISSING:  # it was on: the new backups are plain
         yield AttentionItem(

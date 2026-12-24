@@ -6,7 +6,7 @@
   <a href="/admin/backups" class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400">{{ _("common.manage") }}</a>
 </div>
 <div class="flex flex-wrap items-center gap-3">
-  <span class="badge {{ badge }}">{{ _("backup.level." ~ level) }}</span>
+  <span class="badge {{ badge }}">{{ _("backup.level." ~ ("clock" if level == "warn" and h.note == "clock" else level)) }}</span>
   <span class="text-sm tabular-nums text-muted">{{ _("backup.status.last_success") }}: {{ fmt_dt(h.last_success_at) if h and h.last_success_at else _("dashboard.backup.unknown") }}</span>
 </div>
 {% if ctx.archive %}

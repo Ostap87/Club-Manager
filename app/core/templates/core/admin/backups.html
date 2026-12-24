@@ -15,7 +15,7 @@
 <section class="card mb-4" aria-labelledby="backup-status" data-backup-status>
   <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
     <h2 id="backup-status" class="card-title">{{ icon("shield", "size-5") }}{{ _("backup.status.title") }}</h2>
-    <span class="badge {{ badge }}">{{ _("backup.level." ~ health.level) }}</span>
+    <span class="badge {{ badge }}">{{ _("backup.level." ~ (health.note or health.level)) }}</span>
   </div>
   <dl class="grid gap-3 sm:grid-cols-3">
     <div class="stat">
@@ -31,6 +31,9 @@
       <dd class="text-sm font-medium tabular-nums">{% if st.duration_seconds is number %}{{ _("backup.seconds", n=st.duration_seconds) }}{% else %}—{% endif %}</dd>
     </div>
   </dl>
+  {% if health.note == "clock" %}
+  <p class="mt-3 text-sm" data-backup-clock>{{ _("backup.status.clock") }}</p>
+  {% endif %}
   {% if health.level == "error" and st.error %}
   <p class="mt-3 text-sm text-rose-700 dark:text-rose-300">{{ _("backup.status.error") }}: <span class="font-mono text-xs">{{ st.error }}</span></p>
   {% endif %}

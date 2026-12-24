@@ -17,7 +17,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import backup
 from app.core.backup import mirror
+from app.core.config import Settings
 from app.core.db import utcnow
 from app.core.models import Club, Role
 from app.modules.attention import sources as backup_source
@@ -531,7 +533,9 @@ def test_backups_until_one_succeeds(
     manager: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    health = SimpleNamespace(level="never", last_success_at=None, status={"error": SECRET})
+    health = SimpleNamespace(
+        level="never", last_success_at=None, status={"error": SECRET}, note=None
+    )
     archive: list[Any] = [None]
     monkeypatch.setattr(backup_source, "current_health", lambda: health)
     monkeypatch.setattr(backup_source, "current_success", lambda _h: archive[0])
@@ -547,12 +551,73 @@ def test_backups_until_one_succeeds(
         assert item["href"] == "/admin/backups"
     assert admin_client.get("/admin/backups").status_code == 200
     assert _of(manager, "attention.backup") == []
+    # The backup is there, dated before older ones: the clock is named, not its age.
+    health.note, archive[0] = "clock", Path("copy.zip")
+    [item] = _of(admin_client, "attention.backup")
+    assert item["title"].startswith("Дата останньої копії давніша")
+    assert "дату й час на комп'ютері" in item["title"]
+    health.note, archive[0] = None, None
     health.level, health.last_success_at = "ok", utcnow()
     [item] = _of(admin_client, "attention.backup")
     assert item["title"] == "Останню резервну копію не знайдено"
     archive[0] = Path("copy.zip")
     assert _of(admin_client, "attention.backup") == []
     lost = SimpleNamespace(last_error="gone")
+    monkeypatch.setattr(mirror, "choice", lambda _club: lost)
+    [item] = _of(admin_client, "attention.backup")
+    assert item["title"] == "Додаткову копію не збережено"
+
+
+def test_second_copy_until_it_has_the_newest_backups(
+    admin_client: TestClient,
+    manager: TestClient,
+    settings: Settings,
+    db: Session,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No error is on record and yet the second place lacks the newest backups."""
+    health = SimpleNamespace(level="ok", last_success_at=utcnow(), status={}, note=None)
+    monkeypatch.setattr(backup_source, "current_health", lambda: health)
+    monkeypatch.setattr(backup_source, "current_success", lambda _h: Path("copy.zip"))
+    place = tmp_path / "usb"
+    place.mkdir()
+    r = admin_client.put("/api/v1/admin/storage-location", json={"mirror_dir": str(place)})
+    assert r.status_code == 200, r.text
+    mirror.wait()
+    target = Path(r.json()["folder"]) / "backups"
+
+    def local(name: str) -> None:
+        (settings.backups_dir / name).write_bytes(b"zip")
+
+    assert _of(admin_client, "attention.backup") == []  # no backups at all yet
+    local("scm-backup-20261201-030000.zip")
+    assert mirror.mirror(settings, backup.list_backups(settings)) == 1
+    assert _of(admin_client, "attention.backup") == []
+    # Half a day behind: a copy may still be on its way.
+    local("scm-backup-20261201-150000.zip")
+    assert _of(admin_client, "attention.backup") == []
+    # Two nights without a copy, and nothing says that one failed.
+    local("scm-backup-20261203-030000.zip")
+    db.expire_all()
+    assert mirror.choice(mirror.primary_club(db)).last_error is None
+    [item] = _of(admin_client, "attention.backup")
+    assert item["title"] == "У другій копії немає останніх резервних копій"
+    assert item["href"] == "/setup/storage"
+    assert admin_client.get(item["href"]).status_code == 200
+    assert _of(manager, "attention.backup") == []
+    # The copies are there: the item is gone, nobody had to close it.
+    mirror.copy_all(settings)
+    mirror.wait()
+    assert len(list(target.iterdir())) == 3
+    assert _of(admin_client, "attention.backup") == []
+    # Somebody emptied the folder on the second disk.
+    for copy in target.iterdir():
+        copy.unlink()
+    [item] = _of(admin_client, "attention.backup")
+    assert item["title"] == "У другій копії немає останніх резервних копій"
+    # A failed copy is said once, by the error.
+    lost = SimpleNamespace(last_error="gone", folder=str(target.parent))
     monkeypatch.setattr(mirror, "choice", lambda _club: lost)
     [item] = _of(admin_client, "attention.backup")
     assert item["title"] == "Додаткову копію не збережено"

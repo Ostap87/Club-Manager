@@ -348,6 +348,12 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
             info = backup.create_backup(settings)
             _audit_backup(settings, "created", info.name)
             print(f"Created {info.path} ({_size(info.size)}, {info.duration_seconds} s)")
+            if backup.get_health(settings).note == "clock":
+                print(
+                    "Warning: this backup is dated before older ones. It is kept, but the "
+                    "clock of the computer looks wrong: check its date and time.",
+                    file=sys.stderr,
+                )
         elif args.backup_cmd == "list":
             items = backup.list_backups(settings)
             if not items:
@@ -362,12 +368,15 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
             if not args.yes:
                 raise SystemExit(
                     "Restore replaces the live database and uploads.\n"
-                    "1. Stop the server first (e.g. `docker compose stop app`).\n"
+                    "1. Stop the server first (e.g. `docker compose stop app`): a "
+                    "database that is in use is not replaced.\n"
                     "2. Run again with --yes to confirm.\n"
                     "The current data is kept in data/restore-previous-<timestamp>/."
                 )
             path = _backup_path(settings, args.zip)
             key = _typed_key(settings, args, path)
+            # The migrations of every module switched on count as known to this program.
+            registry.load(settings.modules)
             previous = backup.restore_backup(settings, path, [key] if key else [])
             if key is not None and backup.needed_key(path) is not None:
                 _keep_key(settings, key)
@@ -378,6 +387,7 @@ def cmd_backup(settings: Settings, args: argparse.Namespace) -> None:
             path = _backup_path(settings, args.zip)
             key = _typed_key(settings, args, path)
             settings.ensure_dirs()
+            registry.load(settings.modules)
             manifest = backup.verify_backup(path, [key] if key else [], settings=settings)
             kind = "encrypted" if backup.needed_key(path) else "not encrypted"
             print(
