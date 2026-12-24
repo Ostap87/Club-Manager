@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from app.core.filters import QUICK, SWITCH, Field, FilterBar, Option, day, number, read
-from app.core.i18n import Translator
+from app.core.i18n import Translator, load_catalog
 from app.core.names import fold_name, sort_key
 from app.core.web.log_mask import MaskPersonalQuery, mask
 from app.modules.athletes.queries import typed_birth
@@ -74,7 +74,7 @@ def test_nonsense_in_the_address_is_nothing() -> None:
     assert day("2012-02-30") is None and day("0001-01-01") is None and day("9999-12-31") is None
 
 
-T = Translator("uk")
+T = Translator("uk", load_catalog("uk"))
 FIELDS = [
     Field("club", "Клуб", "multi", (Option("a", "А"), Option("b", "Б")), place=SWITCH),
     Field("plan", "Тариф", "choice", (Option("p1", "Місячний"), Option("p2", "Річний")), QUICK),
