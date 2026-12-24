@@ -316,9 +316,10 @@ def test_two_overlapping_memberships_and_one_by_time(admin_client: TestClient) -
         a1,
         _plan(admin_client, 2, "Раніший"),
         end_date=(END - timedelta(days=5)).isoformat(),
+        confirm=True,
     )["id"]
     # A membership by time only over the same days takes no part in the count.
-    by_time = _membership(admin_client, a1, _plan(admin_client, None, "Місячний"))
+    by_time = _membership(admin_client, a1, _plan(admin_client, None, "Місячний"), confirm=True)
     assert by_time["sessions_total"] is None and by_time["sessions_used"] is None
 
     _attend(admin_client, home, a1, 2, first=4)
@@ -513,6 +514,18 @@ def test_renew_takes_the_plans_number_with_nothing_used(admin_client: TestClient
     assert f'name="start_date" value="{first_over}"' in page.text and hint in page.text
     # Saved like that, the next membership is charged with the excess.
     form |= {"start_date": first_over, "csrf_token": token.group(1)}
+    r = admin_client.post("/membership/new", data=form, follow_redirects=False)
+    # The one issued above for the days after the old term shares days with this one:
+    # the form names it and asks; saving again is the answer. The old membership,
+    # used up, is not in the way.
+    assert r.status_code == 422 and r.text.count('href="/membership/') >= 1
+    assert (
+        "data-overlap" in r.text
+        and f'/membership/{old["id"]}"' not in r.text.split("data-overlap")[1].split("</ul>")[0]
+    )
+    answer = re.search(r'name="confirm" value="([0-9a-f]{32})"', r.text)
+    assert answer
+    form |= {"confirm": answer.group(1)}
     r = admin_client.post("/membership/new", data=form, follow_redirects=False)
     assert r.status_code == 303, r.text
     assert _numbers(admin_client, old["id"]) == (5, 5, 0, 0)
@@ -1159,8 +1172,8 @@ def test_a_count_reads_only_the_days_that_matter(
 
     # A membership that overlaps the one asked about is read with it, and so is one that
     # only overlaps that one: they may share trainings.
-    bridge = issue(regular, START - timedelta(days=10), 15, sessions_total=1)
-    before = issue(regular, START - timedelta(days=40), 32, sessions_total=1)
+    bridge = issue(regular, START - timedelta(days=10), 15, sessions_total=1, confirm=True)
+    before = issue(regular, START - timedelta(days=40), 32, sessions_total=1, confirm=True)
     _train(admin_client, home, {regular: "present"}, 35)
     _train(admin_client, home, {regular: "present"}, 25)
     asked.calls.clear()
@@ -1245,7 +1258,7 @@ def test_two_valid_memberships_make_one_chip(admin_client: TestClient) -> None:
     home = club(admin_client, "Дім")
     a1 = athlete(admin_client, "Подвійний", home)
     _membership(admin_client, a1, _plan(admin_client, 3, "Перший"), end_date=TODAY.isoformat())
-    _membership(admin_client, a1, _plan(admin_client, 3, "Другий"))
+    _membership(admin_client, a1, _plan(admin_client, 3, "Другий"), confirm=True)
     _attend(admin_client, home, a1, 2, first=2)
     assert _chips(admin_client, home) == {}  # one left on the first, three on the second
     _attend(admin_client, home, a1, 2, first=4)

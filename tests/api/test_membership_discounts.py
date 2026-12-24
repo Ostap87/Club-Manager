@@ -367,8 +367,10 @@ def test_the_form_applies_declines_and_never_surprises(
     assert (last().base_price, last().price) == (Decimal("1000"), Decimal("900"))
     page = admin_client.get(r.headers["location"]).text
     assert "data-discount-stored" in page
-    # Unticked: refused by the person.
-    r = send(discount_seen=token, discount_amount="100.00")
+    # Unticked: refused by the person. (Another month: a second membership for the same
+    # days is asked about, which is not what this test is for.)
+    later = (TODAY + timedelta(days=62)).isoformat()
+    r = send(discount_seen=token, discount_amount="100.00", start_date=later)
     assert r.status_code == 303
     assert (last().price, last().discount_amount, last().discount_name) == (Decimal(1000), 0, None)
     # Another error on the form keeps the refusal.
@@ -617,7 +619,8 @@ def test_a_proposed_discount_is_approved_as_it_was_shown(
     m = admin_client.get(f"{API}/{m['id']}").json()
     assert (m["price"], m["discount_amount"]) == ("900.00", "100.00")
     # Without a discount a request names the price alone.
-    r = coach_client.post(API, json={"athlete_id": a, "plan_id": plan, "price": "700"})
+    again = {"athlete_id": a, "plan_id": plan, "price": "700", "confirm": True}
+    r = coach_client.post(API, json=again)
     fields = admin_client.get(f"/api/v1/changes/{r.json()['change_id']}").text
     assert "discount" not in fields and "base_price" not in fields
     r = admin_client.post(f"/api/v1/changes/{r.json()['change_id']}/approve", json={"note": ""})

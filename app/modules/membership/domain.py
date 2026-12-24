@@ -23,6 +23,25 @@ LOW_SESSIONS = 2  # this many trainings left (or fewer): the membership is runni
 # used up). Three days let a sheet filled in after a weekend still count.
 FRESH_DAYS = 3
 DEFAULT_MONTHS = 1
+# Every date the module takes (a term, a freeze, a payment, a discount's days) lies in
+# these years: a typed "0001" or "2206" is a slip, and a far year would overflow the
+# arithmetic of the terms. The same range as the private trainings have.
+FIRST_YEAR, LAST_YEAR = 2000, 2100
+OUT_OF_RANGE = "membership.error.date_range"
+
+
+def in_range(day: date) -> bool:
+    return FIRST_YEAR <= day.year <= LAST_YEAR
+
+
+def shift(day: date, days: int) -> date:
+    """``day`` moved by ``days``; where a date ends (year 1, year 9999) it stays at the
+    edge. A row from before the range was checked (a membership "for ever" that ends on
+    9999-12-31 and is frozen) must not take a page down with an overflow."""
+    try:
+        return day + timedelta(days=days)
+    except OverflowError:
+        return date.max if days > 0 else date.min
 
 
 class Status(StrEnum):
@@ -79,7 +98,7 @@ def effective_end(end: date, spans: Iterable[Span], today: date) -> date:
     """The last day of a membership: the date that was entered plus the frozen days so
     far. Nothing of it is stored, so a corrected or removed period moves it at once and
     a period is never counted twice."""
-    return end + timedelta(days=frozen_days(spans, today))
+    return shift(end, frozen_days(spans, today))
 
 
 def known_end(end: date, spans: Iterable[Span]) -> date:
@@ -87,7 +106,7 @@ def known_end(end: date, spans: Iterable[Span]) -> date:
     only. The trainings count uses it (an open period freezes every day from its start
     on, so nothing after it is counted anyway), and it keeps "which of two memberships
     ends earlier" from changing by itself from one day to the next."""
-    return end + timedelta(days=sum(s.days(end) for s in spans if s.end is not None))
+    return shift(end, sum(s.days(end) for s in spans if s.end is not None))
 
 
 def frozen_on(spans: Iterable[Span], day: date) -> Span | None:
@@ -122,7 +141,7 @@ def broken_span(spans: Iterable[Span], start: date, end: date) -> Broken | None:
         if not start <= span.start <= last:
             return Broken("outside", span)
         if span.end is not None:
-            last += timedelta(days=span.days(end))
+            last = shift(last, span.days(end))
         before = span
     return None
 
@@ -225,12 +244,14 @@ def debt(m: Membership) -> Decimal:
 def add_months(d: date, months: int) -> date:
     y, m = divmod(d.month - 1 + months, 12)
     year, month = d.year + y, m + 1
+    if not date.min.year <= year <= date.max.year:
+        return date.max if months > 0 else date.min
     return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
 
 
 def period_end(start: date, months: int | None) -> date:
     """Last day of a period of ``months`` months starting on ``start``."""
-    return add_months(start, months or DEFAULT_MONTHS) - timedelta(days=1)
+    return shift(add_months(start, months or DEFAULT_MONTHS), -1)
 
 
 __all__ = ["CENT", "NBSP", "fmt_money", "parse_money"]  # kept here for the module's callers

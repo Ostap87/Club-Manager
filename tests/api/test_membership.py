@@ -157,10 +157,11 @@ def test_coach_scope_and_rights(
     set_level(admin_client, seed, "membership.payment", "write")
     r = coach_client.post(f"/api/v1/membership/{mine['id']}/payments", json={"amount": "100"})
     assert r.status_code == 201, r.text
+    paid = r.json()["id"]
 
     set_level(admin_client, seed, "membership", "write")
     assert coach_client.delete(f"/api/v1/membership/{mine['id']}").status_code == 403
-    assert coach_client.delete(f"/api/v1/membership/payments/{r.json()['id']}").status_code == 403
+    assert coach_client.delete(f"/api/v1/membership/payments/{paid}").status_code == 403
     r = coach_client.post(
         "/api/v1/membership",
         json={"athlete_id": athlete(admin_client, "Ще чужий", south), "plan_id": plan},
@@ -168,6 +169,11 @@ def test_coach_scope_and_rights(
     assert r.status_code == 422
     assert r.json()["errors"]["athlete_id"] == "membership.error.athlete"
 
+    # A membership somebody paid for stays until the payment is deleted on purpose.
+    refused = admin_client.delete(f"/api/v1/membership/{mine['id']}")
+    assert refused.status_code == 422
+    assert refused.json()["errors"] == {"_": "membership.error.has_payments"}
+    assert admin_client.delete(f"/api/v1/membership/payments/{paid}").status_code == 204
     assert admin_client.delete(f"/api/v1/membership/{mine['id']}").status_code == 204
     assert admin_client.post(f"/api/v1/membership/{mine['id']}/restore").json()["deleted"] is False
 

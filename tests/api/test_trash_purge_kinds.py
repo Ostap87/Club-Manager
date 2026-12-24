@@ -137,6 +137,10 @@ def test_a_membership_goes_with_its_payments_and_its_plan_stays_in_use(
     m = _membership(admin_client, a, plan)
     r = admin_client.post(f"/api/v1/membership/{m['id']}/payments", json={"amount": "500"})
     assert r.status_code == 201, r.text
+    # Money was received for it: the payment is deleted first, on purpose.
+    assert admin_client.delete(f"/api/v1/membership/{m['id']}").status_code == 422
+    paid = r.json()["id"]
+    assert admin_client.delete(f"/api/v1/membership/payments/{paid}").status_code == 204
     assert admin_client.delete(f"/api/v1/membership/{m['id']}").status_code == 204
     assert admin_client.delete(f"/api/v1/membership/plans/{plan}").status_code == 204
 

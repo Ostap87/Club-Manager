@@ -53,7 +53,7 @@ def registrations_summary(ctx: Mapping[str, Any], t: Translator) -> BlockSummary
     if not regs:
         return BlockSummary(t.gettext("competitions.summary.no_upcoming"), pending=pending)
     first = regs[0].tournament
-    text = " ? ".join(
+    text = " · ".join(
         (
             t.ngettext("competitions.summary.upcoming", len(regs)),
             t.gettext("competitions.summary.next", name=first.name, date=fmt_date(first.starts_on)),

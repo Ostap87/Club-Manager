@@ -156,7 +156,7 @@ def overview(m: Membership, today: date) -> Overview:
         periods=periods,
         days=days,
         entered_end=m.end_date,
-        end=m.end_date + timedelta(days=days),
+        end=domain.shift(m.end_date, days),
         current=next((p for p in periods if p.state == CURRENT), None),
     )
 
@@ -221,6 +221,11 @@ class FreezeService:
             end = parse_date(raw["end_date"])
             if end is None and raw["end_date"] not in (None, ""):
                 errors["end_date"] = RULES["order"][1]  # not a date at all
+        # The years the module takes; a period keeps a date it has already.
+        had = (existing.start_date, existing.end_date) if existing is not None else (None, None)
+        for name, day, kept in (("start_date", start, had[0]), ("end_date", end, had[1])):
+            if day is not None and day != kept and not domain.in_range(day):
+                errors.setdefault(name, domain.OUT_OF_RANGE)
         reason = existing.reason if existing is not None else None
         if "reason" in raw:
             reason = " ".join(str(raw["reason"] or "").split()) or None

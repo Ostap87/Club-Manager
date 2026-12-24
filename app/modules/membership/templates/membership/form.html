@@ -26,6 +26,13 @@
     {{ field_error(errors, "athlete_id") }}
   </div>
   {% endif %}
+  {% if old_debts %}
+  <div class="alert alert-warning" role="note" data-old-debt>{{ icon("alert") }}<div>
+    <p>{{ _("membership.form.old_debt", sum=old_debt_text) }}</p>
+    <ul class="mt-1 text-sm">{% for dm, owed in old_debts %}<li><a class="font-medium underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=money(owed, dm.currency)) }}</a></li>{% endfor %}</ul>
+  </div></div>
+  {% endif %}
+  {% if question %}{% include "membership/_overlap.html" %}{% endif %}
   {% if not plans %}
   <div class="empty-state">{{ icon("wallet") }}<p>{{ _("membership.plans.none") }}</p></div>
   {% else %}
@@ -42,7 +49,7 @@
   </div>
   {% if will_propose %}<p class="badge badge-warning">{{ icon("inbox", "size-3.5") }}{{ _("membership.form.will_propose") }}</p>{% endif %}
   <div class="flex gap-2">
-    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+    <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("membership.overlap.save") if question else _("common.save") }}</button>
     <a class="btn btn-ghost" href="{{ '/athletes/' ~ athlete.id if athlete else '/membership' }}">{{ _("common.cancel") }}</a>
   </div>
   {% endif %}

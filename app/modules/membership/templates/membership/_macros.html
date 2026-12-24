@@ -37,6 +37,9 @@
     <form method="post" action="/membership/{{ m.id }}/payments" class="grid gap-4 p-5">
       {{ csrf() }}
       <input type="hidden" name="next" value="{{ back }}">
+      {# A question the dialog asked (a sum above the debt, a payment already there):
+         saving again is the answer. #}
+      {% if pv.confirm %}<input type="hidden" name="confirm" value="{{ pv.confirm }}" data-pay-confirm>{% endif %}
       <h2 id="pay-h-{{ m.id }}" class="card-title">{{ icon("wallet", "size-5") }}{{ _("membership.payment.add") }}</h2>
       {{ error_summary(pe, {"amount": _("membership.payment.amount"), "paid_on": _("membership.payment.paid_on"), "method": _("membership.payment.method")}, {"amount": "pay-amount-" ~ m.id, "paid_on": "pay-date-" ~ m.id, "method": "pay-method-" ~ m.id}) }}
       <div class="grid gap-3 sm:grid-cols-2">
@@ -64,7 +67,7 @@
       </div>
       <div class="flex justify-end gap-2">
         <button type="button" class="btn btn-ghost" @click="$refs.dialog.close()">{{ _("common.cancel") }}</button>
-        <button type="submit" class="btn btn-primary">{{ icon("save", "size-4") }}{{ _("common.save") }}</button>
+        <button type="submit" class="btn btn-primary">{{ icon("save", "size-4") }}{{ _("membership.payment.save_anyway") if pv.confirm else _("common.save") }}</button>
       </div>
     </form>
   </dialog>
