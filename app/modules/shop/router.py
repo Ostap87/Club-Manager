@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Query, Request, UploadFile
@@ -12,15 +13,17 @@ from starlette.datastructures import UploadFile as StarletteUpload
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.money import CURRENCIES, fmt_money
+from app.core.saved_filters import address
 from app.core.storage import StorageDep, file_response
-from app.core.web.paging import paginate
 from app.core.web.templating import PageDep, redirect
+from app.modules.shop.filters import catalogue_bar, orders_bar
 from app.modules.shop.models import ShopItem
 from app.modules.shop.schemas import ItemIn, ItemOut, OrderIn, OrderOut, OrderPatch
 from app.modules.shop.service import (
     AVAILABILITY,
     CATEGORIES,
     ITEM,
+    OPEN,
     ORDER,
     PAGE,
     STATUSES,
@@ -31,7 +34,6 @@ from app.modules.shop.service import (
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["shop"])
 
-PageNumber = Annotated[str, Query(alias="page")]  # of a list; "all": every row
 ITEM_FIELDS = (
     "code",
     "name",
@@ -90,7 +92,6 @@ def _common(svc: ShopService) -> dict[str, Any]:
         "can_manage": svc.can_manage(),
         "can_order": svc.can_order(),
         "can_see_orders": svc.perms.can(f"{ORDER}.read"),
-        "page_size": PAGE,
     }
 
 
@@ -99,32 +100,24 @@ def _common(svc: ShopService) -> dict[str, Any]:
 
 @web.get("/shop")
 def catalogue(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    perms: Perms,
-    category: str = "",
-    show: str = "",
-    number: PageNumber = "",
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     perms.require(f"{ITEM}.read")
     svc = _svc(db, ctx, perms)
-    show_all = show == "all" and svc.can_manage()
-    category = category if category in CATEGORIES else ""  # the page forgives a bad link
-    pager = paginate(
-        svc.items(category=category, include_inactive=show_all),
-        number,
-        "/shop",
-        {"category": category, "show": "all" if show_all else ""},
+    manages = svc.can_manage()
+    everything = manages and request.query_params.get("show") == "all"
+    used = svc.categories(include_inactive=everything)
+    bar = catalogue_bar(request, page.t, "shop", "/shop", used, manages=manages)
+    pager = bar.paginate(
+        svc.items(
+            category=bar.one("category"),
+            include_inactive=everything,
+            q=bar.q,
+            availability=bar.one("availability"),
+        )
     )
     return page.render(
-        "shop/catalogue.html",
-        items=pager.rows,
-        pager=pager,
-        categories=svc.categories(include_inactive=show_all),
-        category=category,
-        show_all=show_all,
-        **_common(svc),
+        "shop/catalogue.html", items=pager.rows, pager=pager, bar=bar, **_common(svc)
     )
 
 
@@ -285,26 +278,26 @@ async def order_create(
 
 @web.get("/shop/orders")
 def orders_page(
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
     perms: Perms,
     status: str = "open",
-    number: PageNumber = "",
 ) -> Response:
     _orders_access(perms)
     svc = _svc(db, ctx, perms)
     status = status if status in ORDER_TABS else "open"
-    counts = svc.counts()
-    rows = svc.orders(status="" if status == "all" else status)
-    pager = paginate(rows, number, "/shop/orders", {"status": status})
+    bar = orders_bar(request, page.t, status)
+    found = svc.find_orders(q=bar.q, paid=bar.one("paid"), days=bar.days("ordered"))
+    wanted = {"open": OPEN, "all": STATUSES}.get(status, (status,))
+    pager = bar.paginate([order_id for order_id, now in found if now in wanted])
     return page.render(
         "shop/orders.html",
-        rows=pager.rows,
+        rows=svc.orders_by_ids(pager.rows),
         pager=pager,
-        loaded=len(rows),
-        more=counts[status] - len(rows),
-        counts=counts,
+        bar=bar,
+        counts=svc.summed(Counter(now for _id, now in found)),
         status=status,
         tabs=ORDER_TABS,
         statuses=STATUSES,
@@ -323,11 +316,13 @@ async def order_update(
     svc = _svc(db, ctx, perms)
     order = svc.order(order_id)
     form = await request.form()
-    back = str(form.get("tab") or "open")
-    back = f"/shop/orders?status={back if back in ORDER_TABS else 'open'}"
+    tab = str(form.get("tab") or "open")
+    # Back to the same list: its tab, its filters and its page.
+    query = str(form.get("query") or f"status={tab if tab in ORDER_TABS else 'open'}")
     number = str(form.get("page") or "")
     if number == "all" or (number.isascii() and number.isdigit() and len(number) < 10):
-        back += f"&page={number}"
+        query += f"&page={number}"
+    back = address("orders", query)
     raw = {"status": form.get("status"), "paid": bool(form.get("paid")), "note": form.get("note")}
     try:
         svc.update_order(order, raw)

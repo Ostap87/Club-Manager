@@ -63,7 +63,7 @@ def _list_page(
 ) -> Response:
     svc = ChangeRequestService(db, ctx)
     rows, total = svc.list(status, page=p)
-    views = [svc.view(cr, page.t) for cr in rows]
+    views = svc.views(rows, page.t)
     return page.render(
         "core/changes/list.html",
         views=views,

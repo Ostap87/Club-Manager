@@ -8,9 +8,9 @@ a record. A module subclasses both services with an ``UploadKind`` and adds ``ac
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -29,6 +29,9 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import scoped
 from app.modules.portal.models import DECLINED, PENDING, WITHDRAWN, DocumentUpload
+
+if TYPE_CHECKING:
+    from app.modules.portal.minors import MinorMarks
 
 NOTE_MAX = 300
 DAILY_LIMIT = 10  # photos of one kind an account may send in a day
@@ -189,13 +192,14 @@ class CabinetUploads[U: DocumentUpload]:
 class Waiting[U: DocumentUpload]:
     upload: U
     athlete: Athlete
+    marks: MinorMarks | None = field(default=None, repr=False, compare=False)  # of the list
 
     @property
     def by_minor(self) -> bool:
         """Sent by the athlete's own account while under 18 (the staff's mark)."""
         from app.modules.portal.minors import sent_by_minor
 
-        return sent_by_minor(self.upload)
+        return self.marks.has(self.upload) if self.marks else sent_by_minor(self.upload)
 
 
 class StaffUploads[U: DocumentUpload]:
@@ -239,8 +243,11 @@ class StaffUploads[U: DocumentUpload]:
         if not self.allowed():
             return []
         model = self.kind.model
-        rows = self.session.execute(self._query().order_by(model.created_at, model.id))
-        return [Waiting(u, a) for u, a in rows]
+        from app.modules.portal.minors import MinorMarks
+
+        rows = self.session.execute(self._query().order_by(model.created_at, model.id)).all()
+        marks = MinorMarks(u for u, _a in rows)
+        return [Waiting(u, a, marks) for u, a in rows]
 
     def get(self, upload_id: str, *, hold: bool = False) -> Waiting[U]:
         """A photo that still waits; one that was decided or taken back is gone. ``hold``

@@ -21,6 +21,7 @@ from app.core.web.templating import PageDep, redirect
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
 from app.modules.shop.cabinet import OPEN_MAX, QUANTITY_MAX, CabinetShop
+from app.modules.shop.filters import catalogue_bar
 from app.modules.shop.models import ShopItem, ShopOrder
 from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE
 
@@ -61,14 +62,14 @@ def _common(shop: CabinetShop) -> dict[str, Any]:
 
 
 @web.get("/my/shop", dependencies=CABINET)
-def my_catalogue(page: PageDep, db: DbSession, ctx: ClubCtx, category: str = "") -> Response:
+def my_catalogue(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     shop = CabinetShop(db, ctx)
+    bar = catalogue_bar(request, page.t, "my_shop", "/my/shop", shop.categories())
+    pager = bar.paginate(
+        shop.items(bar.one("category"), q=bar.q, availability=bar.one("availability"))
+    )
     return page.render(  # type: ignore[no-any-return]
-        "shop/my.html",
-        items=shop.items(category),
-        categories=shop.categories(),
-        category=category if category in shop.categories() else "",
-        **_common(shop),
+        "shop/my.html", items=pager.rows, pager=pager, bar=bar, **_common(shop)
     )
 
 

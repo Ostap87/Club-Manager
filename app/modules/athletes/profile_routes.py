@@ -382,7 +382,7 @@ def athlete_profile(
         chart=chart,
         weight_decision=perms.decision(f"{WEIGHT}.create").value,
         can_edit=svc.can_edit(),
-        pending=[changes.view(cr, page.t) for cr in pending],
+        pending=changes.views(pending, page.t),
         pending_fields=_pending_fields(pending),
         doc_tiles=documents.tiles(a, view, pending, today),
         history=history,

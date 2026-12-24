@@ -54,7 +54,7 @@ class ChangeView:
     # A pending request that will not be applied: why its author may not ask for it any
     # more, in words (``author_lost_right``). It can only be closed.
     lapsed: str | None = None
-    # A mark by the author for whoever decides (a message key, ``change.author_note``).
+    # A mark by the author for whoever decides (a message key, ``change.author_notes``).
     author_note: str | None = None
 
     @property
@@ -73,9 +73,9 @@ class AlreadyDecided(NotFound):
 AUTHOR_CHECK_EXTENSION_POINT = "change.author_check"
 
 
-# ...and ``(session, ctx, change request) -> str | None`` here: a message key of a mark
-# shown by the author to whoever decides (who sent it, when that matters).
-AUTHOR_NOTE_EXTENSION_POINT = "change.author_note"
+# ...and ``(session, ctx, change requests) -> dict[id, message key]`` here: a mark shown by
+# the author to whoever decides (who sent it, when that matters). A list asks once for all.
+AUTHOR_NOTES_EXTENSION_POINT = "change.author_notes"
 
 
 class AuthorLostRight(AlreadyDecided):
@@ -258,6 +258,13 @@ class ChangeRequestService:
         return h
 
     def view(self, cr: ChangeRequest, t: Translator) -> ChangeView:
+        return self.views([cr], t)[0]
+
+    def views(self, rows: Sequence[ChangeRequest], t: Translator) -> Sequence[ChangeView]:
+        notes = self.author_notes(rows)
+        return [self._view(cr, t, notes.get(cr.id)) for cr in rows]
+
+    def _view(self, cr: ChangeRequest, t: Translator, note: str | None) -> ChangeView:
         h = self._handler(cr)
         own: Sequence[DiffRow] | None = h.rows(self.session, self.ctx, cr, t)
         if own is None:
@@ -271,7 +278,7 @@ class ChangeRequestService:
             row_head_key=h.row_head_key,
             caption=h.caption(cr, t),
             lapsed=self.lapsed(cr),
-            author_note=self.author_note(cr),
+            author_note=note,
         )
 
     def lapsed(self, cr: ChangeRequest) -> str | None:
@@ -280,12 +287,13 @@ class ChangeRequestService:
             return None
         return self.author_lost_right(cr)
 
-    def author_note(self, cr: ChangeRequest) -> str | None:
-        for _module, note in registry.extensions(AUTHOR_NOTE_EXTENSION_POINT):
-            key = note(self.session, self.ctx, cr)
-            if key:
-                return str(key)
-        return None
+    def author_notes(self, rows: Sequence[ChangeRequest]) -> dict[str, str]:
+        """The marks by the authors of these requests, by the id of the request: asked
+        once for all of them."""
+        found: dict[str, str] = {}
+        for _module, notes in registry.extensions(AUTHOR_NOTES_EXTENSION_POINT):
+            found = {**notes(self.session, self.ctx, rows), **found}
+        return found
 
     def close_lapsed(self, change_id: str) -> ChangeRequest | None:
         """Close a pending request whose author lost the right to ask, with the reason as

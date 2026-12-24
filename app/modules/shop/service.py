@@ -13,13 +13,15 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, date
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_timezone
 from app.core.context import ClubContext
 from app.core.db import after_commit, after_rollback
 from app.core.errors import ValidationFailed
@@ -27,12 +29,14 @@ from app.core.events.bus import bus
 from app.core.models import Role, User, UserClub
 from app.core.money import CURRENCIES, parse_money
 from app.core.rbac.service import PermissionService
+from app.core.search import matches, words
 from app.core.storage import Storage, delete_after_commit, new_key
 from app.core.storage.images import ProcessedImage, square_photo
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.finding import people_and_things
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
-from app.modules.portal.minors import sent_by_minor
+from app.modules.portal.minors import MinorMarks, sent_by_minor
 from app.modules.shop.events import OrderRequested
 from app.modules.shop.models import ShopItem, ShopOrder
 
@@ -54,7 +58,7 @@ OPEN = ("new", "ordered", "ready")  # still to be handled
 NAME_MAX, DESCRIPTION_MAX, NOTE_MAX, SIZE_MAX, SIZES = 160, 2000, 500, 20, 20
 SIZES_TEXT_MAX = 200  # the column
 QUANTITY_MAX = 99
-PAGE = 300  # orders shown on the page and returned by the API at once
+PAGE = 300  # orders returned by the API at once
 PRICE_MAX = Decimal("9999999.99")
 CODE = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,39}")
 
@@ -125,11 +129,14 @@ class OrderRow:
     item_open: bool = False  # the viewer can open the item's page
     # The name of the account that asked from a personal cabinet; None: recorded by the staff.
     from_cabinet: str | None = None
+    marks: MinorMarks | None = field(default=None, repr=False, compare=False)  # of the list
 
     @property
     def by_minor(self) -> bool:
         """Asked by the athlete's own account while under 18 (``portal.minors``)."""
-        return bool(self.from_cabinet) and sent_by_minor(self.order)
+        if not self.from_cabinet:
+            return False
+        return self.marks.has(self.order) if self.marks else sent_by_minor(self.order)
 
 
 def _flag(value: Any) -> bool:
@@ -163,7 +170,15 @@ class ShopService:
 
     # ---- catalogue ----------------------------------------------------------------------
 
-    def items(self, *, category: str = "", include_inactive: bool = False) -> list[ShopItem]:
+    def items(
+        self,
+        *,
+        category: str = "",
+        include_inactive: bool = False,
+        q: str = "",
+        availability: str = "",
+    ) -> list[ShopItem]:
+        """``q``: every word in the name or the code."""
         stmt = self.items_repo.query()
         if not include_inactive:
             stmt = stmt.where(ShopItem.is_active.is_(True))
@@ -171,9 +186,13 @@ class ShopService:
             if category not in CATEGORIES:
                 raise ValidationFailed({"category": "shop.error.category"})
             stmt = stmt.where(ShopItem.category == category)
-        return list(
-            self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name, ShopItem.id))
-        )
+        if availability:
+            stmt = stmt.where(ShopItem.availability == availability)
+        rows = self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name, ShopItem.id))
+        if not q:
+            return list(rows)
+        terms = words(q)
+        return [i for i in rows if terms and matches(terms, i.name, i.code)]
 
     def categories(self, *, include_inactive: bool = False) -> list[str]:
         """Categories that have something, in the catalogue's order."""
@@ -353,6 +372,14 @@ class ShopService:
             or_(ShopOrder.created_by == self.ctx.actor.user_id, ShopOrder.athlete_id.in_(mine))
         )
 
+    def _named(self) -> Any:
+        """The athletes whose names the viewer reads in an order: an administrator also
+        those in the recycle bin."""
+        names = select(Athlete).where(Athlete.club_id == self.ctx.club_id)
+        if self.ctx.actor.is_admin:
+            return names
+        return scoped(names.where(Athlete.deleted_at.is_(None)), self.ctx)
+
     def _rows(self, found: Sequence[ShopOrder]) -> list[OrderRow]:
         """Orders with the athlete's name (when the viewer may see the athlete; an
         administrator also sees one who is in the recycle bin) and whether the item's
@@ -360,9 +387,7 @@ class ShopService:
         ids = {o.athlete_id for o in found if o.athlete_id}
         people: dict[str, Athlete] = {}
         if ids:
-            names = select(Athlete).where(Athlete.club_id == self.ctx.club_id, Athlete.id.in_(ids))
-            if not self.ctx.actor.is_admin:
-                names = scoped(names.where(Athlete.deleted_at.is_(None)), self.ctx)
+            names = self._named().where(Athlete.id.in_(ids))
             people = {a.id: a for a in self.session.scalars(names)}
         item_ids = {o.item_id for o in found if o.item_id}
         open_items: set[str] = set()
@@ -372,12 +397,14 @@ class ShopService:
                 on_offer = on_offer.where(ShopItem.is_active.is_(True))
             open_items = {i.id for i in self.items_repo.list(on_offer)}
         cabinets = self.cabinet_accounts({o.created_by for o in found if o.created_by})
+        marks = MinorMarks(o for o in found if o.created_by in cabinets)
         return [
             OrderRow(
                 o,
                 people.get(o.athlete_id or ""),
                 (o.item_id or "") in open_items,
                 cabinets.get(o.created_by or ""),
+                marks,
             )
             for o in found
         ]
@@ -411,13 +438,61 @@ class ShopService:
         stmt = stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
         return self._rows(self.orders_repo.list(stmt.limit(limit).offset(offset)))
 
+    def find_orders(
+        self,
+        *,
+        q: str = "",
+        paid: str = "",
+        days: tuple[date | None, date | None] = (None, None),
+    ) -> list[tuple[str, str]]:
+        """The ids and the statuses of the visible orders, the newest first. ``q``: every
+        word in the item, the customer or the name of the athlete; ``paid``: yes or no;
+        ``days``: from and to, by the club's calendar."""
+        stmt = self._visible_orders().with_only_columns(
+            ShopOrder.id,
+            ShopOrder.status,
+            ShopOrder.created_at,
+            ShopOrder.athlete_id,
+            ShopOrder.customer,
+            ShopOrder.item_name,
+        )
+        if paid:
+            stmt = stmt.where(ShopOrder.paid.is_(paid == "yes"))
+        rows = self.session.execute(
+            stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
+        ).all()
+        first, last = days
+        if first or last:
+            zone = club_timezone(self.session, self.ctx.club_id)
+
+            def inside(at: Any) -> bool:
+                day = (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(zone).date()
+                return (first is None or day >= first) and (last is None or day <= last)
+
+            rows = [r for r in rows if inside(r.created_at)]
+        found = people_and_things(self.session, self._named(), self.perms, q)
+        return [(r.id, r.status) for r in rows if found(r.athlete_id, r.customer, r.item_name)]
+
+    def orders_by_ids(self, ids: Sequence[str]) -> list[OrderRow]:
+        """Visible orders in the order of ``ids``."""
+        rows: list[OrderRow] = []
+        for i in range(0, len(ids), 500):
+            part = ids[i : i + 500]
+            stmt = self._visible_orders().where(ShopOrder.id.in_(part))
+            by_id = {o.id: o for o in self.orders_repo.list(stmt)}
+            rows += self._rows([by_id[k] for k in part if k in by_id])
+        return rows
+
     def counts(self) -> dict[str, int]:
         """Visible orders by status (also ``open`` and ``all``)."""
         base = self._visible_orders().subquery()
         rows = self.session.execute(
             select(base.c.status, func.count()).group_by(base.c.status)
         ).all()
-        by = {status: n for status, n in rows}
+        return self.summed({status: n for status, n in rows})
+
+    @staticmethod
+    def summed(by: Mapping[str, int]) -> dict[str, int]:
         out = {s: by.get(s, 0) for s in STATUSES}
         out["open"] = sum(out[s] for s in OPEN)
         out["all"] = sum(by.values())

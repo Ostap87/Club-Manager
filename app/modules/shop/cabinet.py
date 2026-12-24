@@ -26,6 +26,7 @@ from app.core.context import ClubContext
 from app.core.db import lately, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
+from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.models import Athlete
 from app.modules.portal.service import Mine, PortalService
@@ -74,11 +75,17 @@ class CabinetShop:
 
     # ---- the catalogue ------------------------------------------------------------------
 
-    def items(self, category: str = "") -> list[ShopItem]:
+    def items(self, category: str = "", *, q: str = "", availability: str = "") -> list[ShopItem]:
         stmt = self.items_repo.query().where(ShopItem.is_active.is_(True))
         if category in CATEGORIES:
             stmt = stmt.where(ShopItem.category == category)
-        return list(self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name)))
+        if availability:
+            stmt = stmt.where(ShopItem.availability == availability)
+        rows = self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name, ShopItem.id))
+        if not q:
+            return list(rows)
+        terms = words(q)
+        return [i for i in rows if terms and matches(terms, i.name, i.code)]
 
     def categories(self) -> list[str]:
         used = set(

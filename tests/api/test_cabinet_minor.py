@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.core.models import User
@@ -277,6 +277,49 @@ def test_what_a_parent_sent_is_not_marked(
     ):
         page = admin_client.get(path)
         assert page.status_code == 200 and MARK not in page.text, path
+
+
+def test_the_marks_of_a_list_are_one_query(
+    teen: Teen, app: FastAPI, admin_client: TestClient, seed: Seed, db: Session
+) -> None:
+    """However many rows a list has, the links of the cabinets are read once for the mark."""
+    others = [Teen(app, admin_client, seed, tag) for tag in ("2", "3")]
+    cup = teen.tournament(teen.me)
+    for t in (teen, *others):
+        t.change(t.me)
+        t.absence(t.me)
+        t.order(t.me)
+        t.photo(t.me, "medical")
+        t.photo(t.me, "insurance")
+        if t is not teen:
+            r = t.me.post(f"{t.api}/tournaments/{cup}/request", json={"note": ""})
+            assert r.status_code == 201, r.text
+    engine = db.get_bind()
+    for path in (
+        "/admin/changes",
+        "/absences",
+        f"/tournaments/{cup}",
+        "/shop/orders",
+        "/medical",
+        "/insurance",
+    ):
+        seen: list[str] = []
+
+        def watch(*args: Any, seen: list[str] = seen) -> None:
+            seen.append(args[2])
+
+        event.listen(engine, "before_cursor_execute", watch)
+        try:
+            page = admin_client.get(path)
+        finally:
+            event.remove(engine, "before_cursor_execute", watch)
+        assert page.status_code == 200 and page.text.count(MARK) == 3, path
+        marks = [
+            q
+            for q in seen
+            if "SELECT portal_link.user_id, portal_link.athlete_id, athlete.birth_date" in q
+        ]
+        assert len(marks) == 1, (path, marks)
 
 
 # ---- A4: the money -----------------------------------------------------------------------
