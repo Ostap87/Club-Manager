@@ -144,7 +144,8 @@ class ProfileSection:
     key: str
     label_key: str
     template: str
-    context: Callable[[Session, ClubContext, Athlete], dict[str, Any]]
+    # None: nothing to show to this viewer, the block is left out.
+    context: Callable[[Session, ClubContext, Athlete], dict[str, Any] | None]
     resource: str  # read permission needed to see the section
     icon: str = "info"
     order: int = 100

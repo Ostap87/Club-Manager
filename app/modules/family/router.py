@@ -382,10 +382,12 @@ async def staff_family_answer(
     return redirect(_staff_path(athlete_id), flash=("success", VERDICTS[verdict]))
 
 
-def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any]:
-    """The block «Родина» of the athlete's card."""
+def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dict[str, Any] | None:
+    """The block «Родина» of the athlete's card; none for a reader with nothing to read."""
     svc = StaffFamily(session, ctx, PermissionService(session, ctx.actor))
     rows = svc.of(athlete)
+    if not rows and not svc.can_edit():
+        return None
     return {
         "athlete": athlete,
         "family": [r for r in rows if r.relative.relation.status == CONFIRMED],
