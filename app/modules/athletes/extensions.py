@@ -4,9 +4,12 @@
 contribute a section to the one-page athlete profile without the athletes module
 knowing about them.
 
-``athlete.timeline``: modules contribute dated events (belts, results, weigh-ins...) to
-the development timeline on the profile. A provider receives the athlete and returns
-:class:`TimelineEntry` items.
+``athlete.timeline``: modules contribute dated events (a payment, a membership, a belt, a
+result...), each a plain sentence. All of them are the athlete's history, in the profile and
+in the personal cabinet (:mod:`app.modules.athletes.history`); those of a provider with
+``progress`` are on the development timeline of the progress too. A provider receives the
+athlete and returns :class:`TimelineEntry` items built from its own records, so a deleted
+record leaves no line.
 
 ``athlete.header_badges``: belts, ranks etc. shown under the name in the profile header.
 
@@ -70,7 +73,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -80,6 +83,7 @@ from app.core.contact_ways import WayLink
 from app.core.context import ClubContext
 from app.core.db import BusinessModel
 from app.core.i18n import Translator
+from app.core.models import Role
 from app.core.rbac.service import PermissionService
 
 if TYPE_CHECKING:
@@ -174,11 +178,32 @@ class TimelineEntry:
     href: str | None = None
 
 
+# What the history can be narrowed to (``athletes.history.kind.*``), in this order.
+HISTORY_KINDS = ("payment", "membership", "group", "competition", "rank", "document", "club")
+
+
 @dataclass(frozen=True)
 class TimelineProvider:
-    resource: str  # read permission needed to contribute
-    # (session, ctx, athlete, translator) -> entries
+    resource: str  # read permission the staff needs to see the entries
+    # (session, ctx, athlete, translator) -> entries. The caller has checked that the viewer
+    # may see the athlete. ``ctx.actor`` may be a personal cabinet (``in_cabinet``): then
+    # ``href`` may lead to a page of the cabinet only. A link the viewer cannot open is left
+    # empty: the entry is shown as plain text.
     entries: Callable[[Session, ClubContext, Athlete, Any], list[TimelineEntry]]
+    kind: str = "club"  # one of HISTORY_KINDS
+    money: bool = False  # sums: kept from a minor whose parents pay (portal/minors.py)
+    progress: bool = False  # sport: on the development timeline too
+
+
+def in_cabinet(ctx: ClubContext) -> bool:
+    """The viewer is a personal cabinet, not the staff."""
+    return ctx.actor.role == Role.ATHLETE
+
+
+def day_of(ctx: ClubContext, moment: datetime) -> date:
+    """Which day a stored moment was in the club."""
+    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    return aware.astimezone(ctx.local_now().tzinfo).date()
 
 
 @dataclass(frozen=True)

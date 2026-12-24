@@ -248,6 +248,7 @@ GET /api/v1/athletes/{athlete_id}/federations login no no none yes
 POST /api/v1/athletes/{athlete_id}/federations login no no none no
 DELETE /api/v1/athletes/{athlete_id}/federations/{record_id} login no no no no
 PATCH /api/v1/athletes/{athlete_id}/federations/{record_id} login no none none none
+GET /api/v1/athletes/{athlete_id}/history login no yes none yes
 GET /api/v1/athletes/{athlete_id}/insurance login no no none yes
 POST /api/v1/athletes/{athlete_id}/insurance login no no none no
 DELETE /api/v1/athletes/{athlete_id}/insurance/{record_id} login no no no no
@@ -553,6 +554,7 @@ GET /api/v1/my/athletes/{athlete_id}/attendance login none none none none
 GET /api/v1/my/athletes/{athlete_id}/cards/{section} login none none none none
 GET /api/v1/my/athletes/{athlete_id}/changes login none none none none
 POST /api/v1/my/athletes/{athlete_id}/changes login none none none none
+GET /api/v1/my/athletes/{athlete_id}/history login none none none none
 GET /api/v1/my/athletes/{athlete_id}/insurance login none none none none
 DELETE /api/v1/my/athletes/{athlete_id}/insurance/upload login none none none none
 POST /api/v1/my/athletes/{athlete_id}/insurance/upload login none none none none
@@ -768,6 +770,7 @@ POST /athletes/{athlete_id}/federations/{record_id}/delete login no no no no
 POST /athletes/{athlete_id}/insurance login no no none no
 POST /athletes/{athlete_id}/insurance/{record_id} login no none none none
 POST /athletes/{athlete_id}/insurance/{record_id}/delete login no no no no
+GET /athletes/{athlete_id}/history login no yes none yes
 GET /athletes/{athlete_id}/insurance/{record_id}/scan login no no none none
 POST /athletes/{athlete_id}/insurance/{record_id}/scan login no none none none
 GET /athletes/{athlete_id}/parents/{parent_id}/contact login no none none none
@@ -1014,6 +1017,7 @@ GET /my/documents login yes yes yes yes
 GET /my/edit login none none none none
 POST /my/edit login none none none none
 GET /my/entry-code/scans login yes none none none
+GET /my/history login yes yes yes yes
 GET /my/insurance login yes yes yes yes
 POST /my/insurance login none none none none
 POST /my/insurance/withdraw login none none none none

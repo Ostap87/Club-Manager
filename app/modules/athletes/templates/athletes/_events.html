@@ -1,0 +1,34 @@
+{# The history of an athlete (athletes/history.py). `events`: a History; `base`: the address
+   its filter leads to. The answer to HTMX is this piece alone. #}
+{% from "core/partials/_icons.html" import icon %}
+{% set icons = {"payment": "wallet", "membership": "id-badge", "group": "users", "competition": "trophy", "rank": "star", "document": "document", "club": "shield"} %}
+{% macro go(id, kind, n="") %}{% set href = base ~ ("&" if "?" in base else "?") ~ "kind=" ~ kind ~ ("&n=" ~ n if n else "") %}id="ev-{{ id }}" href="{{ href }}" hx-get="{{ href }}" hx-target="closest [data-events]" hx-swap="outerHTML"{% endmacro %}
+<div class="grid gap-4" data-events="{{ events.kind }}">
+  {% if events.kinds|length > 1 %}
+  <nav class="flex flex-wrap gap-2 print:hidden" aria-label="{{ _('athletes.history.filter') }}">
+    {% for k in [""] + events.kinds %}
+    <a class="pill min-h-11{% if k == events.kind %} pill-active{% endif %}" {{ go("kind-" ~ (k or "all"), k) }}{% if k == events.kind %} aria-current="true"{% endif %}>{{ _("athletes.history.kind." ~ (k or "all")) }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% if events.parents_pay %}<p class="text-sm text-muted" data-parents-pay>{{ _("athletes.history.parents_pay") }}</p>{% endif %}
+  {% if events.lines %}
+  <ol class="divide-y divide-line-soft">
+    {% for kind, e in events.lines %}
+    <li class="flex items-start gap-3 py-2.5 text-sm" data-event="{{ kind }}">
+      <span class="mt-0.5 shrink-0 text-icon">{{ icon(icons[kind], "size-4") }}</span>
+      <div class="min-w-0 flex-1 sm:flex sm:gap-4">
+        <time class="block shrink-0 text-xs leading-5 tabular-nums text-muted sm:w-20" datetime="{{ e.on.isoformat() }}">{{ fmt_date(e.on) }}</time>
+        <p class="min-w-0 [overflow-wrap:anywhere]">{% if e.href %}<a class="link" href="{{ e.href }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}{% if e.subtitle %}<span class="block text-muted">{{ e.subtitle }}</span>{% endif %}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+    <p role="status">{{ _("athletes.history.shown", shown=events.lines|length, total=events.total) }}</p>
+    {% if events.more %}<a class="btn btn-secondary min-h-11 print:hidden" {{ go("more", events.kind, events.more) }}>{{ _("athletes.history.more") }}</a>{% endif %}
+  </div>
+  {% else %}
+  <p class="empty-state">{{ _("athletes.history.empty") }}</p>
+  {% endif %}
+</div>

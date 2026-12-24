@@ -1,0 +1,67 @@
+"""What the competitions tell in the athlete's history (``athlete.timeline``): entries for
+tournaments and results, each with the way to its tournament while the viewer can open it."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.context import ClubContext
+from app.core.i18n import Translator
+from app.core.rbac.service import PermissionService
+from app.modules.athletes.extensions import TimelineEntry, day_of, in_cabinet
+from app.modules.athletes.models import Athlete
+from app.modules.competitions.models import Registration, RegistrationStatus, Tournament
+from app.modules.competitions.service import TOURNAMENT
+
+
+def tournament_href(
+    session: Session, ctx: ClubContext, athlete: Athlete, tournament: Tournament | None
+) -> str | None:
+    """The page of a tournament for the staff who may read tournaments; in the cabinet the
+    list of the coming ones, where the athlete is entered."""
+    if tournament is None or tournament.deleted_at is not None:
+        return None
+    if in_cabinet(ctx):
+        if tournament.last_day < ctx.today():
+            return None
+        return f"/my/tournaments?a={athlete.id}#tournament-{tournament.id}"
+    if not PermissionService(session, ctx.actor).can_read(TOURNAMENT):
+        return None
+    return f"/tournaments/{tournament.id}"
+
+
+def registrations(
+    session: Session, ctx: ClubContext, athlete: Athlete, t: Translator
+) -> list[TimelineEntry]:
+    """A line per tournament, however many disciplines the athlete is entered in; one more
+    when every entry was withdrawn."""
+    by_tournament: dict[str, list[Registration]] = {}
+    for r in session.scalars(
+        select(Registration)
+        .where(
+            Registration.club_id == ctx.club_id,
+            Registration.athlete_id == athlete.id,
+            Registration.deleted_at.is_(None),
+        )
+        .order_by(Registration.created_at.desc(), Registration.id.desc())
+    ):
+        by_tournament.setdefault(r.tournament_id, []).append(r)
+    out = []
+    for rows in by_tournament.values():
+        tournament = rows[0].tournament
+        name, day = tournament.name, f"{tournament.starts_on:%d.%m.%Y}"
+        live = [r for r in rows if r.status != RegistrationStatus.WITHDRAWN.value]
+        href = tournament_href(session, ctx, athlete, tournament)
+        if not live:
+            text = t.gettext("competitions.history.withdrawn", event=name)
+            on = max(day_of(ctx, r.updated_at) for r in rows)
+            # The cabinet's list has the tournaments the athlete is entered for.
+            link = None if in_cabinet(ctx) else href
+            out.append(TimelineEntry(on, "entry_withdrawn", text, href=link))
+            href = link
+        # Entered in the program after the tournament: not later than the tournament.
+        on = min(min(day_of(ctx, r.created_at) for r in rows), tournament.starts_on)
+        text = t.gettext("competitions.history.entered", event=name, date=day)
+        out.append(TimelineEntry(on, "entry", text, href=href))
+    return out

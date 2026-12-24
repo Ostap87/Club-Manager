@@ -1,0 +1,11 @@
+{# The cabinet's page with what happened and when (athletes/history.py). #}
+{% extends "core/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% block title %}{{ _("nav.my.history") }}{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my?a={{ athlete.id }}">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endblock %}
+{% block heading %}{{ _("nav.my.history") }}{% endblock %}
+{% block subheading %}{% if mine|length == 1 %}<p class="mt-1 text-sm text-fg-faint">{{ athlete.full_name }}</p>{% endif %}{% endblock %}
+{% block content %}
+{% set here = "/my/history" %}{% include "portal/_switch.html" %}
+<section class="card max-w-3xl p-4 sm:p-5">{% include "athletes/_events.html" %}</section>
+{% endblock %}

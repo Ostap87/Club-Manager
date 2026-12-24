@@ -21,6 +21,7 @@ from app.core.contact_ways import FIELD as WAYS_FIELD
 from app.core.contact_ways import FORM_FIELD, MOBILE_NEEDED, ways_from_form
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.i18n import get_translator
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep
@@ -29,7 +30,7 @@ from app.core.storage.images import CropBox, document, square_photo
 from app.core.ui import hidden_ui
 from app.core.watch import count_card, count_cards
 from app.core.web.templating import PageDep, redirect
-from app.modules.athletes import queries
+from app.modules.athletes import history, queries
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on, is_minor
 from app.modules.athletes.duplicates import PossibleDuplicates
@@ -47,6 +48,7 @@ from app.modules.athletes.schemas import (
     AthletePage,
     DisciplineOut,
     DuplicatesOut,
+    HistoryOut,
     MemberClubOut,
     ParentOut,
     ProposalOut,
@@ -854,6 +856,23 @@ def api_parent_unverify(
     svc.set_parent_verified(a, parent_id, False)
     db.commit()
     return _out(a, perms, ctx.today())
+
+
+@api.get("/{athlete_id}/history", response_model=HistoryOut)
+def api_history(
+    athlete_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    perms: Perms,
+    storage: StorageDep,
+    kind: str = "",
+    n: int = history.PAGE,
+) -> HistoryOut:
+    """What happened and when, newest first; `n` lines, `kind` as in the answer's `kinds`.
+    Only what the caller may read on the pages of the modules."""
+    perms.require(f"{CORE}.read")
+    a = _service(db, ctx, perms, storage, 0).repo.get(athlete_id)
+    return HistoryOut.of(history.staff(db, ctx, perms, a, get_translator("uk"), kind, str(n)))
 
 
 @api.get("/{athlete_id}/weights", response_model=list[WeightOut])

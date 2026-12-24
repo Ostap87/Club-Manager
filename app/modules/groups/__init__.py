@@ -20,7 +20,9 @@ from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PORTAL_TRAININGS,
     PROFILE_SECTION,
+    TIMELINE,
     ProfileSection,
+    TimelineProvider,
 )
 from app.modules.attendance.extensions import ROSTER_SOURCE, RosterSource
 from app.modules.groups.attention import SOURCES as ATTENTION_SOURCES
@@ -28,6 +30,7 @@ from app.modules.groups.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.groups.bulk import GroupAction
 from app.modules.groups.change_routes import api as change_api
 from app.modules.groups.change_routes import web as change_web
+from app.modules.groups.history import entries as history
 from app.modules.groups.plan_routes import api as plan_api
 from app.modules.groups.plan_routes import web as plan_web
 from app.modules.groups.plans import PLAN
@@ -98,6 +101,9 @@ module = ModuleSpec(
     # An athlete who leaves the club gives up the places and the queues.
     on_startup=on_startup,
     extensions={
+        TIMELINE: [
+            TimelineProvider(GROUP, history, "group"),
+        ],
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         BULK_ACTIONS: [GroupAction()],

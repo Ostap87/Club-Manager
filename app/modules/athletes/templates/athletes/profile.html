@@ -358,9 +358,14 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
 
   {% if "history" in tab_keys %}
   <div {{ panel_attrs("history") }}>
+  {% if events.total %}
+  {% call block("events", _("athletes.history.title"), "history", False) %}
+    {% with base = "/athletes/" ~ a.id ~ "/history" %}{% include "athletes/_events.html" %}{% endwith %}
+  {% endcall %}
+  {% endif %}
   {% if has_progress %}
   {% call block("progress", _("athletes.progress.title"), "chart", False) %}
-    {% with scope = "prof" %}{% include "athletes/_progress.html" %}{% endwith %}
+    {% with scope = "prof", no_timeline = True %}{% include "athletes/_progress.html" %}{% endwith %}
   {% endcall %}
   {% endif %}
   {{ module_blocks(sections_by_tab.get("history", [])) }}

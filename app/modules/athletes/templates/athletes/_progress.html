@@ -1,5 +1,6 @@
 {# Athlete progress history: collapsible blocks (weight, contributed blocks, timeline).
-   Expects `a`, `progress` (see router._progress) and `scope` (unique id prefix). #}
+   Expects `a`, `progress` (see router._progress) and `scope` (unique id prefix);
+   `no_timeline`: the page shows the athlete's history (_events.html) already. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "athletes/_weight_chart.html" import weight_chart with context %}
 {% macro block(key, label, icn) -%}
@@ -45,7 +46,7 @@
   {% endcall %}
   {% endfor %}
 
-  {% if progress.timeline %}
+  {% if progress.timeline and not no_timeline|default(false) %}
   {% call block("timeline", _("athletes.section.timeline"), "history") %}
   <ol class="relative space-y-4 border-l border-line-soft pl-6" data-progress-timeline>
     {% for e in progress.timeline %}
