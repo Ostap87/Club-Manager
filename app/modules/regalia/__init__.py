@@ -133,7 +133,7 @@ module = ModuleSpec(
         ],
         "athlete.header_badges": [HeaderBadgeProvider(REGALIA, header_badges)],
         "athlete.progress": [PROGRESS_BLOCK],
-        "athlete.timeline": [TimelineProvider(REGALIA, timeline)],
+        "athlete.timeline": [TimelineProvider(REGALIA, timeline, "rank", progress=True)],
     },
     audiences=("coach", "athlete"),
     requires=("sport",),

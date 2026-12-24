@@ -1,15 +1,15 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "shop/_gallery.html" import gallery with context %}
 {% from "shop/_sizes.html" import state_text, size_table, size_options with context %}
 {% block title %}{{ item.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/my/shop">{{ icon("chevron-left", "size-4") }}{{ _("nav.shop") }}</a>{% endblock %}
 {% block heading %}{{ item.name }}{% endblock %}
 {% block content %}
+{% if basket_count %}{% include "shop/_my_tabs.html" %}{% endif %}
 <div class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-  <div class="card grid aspect-square w-full place-items-center overflow-hidden p-0 text-ink-300 max-lg:mx-auto max-lg:max-w-60 dark:text-ink-600">
-    {% if item.photo_key %}<img class="size-full object-cover" src="{{ photo_url(item) }}" alt="{{ item.name }}">{% else %}{{ icon("package", "size-24") }}{% endif %}
-  </div>
+  {{ gallery(item, photo_url, more_photo_url, "max-lg:mx-auto max-lg:w-full max-lg:max-w-60") }}
   <div class="grid content-start gap-6">
     <section class="card p-5" aria-label="{{ _('shop.item.about') }}">
       <div class="flex flex-wrap items-center gap-2">
@@ -62,7 +62,8 @@
           <input class="input{% if errors.note %} input-invalid{% endif %}" id="o-note" name="note" maxlength="500" value="{{ v.get('note', '') }}" placeholder="{{ _('shop.field.note_hint') }}">
           {{ field_error(errors, "note") }}
         </div>
-        <div><button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("shop.cabinet.order_submit") }}</button></div>
+        <div class="flex flex-wrap gap-2"><button class="btn btn-primary" type="submit">{{ icon("check", "size-4") }}{{ _("shop.cabinet.order_submit") }}</button><button class="btn btn-secondary" type="submit" name="to_basket" value="1" data-to-basket>{{ icon("plus", "size-4") }}{{ _("shop.basket.add") }}</button></div>
+        <p class="field-hint" data-basket-hint>{{ _("shop.basket.one_person") }}</p>
       </form>
     </section>
     {% elif item.state == "out" %}
