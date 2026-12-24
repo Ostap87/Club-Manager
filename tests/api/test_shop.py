@@ -72,7 +72,8 @@ def test_catalogue_items(admin_client: TestClient) -> None:
         "Пояс"
     ]
     page = admin_client.get(f"/shop/items/{item['id']}").text
-    assert "З логотипом" in page and "data-order-form" in page and "S, M, L" in page
+    assert "З логотипом" in page and "data-order-form" in page and "data-size-table" in page
+    assert [n for n in "SML" if f'data-size="{n}"' in page] == ["S", "M", "L"]
 
     # A partial change keeps the rest; "" clears the price.
     url = f"/api/v1/shop/items/{item['id']}"
