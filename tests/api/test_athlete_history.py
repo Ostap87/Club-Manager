@@ -134,6 +134,7 @@ class Life:
 
 @pytest.fixture
 def north(admin_client: TestClient, seed: Seed) -> str:
+    assert admin_client.get("/api/v1/ranks").status_code == 200  # the first look adds the belts
     return club(admin_client, "Північ", [seed.coach.id])
 
 
