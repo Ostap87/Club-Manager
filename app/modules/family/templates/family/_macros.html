@@ -1,0 +1,14 @@
+{# One line about a relative: r is a Relative (service.py). Import ``with context``. #}
+{% macro who(r, href=None) %}
+<span class="avatar" aria-hidden="true">{{ r.other.initials }}</span>
+<span class="min-w-40 flex-1 text-sm [overflow-wrap:anywhere]">
+  <span class="block font-medium">{% if href %}<a class="hit-area hover:underline" href="{{ href }}">{{ r.other.short_name }}</a>{% else %}{{ r.other.short_name }}{% endif %}</span>
+  <span class="block text-muted" data-family-word>{{ _(r.word) }}</span>
+  {% if r.other.live_club or r.other.disciplines %}
+  <span class="mt-1 flex flex-wrap gap-1.5">
+    {% if r.other.live_club %}<span class="chip chip-{{ r.other.live_club.color }} whitespace-normal">{{ r.other.live_club.label }}</span>{% endif %}
+    {% for d in r.other.disciplines %}<span class="chip chip-{{ d.color }}">{{ d.name }}</span>{% endfor %}
+  </span>
+  {% endif %}
+</span>
+{% endmacro %}

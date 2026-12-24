@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import handlers
 from app.core.changes.service import ChangeRequestService
-from app.core.clock import club_today
+from app.core.clock import club_context, club_today
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
@@ -34,7 +34,7 @@ from app.core.invitations.service import (
     state_of,
 )
 from app.core.models import ChangeRequest, ClubRole, Invitation, Role, User, UserClub
-from app.core.modules.registry import ModuleAccess
+from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes import selfedit
@@ -49,6 +49,16 @@ RELATIONS = ("self", "parent")
 SELF_AGE = 15  # from this age the athlete can have an account of their own
 ADULT_AGE = 18  # a parent's access ends
 PORTAL = "portal"  # this module's name in the registry
+# Extension point ``portal.own_account``: ``(session, ctx, athlete id)`` is called when an
+# athlete got an own account or lost it, before the commit (the family module: the
+# cabinets of the children go with the parent's own account).
+OWN_ACCOUNT = "portal.own_account"
+
+
+def _own_account_changed(session: Session, ctx: ClubContext, link: PortalLink) -> None:
+    if link.relation == "self":
+        for _module, changed in registry.extensions(OWN_ACCOUNT):
+            changed(session, ctx, link.athlete_id)
 
 
 def cabinets_on(session: Session, club_id: str) -> bool:
@@ -395,6 +405,7 @@ class PortalService:
                 raise ValidationFailed({"relation": "portal.error.relation.self_taken"}) from exc
             raise ValidationFailed({"user_id": "portal.error.account"}) from exc
         sync_cabinet_role(self.session, self.ctx.club_id, user.id)
+        _own_account_changed(self.session, self.ctx, link)
         return link
 
     def end_link(self, athlete: Athlete, link_id: str) -> None:
@@ -408,6 +419,8 @@ class PortalService:
         # What the account asked to change and nobody decided yet goes with the access.
         note = get_translator("uk").gettext("portal.requests.access_ended")
         selfedit.void_requests(self.session, self.ctx, athlete, link.user_id, note)
+        self.session.flush()
+        _own_account_changed(self.session, self.ctx, link)
 
     def waiting(self, athlete: Athlete, settings: Settings) -> list[Invitation]:
         """Invitations to this athlete's cabinet that nobody has used yet."""
@@ -540,9 +553,8 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
         return
     if relation_error(session, athlete, relation, club_today(session, club_id)):
         return
-    session.add(
-        PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
-    )
+    link = PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
+    session.add(link)
     try:
         session.flush()
     except IntegrityError as exc:
@@ -551,6 +563,8 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
         session.rollback()
         raise InvitationGone("revoked") from exc
     sync_cabinet_role(session, club_id, user.id)
+    actor = Actor(user.id, user.display_name, club_id, Role.ATHLETE)
+    _own_account_changed(session, club_context(session, club_id, actor), link)
 
 
 def _usable(session: Session, inv: Invitation) -> bool:

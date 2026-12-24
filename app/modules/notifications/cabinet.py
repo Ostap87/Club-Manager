@@ -856,6 +856,44 @@ def on_decided(
     return q.queued
 
 
+def on_family_decided(
+    session: Session, club_id: str, relation_id: str, status: str, *, cap: int, timezone: str
+) -> int:
+    """A relation of two athletes was confirmed, declined or ended: tell the accounts of
+    both, each once, without the other one's name (it is read in the cabinet)."""
+    from app.modules.family.models import FamilyRelation
+
+    if not cabinets_ready(session, club_id):
+        return 0
+    row = session.get(FamilyRelation, relation_id)
+    if row is None or row.club_id != club_id:
+        return 0
+    today = club_today(session, club_id)
+    owners = owners_of(session, club_id, [row.athlete_id, row.other_id], today)
+    # An account that has both hears it about its own athlete.
+    both = sorted(
+        (o for found in owners.values() for o in found), key=lambda o: o.relation != "self"
+    )
+    q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
+    told: set[str] = set()
+    for o in both:
+        if o.user_id in told:
+            continue
+        told.add(o.user_id)
+        q.add(
+            Notice(
+                kind=CHANGE_DECIDED,
+                athlete_id=o.athlete.id,
+                key=(CHANGE_DECIDED, row.id, status),
+                context={"what": "family", "approved": status == "confirmed", "note": status},
+                path=f"/my/family?a={o.athlete.id}",
+            ),
+            [o],
+        )
+    session.commit()
+    return q.queued
+
+
 # What the own account of an athlete under 18 may do: the page of the cabinet where the
 # parent reads about it.
 MINOR_PAGES: dict[str, str] = {
@@ -865,6 +903,7 @@ MINOR_PAGES: dict[str, str] = {
     "order": "/my/shop/orders",
     "certificate": "/my/medical",
     "policy": "/my/insurance",
+    "family": "/my/family",
 }
 MINOR_WINDOW = timedelta(minutes=1)  # one notice for the requests of one sent form
 

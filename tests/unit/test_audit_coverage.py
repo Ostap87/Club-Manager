@@ -442,6 +442,9 @@ IMPORTANT = {
     "restriction",
     # What a family asks the club for.
     "tournament_request",
+    # Who sees a child's cabinet.
+    "family_invite",
+    "family_relation",
 }
 IMPORTANT_COLUMNS = {
     "athlete": {"consent_given", "consent_date", "consent_doc_key"},

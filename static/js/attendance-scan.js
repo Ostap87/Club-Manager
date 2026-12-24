@@ -156,6 +156,11 @@
         }
         show(answer);
         remember(answer);
+        // A code that leads to a question (app/modules/family/templates/family/scan.html).
+        if (answer.href && /^\/[a-z]/.test(answer.href)) {
+          window.location.assign(answer.href);
+          return; // nothing more is read while the page goes there
+        }
         focusInput();
         if (typed) bringIntoView();
         if (!queue.length) {

@@ -1,0 +1,83 @@
+"""Family: athletes of the club who are father and child, brother and sister. They pair by
+a QR code, the staff confirms; a confirmed parent gets the cabinet of a child under 18."""
+
+from pathlib import Path
+
+from app.core.attention import ATTENTION_EXTENSION_POINT
+from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
+from app.core.modules.registry import ModuleSpec, NavItem
+from app.modules.athletes.extensions import (
+    PORTAL_CARD,
+    PORTAL_PROFILE,
+    PROFILE_SECTION,
+    PortalCard,
+    ProfileSection,
+)
+from app.modules.athletes.service import CORE
+from app.modules.family.attention import SOURCES as ATTENTION_SOURCES
+from app.modules.family.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.family.router import (
+    HOME,
+    api,
+    install_log_mask,
+    portal_card,
+    profile_context,
+    web,
+)
+from app.modules.family.service import MODULE, own_account_changed
+from app.modules.portal.service import OWN_ACCOUNT
+
+module = ModuleSpec(
+    name=MODULE,
+    label_key="module.family",
+    package_dir=Path(__file__).parent,
+    nav=[
+        NavItem(
+            "nav.my.family",
+            HOME,
+            "users",
+            order=14,
+            group="mine",
+            hideable=False,
+            section=False,
+            roles=("athlete",),
+        )
+    ],
+    api_router=api,
+    web_router=web,
+    models="app.modules.family.models",
+    depends_on=["athletes", "portal", "attendance"],
+    requires=("portal",),
+    on_startup=install_log_mask,
+    extensions={
+        AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
+        OWN_ACCOUNT: [own_account_changed],
+        PROFILE_SECTION: [
+            ProfileSection(
+                key="family",
+                tab="contact",
+                label_key="family.section.title",
+                template="family/_profile.html",
+                context=profile_context,
+                resource=CORE,
+                icon="users",
+                order=25,
+                collapsible=False,
+            )
+        ],
+        PORTAL_CARD: [
+            PortalCard(
+                key="family",
+                label_key="family.section.title",
+                template="family/_portal.html",
+                context=portal_card,
+                icon="users",
+                order=10,
+                section=PORTAL_PROFILE,
+            )
+        ],
+    },
+    audiences=("coach", "athlete"),
+    area="athletes",
+)
