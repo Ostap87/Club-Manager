@@ -54,9 +54,9 @@
   </div>
   <nav class="card p-2 sm:p-3" aria-label="{{ _('portal.more') }}" data-portal-pages>
     <ul class="divide-y divide-line">
-      {% for s in first.sections + ["profile"] %}
+      {% for s in first.sections + ["history", "profile"] %}
       <li><a class="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 hover:bg-tint" href="/my/{{ s }}?a={{ athlete.id }}" data-portal-page="{{ s }}">
-        <span class="shrink-0 text-icon">{{ icon(icons.get(s, "id-badge"), "size-5") }}</span>
+        <span class="shrink-0 text-icon">{{ icon(icons.get(s, "history" if s == "history" else "id-badge"), "size-5") }}</span>
         <span class="min-w-0 flex-1"><span class="block font-medium">{{ _("nav.my." ~ s) }}</span><span class="block text-xs text-muted break-words">{{ _("portal.page." ~ s) }}</span></span>
         <span class="shrink-0 text-icon">{{ icon("chevron-right", "size-4") }}</span></a></li>
       {% endfor %}

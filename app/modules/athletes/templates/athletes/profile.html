@@ -358,6 +358,11 @@ class="tab-panel space-y-6{% if active_tab != key %} tab-panel-off{% endif %}" d
 
   {% if "history" in tab_keys %}
   <div {{ panel_attrs("history") }}>
+  {% if events.total %}
+  {% call block("events", _("athletes.history.title"), "history", False) %}
+    {% with base = "/athletes/" ~ a.id ~ "/history" %}<div data-events-box>{% include "athletes/_events.html" %}</div>{% endwith %}
+  {% endcall %}
+  {% endif %}
   {% if has_progress %}
   {% call block("progress", _("athletes.progress.title"), "chart", False) %}
     {% with scope = "prof" %}{% include "athletes/_progress.html" %}{% endwith %}

@@ -17,6 +17,7 @@ from app.modules.competitions.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.competitions.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.competitions.cabinet_router import api as cabinet_api
 from app.modules.competitions.cabinet_router import web as cabinet_web
+from app.modules.competitions.history import registrations
 from app.modules.competitions.portal import CARDS as PORTAL
 from app.modules.competitions.progress import PROGRESS_BLOCK
 from app.modules.competitions.reports import EXTENSION
@@ -194,7 +195,10 @@ module = ModuleSpec(
             ),
         ],
         "athlete.progress": [PROGRESS_BLOCK],
-        "athlete.timeline": [TimelineProvider(RESULTS, timeline)],
+        "athlete.timeline": [
+            TimelineProvider(RESULTS, timeline, "competition", progress=True),
+            TimelineProvider(RESULTS, registrations, "competition"),
+        ],
     },
     audiences=("coach", "athlete"),
     requires=("sport",),
