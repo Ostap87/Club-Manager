@@ -103,7 +103,7 @@ def trials_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         stderr=subprocess.DEVNULL,
     )
     try:
-        for _ in range(120):
+        for _ in range(480):  # a busy computer starts it slowly
             try:
                 with urllib.request.urlopen(f"{url}/healthz") as r:  # noqa: S310
                     if r.status == 200:
