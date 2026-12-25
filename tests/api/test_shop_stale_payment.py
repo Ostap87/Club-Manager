@@ -199,3 +199,33 @@ def test_corrections_at_the_same_moment(
         (rows[i]["paid_on"], rows[i]["paid_method"]) for i in ids
     }
     assert sum(_income(db, seed)) == 800
+
+
+def test_an_old_page_does_not_cancel_what_was_paid_meanwhile(
+    admin_client: TestClient, db: Session, seed: Seed
+) -> None:
+    _first, second, _this = _months()
+    item = _item(admin_client, "Річ", sizes=[], price="500")
+    one = _order(admin_client, item["id"], customer="Гість")["id"]
+    url = f"/shop/orders/{one}"
+    part = admin_client.get("/shop/orders").text.split(f'action="{url}"', 1)[1]
+    names = ("was", "paid_was", "price", "price_was")
+    form = {n: _field(part, n) for n in names} | {"status": "cancelled"}
+    form["csrf_token"] = page_csrf(admin_client, "/shop/orders")
+    _patch(admin_client, one, paid=True, paid_on=second.isoformat(), paid_method="cash")
+    # The page of today, and one of before 1.5.1, which says the status alone.
+    for was in (form["was"], "new"):
+        assert CHANGED in admin_client.post(url, data={**form, "was": was}).text
+        assert _rows(admin_client)[one]["status"] == "new" and _income(db, seed) == (0, 500)
+    # Another step does not touch the money and is saved.
+    admin_client.post(url, data={**form, "status": "ordered"})
+    assert _rows(admin_client)[one]["status"] == "ordered"
+    # A page that shows the payment cancels it: somebody has seen what they do.
+    part = admin_client.get("/shop/orders").text.split(f'action="{url}"', 1)[1]
+    again = {**form, "was": _field(part, "was"), "paid": "1", "paid_was": "1"}
+    admin_client.post(url, data=again)
+    assert _rows(admin_client)[one]["status"] == "cancelled"
+    # Of what nobody has paid, a page of before 1.5.1 still cancels.
+    two = _order(admin_client, item["id"], customer="Гість")["id"]
+    admin_client.post(f"/shop/orders/{two}", data={**form, "was": "new"})
+    assert _rows(admin_client)[two]["status"] == "cancelled"

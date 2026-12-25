@@ -406,3 +406,56 @@ def test_cabinet_photo_route(app: FastAPI, admin_client: TestClient) -> None:
     assert off.status_code == 200
     assert c.get(f"/my/shop/items/{item['id']}/photo").status_code == 404
     assert c.get("/my/shop/items/nothing/photo").status_code == 404
+
+
+# ---- a paid request is not cancelled from a cabinet ------------------------------------
+
+
+def _pay(admin: TestClient, order_id: str) -> None:
+    r = admin.patch(f"/api/v1/shop/orders/{order_id}", json={"paid": True})
+    assert r.status_code == 200, r.text
+
+
+def test_a_paid_request_is_not_cancelled_by_the_family(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    aid = _athlete(admin_client, "Самостійний", _born(20))
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "payer")
+    items = [_item(admin_client, f"Річ {n}", sizes=[]) for n in range(3)]
+    body = {"lines": [{"item_id": i["id"]} for i in items]}
+    r = c.post("/api/v1/my/shop/orders/together", json=body)
+    assert r.status_code == 201, r.text
+    paid, *rest = (o["id"] for o in r.json())
+    assert c.get("/my/shop/orders").text.count("data-cancel-order") == 3
+    _pay(admin_client, paid)
+    html = c.get("/my/shop/orders").text
+    assert html.count("data-cancel-order") == 2
+    assert f'action="/my/shop/orders/{paid}/cancel"' not in html
+    # From a page opened before.
+    r = c.post(f"/my/shop/orders/{paid}/cancel", follow_redirects=False)
+    assert "error:shop.cabinet.error.no_cancel" in r.headers["set-cookie"]
+    r = c.post(f"/api/v1/my/shop/orders/{paid}/cancel")
+    assert r.status_code == 422 and r.json()["errors"] == {"status": "shop.cabinet.error.no_cancel"}
+    row = _order(db, paid)
+    assert (row.status, row.paid) == ("new", True)
+    # "All that is new" leaves the paid one; alone it is refused.
+    c.post(f"/my/shop/orders/{paid}/cancel", data={"together": "1"}, follow_redirects=False)
+    assert [_order(db, i).status for i in (paid, *rest)] == ["new", "cancelled", "cancelled"]
+    r = c.post(f"/my/shop/orders/{paid}/cancel", data={"together": "1"}, follow_redirects=False)
+    assert "error:shop.cabinet.error.no_cancel" in r.headers["set-cookie"]
+
+
+def test_a_minor_whose_parents_pay_is_not_told_that_it_is_paid(
+    app: FastAPI, admin_client: TestClient
+) -> None:
+    aid = _athlete(admin_client, "Підліток", _born(15))
+    c = _join(app, _invite(admin_client, aid, "self")["url"], "teenager")
+    _join(app, _invite(admin_client, aid, "parent")["url"], "mother", "Мама")
+    order = _ask(c, _item(admin_client, sizes=[])["id"])["id"]
+    before = c.get("/my/shop/orders").text
+    _pay(admin_client, order)
+    # The page is the same as of an unpaid one, the button too.
+    assert "data-cancel-order" in before
+    assert "data-cancel-order" in c.get("/my/shop/orders").text
+    html = c.post(f"/my/shop/orders/{order}/cancel").text
+    assert "вже не можна скасувати тут" in html and "плач" not in html.split("<main", 1)[1].lower()

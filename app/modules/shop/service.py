@@ -284,13 +284,19 @@ def payment_seen(o: ShopOrder) -> str:
 
 def _changed_since(order: ShopOrder, raw: Mapping[str, Any]) -> bool:
     """Somebody changed what ``raw`` is about to write over since its page was made. The
-    status always counts; the payment and the price only when one of them is written. A
-    page of before 1.5.1 says the status alone: it writes no payment."""
+    status always counts; the payment and the price only when one of them is written, or
+    when the order is cancelled: the money of a cancelled one is no income. A page of
+    before 1.5.1 says the status alone: it writes no payment and cancels nothing paid."""
     if raw.get("was") in (None, ""):
         return False
-    status, _, payment = str(raw["was"]).partition(":")
-    pays = any(raw.get(k) is not None for k in ("paid", "paid_on", "paid_method", "price"))
-    return status != order.status or (pays and payment != payment_seen(order))
+    status, told, payment = str(raw["was"]).partition(":")
+    if status != order.status:
+        return True
+    if any(raw.get(k) is not None for k in ("paid", "paid_on", "paid_method", "price")):
+        return payment != payment_seen(order)
+    if raw.get("status") == "cancelled" != order.status:
+        return payment != payment_seen(order) if told else order.paid
+    return False
 
 
 class ShopService:
