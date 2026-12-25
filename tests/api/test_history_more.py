@@ -3,6 +3,7 @@ trainings, who reads them, and «Back» that finds the same list. Invented peopl
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -181,7 +182,7 @@ def test_the_cabinet_and_a_minor_whose_parents_pay(
     parent = _cabinet(app, admin_client, a, "parent", "parent")
     out = told(parent, a, mine=True)
     assert {"payment", "membership", "training", "equipment", "shop"} <= set(out["kinds"])
-    assert "777" not in str(out) and "таємна" not in str(out)
+    assert "777" not in " ".join(texts(out)) and "таємна" not in str(out)
     hrefs = {x["href"] for x in out["lines"]} - {None}
     assert hrefs == {"/my/shop/orders"}
     assert parent.get("/my/shop/orders").status_code == 200
@@ -203,9 +204,13 @@ def test_the_cabinet_and_a_minor_whose_parents_pay(
     seen = told(teen, a, mine=True)
     assert seen["parents_pay"] and "payment" not in seen["kinds"]
     assert [x for x in texts(seen) if "магазині" in x] == ["Замовлено в магазині: «Пояс»"]
+    # Only what a person reads: addresses, ids and the QR code hold any digits by chance.
     page = teen.get(f"/my/history?a={a}").text
-    for money in ("640", "1250", "2500", "2 500", "777"):
-        assert money not in page and money not in str(seen)
+    main = page[page.index("<main") : page.index("</main>")]
+    read = " ".join(re.sub(r"<[^>]*>", " ", main).split())
+    assert "«Пояс»" in read
+    for money in ("640", "1250", "1 250", "2500", "2 500", "777"):
+        assert money not in read and money not in " ".join(texts(seen))
     disable_module(admin_client, "equipment", "athlete")
     assert "equipment" not in told(parent, a, mine=True)["kinds"]
 
