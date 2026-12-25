@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import zipfile
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -220,6 +221,51 @@ def test_month_of_the_address(admin_client: TestClient) -> None:
         assert page.status_code == 200 and 'value="2026-03"' in page.text
     first = admin_client.get("/expenses", params={"month": "2000-01"})
     assert 'value="2000-01"' in first.text and "month=1999-12" not in first.text
+
+
+def _shown(html: str) -> set[str]:
+    return set(re.findall(r'data-expense="([^"]+)"', html))
+
+
+def test_filters_of_the_month(admin_client: TestClient, db: Session) -> None:
+    rent = _add(admin_client, "2026-02-10", "1200.50", note="Зал на Садовій")["id"]
+    other = _add(admin_client, "2026-02-11", "40", "other", note="Аптечка")["id"]
+    things = _add(admin_client, "2026-02-12", "300", "equipment")["id"]
+    _add(admin_client, "2026-01-12", "100")
+    receipt = {"file": ("r.png", _png(), "image/png")}
+    assert admin_client.post(f"{API}/{rent}/receipt", files=receipt).status_code == 201
+    ids = _categories(admin_client)
+    for asked, found, total in (
+        ("", {rent, other, things}, "1540.50"),
+        (f"&category={ids['rent']}", {rent}, "1200.50"),
+        (f"&category={ids['rent']}&category={ids['other']}", {rent, other}, "1240.50"),
+        ("&q=садов", {rent}, "1200.50"),
+        ("&q=обладнання", {things}, "300.00"),  # the name of a category
+        ("&receipt=yes", {rent}, "1200.50"),
+        ("&receipt=no", {other, things}, "340.00"),
+        ("&amount.min=40&amount.max=300", {other, things}, "340.00"),
+        ("&amount.min=300&receipt=no", {things}, "300.00"),
+        ("&category=nope", {rent, other, things}, "1540.50"),
+        ("&q=немає", set(), "0"),
+    ):
+        html = admin_client.get(f"/expenses?month=2026-02{asked}").text
+        assert _shown(html) == found, asked
+        assert f'data-expenses-total="{total}' in html, asked
+    # The file has what the page shows, and the arrows of the months keep the filters.
+    html = admin_client.get("/expenses?month=2026-02&receipt=no&amount.min=100").text
+    link = re.search(r'href="(/expenses/export\.csv[^"]+)"', html)
+    assert link is not None
+    rows = admin_client.get(link[1].replace("&amp;", "&")).content.decode("utf-8-sig").split("\r\n")
+    assert len([r for r in rows if r]) == 2 and "Обладнання" in rows[1]
+    assert "/expenses?month=2026-01&amp;receipt=no&amp;amount.min=100" in html
+    # The month before is counted by the same filters; «Скинути все» stays in the month.
+    assert 'data-expenses-previous="100.00"' in html
+    assert 'href="/expenses?month=2026-02" data-filter-reset' in html
+    # A category of the summary leaves the other filters on.
+    html = admin_client.get("/expenses?month=2026-02&receipt=no").text
+    assert f"/expenses?month=2026-02&amp;receipt=no&amp;category={ids['other']}" in html
+    empty = admin_client.get("/expenses?month=2026-02&q=немає").text
+    assert "За цей місяць таких витрат немає." in empty and "export.csv" not in empty
 
 
 def test_currency_changed_later_is_listed_and_not_added(

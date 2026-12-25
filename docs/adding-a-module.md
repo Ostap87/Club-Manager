@@ -320,7 +320,7 @@ module = ModuleSpec(
   `athletes.family.family_links`), `athlete.portal_card` (a read-only
   card in the personal cabinet of the athlete, see below), `portal.link` (an account
   got an athlete's cabinet or lost it), `athlete.files` (the documents
-  your module keeps for an athlete, with the keys of their files: named in the warning of a
+  your module keeps for athletes, asked for many of them at once, with the keys of their files: named in the warning of a
   deletion for good and removed with it), `athletes.member_club` (what your module keeps
   about a member club, see `MemberClubData`), `athlete.bulk_action` (an action over the
   athletes chosen in the list, see `BulkAction`), `athlete.selection_link` (a button that
@@ -550,7 +550,7 @@ while a row points at the record. `files=lambda row: [row.scan_key]` removes its
 after the commit; `children=` lists rows the ORM must delete first (a relationship
 without a cascade would empty their link instead). A record with more of its own (the
 athlete) gives its own function, and `purge_note=` says in the confirm dialog what goes
-with it.
+with it; when the note takes queries, `purge_words=` says the notes of a whole page at once.
 
 ## Time: the club's today
 
@@ -802,7 +802,8 @@ pager = paginate(rows, q.get("page"), "/mylist", [("tab", tab), *bar.filter_para
 
 ```jinja
 {% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
-{{ filter_bar(bar, total) }}
+{# also: other parts of the page that carry the filters (a CSV button, arrows of months) #}
+{{ filter_bar(bar, total, also="#export") }}
 <div id="results">{{ filter_chips(bar) }}{{ filter_found(total) }} … the list, its tabs and pages … </div>
 ```
 
@@ -881,6 +882,10 @@ A handler may also return a `NeedsConfirmation` (`app/core/errors.py`) from
 `confirmation(session, ctx, cr)`: the request page shows its template to whoever decides,
 and approving needs the confirmation (`confirm: true` in the API, else 409). Put in it
 only what `ctx.actor` may see; the athletes module warns about a possible duplicate so.
+
+The list of requests asks for a page at once: give `titles` and `currents` (the names and
+the present values of many requests) when `title` and `current` read the database, else
+every row costs queries of its own. `tests/api/test_query_counts.py` counts them.
 
 `ModuleSpec.tours` gives a page of the module a guided tour: a `Tour(key, path,
 title_key, steps)` with `TourStep(title_key, text_key, target)` hints. `path` is the

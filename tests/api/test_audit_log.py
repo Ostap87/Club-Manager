@@ -80,11 +80,31 @@ def test_filters_by_group_section_and_kind_of_author(
     assert export.status_code == 200 and "text/csv" in export.headers["content-type"]
 
 
-def test_dates_the_wrong_way_round_are_named_and_left_out(admin_client: TestClient) -> None:
+def test_dates_the_wrong_way_round_mean_the_days_between(admin_client: TestClient) -> None:
     html = admin_client.get(
         "/admin/audit", params={"date_from": "2026-05-10", "date_to": "2026-05-01"}
     ).text
-    assert "Дата «по» не може бути раніше дати «з»." in html
+    assert 'name="date_from" value="2026-05-01"' in html
+    assert 'name="date_to" value="2026-05-10"' in html
+
+
+def test_the_filters_of_the_page_are_the_shared_bar(admin_client: TestClient, seed: Seed) -> None:
+    who = athlete(admin_client, "Журнальна", club(admin_client, "В"))
+    asked = f"action=g:data&entity_type=section:athletes&actor={seed.admin.id}"
+    html = admin_client.get(f"/admin/audit?{asked}").text
+    assert '<optgroup label="Дані">' in html and '<optgroup label="Спортсмени' in html
+    for chosen in ("g:data", "section:athletes", seed.admin.id):
+        assert f'<option value="{chosen}" selected>' in html, chosen
+    # Each chosen value has a chip whose link leaves the others.
+    chips = re.findall(r'href="([^"]+)" data-filter-remove', html)
+    assert len(chips) == 3 and all(c.count("=") == 2 for c in chips), chips
+    # The history of one record: named by its name; «Скинути все» leads to the whole log.
+    html = admin_client.get(f"/admin/audit?entity_type=athlete&entity_id={who}").text
+    assert "Журнальна" in html and html.count("data-filter-remove") == 2
+    assert 'href="/admin/audit" data-filter-reset' in html
+    # A value the log has nothing of filters all the same and can be taken away.
+    html = admin_client.get("/admin/audit?action=never_done").text
+    assert 'data-audit-empty="filters"' in html and "data-filter-remove" in html
 
 
 def test_values_are_shown_in_words(admin_client: TestClient) -> None:
