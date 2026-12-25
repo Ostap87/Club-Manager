@@ -162,7 +162,7 @@ def test_the_sum_covers_every_currency(
     )
     _debt_rule(db, seed)
     assert _scan(db) == 1
-    assert "80 €" in _rows(db)[0].body and "1 200 ₴" in _rows(db)[0].body.replace("\xa0", " ")
+    assert "80 € + 1 200 ₴" in _rows(db)[0].body.replace("\xa0", " ")
     assert _pay(admin_client, other["id"], "30").status_code == 201
     assert _pay(admin_client, owes["m"], "200").status_code == 201
     wire = Wire()
@@ -323,8 +323,8 @@ def test_parents_and_grown_athletes(
     child = _athlete(admin_client, "Дитина", _born(10))
     grown = _athlete(admin_client, "Дорослий", _born(25))
     mum = _join(app, _invite(admin_client, child, "parent")["url"], "mum")
-    me = _join(app, _invite(admin_client, grown, "self")["url"], "me")
-    for client, name, chat in ((mum, "mum", 7101), (me, "me", 7102)):
+    me = _join(app, _invite(admin_client, grown, "self")["url"], "grown")
+    for client, name, chat in ((mum, "mum", 7101), (me, "grown", 7102)):
         _set_email(db, _user(db, name), f"{name}@example.com")
         _link_telegram(db, client, chat)
         _choose(client, "in_app", "telegram", "email")
@@ -339,7 +339,7 @@ def test_parents_and_grown_athletes(
     assert _pay(admin_client, ms[grown], "450").status_code == 201
     morning = _go(db, wire, _now("09:00", TODAY + timedelta(days=1)))
     assert (morning["sent"], morning["cancelled"]) == (2, 2)
-    assert sorted(m.to for m in wire.sent) == ["7102", "me@example.com"]
+    assert sorted(m.to for m in wire.sent) == ["7102", "grown@example.com"]
     assert all("залишок до сплати 750 ₴" in t for t in wire.texts()), wire.texts()
 
 
