@@ -2,7 +2,7 @@ name: PostgreSQL
 
 # The same tests on a real PostgreSQL server (tests/support/postgres.py). SQLite is what is
 # shipped, so this is not a required check and does not make a pull request wait:
-# * every night, when main has changed since the night before, and by hand for any branch
+# * every night, when main has changed since the last run that passed, and by hand for any branch
 #   ("Run workflow"): the whole suite;
 # * a pull request that touches migrations or the handling of the database: one short job.
 on:
@@ -15,11 +15,15 @@ on:
       - "app/modules/*/migrations/**"
       - "app/core/db.py"
       - "app/core/migrate.py"
+      - "tests/conftest.py"
       - "tests/support/postgres.py"
+      - "tests/support/other_writer.py"
+      - "tests/api/test_postgres.py"
       - "scripts/postgres_for_tests.sh"
       - ".github/workflows/postgres.yml"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -35,16 +39,21 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 50
           persist-credentials: false
 
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           parts='["1/8","2/8","3/8","4/8","5/8","6/8","7/8","8/8"]'
           if [ "$EVENT" = pull_request ]; then parts='["short"]'; fi
-          if [ "$EVENT" = schedule ] && [ -z "$(git log -1 --since='25 hours ago' --format=%h)" ]; then parts='[]'; fi
+          if [ "$EVENT" = schedule ]; then  # this very commit has passed already
+            passed=$(gh run list --workflow postgres.yml --branch main --status success --limit 1 \
+              --json headSha --jq '.[0].headSha // ""')
+            if [ "$passed" = "$GITHUB_SHA" ]; then parts='[]'; fi
+          fi
           echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
 
   tests:
@@ -75,7 +84,9 @@ jobs:
         run: uv run --group postgres python scripts/tailwind.py build
 
       - name: Start PostgreSQL
-        run: echo "SCM_TEST_DATABASE=$(bash scripts/postgres_for_tests.sh start)" >> "$GITHUB_ENV"
+        run: |
+          url=$(bash scripts/postgres_for_tests.sh start)  # on a line of its own: a failure stops the job
+          echo "SCM_TEST_DATABASE=$url" >> "$GITHUB_ENV"
 
       - name: Migrations, locks and requests at the same moment
         if: ${{ matrix.part == 'short' }}

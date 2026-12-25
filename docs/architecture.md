@@ -395,7 +395,7 @@ written to the audit log and, when invalid, to the server log.
   refuses a `begin_nested()` anywhere else): on SQLite a plain `begin_nested()` that is
   the first write of its transaction is committed for good when it is released, so the
   caller's rollback no longer undoes it. The helper begins the transaction itself, with
-  the write lock (`BEGIN IMMEDIATE`): a block that read and then wrote would fail at
+  the write lock (`BEGIN IMMEDIATE`; on PostgreSQL an advisory lock): a block that read and then wrote would fail at
   once with "database is locked" if somebody else committed in between, so it waits
   its turn at its start instead (for `busy_timeout` at most). The same test refuses the
   other spellings (`begin(nested=True)`, `begin(True)`, a `SAVEPOINT` statement written
@@ -771,8 +771,7 @@ access rules.
   writes a sheet (a scan, a coach's tap, a sheet sent as a whole, an approved proposal)
   and whatever cancels or moves a training takes one lock before it reads
   (`attendance.service.lock_marks` inside `savepoint`: `BEGIN IMMEDIATE` on SQLite; the
-  member club's row `FOR NO KEY UPDATE` on PostgreSQL, which holds up nothing but the
-  other writers of marks), so several server processes queue up. Behind the lock a
+  write lock of `begin_write` and the member club's row on PostgreSQL), so several server processes queue up. Behind the lock a
   partial unique index allows one live sheet per training of a group (member club,
   group, day, hour); sheets doubled before the index came keep `twin` and stay outside
   it until an administrator has left one (`attendance_0005`). The rate limit of the
@@ -1425,20 +1424,23 @@ when its address is given:
 
 ```
 uv sync --group postgres
-SCM_TEST_DATABASE=$(bash scripts/postgres_for_tests.sh start) uv run --group postgres pytest --ignore=tests/e2e
+url=$(bash scripts/postgres_for_tests.sh start) && SCM_TEST_DATABASE=$url uv run --group postgres pytest --ignore=tests/e2e
 bash scripts/postgres_for_tests.sh stop
 ```
 
 Each process migrates one database from nothing and every test gets a copy of it
 (`tests/support/postgres.py`). The workflow `postgres.yml` does this at night when `main`
-has changed, by hand for any branch, and, for a pull request that touches migrations or
+has changed since the last run that passed, by hand for any branch, and, for a pull request that touches migrations or
 the handling of the database, as one short job. It is not a required check.
 
 What to keep in mind when writing code for both:
 
-- **The write lock.** `begin_write()` and `savepoint()` let one writer in at a time on both
-  databases: SQLite by its own lock, PostgreSQL by an advisory lock that goes with the
-  transaction. "Read, decide, write" is safe only after one of them.
+- **The write lock.** Those who call `begin_write()` or `savepoint()` wait for one another
+  on both databases: SQLite by its own lock, PostgreSQL by an advisory lock that goes with
+  the transaction. "Read, decide, write" is safe only after one of them. A plain write
+  without them waits on SQLite only. Take this lock before any lock of a row
+  (`with_for_update`): in the other order two requests can stop each other, and PostgreSQL
+  ends one of them. After five seconds of waiting the statement fails on both.
 - **Empty values in an order.** SQLite puts them first, PostgreSQL last: say
   `.nulls_first()` or `.nulls_last()` (`tests/unit/test_order_of_empty.py`).
 - **Lengths.** PostgreSQL refuses a text longer than its column; SQLite stores it.

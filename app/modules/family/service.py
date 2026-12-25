@@ -316,6 +316,7 @@ def link_changed(session: Session, ctx: ClubContext, link: PortalLink) -> None:
     """``portal.link``: an account got a cabinet or lost it. With a parent's own account
     the cabinets of the children come and go. A child's cabinet that the staff closed or
     opened for the parent by hand is their word on the relation too."""
+    begin_write(session)  # before the card, as everybody who takes both
     if link.relation == "self":
         _hold_parent(session, link.athlete_id)
         for row in _parental(session, ctx.club_id, FamilyRelation.other_id == link.athlete_id):

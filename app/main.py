@@ -492,7 +492,11 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
         """PostgreSQL does not take a value SQLite would have stored: a zero byte in a text,
         a text longer than its column, a number out of range. Logged, because a form or a
         schema should have said it first."""
-        log.warning("%s %s: the database refused a value", request.method, request.url.path)
+        # The statement without its values (``hide_parameters``): the fault may be ours.
+        what = (exc.statement or "")[:500]
+        log.warning(
+            "%s %s: the database refused a value: %s", request.method, request.url.path, what
+        )
         log.debug("The refused value", exc_info=exc)
         if _is_api(request):
             return JSONResponse({"detail": "validation_error", "errors": {}}, 422)

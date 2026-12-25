@@ -36,7 +36,6 @@ def create(client: TestClient) -> str:
     return name
 
 
-@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_healthz_without_auth(client: TestClient) -> None:
     r = client.get("/healthz")
     assert r.status_code == 200
@@ -69,6 +68,7 @@ def test_admin_lists_creates_and_downloads(admin_client: TestClient, db: Session
     assert sorted(events) == ["created", "downloaded", "downloaded"]
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
     page = admin_client.get("/admin/backups")
     assert page.status_code == 200
@@ -84,7 +84,6 @@ def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
     assert "/download" in page.text
 
 
-@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: TestClient) -> None:
     # The block itself: "no backup yet" on «Потребує уваги» leads to the same page.
     block = 'aria-labelledby="w-last_backup"'
@@ -95,6 +94,7 @@ def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: Test
     assert 'href="/admin/backups"' not in coach_client.get("/").text
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_backup_widget_confirms_local_archive(admin_client: TestClient, settings: Settings) -> None:
     from app.core.audit.privacy import default_gettext
     from app.core.storage.space import format_size

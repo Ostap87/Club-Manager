@@ -111,6 +111,12 @@ LOCK_WAIT = 5000
 WRITE_LOCK = 1_500_017
 
 
+def _postgres_settings(dbapi_conn: Any, _record: Any) -> None:
+    with dbapi_conn.cursor() as cur:
+        cur.execute(f"SET lock_timeout = {int(LOCK_WAIT)}")
+    dbapi_conn.commit()  # a rollback would take the setting back
+
+
 class Database:
     def __init__(self, url: str) -> None:
         self.url = url
@@ -126,11 +132,11 @@ class Database:
                     f"SQLite {sqlite3.sqlite_version}"
                 )
             kwargs["connect_args"] = {"check_same_thread": False}
-        elif url.startswith("postgresql"):
-            kwargs["connect_args"] = {"options": f"-c lock_timeout={LOCK_WAIT}"}
         self.engine: Engine = create_engine(url, **kwargs)
         if url.startswith("sqlite"):
             event.listen(self.engine, "connect", _sqlite_pragmas)
+        elif url.startswith("postgresql"):
+            event.listen(self.engine, "connect", _postgres_settings)
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False)
 
     def session(self) -> Session:
