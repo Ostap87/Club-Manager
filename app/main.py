@@ -68,6 +68,7 @@ from app.core.web import search as search_router
 from app.core.web import tours as tours_router
 from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
 from app.core.web.failures import UnhandledErrors
+from app.core.web.in_turn import InTurnMiddleware
 from app.core.web.log_mask import install_query_mask
 from app.core.web.public import mount_public_routers
 from app.core.web.templating import Page, init_templates, login_redirect, templates
@@ -382,6 +383,8 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
             return False
         finally:
             db.close()
+
+    app.add_middleware(InTurnMiddleware, specs=registry.all())
 
     async def signed_in(scope: Scope) -> bool:
         cookie = Request(scope).cookies.get(SESSION_COOKIE)
