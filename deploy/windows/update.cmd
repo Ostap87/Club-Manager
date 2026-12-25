@@ -19,8 +19,9 @@ rem   the new version is silent   the same commands are printed.
 rem From step 2 until the start the scheduled task is switched off, so that it cannot start
 rem the server in the middle; after failed migrations it stays off, also after a restart of
 rem the PC. If this window was closed half way, run update.cmd again: update-pending.txt in
-rem %SCM_OPS% keeps the commit and the backup from before the FIRST try until a version is
-rem running again, so that every later try goes back to them and not to a half-changed state.
+rem %SCM_OPS% is there while the code and the database may be of two versions. It keeps the
+rem commit and the backup from before the FIRST try, so that every later try goes back to them
+rem and not to a half-changed state. run.cmd puts it aside when its migrations succeeded.
 rem
 rem A step failed when its code is not 0. "if errorlevel 1" is not enough: the code of a
 rem program that crashed or was interrupted is negative. "set" changes the code, too.
@@ -56,11 +57,12 @@ set HEAD=
 for /f "delims=" %%C in ('git rev-parse HEAD') do set "HEAD=%%C"
 if not defined HEAD goto no_version
 
-rem What an update that did not end left behind: where it goes back to (OLD, BACKUP), whether
-rem the task was on (HELD), and whether the migrations had begun (DIRTY).
+rem What an update that did not end left behind: where it goes back to (OLD, BACKUP and WHEN
+rem that was made), whether the task was on (HELD), and whether migrations had begun (DIRTY).
 set "PENDING=%SCM_OPS%\update-pending.txt"
 set SCMUP_OLD=
 set SCMUP_BACKUP=
+set SCMUP_WHEN=
 set SCMUP_HELD=
 set SCMUP_DIRTY=
 set RESUMED=
@@ -107,15 +109,18 @@ set "SCM_BACKUP_OUT=%TEMP%\scm-update-backup-%RANDOM%.txt"
 uv run --no-dev python -m app.cli backup create > "%SCM_BACKUP_OUT%"
 if not "%ERRORLEVEL%"=="0" goto backup_failed
 type "%SCM_BACKUP_OUT%"
-rem "Created <path> (<size>, <seconds> s)": the path may have spaces.
+rem "Created <path> (<size>, <seconds> s)". Only the name is kept: "backup restore" finds it
+rem in the folder of the backups, and letters of the path do not get lost between code pages.
 set BACKUP=
-for /f "usebackq delims=" %%B in (`powershell -NoProfile -Command "if ((Get-Content -LiteralPath $env:SCM_BACKUP_OUT -Raw) -match 'Created (.+\.(zip|scmenc)) \(') { $Matches[1] }"`) do set "BACKUP=%%B"
+for /f "usebackq delims=" %%B in (`powershell -NoProfile -Command "if ((Get-Content -LiteralPath $env:SCM_BACKUP_OUT -Raw) -match 'Created (.+\.(zip|scmenc)) \(') { Split-Path -Leaf $Matches[1] }"`) do set "BACKUP=%%B"
 del "%SCM_BACKUP_OUT%" >nul 2>&1
 if not defined BACKUP goto backup_unnamed
 
 echo [2/6] Stop server
+rem No migration has begun since the first try: this backup is as good and newer.
+if not defined SCMUP_DIRTY set "SCMUP_BACKUP=%BACKUP%"
+if not defined SCMUP_DIRTY set "SCMUP_WHEN=%DATE% %TIME:~0,5%"
 if defined RESUMED goto hold
-set "SCMUP_BACKUP=%BACKUP%"
 set SCMUP_HELD=1
 if defined WASHELD set "SCMUP_HELD=%WASHELD%"
 call :save
@@ -123,8 +128,10 @@ if not "%ERRORLEVEL%"=="0" goto not_saved
 :hold
 rem 0: the task was on; 3: it was off already, then a failure does not start the server
 rem (unless an unfinished update had switched it off).
+set SWITCHED=
 call :server hold
 set "CODE=%ERRORLEVEL%"
+if "%CODE%"=="0" set SWITCHED=1
 if not "%CODE%"=="0" if not "%CODE%"=="3" goto hold_failed
 if "%CODE%"=="3" if not defined RESUMED if not defined WASHELD set SCMUP_HELD=0
 call :save
@@ -175,7 +182,8 @@ if not "%ERRORLEVEL%"=="0" goto migration_failed
 echo [6/6] Start server
 call :start
 if not "%ERRORLEVEL%"=="0" goto new_silent
-del "%PENDING%"
+:up
+if exist "%PENDING%" del "%PENDING%"
 if defined TARGET echo This is %TAG%.
 if "%NEW%"=="%SCMUP_OLD%" echo Nothing new to install: version %NEW% is running. Server is up.
 if not "%NEW%"=="%SCMUP_OLD%" echo Updated from %SCMUP_OLD% to %NEW%. Server is up.
@@ -196,6 +204,8 @@ exit /b 1
 echo UPDATE NOT STARTED: "%PENDING%" cannot be read. It says where an earlier update goes
 echo back to. Look at it; delete it only when the server runs and is as it should be.
 echo Nothing changed, the server was not touched.
+call :server status
+if "%ERRORLEVEL%"=="3" call :switch_on
 exit /b 1
 
 :bad_arguments
@@ -243,7 +253,7 @@ echo UPDATE NOT STARTED: the scheduled task %SCM_TASK% could not be switched off
 echo could not be written down. This run did not change the code or the database.
 if defined RESUMED goto still_unfinished
 del "%PENDING%" >nul 2>&1
-if "%SCMUP_HELD%"=="1" call :server release
+if defined SWITCHED call :server release
 call :server status
 exit /b 1
 
@@ -279,9 +289,7 @@ exit /b 1
 
 :stays_off
 echo The server is NOT started: the task %SCM_TASK% was off before this update and stays off.
-echo To switch it on and start the server, as administrator:
-echo   schtasks /Change /TN %SCM_TASK% /ENABLE
-echo   schtasks /Run /TN %SCM_TASK%
+call :switch_on
 exit /b 1
 
 :pull_failed
@@ -298,6 +306,10 @@ rem The database was not touched after all: this mark was not written.
 set "SCMUP_DIRTY=%WASDIRTY%"
 :back
 echo.
+rem Somebody may have started run.cmd by hand meanwhile: its migrations count, too.
+if not exist "%PENDING%" set SCMUP_DIRTY=1
+findstr /b /c:"SCMUP_DIRTY=1" "%PENDING%" >nul 2>&1
+if "%ERRORLEVEL%"=="0" set SCMUP_DIRTY=1
 if defined SCMUP_DIRTY goto dirty
 echo UPDATE FAILED at %WHY%. No migration was applied: the database is as it was.
 echo Going back to the version that was running (%SCMUP_OLD%).
@@ -313,8 +325,8 @@ goto start_old
 
 rem An earlier try had begun the migrations: no code is put back and nothing is started.
 :dirty
-echo UPDATE FAILED at %WHY%. The server is NOT started: an earlier update had begun to
-echo change the database, so the old version does not fit it for sure.
+echo UPDATE FAILED at %WHY%. The server is NOT started: migrations had begun to change
+echo the database before, so the old version does not fit it for sure.
 echo The task %SCM_TASK% is switched off, so it does not start by itself either.
 call :way_back
 exit /b 1
@@ -323,13 +335,13 @@ exit /b 1
 echo.
 echo UPDATE FAILED at %WHY%, and the version that was running could not be put back.
 echo The server is NOT started. No migration was applied. Run update.cmd again, or by hand,
-echo as administrator, in "%SCM_APP%":
+echo as administrator:
+echo   pushd "%SCM_APP%"
 echo   git reset --keep %SCMUP_OLD%
 echo   uv sync --no-dev
 echo   uv run --no-dev python scripts\tailwind.py build
-echo   schtasks /Change /TN %SCM_TASK% /ENABLE
-echo   schtasks /Run /TN %SCM_TASK%
-echo   del "%PENDING%"
+echo   schtasks /Change /TN "%SCM_TASK%" /ENABLE
+echo   schtasks /Run /TN "%SCM_TASK%"
 exit /b 1
 
 :migration_failed
@@ -342,6 +354,14 @@ exit /b 1
 
 :new_silent
 echo.
+rem A slow computer: the same proof once more before anybody is told to go back.
+if not defined SINCE goto silent
+set SCM_START_WAIT=1
+call :server confirm -Since %SINCE%
+if not "%ERRORLEVEL%"=="0" goto silent
+echo The server needed longer than usual, but it answers.
+goto up
+:silent
 echo UPDATE NOT CONFIRMED: version %NEW% is installed and its migrations are applied, but
 echo it was not confirmed that this version answers (the reason is above).
 echo See "%SCM_OPS%\logs\server.log" and upgrade.log beside it.
@@ -360,25 +380,31 @@ exit /b 1
 rem The commands that put the version and the data from before the first try back.
 :way_back
 echo.
-echo The backup made before the update began:
+echo The backup made before the update began, on %SCMUP_WHEN%:
 echo   "%SCMUP_BACKUP%"
 if defined BACKUP if not "%BACKUP%"=="%SCMUP_BACKUP%" echo The present, unfinished state is in "%BACKUP%"
 echo Either remove the cause (the error is above) and run update.cmd again, or go back to
 echo version %SCMUP_OLD% with the data of that backup.
-echo ATTENTION: what was entered after that backup is then no longer in the program.
-echo As administrator, in "%SCM_APP%":
-echo   schtasks /Change /TN %SCM_TASK% /DISABLE
-echo   "%HERE%stop.cmd"
+echo ATTENTION: what was entered after %SCMUP_WHEN% is then no longer in the program.
+echo As administrator (the commands work in cmd and in PowerShell):
+echo   pushd "%SCM_APP%"
+echo   schtasks /Change /TN "%SCM_TASK%" /DISABLE
+echo   powershell -NoProfile -ExecutionPolicy Bypass -File "%HELPER%" stop
 echo   git reset --keep %SCMUP_OLD%
 echo   uv sync --no-dev
 echo   uv run --no-dev python scripts\tailwind.py build
 echo   uv run --no-dev python -m app.cli backup restore "%SCMUP_BACKUP%" --yes
 echo   uv run --no-dev python -m app.cli db upgrade
-echo   schtasks /Change /TN %SCM_TASK% /ENABLE
-echo   schtasks /Run /TN %SCM_TASK%
-echo   del "%PENDING%"
+echo   schtasks /Change /TN "%SCM_TASK%" /ENABLE
+echo   schtasks /Run /TN "%SCM_TASK%"
 echo The restore keeps the present data in data\restore-previous-^<time^>. An encrypted
 echo backup opens with the key on this PC (docs\backup-restore.md).
+exit /b 0
+
+:switch_on
+echo To switch the task on and start the server, as administrator:
+echo   schtasks /Change /TN "%SCM_TASK%" /ENABLE
+echo   schtasks /Run /TN "%SCM_TASK%"
 exit /b 0
 
 rem Written beside and moved, so that a half-written file never takes the place of a good one.

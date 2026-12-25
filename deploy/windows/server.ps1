@@ -118,8 +118,15 @@ function Get-Refusal($All, [int]$Id) {
     "Cannot confirm that $(Show-Process $All $Id) on port $Port is Club-Manager: Windows does not show it to this user. Run this script as administrator."
 }
 
-# Asked before anything is ended: may this user end the process?
+function Test-Elevated {
+    $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Asked before anything is ended: may this user end the process? This asks for more rights
+# than ending needs, so an administrator is not judged by it: taskkill answers then.
 function Test-Denied([int]$Id) {
+    if (Test-Elevated) { return $false }
     try {
         $p = [Diagnostics.Process]::GetProcessById($Id)
         # Not the property: PowerShell gives $null for it instead of the error.

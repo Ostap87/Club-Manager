@@ -141,7 +141,9 @@ function Get-ScheduledTask($TaskName) {
 function Disable-ScheduledTask($TaskName) {
     if (Test-Path (Join-Path $env:STUB_STATE 'deny-task')) { throw 'Access is denied.' }
     Set-Content $off 1 }
-function Enable-ScheduledTask($TaskName) { Remove-Item $off -ErrorAction SilentlyContinue }
+function Enable-ScheduledTask($TaskName) {
+    Add-Content (Join-Path $env:STUB_STATE 'log') 'Enable-ScheduledTask'
+    Remove-Item $off -ErrorAction SilentlyContinue }
 """
 
 
@@ -372,12 +374,15 @@ def test_a_process_this_user_may_not_end_is_known_before(pc: Pc) -> None:
         "$ast = [Management.Automation.Language.Parser]::ParseFile("
         f"'{pc.ops / 'server.ps1'}', [ref]$null, [ref]$null);"
         "$f = $ast.Find({ $args[0].Name -eq 'Test-Denied' -and $args[0].Body }, $true);"
-        "Invoke-Expression $f.Extent.Text; Test-Denied 4; Test-Denied $PID; Test-Denied 999999"
+        "Invoke-Expression $f.Extent.Text; function Test-Elevated { $false };"
+        "Test-Denied 4; Test-Denied $PID; Test-Denied 999999;"
+        # An administrator may end more than this question shows: taskkill decides.
+        "function Test-Elevated { $true }; Test-Denied 4"
     )
     done = subprocess.run(
         ["powershell", "-NoProfile", "-Command", ask], env=pc.env, capture_output=True, text=True
     )
-    assert done.stdout.split() == ["True", "False", "False"], done.stderr
+    assert done.stdout.split() == ["True", "False", "False", "False"], done.stderr
 
 
 def test_stop_waits_for_a_slow_end(pc: Pc) -> None:
@@ -454,7 +459,22 @@ def test_update_in_a_folder_with_an_ampersand(tmp_path: Path, stub_exe: Path) ->
         assert pc.answer() == "2"
         pc.switch("fail", "db upgrade")
         code, out = pc.script("update.cmd")
-        assert code == 1 and f'del "{pc.ops}' in out and "not recognized" not in out
+        assert code == 1 and "not recognized" not in out
+        # The printed commands work where they are pasted, in cmd and in PowerShell.
+        lines = [line.strip() for line in out.splitlines() if line.startswith("  ")]
+        stop = next(line for line in lines if line.endswith(" stop"))
+        folder = next(line for line in lines if line.startswith("pushd"))
+        for shell in (["cmd.exe", "/d"], ["powershell", "-NoProfile", "-Command", "-"]):
+            done = subprocess.run(
+                shell,
+                input=f"{folder}\ngit rev-parse HEAD\n{stop}\n",
+                env=pc.env,
+                cwd=pc.ops,
+                capture_output=True,
+                text=True,
+            )
+            assert pc.head in done.stdout, done.stderr
+            assert "The server is stopped." in done.stdout, done.stderr
     finally:
         pc.close()
 
@@ -482,6 +502,7 @@ def test_update_does_not_start_without_rights_on_the_task(pc: Pc) -> None:
     pc.switch("deny-task", "1")
     code, out = pc.script("update.cmd")
     assert code == 1 and "administrator" in out and "still runs" in out
+    assert "Enable-ScheduledTask" not in pc.read("log")  # it was not this run's to switch on
     assert pc.untouched() and pc.answer() == "1"
 
 
@@ -508,7 +529,7 @@ def test_failed_migrations_leave_the_server_and_the_task_off(pc: Pc) -> None:
         code, out = pc.script("update.cmd")
         assert code == 1 and "NOT started" in out
         assert f"git reset --keep {pc.v1}" in out and f"--keep {pc.v2}" not in out
-        assert 'restore "C:\\made up\\backup1.zip"' in out
+        assert 'restore "backup1.zip"' in out
         assert "No migration was applied" not in out
         assert pc.answer() is None and pc.disabled and pc.head == pc.v2
     assert (pc.read("bk1"), pc.read("bk2")) == ("1", "half")
@@ -547,15 +568,7 @@ def test_a_failed_step_brings_the_old_version_back(pc: Pc) -> None:
 
 def test_an_update_whose_window_was_closed_goes_back_to_the_first_version(pc: Pc) -> None:
     pc.serve()
-    pc.switch("slow", "sync")
-    closed = pc.popen(pc.line("update.cmd"))
-    deadline = time.monotonic() + 90
-    while "uv sync" not in pc.read("log"):
-        assert time.monotonic() < deadline
-        time.sleep(0.2)
-    taskkill = Path(os.environ["SYSTEMROOT"], "System32", "taskkill.exe")
-    subprocess.run([taskkill, "/PID", str(closed.pid), "/T", "/F"], capture_output=True)
-    (pc.state / "slow").unlink()
+    _close_the_window(pc)
     assert pc.head == pc.v2 and pc.disabled and pc.v1 in pc.pending
     # The next try fails before the migrations: version 1 and its task are back.
     pc.switch("once", "1")
@@ -572,14 +585,93 @@ def test_a_silent_new_version_comes_with_the_way_back(pc: Pc) -> None:
     code, out = pc.script("update.cmd")
     assert code == 1 and "NOT CONFIRMED" in out and "no longer in the program" in out
     assert f"git reset --keep {pc.v1}" in out and "backup1.zip" in out
-    # It answers in the end: that update is over, the next one does not go back to it.
+    # It answers in the end and is used: that update is over. The next one, even with the
+    # server stopped by hand before it, does not offer the backup from before the use.
     (pc.state / "silent").unlink()
     (pc.state / "log").unlink()
     pc.popen(pc.line("run.cmd"))
     pc.wait_for("2")
+    pc.release("3")
+    assert pc.script("stop.cmd")[0] == 0
     pc.switch("fail", "db upgrade")
     code, out = pc.script("update.cmd")
     assert code == 1 and f"git reset --keep {pc.v2}" in out and "backup2.zip" in out
+    assert "backup1.zip" not in out and pc.v1 not in out
+
+
+def _close_the_window(pc: Pc) -> None:
+    """End update.cmd after git pull, before the migrations."""
+    pc.switch("slow", "sync")
+    closed = pc.popen(pc.line("update.cmd"))
+    deadline = time.monotonic() + 90
+    while "uv sync" not in pc.read("log"):
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    taskkill = Path(os.environ["SYSTEMROOT"], "System32", "taskkill.exe")
+    subprocess.run([taskkill, "/PID", str(closed.pid), "/T", "/F"], capture_output=True)
+    (pc.state / "slow").unlink()
+
+
+@pytest.mark.parametrize("how", ["stop.cmd", "power"])
+def test_old_code_never_goes_onto_a_database_a_newer_one_migrated(pc: Pc, how: str) -> None:
+    """The window was closed before the migrations, the task was started by hand: run.cmd
+    migrated and the club worked on version 2. Then the server was stopped, or the power
+    went, and the update to version 3 fails: back to 2, never to 1."""
+    pc.serve()
+    _close_the_window(pc)
+    (pc.state / "disabled").unlink()
+    started = pc.popen(pc.line("run.cmd"))
+    pc.wait_for("2")
+    pc.release("3")
+    if how == "power":
+        taskkill = Path(os.environ["SYSTEMROOT"], "System32", "taskkill.exe")
+        subprocess.run([taskkill, "/PID", str(started.pid), "/T", "/F"], capture_output=True)
+        assert pc.answer() is None
+    else:
+        assert pc.script("stop.cmd")[0] == 0
+    pc.switch("once", "1")
+    pc.switch("fail", "sync")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and pc.v1 not in out and "backup1.zip" not in out
+    assert (pc.head, pc.answer(), pc.read("schema")) == (pc.v2, "2", "2")
+
+
+def test_migrations_begun_by_the_task_are_remembered(pc: Pc) -> None:
+    """As above, but the migrations of run.cmd failed: nothing old is put back."""
+    pc.serve()
+    _close_the_window(pc)
+    pc.switch("fail", "db upgrade")
+    assert pc.script("run.cmd")[0] == 1
+    assert pc.read("log").count("db upgrade") == 1
+    assert pc.script("run.cmd")[0] == 1
+    assert pc.pending.count("SCMUP_DIRTY=1") == 1
+    pc.switch("fail", "sync")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "NOT started" in out and 'restore "backup1.zip"' in out
+    assert pc.head == pc.v2 and pc.answer() is None and pc.disabled
+
+
+def test_a_slow_start_is_asked_once_more(pc: Pc) -> None:
+    pc.serve()
+    (pc.ops / "server.ps1").rename(pc.ops / "real.ps1")
+    (pc.ops / "server.ps1").write_text(
+        "param($Action, [long]$Since = 0)\n"
+        '& "$PSScriptRoot\\real.ps1" $Action -Since $Since\n'
+        "$code = $LASTEXITCODE\n"
+        "$first = Join-Path $env:STUB_STATE 'asked'\n"
+        "if ($Action -eq 'confirm' -and -not (Test-Path $first)) { Set-Content $first 1; exit 1 }\n"
+        "exit $code\n"
+    )
+    code, out = pc.script("update.cmd")
+    assert code == 0 and "needed longer" in out and "Server is up" in out
+    assert "restore" not in out and pc.pending == ""
+
+
+def test_an_unreadable_record_says_how_to_start(pc: Pc) -> None:
+    (pc.ops / "update-pending.txt").write_text("SCMUP_BACKUP=x\n")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "cannot be read" in out and "/ENABLE" in out and "/Run" in out
+    assert pc.read("log") == ""
 
 
 def test_two_updates_do_not_run_at_once(pc: Pc) -> None:
@@ -601,7 +693,7 @@ def test_a_task_that_was_off_stays_off(pc: Pc) -> None:
     pc.switch("once", "1")
     pc.switch("fail", "sync")
     code, out = pc.script("update.cmd")
-    assert code == 1 and f"schtasks /Change /TN {TASK} /ENABLE" in out
+    assert code == 1 and f'schtasks /Change /TN "{TASK}" /ENABLE' in out
     assert pc.head == pc.v1 and pc.disabled and pc.answer() is None
 
 

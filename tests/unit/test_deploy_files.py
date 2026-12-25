@@ -235,7 +235,7 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
     # "Server is up" is said on the way that installed what was meant, and only there.
     assert main.rstrip().endswith("exit /b 0") and main.count("exit /b 0") == 1
     assert all("Server is up" not in text for name, text in parts.items() if name not in way)
-    helpers = {"start", "server", "save", "way_back"}
+    helpers = {"start", "server", "save", "way_back", "switch_on"}
     failures = set(parts) - {*way, *helpers}
     assert failures >= {"pull_failed", "back", "back_failed", "migration_failed", "new_silent"}
     assert failures >= {"stop_failed", "hold_failed", "wrong_commit", "stays_off", "dirty"}
@@ -254,10 +254,10 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
         < back.index("goto start_old")
     )
     # Migrations: nothing is started; the backup and the way back are only printed.
-    for name in ("migration_failed", "dirty", "way_back"):
+    for name in ("migration_failed", "dirty", "way_back", "switch_on"):
         lines = [line for line in parts[name].splitlines() if line]
         commands = [x for x in lines if not x.startswith(("echo", "exit", "if defined BACKUP"))]
-        assert commands == ([] if name == "way_back" else ["call :way_back"]), name
+        assert commands == ([] if name in helpers else ["call :way_back"]), name
     assert "NOT started" in parts["migration_failed"]
     failed = parts["way_back"]
     assert 'backup restore "%SCMUP_BACKUP%" --yes' in failed
@@ -281,7 +281,7 @@ def test_the_windows_stop_says_how_it_ended() -> None:
 
 def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
     parts = _sections(_read("deploy/windows/run.cmd"))
-    main = parts[""]
+    main = parts[""] + "\n" + parts["upgrade"]
     upgrade = main.index("db upgrade")
     assert main[upgrade:].splitlines()[1] == _failed("upgrade_failed")
     # Not under an old server that still holds the port.
@@ -295,6 +295,13 @@ def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
         failed = [line for line in parts[name].splitlines() if line]
         assert len(failed) == 2 and failed[0].startswith("echo "), name
         assert failed[0].endswith(f" {log}") and failed[1] == "exit /b 1", name
+    # The record of an unfinished update: marked before the migrations, put aside after them.
+    assert (
+        main.index("echo SCMUP_DIRTY=1")
+        < main.index("db upgrade")
+        < main.index('move /y "%PENDING%"')
+    )
+    assert main.rindex("update-last.txt") < main.index("uvicorn")
     # The guide says that the copies outside the checkout must be made again.
     guide = _read("docs/deployment.md")
     assert "The scripts changed" in guide and "upgrade.log" in guide

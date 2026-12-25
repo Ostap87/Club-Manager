@@ -643,9 +643,11 @@ restore keeps the present data in `data\restore-previous-<time>`).
 
 From the stop until the start the task is switched off, so that its "restart every minute"
 cannot bring the server back in the middle. If the window of the update was closed half way,
-run `update.cmd` again as administrator: it switches the task on at the end. Until a version
-runs again, `update-pending.txt` in `club-manager-ops` keeps the commit and the backup from
-before the first try, so a second failed try still prints the right way back. Two updates
+run `update.cmd` again as administrator: it switches the task on at the end. While the
+code and the database may be of two versions, `update-pending.txt` in `club-manager-ops` keeps
+the commit and the backup from before the first try, so a second failed try still prints the
+right way back. As soon as `run.cmd` has applied the migrations and starts the server, that
+update is over and the file becomes `update-last.txt`, which is only there to look at. Two updates
 cannot run at once: the second one ends with a message.
 
 `run.cmd` does not start the server either when the migrations fail (an older version always
