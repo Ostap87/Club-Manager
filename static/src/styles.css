@@ -979,6 +979,8 @@
   @media (min-width: 64rem) {
     [data-style="business"] [data-band]::before { inset: -2rem -2rem -1rem; }
   }
+  /* Under a row of tabs (.section-tabs, 1.5rem above the header) the band starts below it. */
+  [data-style="business"] .section-tabs + [data-band]::before { top: -1rem; }
   /* The text on the band is white and no wider than the band's indigo to violet part. */
   [data-style="business"] [data-band] .page-head-text {
     max-width: 34rem;

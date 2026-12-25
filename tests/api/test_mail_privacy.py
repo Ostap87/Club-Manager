@@ -20,7 +20,7 @@ from app.modules.mail import sync
 from app.modules.mail.fake import FakeServer
 from app.modules.mail.models import MailMessage, MailOutbox
 from app.modules.mail.router import MAX_UPLOADS
-from tests.api.conftest_b import club, disable_module
+from tests.api.conftest_b import club, disable_module, menu_with_tabs
 from tests.api.test_athletes import ADULT
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, messages, run_jobs
 from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, page_csrf, web_login
@@ -184,7 +184,7 @@ def test_none_level_coach_and_disabled_module(
     clients: dict[str, TestClient], owned: dict[str, str], db: Session, seed: Seed
 ) -> None:
     c = clients["coach3"]
-    assert 'href="/mail"' not in c.get("/").text
+    assert 'href="/mail"' not in menu_with_tabs(c)
     assert c.get("/mail").status_code == 403
     assert c.get("/api/v1/mail/mailboxes").status_code == 403
     assert c.get(f"/api/v1/mail/messages/{owned['msg']}").status_code == 403
@@ -194,7 +194,7 @@ def test_none_level_coach_and_disabled_module(
     assert owner.get("/mail").status_code == 404
     assert owner.get(f"/api/v1/mail/messages/{owned['msg']}").status_code == 404
     assert owner.get(f"/mail/messages/{owned['msg']}/body").status_code == 404
-    assert 'href="/mail"' not in owner.get("/").text
+    assert 'href="/mail"' not in menu_with_tabs(owner)
 
 
 def test_read_share_cannot_change_or_send_and_cannot_reshare(

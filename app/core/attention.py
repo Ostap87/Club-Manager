@@ -32,10 +32,11 @@ from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
-from app.core.clock import club_timezone
-from app.core.context import ClubContext
+from app.core.clock import club_context, club_timezone
+from app.core.config import get_settings
+from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
-from app.core.i18n import Translator
+from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 
 ATTENTION_EXTENSION_POINT = "attention.source"
@@ -163,3 +164,20 @@ class AttentionSource:
     # troubles.py``). Same items or fewer than ``items``; their words leave the program, so
     # no names, addresses, paths or answers of a server.
     troubles: Callable[[AttentionQuery], Iterable[AttentionItem]] | None = None
+
+
+def waits(source: AttentionSource) -> Callable[[Session, Actor], bool]:
+    """``AdminTab.waiting`` of the page where the person acts on ``source``: whether it has
+    any item now. The rights are the page's own: only a listed page is asked."""
+
+    def ask(session: Session, actor: Actor) -> bool:
+        assert actor.club_id is not None
+        query = AttentionQuery(
+            session,
+            club_context(session, actor.club_id, actor),
+            PermissionService(session, actor),
+            get_translator(get_settings().default_locale),
+        )
+        return next(iter(source.items(query)), None) is not None
+
+    return ask

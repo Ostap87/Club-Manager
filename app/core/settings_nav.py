@@ -10,6 +10,7 @@ arranges them by section.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -18,6 +19,8 @@ from sqlalchemy.orm import Session
 from app.core.context import Actor
 from app.core.modules.registry import AdminTab, ModuleAccess, registry
 from app.core.rbac.admin_rights import admin_levels, may_open, module_superadmin_only
+
+log = logging.getLogger("scm.web")
 
 # Sections of the settings, in display order: (key, label key, icon).
 ADMIN_GROUPS: tuple[tuple[str, str, str], ...] = (
@@ -28,6 +31,9 @@ ADMIN_GROUPS: tuple[tuple[str, str, str], ...] = (
     ("data", "admin.group.data", "download"),
 )
 GROUP_KEYS: frozenset[str] = frozenset(key for key, _label, _icon in ADMIN_GROUPS)
+
+# So few rare pages of a section are not worth a fold: it would take as much room.
+MIN_FOLDED = 2
 
 # Whom a setting touches («Діє на: …»), in the order the words are joined.
 AUDIENCES: tuple[str, ...] = ("all", "admins", "coaches", "cabinet", "self")
@@ -71,6 +77,12 @@ def valid_affects(audiences: Sequence[str]) -> bool:
     except ValueError:
         return False
     return len(set(audiences)) == len(audiences)
+
+
+def _cards_opened_too_often(db: Session, actor: Actor) -> bool:
+    from app.core import watch
+
+    return actor.club_id is not None and bool(watch.alerts(db, actor.club_id))
 
 
 CORE_ADMIN_TABS: list[AdminTab] = [
@@ -192,6 +204,8 @@ CORE_ADMIN_TABS: list[AdminTab] = [
         affects=("admins",),
         affects_note_key="personal.affects_note",
         head_only=True,
+        rare=True,
+        waiting=_cards_opened_too_often,
     ),
     AdminTab(
         "trash",
@@ -251,7 +265,16 @@ class AdminTabGroup:
     key: str
     label_key: str
     icon: str
+    # Every page of the section: the everyday ones, then the rare ones.
     tabs: tuple[AdminTab, ...]
+    # The pages under «Додатково»; empty while there is nothing to fold.
+    more: tuple[AdminTab, ...] = ()
+    # Keys of the pages with something broken or waiting: never under «Додатково».
+    waiting: frozenset[str] = frozenset()
+
+    @property
+    def main(self) -> tuple[AdminTab, ...]:
+        return tuple(t for t in self.tabs if t not in self.more)
 
     @property
     def href(self) -> str:
@@ -259,13 +282,34 @@ class AdminTabGroup:
         return self.tabs[0].href
 
 
-def group(tabs: Sequence[AdminTab]) -> list[AdminTabGroup]:
-    """Pages by section, in the order of the sections; empty sections are left out."""
+def waiting(db: Session, actor: Actor, tabs: Iterable[AdminTab]) -> frozenset[str]:
+    """Keys of the rare pages with something broken or waiting now."""
+
+    def asks(tab: AdminTab) -> bool:
+        assert tab.waiting is not None
+        try:
+            return tab.waiting(db, actor)
+        except Exception:  # what cannot be asked is rather shown than hidden
+            log.exception("The settings page %s could not say whether it waits", tab.key)
+            return True
+
+    return frozenset(t.key for t in tabs if t.rare and t.waiting is not None and asks(t))
+
+
+def group(tabs: Sequence[AdminTab], waiting: frozenset[str] = frozenset()) -> list[AdminTabGroup]:
+    """Pages by section, in the order of the sections; empty sections are left out. The
+    rare pages of a section come last, folded, except those with something ``waiting``."""
     out = []
     for key, label_key, icon in ADMIN_GROUPS:
         members = tuple(sorted((t for t in tabs if t.group == key), key=lambda t: t.order))
-        if members:
-            out.append(AdminTabGroup(key, label_key, icon, members))
+        if not members:
+            continue
+        more = tuple(t for t in members if t.rare and t.key not in waiting)
+        if len(more) < MIN_FOLDED or len(more) == len(members):
+            more = ()
+        main = tuple(t for t in members if t not in more)
+        asked = waiting & {t.key for t in members}
+        out.append(AdminTabGroup(key, label_key, icon, main + more, more, asked))
     return out
 
 

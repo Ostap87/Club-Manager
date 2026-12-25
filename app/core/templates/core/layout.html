@@ -98,6 +98,7 @@
 
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]" :inert="navOpen">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      {% if section_tabs %}{% include "core/partials/_section_tabs.html" %}{% endif %}
       {# The page header. In «Діловий» a coloured band lies behind it (static/src/styles.css,
          ui-styles-spec.md §5): a page sets ``band = false`` to go without it, and the settings
          pages (with the admin tabs) have none; a page that overrides this block has none

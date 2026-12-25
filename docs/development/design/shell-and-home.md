@@ -97,6 +97,19 @@ One `<header class="topbar" data-topbar-row data-no-print>` replaces both the `l
 - **«Мій профіль»** leaves the sidebar and becomes the first item of the user menu. The `NavItem` stays registered with a new field `place="user"`, so `section_keys()` of the profiles module does not change and hiding «Тренери» still does not close `/me`.
 - **Bottom navigation** on a phone and the «Меню» sheet: unchanged, except that the sheet no longer contains the user block.
 
+**The entry «Зв'язок» (1.5.1)**
+
+The menu had more than 30 entries, 8 of them about communication. They are one entry now.
+
+- One entry for the staff, in the place of the group; it opens the first page the person may open. Order of the tabs: «Чати», «Розсилки», «Електронна пошта», «Telegram», «Сповіщення», «Контакти», «Написати адміністратору» (coaches) or «Повідомлення від тренерів» (the super-administrator).
+- «Контакти» stays here: it is an address book whose rows are phones, messengers and mail of the people a coach writes to or calls; it is no list of the club's records.
+- Tabs: `core/partials/_section_tabs.html`, above the page header on every page of these addresses. Addresses, rights, hidden entries and switches are unchanged; a page without a right has no tab. One page left: a plain entry under its own name.
+- First page of a tab: the row wraps (at 360 px three or four lines, everything in sight). Further in: one line that scrolls sideways, the current tab in view.
+- The switch a page has of its own («Розмови» / «Оголошення», the four parts of Telegram, «Усі» / «Лише непрочитані») is underlined (`.subtabs`): two rows never look alike. The folders of the mail are a card, not a row.
+- The number: the sum on the entry, its own on the tab.
+- Pins of these pages keep working (a copy at the top of the menu, the bar of a phone). The star is now beside the tabs.
+- The cabinet of athletes and parents is unchanged.
+
 ### 2.3 User menu — `core/partials/_user_menu.html`, `static/js/menu.js`
 
 **Trigger** `<button type="button" id="user-menu-btn" class="user-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu" data-user-menu-open data-guide="user-menu">`

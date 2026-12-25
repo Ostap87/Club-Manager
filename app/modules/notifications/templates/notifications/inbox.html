@@ -10,9 +10,9 @@
 {% endblock %}
 {% block content %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-  <nav class="tabs" aria-label="{{ _('notifications.title') }}">
-    <a href="/notifications" class="tab{% if not unread_only %} tab-active{% endif %}"{% if not unread_only %} aria-current="page"{% endif %}>{{ _("notifications.show_all") }}</a>
-    <a href="/notifications?unread=1" class="tab{% if unread_only %} tab-active{% endif %}"{% if unread_only %} aria-current="page"{% endif %}>{{ _("notifications.show_unread") }}{% if unread %} <span class="badge badge-accent ml-1">{{ unread }}</span>{% endif %}</a>
+  <nav class="subtabs" aria-label="{{ _('notifications.title') }}">
+    <a href="/notifications" class="subtab{% if not unread_only %} subtab-active{% endif %}"{% if not unread_only %} aria-current="page"{% endif %}>{{ _("notifications.show_all") }}</a>
+    <a href="/notifications?unread=1" class="subtab{% if unread_only %} subtab-active{% endif %}"{% if unread_only %} aria-current="page"{% endif %}>{{ _("notifications.show_unread") }}{% if unread %} <span class="badge badge-accent ml-1">{{ unread }}</span>{% endif %}</a>
   </nav>
   {% if unread %}
   <form method="post" action="/notifications/read-all">{{ csrf() }}

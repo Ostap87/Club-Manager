@@ -172,6 +172,7 @@ module = ModuleSpec(
             lead_key="athletes.clubs.hint",
             affects=("coaches",),
             affects_note_key="athletes.clubs.affects_note",
+            rare=True,
         ),
         AdminTab(
             "disciplines",
@@ -182,6 +183,7 @@ module = ModuleSpec(
             lead_key="athletes.disciplines.hint",
             affects=("all",),
             affects_note_key="athletes.disciplines.affects_note",
+            rare=True,
         ),
         AdminTab(
             "age_groups",
@@ -192,6 +194,7 @@ module = ModuleSpec(
             lead_key="athletes.age_groups.hint",
             affects=("admins", "coaches"),
             affects_note_key="athletes.age_groups.affects_note",
+            rare=True,
         ),
     ],
     ui_elements=[
