@@ -160,3 +160,5 @@ def test_the_list_named_by_a_request_is_checked(
         assert r.status_code == 303 and location.startswith("/mail?")
         assert "evil" not in location and "offset" not in location
         assert admin_client.get(location).status_code == 200
+    page = admin_client.get("/mail/compose", params={"list": bad}).text
+    assert 'name="list"' not in page and 'href="/mail?mb=' in page

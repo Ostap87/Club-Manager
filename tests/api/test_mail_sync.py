@@ -582,7 +582,7 @@ def test_interrupted_send_is_not_resent_automatically(
     assert 'type="checkbox" name="confirm" value="1" required' in html
     assert 'type="hidden" name="confirm"' not in html
     retry = f"/mail/outbox/{out.id}/retry"
-    form = {"csrf_token": page_csrf(admin_client, page)}
+    form = {"csrf_token": page_csrf(admin_client, page), "sender": "club@example.org"}
     for value in ({}, {"confirm": "0"}):
         r = admin_client.post(retry, data=form | value, follow_redirects=False)
         assert r.status_code == 303 and "mail.error.retry_unconfirmed" in r.headers["set-cookie"]

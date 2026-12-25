@@ -2,6 +2,7 @@
 {% from "core/partials/_copy.html" import copy_value with context %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, input, error_summary with context %}
+{% from "mail/_unsent.html" import paused_note with context %}
 {% set title = _("mail.mailbox.edit_title") if mb else _("mail.mailbox.new_title") %}
 {% set provider = v.get("provider") or "other" %}
 {% block title %}{{ title }}{% endblock %}
@@ -16,6 +17,7 @@
 <div class="alert alert-error mb-5" role="alert" data-password-needed>{{ icon("key") }}<p>{{ _("mail.status." ~ mb.status ~ ".hint") }}</p></div>
 {% endif %}
 <div class="grid max-w-4xl gap-6">
+{% if unsent and unsent.paused %}{{ paused_note(unsent.paused, names=False, href="/mail" ~ qs(mb=mb.id)) }}{% endif %}
 {% if mb %}
 {# The state of the connection comes first: after a save it is the answer to "did it work". #}
 <section class="card space-y-3 p-5" aria-labelledby="test-h">
@@ -91,6 +93,15 @@
         <p class="field-hint" x-show="p !== 'gmail'"{% if provider == "gmail" %} x-cloak{% endif %}>{{ _("mail.hint.password") }}</p>
         {% if mb %}<p class="field-hint">{{ _("mail.hint.password_keep") }}</p>{% endif %}
         {{ field_error(errors, "password") }}
+        {% if unsent and unsent.total %}
+        <div class="alert alert-info mt-3" role="note" data-unsent-plan>{{ icon("info") }}
+          <ul class="min-w-0 space-y-1 text-sm">
+            {% if unsent.go %}<li data-letters-go="{{ unsent.go }}">{{ _("mail.unsent.go", n=unsent.go) }}</li>{% endif %}
+            {% if unsent.stay %}<li data-letters-stay="{{ unsent.stay }}">{{ _("mail.unsent.stay", n=unsent.stay) }}</li>{% endif %}
+            <li>{{ _("mail.unsent.on_change", n=unsent.total) }}</li>
+          </ul>
+        </div>
+        {% endif %}
       </div>
       {{ input("display_name", _("mail.field.display_name"), v.get("display_name"), errors=errors, maxlength=120, autocomplete="off", hint=_("mail.hint.display_name")) }}
       <div x-show="p === 'other'"{% if provider != "other" %} x-cloak{% endif %} data-username-field>
@@ -145,8 +156,11 @@
 <section class="card space-y-3 border-rose-200 p-5 dark:border-rose-900" aria-labelledby="del-h">
   <h2 id="del-h" class="card-title">{{ icon("trash", "size-5") }}{{ _("mail.disconnect.title") }}</h2>
   <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("mail.disconnect.hint") }}</p>
-  <form method="post" action="/mail/mailboxes/{{ mb.id }}/delete" data-confirm="{{ _('mail.disconnect.confirm') }}">
+  {% set lost = unsent.total if unsent else 0 %}
+  {% if lost %}<div class="alert alert-warning" data-disconnect-unsent="{{ lost }}">{{ icon("alert") }}<p>{{ _("mail.disconnect.unsent", n=lost) }}</p></div>{% endif %}
+  <form method="post" action="/mail/mailboxes/{{ mb.id }}/delete" data-confirm="{{ _('mail.disconnect.confirm_unsent', n=lost) if lost else _('mail.disconnect.confirm') }}">
     {{ csrf() }}
+    <input type="hidden" name="unsent" value="{{ lost }}">
     <button class="btn btn-secondary text-rose-600 dark:text-rose-400" type="submit" data-disconnect>{{ _("mail.disconnect.submit") }}</button>
   </form>
 </section>

@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import format_datetime, formataddr
+from typing import Any
 
 from sqlalchemy import String, cast, select, update
 from sqlalchemy.orm import Session
@@ -147,6 +148,26 @@ def work_now(mailbox_id: str, settings: Settings, *, sync: bool = False) -> None
 
 class PasswordMissing(Exception):
     pass
+
+
+# What makes a mailbox the account a letter was written for.
+ACCOUNT = ("address", "username", "imap_host", "imap_port", "imap_security")
+
+
+def account(mb: Mailbox) -> tuple[Any, ...]:
+    return tuple(getattr(mb, k) for k in ACCOUNT)
+
+
+def _is_still(session: Session, mailbox_id: str, was: tuple[Any, ...]) -> bool:
+    """Whether the saved mailbox is still that account. Its row is locked until the commit,
+    so a change of the settings comes wholly before or wholly after."""
+    session.flush()
+    row = session.execute(
+        select(*(getattr(Mailbox, k) for k in ACCOUNT))
+        .where(Mailbox.id == mailbox_id)
+        .with_for_update()
+    ).one_or_none()
+    return row is not None and tuple(row) == was
 
 
 def server_config(mb: Mailbox, settings: Settings, proto: str) -> ServerConfig:
@@ -826,6 +847,12 @@ def send_outbox(
         .values(status=OutboxStatus.ERROR.value, last_error="unconfirmed")
     )
     session.commit()
+    # The settings may have been saved since this worker read them: a letter goes from the
+    # account that is saved now, and stops if that changes on the way.
+    session.refresh(mb)
+    was = account(mb)
+    if mb.deleted_at is not None:
+        return 0
     items = [
         i
         for i in session.scalars(
@@ -850,8 +877,18 @@ def send_outbox(
         # Claim the row atomically: another worker process may have taken it.
         claimed = session.execute(
             update(MailOutbox)
-            .where(MailOutbox.id == item.id, MailOutbox.status == OutboxStatus.QUEUED.value)
+            .where(
+                MailOutbox.id == item.id,
+                MailOutbox.status == OutboxStatus.QUEUED.value,
+                select(Mailbox.id)
+                .where(
+                    Mailbox.id == mb.id,
+                    *(getattr(Mailbox, k) == v for k, v in zip(ACCOUNT, was, strict=True)),
+                )
+                .exists(),
+            )
             .values(status=OutboxStatus.SENDING.value, updated_at=now)
+            .execution_options(synchronize_session=False)
         ).rowcount  # type: ignore[attr-defined]
         session.commit()
         if not claimed:
@@ -872,6 +909,12 @@ def send_outbox(
                 item.status = OutboxStatus.QUEUED.value
                 item.last_error = e.code[:64]
                 item.next_attempt_at = None
+                if not _is_still(session, mb.id, was):
+                    # The old login was refused; the letter waits for a click (``_pause``).
+                    item.status = OutboxStatus.PAUSED.value
+                    item.last_error = None
+                    session.commit()
+                    break
                 mb.status = MailboxStatus.AUTH.value
                 mb.last_error = f"smtp_{e.code}"[:64]
                 session.commit()
@@ -882,6 +925,9 @@ def send_outbox(
                 item.status = OutboxStatus.QUEUED.value
                 minutes = BACKOFF_MINUTES[min(item.attempts - 1, len(BACKOFF_MINUTES) - 1)]
                 item.next_attempt_at = now + timedelta(minutes=minutes)
+                if not _is_still(session, mb.id, was):
+                    item.status = OutboxStatus.PAUSED.value
+                    item.next_attempt_at = item.last_error = None
             else:
                 item.status = OutboxStatus.ERROR.value
             session.commit()

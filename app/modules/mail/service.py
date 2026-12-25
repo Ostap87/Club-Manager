@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from email.utils import make_msgid
 from typing import Any
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core import mail_errors
@@ -63,7 +63,7 @@ from app.modules.mail.models import (
 )
 from app.modules.mail.presets import PRESETS, SECURITY
 from app.modules.mail.settings import mail_env
-from app.modules.mail.sync import storage_ext
+from app.modules.mail.sync import ACCOUNT, storage_ext
 
 RESOURCE = "mail"
 MODULE = "mail"
@@ -78,6 +78,9 @@ MOVE_TARGETS = (FolderRole.INBOX.value, FolderRole.ARCHIVE.value, FolderRole.TRA
 GMAIL_APP_PASSWORD_LENGTH = 16
 # How long a letter the server accepted stays in the outbox list.
 SENT_SHOWN = timedelta(hours=24)
+# Letters that wait for a person: they never go by themselves.
+BY_HAND = (OutboxStatus.ERROR.value, OutboxStatus.PAUSED.value)
+UNSENT = (OutboxStatus.QUEUED.value, *BY_HAND)
 HELD = (MailboxStatus.AUTH.value, MailboxStatus.PASSWORD.value)
 
 
@@ -86,7 +89,7 @@ class OutboxView:
     """What the outbox row says about a letter: its state, why it waits or failed, and
     whether the program sends it by itself (codes and keys only, never server text)."""
 
-    state: str  # queued | accepted | error
+    state: str  # queued | accepted | error | paused
     sending: bool
     to: list[str]
     problem: mail_errors.MailProblem | None
@@ -102,6 +105,38 @@ class OutboxView:
     @property
     def hint_key(self) -> str | None:
         return f"mail_error.hint.{self.problem.category}" if self.problem else None
+
+
+@dataclass(frozen=True)
+class UnsentLetters:
+    """The unsent letters of a mailbox, and what saving a new password does to them."""
+
+    go: int  # sent by themselves once the login works
+    stay: int  # only by a click
+    paused: int  # of those: paused by a change of the settings
+
+    @property
+    def total(self) -> int:
+        return self.go + self.stay
+
+
+def _about_login(code: str | None) -> bool:
+    problem = mail_errors.classify(code)
+    return problem is not None and (
+        problem.category.startswith("auth") or problem.category == "password"
+    )
+
+
+def goes_after_login_fix(status: str, last_error: str | None) -> bool:
+    """Whether a new password lets this letter go by itself: it waits in the queue, or it
+    failed because the login was refused."""
+    if status == OutboxStatus.QUEUED.value:
+        return True
+    return status == OutboxStatus.ERROR.value and _about_login(last_error)
+
+
+class LetterGone(Exception):
+    """The letter opened to be written anew was sent, queued or replaced meanwhile."""
 
 
 def broken_mailboxes(session: Session, club_id: str, user_id: str) -> list[str]:
@@ -150,6 +185,9 @@ def outbox_view(o: MailOutbox, mb: Mailbox) -> OutboxView:
     if o.status == OutboxStatus.ERROR.value:
         problem = mail_errors.classify(o.last_error or "server")
         return OutboxView("error", False, to, problem, False, False, None, None)
+    if o.status == OutboxStatus.PAUSED.value:
+        problem = mail_errors.classify(o.last_error)
+        return OutboxView("paused", False, to, problem, False, False, None, None)
     sending = o.status == OutboxStatus.SENDING.value
     if mb.status in HELD:
         own = mail_errors.classify(o.last_error)
@@ -396,6 +434,7 @@ class MailService:
             values.get(k) != getattr(mb, k)
             for k in ("imap_host", "imap_port", "imap_security", "username")
         )
+        account_changed = any(values.get(k) != getattr(mb, k) for k in ACCOUNT)
         changed = sorted(
             k for k, v in values.items() if k != "password_blob" and v != getattr(mb, k)
         ) + (["password"] if "password_blob" in values else [])
@@ -406,7 +445,9 @@ class MailService:
             mb.last_error = None
             mb.attempts = 0
             mb.next_sync_at = None
-        if "password_blob" in values:
+        if account_changed:
+            self._pause_letters(mb)
+        elif "password_blob" in values:
             self._requeue_after_login_fix(mb)
         if server_changed:
             # Another account or server: the cached copy no longer matches.
@@ -424,29 +465,80 @@ class MailService:
         return mb
 
     def _requeue_after_login_fix(self, mb: Mailbox) -> None:
-        """A new password: letters stopped or held by a refused login go back to the queue
-        without the old reason (it no longer applies), sent once the new password works."""
-        rows = self.session.scalars(
-            select(MailOutbox).where(
+        """A new password: the letters it lets go (``goes_after_login_fix``) go back to the
+        queue without the old reason (it no longer applies), sent once the password works."""
+        rows = self.session.execute(
+            select(MailOutbox.id, MailOutbox.status, MailOutbox.last_error).where(
                 MailOutbox.mailbox_id == mb.id,
-                MailOutbox.status.in_((OutboxStatus.QUEUED.value, OutboxStatus.ERROR.value)),
+                MailOutbox.status.in_(UNSENT),
                 MailOutbox.last_error.is_not(None),
             )
-        )
-        for o in rows:
-            problem = mail_errors.classify(o.last_error)
-            if problem is None or not (
-                problem.category.startswith("auth") or problem.category == "password"
-            ):
+        ).all()
+        for oid, status, code in rows:
+            if not (_about_login(code) and goes_after_login_fix(status, code)):
                 continue
-            o.status = OutboxStatus.QUEUED.value
-            o.attempts = 0
-            o.next_attempt_at = None
-            o.last_error = None
+            # Only as it was read: a worker may have taken it meanwhile.
+            self.session.execute(
+                update(MailOutbox)
+                .where(MailOutbox.id == oid, MailOutbox.status == status)
+                .values(
+                    status=OutboxStatus.QUEUED.value,
+                    attempts=0,
+                    next_attempt_at=None,
+                    last_error=None,
+                )
+            )
 
-    def disconnect(self, mb: Mailbox) -> None:
+    def _pause_letters(self, mb: Mailbox) -> None:
+        """Another account or server: the unsent letters exist only here, so they stay with
+        their files, but none of them leaves from the new account until somebody says so.
+        A letter being sent right now is left to its worker (``sync.send_outbox``). The
+        reason of a failure is kept while it still says something about the letter."""
+        self.session.flush()
+        of_mailbox = MailOutbox.mailbox_id == mb.id
+        paused = {
+            "status": OutboxStatus.PAUSED.value,
+            "attempts": 0,
+            "next_attempt_at": None,
+            "updated_at": utcnow(),
+        }
+        self.session.execute(
+            update(MailOutbox)
+            .where(of_mailbox, MailOutbox.status == OutboxStatus.QUEUED.value)
+            .values(**paused, last_error=None)
+        )
+        failed = self.session.execute(
+            select(MailOutbox.id, MailOutbox.last_error).where(
+                of_mailbox, MailOutbox.status == OutboxStatus.ERROR.value
+            )
+        ).all()
+        for oid, code in failed:
+            problem = mail_errors.classify(code)
+            stale = _about_login(code) or (problem is not None and problem.transient)
+            self.session.execute(
+                update(MailOutbox)
+                .where(MailOutbox.id == oid, MailOutbox.status == OutboxStatus.ERROR.value)
+                .values(**paused, last_error=None if stale else code)
+            )
+
+    def unsent_letters(self, mb: Mailbox) -> UnsentLetters:
+        rows = self.session.execute(
+            select(MailOutbox.status, MailOutbox.last_error).where(
+                MailOutbox.mailbox_id == mb.id, MailOutbox.status.in_(UNSENT)
+            )
+        ).all()
+        go = sum(goes_after_login_fix(status, code) for status, code in rows)
+        paused = sum(status == OutboxStatus.PAUSED.value for status, _code in rows)
+        return UnsentLetters(go, len(rows) - go, paused)
+
+    def disconnect(self, mb: Mailbox, *, unsent: int | None = 0) -> None:
+        """``unsent``: how many unsent letters the person was told would be lost with the
+        mailbox (None: whatever there is)."""
         self.require_owner_write(mb.id)
+        if unsent is not None and self.unsent_letters(mb).total > unsent:
+            raise ValidationFailed({"mailbox": "mail.error.disconnect_unsent"})
         self._drop_cache(mb)
+        self._drop_letters(mb)
         for s in self.session.scalars(select(MailboxShare).where(MailboxShare.mailbox_id == mb.id)):
             s.deleted_at = s.deleted_at or utcnow()
         mb.password_blob = None
@@ -457,6 +549,8 @@ class MailService:
         record(self.session, "mail_disconnected", "mailbox", mb.id)
 
     def _drop_cache(self, mb: Mailbox) -> None:
+        """What the mail server has too: folders, letters and their downloaded files. The
+        unsent letters are no cache (``_pause_letters``)."""
         storage_keys = self.session.scalars(
             select(MailAttachment.storage_key)
             .join(MailMessage, MailMessage.id == MailAttachment.message_id)
@@ -467,12 +561,13 @@ class MailService:
         for model in (MailMessage, MailFolder):
             for row in self.session.scalars(select(model).where(model.mailbox_id == mb.id)):
                 self.session.delete(row)
+
+    def _drop_letters(self, mb: Mailbox) -> None:
         for row in self.session.scalars(
-            select(MailOutbox).where(
-                MailOutbox.mailbox_id == mb.id,
-                MailOutbox.status.in_((OutboxStatus.QUEUED.value, OutboxStatus.ERROR.value)),
-            )
+            select(MailOutbox).where(MailOutbox.mailbox_id == mb.id, MailOutbox.status.in_(UNSENT))
         ):
+            own = [str(a["key"]) for a in row.attachments or [] if a.get("own") and a.get("key")]
+            delete_after_commit(self.session, current_storage(), own)
             self.session.delete(row)
 
     def request_test(self, mb: Mailbox) -> None:
@@ -710,8 +805,11 @@ class MailService:
         *,
         source: MailMessage | None = None,
         athlete_files: Sequence[tuple[str, str, int]] = (),
+        replaces: MailOutbox | None = None,
+        kept: Sequence[int] = (),
     ) -> MailOutbox:
-        """Validate and queue a message; the worker sends it."""
+        """Validate and queue a message; the worker sends it. ``replaces``: the unsent
+        letter it was made from, which goes; ``kept``: which of its uploads move over."""
         self.require_write(mb.id)
         errors: dict[str, str] = {}
         recipients: dict[str, list[str]] = {}
@@ -731,6 +829,9 @@ class MailService:
         limit = mail_env().max_send_mb * 1024 * 1024
         size = len(body.encode()) + sum(len(u.data) for u in uploads)
         size += sum(int(sz) for _k, _n, sz in athlete_files)
+        if replaces is not None:
+            old_files = replaces.attachments or []
+            size += sum(int(str(a.get("size") or 0)) for i, a in enumerate(old_files) if i in kept)
         if size > limit:
             errors["attachments"] = "mail.error.too_large"
         mode = _text(raw.get("mode"), 16) or "new"
@@ -742,7 +843,7 @@ class MailService:
             # Quoting a message of another mailbox is fine, changing that mailbox is not:
             # the original is not marked as answered.
             source = None
-        files: list[dict[str, object]] = []
+        files = self._take_over(replaces, kept) if replaces is not None else []
         for up in uploads:
             key = new_key(self.ctx.club_id, "mail", storage_ext(up.filename))
             put_for_row(self.session, storage, key, up.data)
@@ -765,13 +866,18 @@ class MailService:
             refs = " ".join(
                 p for p in ((source.refs or ""), (source.message_id or "")) if p
             ).strip()
+        elif replaces is not None:  # the same answer: its thread is known from the letter
+            mode, in_reply_to, refs = replaces.kind, replaces.in_reply_to, replaces.refs
+        answered = source.id if source is not None else None
+        if answered is None and replaces is not None and replaces.mailbox_id == mb.id:
+            answered = replaces.source_message_id
         domain = mb.address.split("@", 1)[-1] or "localhost"
         out = MailOutbox(
             club_id=self.ctx.club_id,
             mailbox_id=mb.id,
             created_by=self.me,
             kind=mode,
-            source_message_id=source.id if source is not None else None,
+            source_message_id=answered,
             to_addrs=recipients["to"],
             cc_addrs=recipients["cc"],
             bcc_addrs=recipients["bcc"],
@@ -785,7 +891,7 @@ class MailService:
             status=OutboxStatus.QUEUED.value,
         )
         link_to = [[str(t), str(i)] for t, i in raw.get("link_to") or [] if t and i]
-        out.link_to = link_to or None
+        out.link_to = link_to or (replaces.link_to if replaces is not None else None)
         self.session.add(out)
         self.session.flush()
         record(
@@ -797,7 +903,7 @@ class MailService:
         )
         return out
 
-    def outbox(self, mb: Mailbox, *, limit: int = 20) -> list[MailOutbox]:
+    def outbox(self, mb: Mailbox, *, limit: int = 50) -> list[MailOutbox]:
         """Letters waiting or failed, and the ones the server accepted in the last day."""
         recent = utcnow() - SENT_SHOWN
         return list(
@@ -807,7 +913,8 @@ class MailService:
                     MailOutbox.mailbox_id == mb.id,
                     (MailOutbox.status != OutboxStatus.SENT.value) | (MailOutbox.sent_at >= recent),
                 )
-                .order_by(MailOutbox.created_at.desc())
+                # What needs a person comes first: it must not fall off the list.
+                .order_by(MailOutbox.status.in_(BY_HAND).desc(), MailOutbox.created_at.desc())
                 .limit(limit)
             )
         )
@@ -833,18 +940,25 @@ class MailService:
             raise NotFound(f"MailOutbox {outbox_id}")
         return item
 
-    def retry(self, item: MailOutbox, *, confirm: bool = False) -> bool:
-        """Put the same row back in the queue (never a second letter). Only a failed row
-        is touched, in one guarded UPDATE, so a double click, a second tab or a worker
-        racing it cannot queue it twice. A letter the server may have taken already
-        (``unconfirmed``) needs ``confirm``. False: nothing changed."""
+    def retry(self, item: MailOutbox, *, confirm: bool = False, sender: str | None = None) -> bool:
+        """Put the same row back in the queue (never a second letter). Only a failed or
+        paused row is touched, in one guarded UPDATE, so a double click, a second tab or a
+        worker racing it cannot queue it twice. A letter the server may have taken already
+        (``unconfirmed``) needs ``confirm``; a paused one too, unless ``sender`` names the
+        address it goes from. ``sender``: nothing happens if the mailbox has another
+        address by now. False: nothing changed."""
         self.require_write(item.mailbox_id)
         unconfirmed = item.last_error == "unconfirmed"
-        q = update(MailOutbox).where(
-            MailOutbox.id == item.id, MailOutbox.status == OutboxStatus.ERROR.value
-        )
+        allowed = BY_HAND if confirm or sender is not None else (OutboxStatus.ERROR.value,)
+        q = update(MailOutbox).where(MailOutbox.id == item.id, MailOutbox.status.in_(allowed))
         if not confirm:
             q = q.where(MailOutbox.last_error.is_(None) | (MailOutbox.last_error != "unconfirmed"))
+        if sender is not None:
+            q = q.where(
+                select(Mailbox.id)
+                .where(Mailbox.id == item.mailbox_id, Mailbox.address == sender)
+                .exists()
+            )
         changed = self.session.execute(
             q.values(
                 status=OutboxStatus.QUEUED.value,
@@ -852,7 +966,7 @@ class MailService:
                 next_attempt_at=None,
                 last_error=None,
                 updated_at=utcnow(),
-            )
+            ).execution_options(synchronize_session=False)
         ).rowcount  # type: ignore[attr-defined]
         self.session.refresh(item)
         if changed:
@@ -864,6 +978,39 @@ class MailService:
                 changes={"unconfirmed": unconfirmed},
             )
         return bool(changed)
+
+    def rewritable(self, outbox_id: str) -> MailOutbox:
+        """An unsent letter that waits for a person, to be opened as a new one."""
+        item = self.outbox_item(outbox_id)
+        self.require_write(item.mailbox_id)
+        if item.status not in BY_HAND:
+            raise LetterGone
+        return item
+
+    def letter_values(self, item: MailOutbox) -> dict[str, Any]:
+        """The fields of the letter form. The hidden copy is shown to its author only, as
+        everywhere else."""
+        return {
+            "mode": item.kind,
+            "to": ", ".join(item.to_addrs or []),
+            "cc": ", ".join(item.cc_addrs or []),
+            "bcc": ", ".join(item.bcc_addrs or []) if item.created_by == self.me else "",
+            "subject": item.subject,
+            "body": item.body,
+        }
+
+    def _take_over(self, item: MailOutbox, kept: Sequence[int]) -> list[dict[str, object]]:
+        """Remove the letter a new one replaces; its uploads named in ``kept`` (positions)
+        move to the new one, the others go."""
+        own = {i: a for i, a in enumerate(item.attachments or []) if a.get("own") and a.get("key")}
+        gone = self.session.execute(
+            delete(MailOutbox).where(MailOutbox.id == item.id, MailOutbox.status.in_(BY_HAND))
+        ).rowcount  # type: ignore[attr-defined]
+        if not gone:
+            raise LetterGone
+        dropped = [str(a["key"]) for i, a in own.items() if i not in kept]
+        delete_after_commit(self.session, current_storage(), dropped)
+        return [a for i, a in own.items() if i in kept]
 
     # ---- attachments from athlete documents -------------------------------------------------
 

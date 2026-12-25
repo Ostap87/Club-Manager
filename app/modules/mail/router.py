@@ -6,6 +6,7 @@ work is queued and done by :mod:`app.modules.mail.sync` after the commit."""
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any
@@ -27,6 +28,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep
 from app.core.storage.names import content_disposition
+from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.mail import sync
@@ -34,11 +36,14 @@ from app.modules.mail.models import BodyState, Mailbox, MailMessage, MailOutbox
 from app.modules.mail.presets import PRESETS, SECURITY
 from app.modules.mail.sanitize import frame_csp, frame_document
 from app.modules.mail.service import (
+    BY_HAND,
     LEVELS,
     MOVE_TARGETS,
     OWNER,
     PAGE_SIZE,
+    LetterGone,
     MailService,
+    UnsentLetters,
     Upload,
     addresses_label,
     current_size,
@@ -239,6 +244,7 @@ def mail_page(
         can_connect=svc.perms.can("mail.create"),
         outbox=[(o, outbox_view(o, current)) for o in svc.outbox(current)] if current else [],
         queued=svc.queued_counts(boxes),
+        unsent=svc.unsent_letters(current) if current else None,
         show_codes=_shows_codes(ctx),
         **reading,
     )
@@ -478,7 +484,16 @@ def _compose_page(
     athlete: Athlete | None,
     errors: dict[str, str] | None = None,
     status: int = 200,
+    chosen: Collection[str] = (),
+    letter: MailOutbox | None = None,
+    kept: Collection[int] | None = None,
+    place: ListPlace | None = None,
 ) -> Response:
+    """``chosen``: the documents ticked, ``letter``: the unsent letter written anew,
+    ``kept``: which of its files go on (None: all), ``place``: the list to come back to."""
+    documents = svc.athlete_documents(athlete.id) if athlete else []
+    files = list(enumerate(letter.attachments or [])) if letter is not None else []
+    offered = {d["key"] for d in documents}
     writable = [b for b in svc.mailboxes() if svc.can_write(b.id)]
     return _render(
         page,
@@ -489,7 +504,13 @@ def _compose_page(
         v=values,
         source=source,
         athlete=athlete,
-        documents=svc.athlete_documents(athlete.id) if athlete else [],
+        documents=documents,
+        chosen=chosen,
+        letter=letter,
+        letter_files=[(i, a, kept is None or i in kept) for i, a in files if a.get("own")],
+        hidden_documents=sum(not a.get("own") and a.get("key") not in offered for _i, a in files),
+        hidden_copy=letter is not None and bool(letter.bcc_addrs) and letter.created_by != svc.me,
+        place=place or ListPlace(),
         errors=errors or {},
         max_mb=mail_env().max_send_mb,
     )
@@ -507,8 +528,13 @@ def compose_page(
     to: Annotated[str, Query(max_length=254)] = "",
     athlete: Annotated[str, Query()] = "",
     helper: Annotated[str, Query()] = "",
+    letter: Annotated[str, Query()] = "",
+    listing: Annotated[str, Query(alias="list")] = "",
 ) -> Response:
     svc = _svc(db, ctx, settings)
+    place = ListPlace.parse(listing)
+    if letter:
+        return _rewrite_page(page, svc, letter)
     source = svc.message(reply) if reply else None
     if source is not None:
         mailbox = svc.mailbox(source.mailbox_id)
@@ -533,7 +559,31 @@ def compose_page(
             to = ""
     values = svc.compose_defaults(mailbox, source=source, mode=mode, to=to)
     values["athlete_id"] = person.id if person else ""
-    return _compose_page(page, svc, mailbox, values, source=source, athlete=person)
+    return _compose_page(page, svc, mailbox, values, source=source, athlete=person, place=place)
+
+
+def _rewrite_page(page: Page, svc: MailService, letter_id: str) -> Response:
+    """A failed or paused letter opened as a new one: its text, its files, and the
+    athlete's documents this person may read."""
+    try:
+        item = svc.rewritable(letter_id)
+    except LetterGone:
+        return redirect("/mail", flash=("info", "mail.flash.retry_noop"))
+    linked = next((i for t, i in item.link_to or [] if t == "athlete"), None)
+    person = svc.visible_athlete(linked)
+    values = svc.letter_values(item)
+    values["athlete_id"] = person.id if person else ""
+    chosen = {str(a.get("key")) for a in item.attachments or [] if not a.get("own")}
+    return _compose_page(
+        page,
+        svc,
+        svc.mailbox(item.mailbox_id),
+        values,
+        source=None,
+        athlete=person,
+        chosen=chosen,
+        letter=item,
+    )
 
 
 async def _uploads(form: FormData) -> list[Upload]:
@@ -585,19 +635,48 @@ async def compose_send(
     athlete_id = str(form.get("athlete_id") or "")
     person = svc.visible_athlete(athlete_id) if athlete_id else None
     values = {k: v for k, v in form.items() if isinstance(v, str) and k != "csrf_token"}
+    chosen = [str(k) for k in form.getlist("documents")]
+    kept = [int(k) for k in map(str, form.getlist("kept")) if re.fullmatch(r"[0-9]{1,3}", k)]
+    letter_id = str(form.get("letter") or "")
+    gone = redirect(f"/mail{_qs(mb=mailbox.id)}", flash=("info", "mail.flash.retry_noop"))
+    try:
+        letter = svc.rewritable(letter_id) if letter_id else None
+    except (LetterGone, NotFound):  # sent or replaced meanwhile, e.g. by a double click
+        return gone
     try:
         uploads = await _uploads(form)
-        files = _athlete_files(
-            svc, person.id if person else "", [str(k) for k in form.getlist("documents")]
-        )
+        files = _athlete_files(svc, person.id if person else "", chosen)
         raw: dict[str, Any] = dict(values)
         if person is not None:
             raw["link_to"] = [["athlete", person.id]]
-        item = svc.queue_send(mailbox, raw, uploads, storage, source=source, athlete_files=files)
+        item = svc.queue_send(
+            mailbox,
+            raw,
+            uploads,
+            storage,
+            source=source,
+            athlete_files=files,
+            replaces=letter,
+            kept=kept,
+        )
+    except LetterGone:
+        db.rollback()
+        return gone
     except ValidationFailed as exc:
         db.rollback()
         return _compose_page(
-            page, svc, mailbox, values, source=source, athlete=person, errors=exc.errors, status=422
+            page,
+            svc,
+            mailbox,
+            values,
+            source=source,
+            athlete=person,
+            errors=exc.errors,
+            status=422,
+            chosen=chosen if letter is not None else (),
+            letter=letter,
+            kept=kept,
+            place=ListPlace.parse(form.get("list")),
         )
     db.commit()
     _kick(item.mailbox_id, settings)
@@ -611,11 +690,17 @@ async def outbox_retry(
     svc = _svc(db, ctx, settings)
     item = svc.outbox_item(outbox_id)
     form = await request.form()
-    if not svc.retry(item, confirm=form.get("confirm") == "1"):
+    # The button names the address the letter goes from: the click is good for it only.
+    sender = str(form.get("sender") or "")
+    if not svc.retry(item, confirm=form.get("confirm") == "1", sender=sender):
         db.rollback()
-        if item.status == "error" and item.last_error == "unconfirmed":
+        if item.last_error == "unconfirmed" and form.get("confirm") != "1":
             return redirect(
                 f"/mail{_qs(mb=item.mailbox_id)}", flash=("error", "mail.error.retry_unconfirmed")
+            )
+        if item.status in BY_HAND and sender != svc.mailbox(item.mailbox_id).address:
+            return redirect(
+                f"/mail{_qs(mb=item.mailbox_id)}", flash=("error", "mail.error.retry_sender")
             )
         return redirect(f"/mail{_qs(mb=item.mailbox_id)}", flash=("info", "mail.flash.retry_noop"))
     db.commit()
@@ -636,6 +721,7 @@ def _mailbox_form(
     just_saved: bool = False,
     can_write: bool = True,
     queued_n: int = 0,
+    unsent: UnsentLetters | None = None,
 ) -> Response:
     return _render(
         page,
@@ -645,6 +731,7 @@ def _mailbox_form(
         just_saved=just_saved,
         can_write=can_write,
         queued_n=queued_n,
+        unsent=unsent,
         v=values,
         errors=errors or {},
         presets=list(PRESETS.values()),
@@ -730,6 +817,7 @@ def mailbox_settings(
         just_saved=saved,
         can_write=svc.module_write,
         queued_n=svc.queued_counts([mb]).get(mb.id, 0),
+        unsent=svc.unsent_letters(mb),
     )
 
 
@@ -794,19 +882,26 @@ async def mailbox_update(
     except ValidationFailed as exc:
         db.rollback()
         values.pop("password", None)
-        return _mailbox_form(page, mb, values, exc.errors, 422)
+        return _mailbox_form(page, mb, values, exc.errors, 422, unsent=svc.unsent_letters(mb))
     db.commit()
     _kick(mb.id, settings)
     return redirect(f"/mail/mailboxes/{mb.id}?saved=1")
 
 
 @web.post("/mail/mailboxes/{mailbox_id}/delete")
-def mailbox_delete(
-    mailbox_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, storage: StorageDep
+async def mailbox_delete(
+    mailbox_id: str, request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
-    svc.disconnect(mb)
+    told = str((await request.form()).get("unsent") or "")
+    try:
+        svc.disconnect(mb, unsent=int(told) if re.fullmatch(r"[0-9]{1,6}", told) else 0)
+    except ValidationFailed as exc:  # letters the person was not told about
+        db.rollback()
+        return redirect(
+            f"/mail/mailboxes/{mailbox_id}#del-h", flash=("error", exc.errors["mailbox"])
+        )
     db.commit()
     return redirect("/mail", flash=("success", "mail.flash.disconnected"))
 
@@ -1158,7 +1253,7 @@ class OutboxOut(BaseModel):
     recipients: int
     # What happened and what next (codes only); "To" only, never Bcc.
     to: list[str] = Field(default_factory=list)
-    state: str = "queued"  # queued | accepted | error
+    state: str = "queued"  # queued | accepted | error | paused
     category: str | None = None
     held_by_mailbox: bool = False
     auto_retry: bool = False
@@ -1268,10 +1363,21 @@ def api_mailbox_update(
 
 @api.delete("/mail/mailboxes/{mailbox_id}", status_code=204)
 def api_mailbox_delete(
-    mailbox_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, storage: StorageDep
+    mailbox_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    storage: StorageDep,
+    confirm: Annotated[bool, Query()] = False,
 ) -> Response:
+    """Unsent letters exist only in the program and go with the mailbox: while there are
+    any it takes ``?confirm=true``, otherwise 409."""
     svc = _svc(db, ctx, settings)
-    svc.disconnect(svc.mailbox(mailbox_id))
+    try:
+        svc.disconnect(svc.mailbox(mailbox_id), unsent=None if confirm else 0)
+    except ValidationFailed as exc:
+        db.rollback()
+        return JSONResponse({"detail": exc.errors["mailbox"]}, status_code=409)
     db.commit()
     return Response(status_code=204)
 
@@ -1440,7 +1546,8 @@ def api_outbox_retry(
 ) -> Any:
     """The same row back in the queue; a second call, or a row no longer failed, changes
     nothing (200 with the row as it is). A letter the server may have taken already
-    (``unconfirmed``) needs ``?confirm=true``."""
+    (``unconfirmed``) and one paused by a change of the mailbox settings (it goes from the
+    present address) need ``?confirm=true``."""
     svc = _svc(db, ctx, settings)
     item = svc.outbox_item(outbox_id)
     if svc.retry(item, confirm=confirm):
@@ -1449,8 +1556,10 @@ def api_outbox_retry(
     else:
         db.rollback()
         db.refresh(item)
-        if item.status == "error" and item.last_error == "unconfirmed":
+        if item.status in BY_HAND and item.last_error == "unconfirmed":
             return JSONResponse({"detail": "mail.error.retry_unconfirmed"}, status_code=409)
+        if item.status == "paused":
+            return JSONResponse({"detail": "mail.error.retry_paused"}, status_code=409)
     return _outbox_out(item, svc.mailbox(item.mailbox_id), ctx)
 
 

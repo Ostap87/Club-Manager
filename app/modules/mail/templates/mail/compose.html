@@ -2,9 +2,10 @@
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, input, error_summary with context %}
+{% set back = place.letter(source.id) if source else "/mail" ~ qs(mb=mb.id) %}
 {% set title = _("mail.compose_mode." ~ (v.get("mode") or "new")) %}
 {% block title %}{{ title }}{% endblock %}
-{% block breadcrumbs %}<a class="breadcrumb" href="{{ '/mail?m=' ~ source.id if source else '/mail' ~ qs(mb=mb.id) }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.title") }}</a>{% endblock %}
+{% block breadcrumbs %}<a class="breadcrumb" href="{{ back }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.title") }}</a>{% endblock %}
 {% block heading %}{{ title }}{% endblock %}
 {% block content %}
 <form method="post" action="/mail/compose" enctype="multipart/form-data" novalidate class="max-w-3xl space-y-5" data-compose>
@@ -21,6 +22,18 @@
   }, {"attachments": "f-files", "documents": "f-documents"}) }}
   <input type="hidden" name="mode" value="{{ v.get('mode') or 'new' }}">
   {% if source %}<input type="hidden" name="reply" value="{{ source.id }}"><input type="hidden" name="mailbox_id" value="{{ mb.id }}">{% endif %}
+  {% if place.query %}<input type="hidden" name="list" value="{{ place.query }}">{% endif %}
+  {% if letter %}
+  <input type="hidden" name="letter" value="{{ letter.id }}">
+  <div class="alert alert-info" role="status" data-rewrite>{{ icon("info") }}
+    <div class="min-w-0 space-y-1">
+      <p>{{ _("mail.rewrite.note") }}</p>
+      {% if letter.last_error == "unconfirmed" %}<p class="font-medium">{{ _("mail_error.hint.unconfirmed") }}</p>{% endif %}
+      {% if hidden_copy %}<p>{{ _("mail.rewrite.hidden_copy") }}</p>{% endif %}
+      {% if hidden_documents %}<p>{{ _("mail.rewrite.hidden_documents", n=hidden_documents) }}</p>{% endif %}
+    </div>
+  </div>
+  {% endif %}
   <input type="hidden" name="athlete_id" value="{{ v.get('athlete_id') or '' }}">
   <section class="card space-y-4 p-5">
     {% if not source %}
@@ -48,6 +61,14 @@
   </section>
   <section class="card space-y-3 p-5" aria-labelledby="att-h">
     <h2 id="att-h" class="card-title">{{ icon("paperclip", "size-5") }}{{ _("mail.attachments") }}</h2>
+    {% if letter_files %}
+    <fieldset data-letter-files>
+      <legend class="label">{{ _("mail.rewrite.files") }}</legend>
+      {% for i, a, on in letter_files %}
+      <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="kept" value="{{ i }}"{% if on %} checked{% endif %}> <span class="min-w-0 [overflow-wrap:anywhere]">{{ a.name }}</span></label>
+      {% endfor %}
+    </fieldset>
+    {% endif %}
     <div>
       {{ field_label("f-files", _("mail.field.files")) }}
       <input class="input{% if errors.attachments %} input-invalid{% endif %}" id="f-files" name="files" type="file" multiple{{ invalid_attrs(errors, "attachments", "f-files-hint") }}>
@@ -58,7 +79,7 @@
     <fieldset id="f-documents" tabindex="-1"{{ invalid_attrs(errors, "documents") }}>
       <legend class="label">{{ _("mail.field.documents", name=athlete.full_name) }}</legend>
       {% for d in documents %}
-      <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="documents" value="{{ d.key }}"> {{ _(d.label) }} <span class="text-xs text-ink-500">{{ d.name }}</span></label>
+      <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="documents" value="{{ d.key }}"{% if d.key in chosen %} checked{% endif %}> {{ _(d.label) }} <span class="text-xs text-ink-500">{{ d.name }}</span></label>
       {% else %}
       <p class="text-sm text-ink-500 dark:text-ink-400">{{ _("mail.no_documents") }}</p>
       {% endfor %}
@@ -68,7 +89,7 @@
   </section>
   <div class="save-bar save-bar-page" data-save-bar>
     <button class="btn btn-primary max-sm:flex-1" type="submit" data-send>{{ icon("send", "size-4") }}{{ _("mail.send") }}</button>
-    <a class="btn btn-ghost" href="{{ '/mail?m=' ~ source.id if source else '/mail' }}">{{ _("common.cancel") }}</a>
+    <a class="btn btn-ghost" href="{{ back }}">{{ _("common.cancel") }}</a>
   </div>
 </form>
 {% endblock %}

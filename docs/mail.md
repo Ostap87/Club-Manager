@@ -133,7 +133,10 @@ A mailbox belongs to the user who connected it.
   **without** that key the stored passwords cannot be decrypted: the mailbox shows
   "Потрібно ввести пароль" and syncs again after the owner enters the password.
 - Disconnecting a mailbox deletes its local copy (messages, attachments, links), clears
-  the password and revokes the shares. Nothing changes on the mail server.
+  the password and revokes the shares. Nothing changes on the mail server. Unsent letters
+  and their files go too, for good: the page says how many, and deletes nothing when there
+  are more by the time of the click; the API answers 409 `mail.error.disconnect_unsent`
+  without `?confirm=true`.
 
 ## Sync
 
@@ -189,8 +192,8 @@ temporary error retries with backoff (up to `SCM_MAIL_MAX_ATTEMPTS`); a permanen
 shows "помилка" with a "Повторити" button. After sending, a copy is saved in "Sent"
 unless the provider does it itself (Gmail, Outlook), and "Sent" is refreshed.
 
-Each letter in the outbox (the queued and failed ones, and those sent during the last
-24 hours) shows one of three states, the recipients and what happens next:
+Each letter in the outbox (the unsent ones, and those sent during the last 24 hours; the
+ones that wait for a person come first) shows one of four states, the recipients and what happens next:
 
 - **"У черзі"** — waiting. When the mailbox cannot log in (a rejected IMAP or SMTP login,
   e.g. SMTP 535, or an unreadable stored password), the letter is *held*: it shows the
@@ -204,6 +207,24 @@ Each letter in the outbox (the queued and failed ones, and those sent during the
   the queue (a guarded update: a second click or a concurrent retry is a no-op, no second
   letter). A possibly sent letter (`unconfirmed`) needs a confirmation (the web form asks;
   the API answers 409 `mail.error.retry_unconfirmed` without `?confirm=true`).
+- **"На паузі"** (`paused`) — the address, the login or the receiving server of the mailbox
+  was changed. The cached copy of the mailbox is dropped then (when only the address
+  changed it stays), but the unsent letters exist nowhere else: they are kept with their
+  files and never go by themselves. A letter on its way at that moment ends as the old
+  account ends it; if it has to be tried again, it is paused too.
+
+The button of a failed or paused letter names the address it goes from, and the click is
+good for that address only (`sender`): from a page opened before the change it sends
+nothing. The API asks for `?confirm=true` for a paused letter (409
+`mail.error.retry_paused`). "Відкрити як новий лист" (`/mail/compose?letter={id}`) fills
+the form with the letter and its files; the new letter replaces the old one in the same
+transaction. The hidden copy is shown to its author only, and documents of an athlete are
+offered only to those who may read them.
+
+What a new password does is said in the mailbox form before it is saved
+(`MailService.unsent_letters`): how many letters go by themselves and how many stay. The
+rule is `goes_after_login_fix`: the queued ones go, and those that failed because of the
+login.
 
 Reasons come from `app/core/mail_errors.py`: a stored code (never server text) maps to a
 category with a hint (`mail_error.hint.*`, e.g. SMTP 535 → "Сервер відхилив вхід.
@@ -315,7 +336,7 @@ production.
 | POST | `/messages/{id}/move` | `inbox` / `archive` / `trash` |
 | GET | `/attachments/{id}` | the file, or 202 while it is downloaded |
 | POST | `/mailboxes/{id}/send` | queue a message (202) |
-| GET | `/mailboxes/{id}/outbox`, POST `/outbox/{id}/retry[?confirm=true]` | send queue: `status`, `state` (queued / accepted / error), `to`, `category`, `held_by_mailbox`, `auto_retry`, `next_attempt_at`, `smtp_code` (administrators only) |
+| GET | `/mailboxes/{id}/outbox`, POST `/outbox/{id}/retry[?confirm=true]` | send queue: `status`, `state` (queued / accepted / error / paused), `to`, `category`, `held_by_mailbox`, `auto_retry`, `next_attempt_at`, `smtp_code` (administrators only) |
 | GET, POST | `/mailboxes/{id}/shares`; DELETE `/shares/{id}` | owner: access |
 | POST | `/messages/{id}/links`; DELETE `/links/{id}` | manual links |
 | GET | `/unread` | unread count in visible inboxes |
