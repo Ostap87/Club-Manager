@@ -27,7 +27,7 @@
   </div>
   <div>
     <label class="label" for="ms-end">{{ _("membership.field.end_date") }}</label>
-    <input class="input tabular-nums{% if errors.get('end_date') %} input-invalid{% endif %}" id="ms-end" type="date" name="end_date" value="{{ v.get('end_date') or (m.end_date.isoformat() if m else '') }}"{{ invalid_attrs(errors, "end_date", "ms-end-hint") }}>
+    <input class="input tabular-nums{% if errors.get('end_date') %} input-invalid{% endif %}" id="ms-end" type="date" name="end_date" value="{{ v.get('end_date') if m and 'end_date' in v else v.get('end_date') or (m.end_date.isoformat() if m else '') }}"{{ invalid_attrs(errors, "end_date", "ms-end-hint") }}>
     <p class="field-hint" id="ms-end-hint">{{ _("membership.form.end_hint") }}</p>
     {% if m and fz is defined and fz.periods %}<p class="field-hint" data-end-freeze-hint>{{ _("membership.form.end_freeze_hint", date=fmt_date(fz.end)) }}</p>{% endif %}
     {{ field_error(errors, "end_date") }}
@@ -58,6 +58,6 @@
   </div>
   <div class="sm:col-span-2">
     <label class="label" for="ms-note">{{ _("membership.field.note") }}</label>
-    <input class="input" id="ms-note" name="note" maxlength="500" value="{{ v.get('note') or (m.note if m and m.note else '') }}">
+    <input class="input" id="ms-note" name="note" maxlength="500" value="{{ v.get('note') if m and 'note' in v else v.get('note') or (m.note if m and m.note else '') }}">
   </div>
 </div>

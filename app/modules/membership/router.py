@@ -66,6 +66,7 @@ from app.modules.membership.service import (
     METHODS,
     PAYMENT,
     RENEWABLE,
+    STALE,
     TABS,
     Debt,
     MembershipService,
@@ -75,6 +76,7 @@ from app.modules.membership.service import (
     SaveResult,
     debts_by_athlete,
     money_text,
+    seen_as,
     totals,
 )
 from app.modules.membership.trainings import Usage
@@ -425,9 +427,11 @@ def _detail(
     freeze_form: dict[str, Any] | None = None,
     pay_state: dict[str, Any] | None = None,
     question: Question | None = None,
+    now: list[tuple[str, str]] | None = None,
 ) -> Response:
     """``freeze_form``: a freeze form or action that was refused, to show again with
-    what was typed (``_refused``)."""
+    what was typed (``_refused``). ``now``: beside what was typed on an old page, what the
+    membership holds (``_now_there``)."""
     today = page.today()
     usage = svc.usage([m]).get(m.id)
     caps = _caps(perms)
@@ -457,6 +461,8 @@ def _detail(
         # sight on the page of the newer one.
         other_debts=_person_debts(svc, perms, m.athlete_id, m.id),
         question=question,
+        now=now or [],
+        seen=seen_as(m),
         money=domain.fmt_money,
         percent=discounts.fmt_percent,
         payments=[p for p in m.payments if p.deleted_at is None],
@@ -568,6 +574,37 @@ def detail_page(
     return _with_pay_state(request, _detail(page, svc, perms, m, pay_state=_pay_state(request)))
 
 
+def _now_there(
+    page: Page, svc: MembershipService, m: Membership, values: dict[str, Any]
+) -> list[tuple[str, str]]:
+    """For a form refused because its page is old: what the membership holds now where
+    something else was typed (the label and the value). ``values`` goes back into the
+    form, which is a fresh one from here on: saving it again is an answer."""
+    del values["was"]
+    price, other = ("base_price", "price") if m.discount_amount > 0 else ("price", "base_price")
+    if other in values:  # the discount was taken away (or is there) since: another field
+        values.setdefault(price, values.pop(other))
+    cost = m.base_price if price == "base_price" else m.price
+    there: dict[str, tuple[Any, str]] = {
+        "plan_id": (m.plan_id, m.plan.name),
+        "start_date": (m.start_date.isoformat(), f"{m.start_date:%d.%m.%Y}"),
+        "end_date": (m.end_date.isoformat(), f"{m.end_date:%d.%m.%Y}"),
+        price: (cost, domain.fmt_money(cost, m.currency)),
+        "sessions_total": (str(m.sessions_total or ""),) * 2,
+        "sessions_before": (str(m.sessions_before or ""),) * 2,
+        "note": (m.note or "", m.note or ""),
+    }
+    out = []
+    for name, (held, text) in there.items():
+        typed = values.get(name)
+        if typed is None or typed.strip() == held:
+            continue
+        if name == price and domain.parse_money(typed) == held:
+            continue
+        out.append((page.t.gettext(f"membership.field.{name}"), text or "\u2014"))
+    return out
+
+
 @web.post("/membership/{membership_id}")
 async def detail_save(
     membership_id: str,
@@ -581,6 +618,7 @@ async def detail_save(
     svc = _svc(db, ctx, perms, settings.currency)
     m = svc.get(membership_id)
     values = _form(await request.form())
+    values.setdefault("was", "")  # a page of before 1.5.1 does not say what it has shown
     if values.pop("discount_remove", "") == "true":
         values["discount_rule_id"] = ""
     try:
@@ -588,7 +626,9 @@ async def detail_save(
     except ValidationFailed as exc:
         db.rollback()
         again = svc.get(membership_id)
-        return _detail(page, svc, perms, again, exc.errors, 422, values, question=_question(exc))
+        now = _now_there(page, svc, again, values) if STALE in exc.errors.values() else None
+        question = _question(exc)
+        return _detail(page, svc, perms, again, exc.errors, 422, values, question=question, now=now)
     db.commit()
     if result.change:
         return redirect(f"/membership/{m.id}", flash=("info", "membership.flash.proposed"))
@@ -953,6 +993,7 @@ def _out(
         frozen=fz.current is not None,
         frozen_until=fz.current.freeze.end_date if fz.current is not None else None,
         note=m.note,
+        seen=seen_as(m),
         status=row.status if row is not None else trainings.state(m, today, usage),
         next_membership_id=after.id if after is not None else None,
         next_start_date=after.start_date if after is not None else None,
