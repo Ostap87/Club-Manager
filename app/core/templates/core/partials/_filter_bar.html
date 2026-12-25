@@ -92,7 +92,7 @@
     {% else %}{% set _x = options.append(("yes", _("common.yes"))) %}{% set _x = options.append(("no", _("common.no"))) %}{% endif %}
     {{ _segment(f.name, options, value or "") }}
     {% else %}
-    <select class="input filter-select" name="{{ f.name }}" aria-label="{{ f.label }}">
+    <select class="input filter-select" name="{{ f.name }}" aria-label="{{ f.label }}"{% if f.clears %} data-filter-clears="{{ f.clears }}"{% endif %}>
       <option value=""{% if not value %} selected{% endif %}>{{ nothing }}</option>
       {% for heading, options in f.groups %}
       {% if heading %}<optgroup label="{{ heading }}">{% endif %}

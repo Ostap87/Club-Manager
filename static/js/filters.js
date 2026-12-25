@@ -29,6 +29,12 @@
     if (e.target.id === "q" && e.target.closest("[data-filter-form]")) e.stopPropagation();
   }, true);
 
+  // A choice that takes the place of another one empties its control before the form goes.
+  document.addEventListener("change", function (e) {
+    var other = e.target.getAttribute && e.target.getAttribute("data-filter-clears");
+    if (other && e.target.value) clearControl(other);
+  }, true);
+
   // Only what is chosen goes into the address: it can be read and sent.
   document.addEventListener("htmx:configRequest", function (e) {
     var data = e.detail && e.detail.formData;

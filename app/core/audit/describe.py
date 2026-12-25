@@ -215,7 +215,9 @@ class AuditDescriber:
                 continue
             if isinstance(keys[0].type, String):
                 held += read(self.db, mapper.class_, sorted(ids))
-        self._held = [*held, *relatives(self.db, held)]
+        near = relatives(self.db, held)
+        # A record may be named by a relative of its relative: a freeze by its athlete.
+        self._held = [*held, *near, *relatives(self.db, near)]
 
     # ---- moments ------------------------------------------------------------------------
 

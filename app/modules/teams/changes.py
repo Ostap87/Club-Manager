@@ -18,6 +18,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator, get_translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
+from app.core.related import read
 from app.modules.athletes.handlers import found_by_id, names_of
 from app.modules.athletes.records import fmt_date
 from app.modules.teams.models import Team, TeamMember
@@ -109,8 +110,8 @@ class TeamMemberChangeHandler(_Base):
         repo = _service(session, ctx).members
         members = {m.id: m for m in found_by_id(repo, (cr.entity_id for cr in crs))}
         names = names_of(session, ctx, (m.athlete_id for m in members.values()))
-        ids = {m.team_id for m in members.values()}
-        teams = {i: team.name for i in ids if (team := session.get(Team, i)) is not None}
+        ids = sorted({m.team_id for m in members.values()})
+        teams = {team.id: team.name for team in read(session, Team, ids)}
 
         def title(m: TeamMember | None) -> str:
             name = names.get(m.athlete_id) if m is not None else None

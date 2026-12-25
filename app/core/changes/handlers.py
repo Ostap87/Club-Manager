@@ -44,6 +44,9 @@ class ChangeHandler(ABC):
     # The pages the records live under ("/athletes"). A coach from whom the administrator
     # hid that section does not decide (or see) other people's requests about them.
     section: str | None = None
+    # Fields that hold identifiers of other records, besides those that end with ``_id``.
+    # The list compares them as they are: no name is read for every row.
+    links: frozenset[str] = frozenset()
 
     @abstractmethod
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:

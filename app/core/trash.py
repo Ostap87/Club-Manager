@@ -559,13 +559,6 @@ class TrashService:
                 return kind
         raise NotFound(f"trash kind {key}")
 
-    def items(
-        self, key: str | None = None, limit: int = PAGE_SIZE, t: Any = None
-    ) -> list[TrashItem]:
-        """Deleted records, the latest first; of one kind when ``key`` is given. With a
-        translator ``t`` every purgeable record also says what goes with it."""
-        return self.load(self.deleted(key)[:limit], t)
-
     def deleted(self, key: str | None = None) -> list[Deleted]:
         """Every deleted record (of one kind), the latest first, without what it is. Asked
         in one query for all the kinds."""

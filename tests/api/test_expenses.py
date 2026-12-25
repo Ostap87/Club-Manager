@@ -258,6 +258,7 @@ def test_filters_of_the_month(admin_client: TestClient, db: Session) -> None:
     rows = admin_client.get(link[1].replace("&amp;", "&")).content.decode("utf-8-sig").split("\r\n")
     assert len([r for r in rows if r]) == 2 and "Обладнання" in rows[1]
     assert "/expenses?month=2026-01&amp;receipt=no&amp;amount.min=100" in html
+    assert "Сума: від 99,99 UAH" in admin_client.get("/expenses?amount.min=99.99").text
     # The month before is counted by the same filters; «Скинути все» stays in the month.
     assert 'data-expenses-previous="100.00"' in html
     assert 'href="/expenses?month=2026-02" data-filter-reset' in html

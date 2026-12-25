@@ -37,6 +37,7 @@ def _service(session: Session, ctx: ClubContext) -> AttendanceService:
 
 class AttendanceChangeHandler(ChangeHandler):
     entity_type = ENTITY
+    links = frozenset({"source", "marks"})
     label_key = "attendance.entity"
 
     def _session(

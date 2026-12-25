@@ -1,8 +1,11 @@
 """Pages that gather records of many kinds ask the database the same number of times for a
-few records and for many: what a row needs is read for the page at once."""
+few records and for many: what a row needs is read for the page at once.
+
+Not promised: a request over many records is still read for its own row."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
@@ -64,7 +67,7 @@ def test_requests_of_every_kind_that_wait(
     set_level(admin_client, seed, "athlete", "propose")
     home = club(admin_client, "Дім", [seed.coach.id])
     plan = _plan(admin_client)
-    kinds = 6
+    kinds = 8
 
     def more(n: int) -> None:
         who = athlete(admin_client, f"Людина{n:02}", home)
@@ -72,6 +75,7 @@ def test_requests_of_every_kind_that_wait(
         team = _team(admin_client, home, name=f"Збірна {n}")["id"]
         member = _add(admin_client, team, who)
         paper = _certificate(seed, who, 30)
+        its_own = _team(admin_client, club(admin_client, f"Клуб {n}"))["member_club_id"]
         weight = WeightEntry(
             club_id=seed.club.id, athlete_id=who, weight_kg=60, measured_on=club_day()
         )
@@ -85,7 +89,10 @@ def test_requests_of_every_kind_that_wait(
             ("membership", str(paid), "note"),
             ("team", team, "destination"),
             ("team_member", _member_id(member), "note"),
+            ("athlete", who, "disciplines"),
+            ("team", team, "member_club_id"),
         ]
+        was = {"disciplines": [str(n)], "member_club_id": its_own}
         db.add_all(
             ChangeRequest(
                 club_id=seed.club.id,
@@ -93,7 +100,7 @@ def test_requests_of_every_kind_that_wait(
                 entity_id=record,
                 action="update",
                 payload={field: "Нове"},
-                before={field: "Було інакше"},
+                before={field: was.get(field, "Було інакше")},
                 requested_by=seed.coach.id,
                 requested_by_name="coach",
             )
@@ -103,11 +110,12 @@ def test_requests_of_every_kind_that_wait(
 
     page = _the_same(admin_client, "/admin/changes", more)
     assert len(_requests(page)) == 30 and f"Знайдено: {kinds * MANY}" in page
+    assert page.count("data-change-conflict") == 30
 
 
 def _member_id(added: Any) -> str:
-    rows = added["members"] if isinstance(added, dict) and "members" in added else added
-    return str(rows[0]["id"])
+    roster = added["roster"]
+    return str((roster["members"] if isinstance(roster, dict) else roster)[0]["id"])
 
 
 def test_requests_from_the_cabinets(app: FastAPI, admin_client: TestClient) -> None:
@@ -159,7 +167,11 @@ def test_what_needs_attention(admin_client: TestClient, db: Session, seed: Seed)
         db.commit()
 
     page = _the_same(admin_client, "/attention", more)
-    assert page.count("Людина") >= MANY
+    open_now = re.search(r'data-attention-tab="open">[^<]*<span[^>]*>(\d+)<', page)
+    assert open_now is not None and int(open_now[1]) >= 2 * MANY
+    # One kind of them, by name.
+    page = admin_client.get("/attention?source=medical.certificate").text
+    assert "Людина00" in page
 
 
 @pytest.mark.parametrize("address", ["/admin/audit", "/admin/audit/export"])

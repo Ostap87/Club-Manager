@@ -93,6 +93,7 @@ def parent_text(p: dict[str, Any], t: Translator) -> str:
 
 class AthleteChangeHandler(ChangeHandler):
     entity_type = "athlete"
+    links = frozenset({"disciplines"})
     label_key = "athletes.entity"
     section = "/athletes"
 

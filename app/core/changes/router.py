@@ -18,6 +18,7 @@ from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.filters import MAX_QUERY, QUICK, FilterBar, Option, multi_params
 from app.core.filters import Field as FilterField
 from app.core.models import ChangeRequest, ChangeStatus
+from app.core.web.paging import ALL
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -81,9 +82,14 @@ def _list_page(
         keep=[("status", (status or "all") if status != default else "")],
     )
     pager = bar.paginate(svc.found(status, bar.one("kind"), bar.q), size=svc.PAGE_SIZE)
+    # The state is said even when it is the usual one: for a coach that changes with the
+    # last request that waited.
+    here = [("status", status or "all"), *bar.filter_params()]
+    if pager.everything or pager.page > 1:
+        here.append(("page", ALL if pager.everything else str(pager.page)))
     return page.render(
         "core/changes/list.html",
-        from_list=pager.here.partition("?")[2],
+        from_list=urlencode(here),
         views=svc.briefs(pager.rows, page.t),
         bar=bar,
         pager=pager,

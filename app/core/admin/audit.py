@@ -343,7 +343,7 @@ class AuditForm:
             extra = sorted(a for a in present if g.has(a) and a not in g.actions)
             name = self._(g.label_key)
             everything = self._("admin.audit.f.kind.all")
-            out.append(Option(f"{kinds.GROUP_PREFIX}{g.key}", everything, group=name))
+            out.append(Option(f"{kinds.GROUP_PREFIX}{g.key}", everything, group=name, chosen=name))
             out += [Option(a, self.d.action_label(a), group=name) for a in (*g.actions, *extra)]
         return out
 
@@ -360,7 +360,7 @@ class AuditForm:
         for section in sorted(by_section, key=lambda s: (s != CORE, names[s].lower())):
             name = names[section]
             everything = self._("admin.audit.f.section.all")
-            out.append(Option(f"{SECTION_VALUE}{section}", everything, group=name))
+            out.append(Option(f"{SECTION_VALUE}{section}", everything, group=name, chosen=name))
             out += sorted(
                 (Option(t, self.d.entity_label(t), group=name) for t in by_section[section]),
                 key=lambda o: o.text.lower(),
@@ -375,7 +375,9 @@ class AuditForm:
         def field(key: str, label: str, options: list[Option], value: str, name: str) -> Field:
             if value and all(o.value != value for o in options):
                 options = [Option(value, name), *options]
-            return Field(key, self._(label), "choice", tuple(options), QUICK)
+            # A section chosen in the history of one record takes its place.
+            clears = "record" if key == "entity_type" else ""
+            return Field(key, self._(label), "choice", tuple(options), QUICK, clears=clears)
 
         fields = [
             Field(
@@ -404,12 +406,14 @@ class AuditForm:
                 "entity_type",
                 "admin.audit.f.section",
                 self.sections(),
-                self.section_value,
+                "" if f.entity_id else self.section_value,
                 self._section_label(),
             ),
         ]
-        if f.entity_id:
-            fields.append(field("entity_id", "admin.audit.f.one", [], f.entity_id, self._record()))
+        # The record is one value with its kind: neither means anything without the other.
+        record = f"{f.entity_type or ''}:{f.entity_id}" if f.entity_id else ""
+        if record:
+            fields.append(field("record", "admin.audit.f.one", [], record, self._record()))
         days = {
             "min": f.date_from.isoformat() if f.date_from else None,
             "max": f.date_to.isoformat() if f.date_to else None,
@@ -418,8 +422,8 @@ class AuditForm:
             "period": days if f.date_from or f.date_to else None,
             "actor": f.actor,
             "action": f.action,
-            "entity_type": self.section_value,
-            "entity_id": f.entity_id,
+            "entity_type": "" if record else self.section_value,
+            "record": record,
         }
         return FilterBar("audit", BASE, fields, params, self.t, chosen=chosen)
 
@@ -428,7 +432,7 @@ class AuditForm:
         f = self.f
         if not f.entity_type or not f.entity_id:
             return f.entity_id or ""
-        return self.d.title(f.entity_type, f.entity_id) or f.entity_id
+        return self.d.record_label(f.entity_type, f.entity_id)
 
     def _section_label(self) -> str:
         if self.f.entity_type:
@@ -481,10 +485,7 @@ class AuditForm:
         if f.action:
             add("admin.audit.f.kind", self._action_name(f.action))
         if f.entity_id:
-            which = (
-                self.d.record_label(f.entity_type, f.entity_id) if f.entity_type else f.entity_id
-            )
-            out.append(self._("admin.audit.f.record", title=which))
+            out.append(self._("admin.audit.f.record", title=self._record()))
         elif f.entity_type or f.section:
             add("admin.audit.f.section", self._section_label())
         return out
@@ -509,8 +510,13 @@ def audit_page(
     section: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    record: str | None = None,
     p: int = Query(1, ge=1),
 ) -> Response:
+    """``record``: the history of one record as the filters of the page send it
+    (``<kind>:<id>``); a section chosen after it takes its place."""
+    if record and not entity_type and not section:
+        entity_type, _, entity_id = record.partition(":")
     svc = AuditQueryService(db, actor, page.t.gettext)
     f, error = _filter(entity_type, entity_id, action, date_from, date_to, who, section)
     entries, total = svc.query(f, p, WEB_PAGE_SIZE)

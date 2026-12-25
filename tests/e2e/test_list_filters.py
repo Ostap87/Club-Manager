@@ -133,12 +133,12 @@ def test_the_change_log_with_one_thumb(thumb: Page) -> None:
     panel.locator(".filter-sheet-foot [data-filter-close]").tap()
     # The quick periods and the file carry what is chosen.
     today = page.locator("[data-audit-quick]").first
-    expect(today).to_have_attribute("href", re.compile(r"section%3Aathletes"))
+    expect(today).to_have_attribute("href", re.compile(r"section=athletes"))
     expect(page.locator("[data-audit-export]")).to_have_attribute(
-        "href", re.compile(r"section%3Aathletes")
+        "href", re.compile(r"section=athletes")
     )
     today.tap()
-    expect(page).to_have_url(re.compile(r"date_from=.*section%3Aathletes"))
+    expect(page).to_have_url(re.compile(r"date_from=.*section=athletes"))
     expect(page.locator("[data-audit-quick]").first).to_have_attribute("aria-current", "true")
     expect(page.locator("[data-audit-row]").first).to_be_visible()
     # A chip takes away its own choice and the pills follow.
@@ -146,6 +146,16 @@ def test_the_change_log_with_one_thumb(thumb: Page) -> None:
     expect(page.locator("[data-audit-quick][aria-current]")).to_have_count(0)
     expect(page.locator("[data-filter-remove]")).to_have_count(1)
     assert page.evaluate(OVERFLOW) <= 1
+
+    # In the history of one record a section takes the place of the record for good.
+    who = page.request.get("/api/v1/athletes").json()
+    one = (who["items"] if isinstance(who, dict) else who)[0]["id"]
+    page.goto(f"/admin/audit?entity_type=athlete&entity_id={one}")
+    expect(page.locator("[data-filter-remove]")).to_have_count(1)
+    page.locator("[data-filter-toggle]").tap()
+    panel.locator("select[name=entity_type]").select_option("section:core")
+    expect(page).to_have_url(re.compile(r"/admin/audit\?entity_type=section%3Acore$"))
+    expect(page.locator("[data-filter-remove]")).to_have_count(1)
 
 
 def test_the_panel_of_a_wide_screen(page: Page) -> None:

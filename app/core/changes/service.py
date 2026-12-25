@@ -352,11 +352,17 @@ class ChangeRequestService:
         def words_of(f: str, value: Any) -> str:
             return h.format_value(self.session, self.ctx, f, value, t)
 
-        return any(
-            words_of(f, cr.before.get(f)) != words_of(f, now.get(f))
-            for f in cr.payload
-            if cr.before.get(f) != now.get(f)
-        )
+        def differs(f: str) -> bool:
+            was, is_now = cr.before.get(f), now.get(f)
+            if was == is_now:
+                return False
+            if was and is_now and (f.endswith("_id") or f in h.links):
+                if isinstance(was, list) and isinstance(is_now, list):
+                    return sorted(map(str, was)) != sorted(map(str, is_now))
+                return True
+            return words_of(f, was) != words_of(f, is_now)
+
+        return any(differs(f) for f in cr.payload)
 
     def get(self, change_id: str) -> ChangeRequest:
         cr = self.session.scalar(self._base().where(ChangeRequest.id == change_id))

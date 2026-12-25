@@ -98,9 +98,17 @@ def test_the_filters_of_the_page_are_the_shared_bar(admin_client: TestClient, se
     # Each chosen value has a chip whose link leaves the others.
     chips = re.findall(r'href="([^"]+)" data-filter-remove', html)
     assert len(chips) == 3 and all(c.count("=") == 2 for c in chips), chips
+    assert "Вид дії: Дані" in html and "Розділ: Спортсмени" in html
     # The history of one record: named by its name; «Скинути все» leads to the whole log.
     html = admin_client.get(f"/admin/audit?entity_type=athlete&entity_id={who}").text
-    assert "Журнальна" in html and html.count("data-filter-remove") == 2
+    assert "Журнальна" in html and html.count("data-filter-remove") == 1
+    asked = f"/admin/audit?record=athlete:{who}"
+    same = admin_client.get(asked).text
+    assert same.count("data-audit-row") == html.count("data-audit-row") >= 1
+    assert f"/admin/audit/export?entity_type=athlete&amp;entity_id={who}" in same
+    # A section chosen after it takes its place.
+    other = admin_client.get(f"{asked}&entity_type=section:core").text
+    assert "Розділ: Користувачі й доступ" in other and other.count("data-filter-remove") == 1
     assert 'href="/admin/audit" data-filter-reset' in html
     # A value the log has nothing of filters all the same and can be taken away.
     html = admin_client.get("/admin/audit?action=never_done").text
