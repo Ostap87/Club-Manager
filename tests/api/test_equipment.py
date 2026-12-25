@@ -713,7 +713,7 @@ def test_the_module_switched_off_leaves_no_trace(
         assert admin_client.get(url).status_code == 404, url
     _return(admin_client, issue, 404)
     assert "порядження" not in parent.get("/my/training").text
-    held = documents(db, seed.club.id, kid)
+    held = documents(db, seed.club.id, [kid])[kid]
     assert held is not None and held.refusal_key == "equipment.error.held_off"
     assert _scan(db) == 0
     # The settings of the notices do not offer the kind, and saving them does not lose it.
