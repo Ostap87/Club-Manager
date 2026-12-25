@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -67,8 +67,8 @@ from app.modules.notifications.rules import (
     PROGRAM_TROUBLE,
     Item,
     Memo,
+    debt_due,
     debts_of,
-    debts_to_come,
     due_items,
 )
 from app.modules.notifications.settings import NotifySettings, get_notify_settings
@@ -324,9 +324,8 @@ def queue(
     under which it was told already."""
     if session.scalar(select(Delivery.id).where(Delivery.dedup_key == key)) is not None:
         return None
-    if same and session.scalar(
-        select(Delivery.id).where(Delivery.dedup_key.in_(list(same))).limit(1)
-    ):
+    others = list(same)  # made only now: mostly the key itself settles it
+    if others and _told(session, others):
         return None
     d = Delivery(
         club_id=club_id,
@@ -371,7 +370,6 @@ def queue_items(
     n = 0
     for item in items:
         rendered = render(rule.kind, **item.context)
-        same = item.same_told(rule)
         for r in recipients:
             if not r.can_see(item):
                 continue
@@ -386,7 +384,7 @@ def queue_items(
                 rule_id=rule.id,
                 path=item.path,
                 last_day=last_day(item, not_before),
-                same=[dedup_key(*parts, r.channel, r.address) for parts in same],
+                same=(dedup_key(*parts, r.channel, r.address) for parts in item.same_told(rule)),
             ):
                 n += 1
     return n
@@ -709,14 +707,15 @@ def still_allowed(
     return d.athlete_id is None or cabinet.still_allowed(session, d, now=now)
 
 
-def debt_now(session: Session, d: Delivery, today: date) -> Rendered | str:
+def debt_now(session: Session, d: Delivery, today: date) -> tuple[Rendered, str] | str:
     """A reminder of a debt waited (a retry, the quiet hours, the queue): its words with what
-    is owed at this moment, or the reason not to send it.
+    is owed at this moment and its dedup key, or the reason not to send it.
 
-    The membership it is about is the one its dedup key was made of. When that one is paid,
-    deleted or begins on another day, and something is still owed, the reminder is dropped
-    only if the scan tells that debt itself (today or on a day ahead) or its own reminder
-    waits; otherwise nobody would, and this one names the latest unpaid membership."""
+    The membership it is about is the one its key was made of. That one may be paid, deleted
+    or have its day ahead by now, while something else is owed whose day has come. Then the
+    reminder is dropped only if the scan surely tells that debt, or it was told, or a reminder
+    of it waits; otherwise it becomes the reminder of the latest such membership, with the key
+    of that one: nobody tells it twice, and the first one can be told again."""
     rule = session.get(ReminderRule, d.rule_id) if d.rule_id is not None else None
     athlete_id = d.athlete_id or _link_id(d.link, "/athletes/")
     if rule is None or rule.kind != RuleKind.MEMBERSHIP_DEBT or athlete_id is None:
@@ -727,45 +726,54 @@ def debt_now(session: Session, d: Delivery, today: date) -> Rendered | str:
     if not items:
         return DEBT_GONE
 
-    def keys(item: Item) -> list[str]:
-        every = (item.key_parts(rule), *item.same_told(rule))
+    def key_of(parts: tuple[object, ...]) -> str:
         if d.athlete_id is not None:
-            who = str(d.recipient_user_id)
-            return [cabinet.notice_key(p, d.athlete_id, d.channel, who) for p in every]
-        return [dedup_key(*p, d.channel, d.recipient) for p in every]
+            return cabinet.notice_key(parts, d.athlete_id, d.channel, str(d.recipient_user_id))
+        return dedup_key(*parts, d.channel, d.recipient)
 
-    item = next((i for i in items if d.dedup_key in keys(i)), None)
+    def same(item: Item) -> Iterator[str]:
+        return (key_of(parts) for parts in item.same_told(rule))
+
+    item = next((i for i in items if d.dedup_key == key_of(i.key_parts(rule))), None)
     if item is None:
-        others = {
-            i.entity_id: session.scalars(
-                select(Delivery).where(Delivery.dedup_key.in_(keys(i)))
-            ).all()
-            for i in items
-        }
-        waiting = (DeliveryStatus.QUEUED.value, DeliveryStatus.SENDING.value)
-        if (
-            any(not others[i.entity_id] for i in debts_to_come(rule, items, today))
-            or any(
-                o.status in waiting or o.next_attempt_at is not None
-                for found in others.values()
-                for o in found
-            )
-            # Cancelled before and tried again by hand, when another one has told it.
-            or (d.dedup_key == _freed(d) and any(others.values()))
-        ):
+        item = next((i for i in items if d.dedup_key in same(i)), None)
+    key = d.dedup_key
+    first = rule.effective_from
+    ahead = [i for i in items if i.occasion > today and (first is None or i.occasion >= first)]
+    if item is None or item in ahead:
+        due = [i for i in items if i.occasion <= today]
+        if ahead and not due:
             return DEBT_APART
-        item = items[0]
-    elif item.occasion > today and item in debts_to_come(rule, items, today):
-        return DEBT_APART  # its first day or the days of the rule changed: told on the new day
+        item = (due or items)[0]
+        key = key_of(item.key_parts(rule))
+        # Tomorrow's scan too: today's may be over.
+        start = item.occasion - timedelta(days=rule.days_before)
+        if debt_due(rule, start, today + timedelta(days=1)) or _told(session, [key, *same(item)]):
+            return DEBT_APART
+        for other in due[1:]:
+            if _told(session, [key_of(other.key_parts(rule)), *same(other)], waiting=True):
+                return DEBT_APART
     if d.athlete_id is not None:
-        return cabinet.text_again(session, d, item) or ACCESS_REVOKED
+        text = cabinet.text_again(session, d, item)
+        return (text, key) if text is not None else ACCESS_REVOKED
     if d.recipient_user_id is not None:
         role = member_role(session, d.club_id, d.recipient_user_id)
         coached = coach_clubs(session, d.recipient_user_id) if role == Role.COACH else frozenset()
         reader = Recipient(d.channel, d.recipient, d.recipient_user_id, role=role, clubs=coached)
         if not reader.can_see(item):
             return ACCESS_REVOKED
-    return render(d.kind, **item.context)
+    return render(d.kind, **item.context), key
+
+
+def _told(session: Session, keys: list[str], *, waiting: bool = False) -> bool:
+    """Whether a delivery has one of the ``keys``; ``waiting``: one still to be sent."""
+    found = select(Delivery.id).where(Delivery.dedup_key.in_(keys))
+    if waiting:
+        found = found.where(
+            Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.SENDING.value])
+            | Delivery.next_attempt_at.is_not(None)
+        )
+    return session.scalar(found.limit(1)) is not None
 
 
 def _freed(d: Delivery) -> str:
@@ -977,10 +985,10 @@ def dispatch(
                     reason = ACCESS_REVOKED
                 if reason is None and d.kind in DEBT_KINDS:
                     found = debt_now(session, d, local.date())
-                    if isinstance(found, Rendered):
-                        text = found
-                    else:
+                    if isinstance(found, str):
                         reason = found
+                    else:
+                        text, key = found
             except Exception as e:  # another module's bug must neither send nor stop the batch
                 session.rollback()
                 log.error(
@@ -1048,21 +1056,29 @@ def dispatch(
                 session.commit()
                 stats["deferred"] = stats.get("deferred", 0) + 1
                 continue
-        claimed = session.execute(
-            update(Delivery)
-            .where(
-                Delivery.id == delivery_id,
-                Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
+        again = {}
+        if text is not None:
+            again = {"title": text.title, "body": text.body, "dedup_key": key}
+        try:
+            claimed = session.execute(
+                update(Delivery)
+                .where(
+                    Delivery.id == delivery_id,
+                    Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
+                )
+                .values(
+                    status=DeliveryStatus.SENDING.value,
+                    attempts=Delivery.attempts + 1,
+                    updated_at=now,
+                    **again,
+                )
+                .execution_options(synchronize_session=False)
             )
-            .values(
-                status=DeliveryStatus.SENDING.value,
-                attempts=Delivery.attempts + 1,
-                updated_at=now,
-                **({"title": text.title, "body": text.body} if text is not None else {}),
-            )
-            .execution_options(synchronize_session=False)
-        )
-        session.commit()
+            session.commit()
+        except IntegrityError:
+            # Another reminder of the same debt came first: the next run sees it and drops this.
+            session.rollback()
+            continue
         if claimed.rowcount != 1:  # type: ignore[attr-defined]
             continue
         session.refresh(d)

@@ -102,14 +102,17 @@ loop does not answer it a second time.
   quiet hours, a long queue. Right before each attempt its text is made again from what the
   person owes at that moment, in every currency. Nothing is owed: it is cancelled
   (`Nothing is owed any more`). The membership it is about is paid, deleted or begins on
-  another day, but something is still owed: it is cancelled only when another reminder tells
-  that debt, today or on a day ahead (`The debt has a reminder of its own`); otherwise it
-  goes out with the actual sum and the latest unpaid membership. The rule is not about the
+  another day, but something is still owed: it is cancelled only when that debt was told, or
+  another reminder tells it, now or on a day ahead (`The debt has a reminder of its own`);
+  otherwise it becomes the reminder of the latest unpaid membership whose day has come, with
+  the actual sum. A membership whose day is still ahead does not hide an older debt. The rule is not about the
   athlete any more, or the module of the memberships is off: `No longer relevant`. A coach
   who does not work with the athlete any more does not get the sum (`Access revoked`). A
   cancelled reminder of a debt gives its de-duplication key back, so a debt that returns, or
   a rule switched on again the same day, is not lost; a reminder that was sent is not
-  repeated, also when the days of the rule are changed. The exception is a deleted or
+  repeated, also when the days of the rule are changed. A membership that was told and whose
+  first day is then moved later by no more than the days of the rule is not told again; moved
+  further, it is told once more on its new day. The exception is a deleted or
   switched-off member club (below). The other reminders are sent with the words they were
   queued with.
 - **From which day a rule about debts reminds.** A debt is told on its reminder day (N days
@@ -124,7 +127,9 @@ loop does not answer it a second time.
   (in the API: 409 `missed_debts`), saving again or `confirm: true` accepts it. The
   numbers are "at least": accounts the person may not see are not counted. Another number
   of days in a rule that is on moves the first day by as much, so the same memberships stay
-  new; the other changes do not move it. A rule that was on before 1.5.1 has no such day
+  new; the other changes do not move it. A debt whose new reminder day is then more than 31
+  days ago is not told (the days lowered from 60 to 5, a membership from 50 days ago): look
+  at the tab "Боржники" after such a change. A rule that was on before 1.5.1 has no such day
   and works as before until it is switched off and on. Two limits: when the whole module
   (or the member club) was off and is on again, the rules stayed on, so the debts of up to
   31 days are still told; a downgrade to a version before 1.5.1 drops the first day, and

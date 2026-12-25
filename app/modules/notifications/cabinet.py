@@ -31,9 +31,10 @@ a membership: money is the parents' business.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -310,7 +311,7 @@ class Notice:
     unless_told_since: datetime | None = None
     last_day: date | None = None  # see ``Delivery.last_day``
     # Other ``key`` s that mean the same was told already (``Item.same_told``).
-    same: Iterable[tuple[object, ...]] = ()
+    same: Callable[[], Iterable[tuple[object, ...]]] = tuple
 
 
 def _text(o: Owner, kind: str, context: dict[str, Any]) -> Rendered:
@@ -360,7 +361,7 @@ class Queuer:
                     self.session, self.club_id, PREFIX + notice.kind, notice.path, recipient, since
                 ):
                     continue
-                same = [notice_key(k, notice.athlete_id, channel, o.user_id) for k in notice.same]
+                same = (notice_key(k, notice.athlete_id, channel, o.user_id) for k in notice.same())
                 delivery = d.queue(
                     self.session,
                     club_id=self.club_id,
@@ -536,7 +537,7 @@ def queue_rule(
             path=f"{PAGE_OF.get(rule.kind, '/my')}?a={item.athlete_id}",
             rule_id=rule.id,
             last_day=last_day(item, not_before),
-            same=item.same_told(rule),
+            same=partial(item.same_told, rule),
         )
         q.add(notice, found)
     return q.queued

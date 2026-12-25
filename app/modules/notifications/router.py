@@ -241,7 +241,9 @@ def _rule_form(
         is_admin=svc.is_admin,
         cabinet_kinds=CABINET_KINDS,
         cabinets=cabinets_ready(svc.session, svc.ctx.club_id),
-        reach=cabinet_reach(svc.session, rule, svc.ctx.today()) if rule is not None else None,
+        reach=cabinet_reach(svc.session, rule, svc.ctx.today())
+        if rule is not None and rule.kind in allowed
+        else None,
     )
 
 

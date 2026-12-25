@@ -70,7 +70,7 @@ def owes(admin_client: TestClient, home: str) -> dict[str, str]:
 # ---- the membership of the notice is settled, something else is owed -------------------------
 
 
-@pytest.mark.parametrize("why", ["too old", "before the first day", "told already"])
+@pytest.mark.parametrize("why", ["too old", "before the first day"])
 def test_an_older_debt_nobody_else_would_tell(
     admin_client: TestClient, db: Session, seed: Seed, owes: dict[str, str], why: str
 ) -> None:
@@ -79,13 +79,7 @@ def test_an_older_debt_nobody_else_would_tell(
     _m(admin_client, owes["a"], old_plan, start_date=_ago(ago), end_date=_ago(ago - 10))
     rule = _debt_rule(db, seed)
     wire = Wire()
-    if why == "told already":
-        db.expire_all()
-        day = _now(day=TODAY - timedelta(days=5))
-        assert delivery.daily_scan(db, "Europe/Kyiv", day) == 1
-        assert _go(db, wire)["sent"] == 1
-        wire.sent.clear()
-    elif why == "before the first day":
+    if why == "before the first day":
         rule.effective_from = TODAY - timedelta(days=8)
         db.commit()
     assert _scan(db) == 1
@@ -94,6 +88,79 @@ def test_an_older_debt_nobody_else_would_tell(
     (text,) = wire.texts()
     assert "Старий: залишок до сплати 900 ₴" in text and "Місячний" not in text
     assert [_scan(db, i) for i in range(3)] == [0, 0, 0]
+
+
+def _oldest_and_next(c: TestClient, owes: dict[str, str]) -> str:
+    """Besides the current one: a membership too old for the scan and the next one."""
+    old = _plan(c, "Старий", "900")
+    _m(c, owes["a"], old, start_date=_ago(60), end_date=_ago(31))
+    return str(_m(c, owes["a"], owes["plan"], start_date=_ago(-28))["id"])
+
+
+def test_a_next_membership_does_not_hide_the_oldest_debt(
+    admin_client: TestClient, db: Session, seed: Seed, owes: dict[str, str]
+) -> None:
+    _debt_rule(db, seed)
+    assert _scan(db) == 1
+    ahead = _oldest_and_next(admin_client, owes)
+    assert _pay(admin_client, owes["m"], "1200").status_code == 201
+    wire = Wire()
+    assert _go(db, wire)["sent"] == 1
+    assert "Старий: залишок до сплати 2 100 ₴" in wire.texts()[0].replace("\xa0", " ")
+    assert _pay(admin_client, ahead, "1200").status_code == 201
+    assert [_scan(db, i) for i in (0, 31, 40)] == [0, 0, 0]
+
+
+def test_a_corrected_first_day_does_not_hide_the_oldest_debt(
+    admin_client: TestClient, db: Session, seed: Seed, owes: dict[str, str]
+) -> None:
+    _debt_rule(db, seed)
+    assert _scan(db) == 1
+    _m(admin_client, owes["a"], _plan(admin_client, "Старий", "900"), start_date=_ago(60))
+    r = admin_client.patch(f"{API}/{owes['m']}", json={"start_date": _ago(1)})
+    assert r.status_code == 200, r.text
+    wire = Wire()
+    assert _go(db, wire)["sent"] == 1 and "Старий" in wire.texts()[0]
+    assert [_scan(db, i) for i in range(4)] == [0, 0, 1, 0]
+
+
+def test_two_waiting_reminders_do_not_become_the_same_message(
+    admin_client: TestClient, db: Session, seed: Seed, owes: dict[str, str]
+) -> None:
+    """Both of their memberships are paid; the oldest debt is told once, a payment taken
+    back is told again, and trying the cancelled one by hand sends nothing twice."""
+    _m(admin_client, owes["a"], _plan(admin_client, "Старий", "900"), start_date=_ago(60))
+    month = {"start_date": _ago(25), "end_date": _ago(4)}
+    second = _m(admin_client, owes["a"], owes["plan"], **month)["id"]
+    _debt_rule(db, seed)
+    assert _scan(db, -5) == 1 and _scan(db) == 1
+    payment = _pay(admin_client, owes["m"], "1200").json()["id"]
+    assert _pay(admin_client, second, "1200").status_code == 201
+    wire = Wire()
+    stats = _go(db, wire)
+    assert (stats["sent"], stats["cancelled"]) == (1, 1)
+    row = next(d for d in _rows(db) if d.status == "cancelled")
+    assert row.last_error == "The debt has a reminder of its own"
+    delivery.retry_now(row, _now())
+    db.commit()
+    assert _go(db, wire)["cancelled"] == 1 and len(wire.sent) == 1
+    assert _scan(db) == 0
+    assert admin_client.delete(f"{API}/payments/{payment}").status_code in (200, 204)
+    assert _scan(db) == 1 and _scan(db) == 0
+
+
+def test_a_debt_told_already_is_not_told_in_place_of_a_paid_one(
+    admin_client: TestClient, db: Session, seed: Seed, owes: dict[str, str]
+) -> None:
+    old = _plan(admin_client, "Старий", "900")
+    _m(admin_client, owes["a"], old, start_date=_ago(25), end_date=_ago(4))
+    _debt_rule(db, seed)
+    assert _scan(db, -5) == 1
+    wire = Wire()
+    assert _go(db, wire)["sent"] == 1
+    assert _scan(db) == 1
+    assert _pay(admin_client, owes["m"], "1200").status_code == 201
+    assert _go(db, wire)["cancelled"] == 1 and len(wire.sent) == 1
 
 
 def test_the_reason_names_the_other_reminder(
@@ -339,6 +406,29 @@ def test_a_rule_of_a_coach_from_whom_the_debtors_are_hidden(
     assert _scan(db) == 0
     for client in (coach_client, admin_client):
         assert client.get("/notifications/rules").text.count("data-rule-silent") == 1
+    # The form does not say how many cabinets hear of a debt today.
+    clubs = ReminderRule(
+        club_id=seed.club.id,
+        name="Борг клубу",
+        kind="membership_debt",
+        days_before=3,
+        send_time="09:00",
+        enabled=True,
+        member_club_id=owes["home"],
+        destination_ids=[],
+        user_ids=[seed.admin.id],
+        emails=[],
+        to_cabinets=True,
+        created_by=seed.admin.id,
+        updated_by=seed.admin.id,
+    )
+    db.add(clubs)
+    db.commit()
+    for rule_id in (rule["id"], clubs.id):
+        assert "data-reach" not in coach_client.get(f"/notifications/rules/{rule_id}").text
+    assert "data-reach" in admin_client.get(f"/notifications/rules/{clubs.id}").text
+    clubs.enabled = False
+    db.commit()
     # No new one, and no count of what is hidden.
     missed = _create(coach_client, 422, **body, include_missed=True)
     assert missed["errors"] == {"kind": "notifications.error.kind_forbidden"}

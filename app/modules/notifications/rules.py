@@ -9,7 +9,7 @@ Recipient visibility is applied later, per recipient, from ``Item.member_club_id
 from __future__ import annotations
 
 import calendar
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -130,16 +130,18 @@ class Item:
         """The occasion in a dedup key; the channel and the recipient follow."""
         return (self.once_per(rule), self.entity_type, self.entity_id, self.occasion)
 
-    def same_told(self, rule: ReminderRule) -> list[tuple[object, ...]]:
+    def same_told(self, rule: ReminderRule) -> Iterator[tuple[object, ...]]:
         """The ``key_parts`` the same debt would have had with another number of days in the
-        rule: a debt told before the days were changed is not told again after it."""
+        rule: a debt told before the days were changed is not told again after it. Made one
+        by one: there are many, and mostly the key itself settles it."""
         if self.entity_type != "membership_debt":
-            return []
+            return
         from app.modules.membership.domain import shift
 
         start = shift(self.occasion, -rule.days_before)
-        days = (n for n in range(MAX_DAYS + 1) if n != rule.days_before)
-        return [(*self.key_parts(rule)[:-1], shift(start, n)) for n in days]
+        for n in range(MAX_DAYS + 1):
+            if n != rule.days_before:
+                yield (*self.key_parts(rule)[:-1], shift(start, n))
 
 
 def source_available(session: Session, club_id: str, kind: str) -> bool:
@@ -548,16 +550,6 @@ def debts_of(session: Session, rule: ReminderRule, athlete_id: str) -> list[Item
         return None
     debts = _debts(session, rule.club_id, [athlete_id]).get(athlete_id, [])
     return [_debt_item(rule, athlete, m, debts) for m, _owed in debts]
-
-
-def debts_to_come(rule: ReminderRule, items: list[Item], today: date) -> list[Item]:
-    """Of the debts of one person (``debts_of``): the one the scan takes today and those
-    whose reminder day is still ahead."""
-    days = timedelta(days=rule.days_before)
-    now = [i for i in items if debt_due(rule, i.occasion - days, today)][:1]
-    first = rule.effective_from
-    ahead = [i for i in items if i.occasion > today and (first is None or i.occasion >= first)]
-    return now + ahead
 
 
 def _team_departure(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:
