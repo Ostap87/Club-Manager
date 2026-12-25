@@ -280,7 +280,7 @@ def test_the_count_tells_nothing_of_a_person_the_form_does_not_show(
     )
     db.add(rule)
     db.commit()
-    body = {"enabled": True, "include_missed": True}
+    body = {"enabled": True, "include_missed": True, "user_ids": [seed.admin.id]}
     r = admin_client.patch(f"{RULES}/{rule.id}", json=body)
     assert (r.status_code, r.json()) == (
         409,
