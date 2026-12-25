@@ -53,6 +53,7 @@
       {% for r, may_end in waiting %}
       <li class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0" data-family-relation="{{ r.relation.id }}">
         {{ who(r) }}
+        {% if documents and r.parental %}<p class="order-last w-full text-sm" data-family-documents>{{ _("family.my.documents") }}</p>{% endif %}
         {% if may_end %}{{ end_form(r, _("family.withdraw"), _("family.withdraw_confirm", name=r.other.short_name)) }}{% endif %}
       </li>
       {% endfor %}
