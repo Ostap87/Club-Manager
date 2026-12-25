@@ -17,6 +17,7 @@ from tests.api.test_club_today import _run
 from tests.api.test_competitions import _tournament
 from tests.api.test_insurance import TODAY, _athlete, _d, _policy
 from tests.api.test_shop_cabinet import _family
+from tests.conftest import page_csrf
 
 FIRST, LAST = date(2026, 10, 15), date(2026, 10, 16)
 DAY = timedelta(days=1)
@@ -182,8 +183,32 @@ def test_the_cabinet(app: FastAPI, admin_client: TestClient, db: Session) -> Non
     html = parent.get(page).text
     assert "data-dates-check" in html and _shown(60, 61) in html
     assert "Є поліс на змагання, діє до" not in html
-    # The days of a tournament hidden from the cabinets are not told.
+    # The days of a tournament hidden from the cabinets are not told, the check is.
     r = admin_client.patch(f"/api/v1/tournaments/{t['id']}", json={"hidden": True})
     assert r.status_code == 200, r.text
     html = parent.get(page).text
-    assert "data-dates-check" not in html and _shown(60, 61) not in html
+    assert "data-dates-check" in html and _shown(20, 21) in html
+    assert _shown(60, 61) not in html and _d(60) not in html
+    assert "Є поліс на змагання, діє до" not in html
+
+
+def test_an_old_policy_of_a_moved_tournament_can_be_edited(admin_client: TestClient) -> None:
+    a = _athlete(admin_client)["id"]
+    t = _tournament(admin_client, starts_on=_d(20), ends_on=_d(21))
+    p = _policy(admin_client, a, tournament_id=t["id"], valid_from="", valid_until="")
+    assert p["valid_from"] == _d(20)  # the first day of the tournament, for a new one
+    url = f"/api/v1/athletes/{a}/insurance/{p['id']}"
+    assert admin_client.patch(url, json={"valid_from": None}).json()["valid_from"] is None
+    _move(admin_client, t, 60, 61)
+    r = admin_client.patch(url, json={"notes": "Уточнити"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["notes"], r.json()["valid_from"]) == ("Уточнити", None)
+    form = {"provider": "ТАС", "valid_from": "", "valid_until": _d(21), "tournament_id": t["id"]}
+    form["csrf_token"] = page_csrf(admin_client, f"/athletes/{a}")
+    admin_client.post(f"/athletes/{a}/insurance/{p['id']}", data=form)
+    [row] = admin_client.get(f"/api/v1/athletes/{a}/insurance").json()
+    assert (row["provider"], row["valid_from"], row["valid_until"]) == ("ТАС", None, _d(21))
+    # Another tournament: its first day.
+    other = _tournament(admin_client, name="Інший", starts_on=_d(15), ends_on=_d(16))
+    r = admin_client.patch(url, json={"tournament_id": other["id"]})
+    assert r.status_code == 200 and r.json()["valid_from"] == _d(15)

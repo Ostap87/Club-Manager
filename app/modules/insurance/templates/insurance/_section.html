@@ -70,8 +70,8 @@
   {% for p in ctx.policies %}
   <li>
     <details class="group">
-      <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
-        <span class="min-w-0 flex-1">
+      <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 sm:flex-nowrap">
+        <span class="min-w-0 grow basis-full sm:basis-0">
           <span class="block break-words sm:truncate text-sm font-medium">{{ p.provider }}{% if p.policy_number %} <span class="font-normal text-ink-500">№ {{ p.policy_number }}</span>{% endif %}</span>
           <span class="block break-words sm:truncate text-xs tabular-nums text-muted">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% elif p.event_name %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.event_name }}{% endif %}</span>
           {% if p.id in ctx.compared %}{% set key, dates = ctx.compared[p.id] %}<span class="block break-words text-xs tabular-nums text-warning-fg" data-dates-check>{{ _(key, **dates) }}</span>{% endif %}

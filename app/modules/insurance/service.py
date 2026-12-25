@@ -16,7 +16,7 @@ from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, new_key, put_for_row
 from app.core.storage.images import document
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.records import Cleaner, RecordService
+from app.modules.athletes.records import Cleaner, RecordService, Saved
 from app.modules.competitions.models import Tournament
 from app.modules.competitions.service import (
     Entry,
@@ -127,6 +127,12 @@ def compared(p: InsurancePolicy, t: Tournament) -> tuple[str, dict[str, str]]:
     }
 
 
+def own_dates(p: InsurancePolicy) -> tuple[str, dict[str, str]]:
+    """``compared`` without the days of the tournament, for whoever must not see them."""
+    key, dates = compared(p, p.tournament)
+    return f"{key}_own", {"policy": dates["policy"]}
+
+
 def covered_for(policies: Iterable[InsurancePolicy], t: Tournament) -> bool:
     """True when some policy counts at this tournament."""
     return any(counts_at(p, t) for p in policies)
@@ -159,6 +165,22 @@ class InsuranceService(RecordService[InsurancePolicy]):
     def tournaments(self) -> list[Tournament]:
         return TournamentService(self.session, self.ctx, self.perms).list()
 
+    def from_first_day(self, raw: Mapping[str, Any]) -> Mapping[str, Any]:
+        """A policy for a tournament with no first day entered begins with it. For a new
+        policy or another tournament: an old one is not moved together with its own."""
+        first = {t.id: t.starts_on for t in self.tournaments()}.get(raw.get("tournament_id") or "")
+        if first is None or str(raw.get("valid_from") or "").strip():
+            return raw
+        return {**raw, "valid_from": first.isoformat()}
+
+    def create(self, athlete: Athlete, raw: Mapping[str, Any]) -> Saved[InsurancePolicy]:
+        return super().create(athlete, self.from_first_day(raw))
+
+    def update(self, obj: InsurancePolicy, raw: Mapping[str, Any]) -> Saved[InsurancePolicy]:
+        if raw.get("tournament_id") != obj.tournament_id:
+            raw = self.from_first_day(raw)
+        return super().update(obj, raw)
+
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "insurance")
         tournaments = {t.id: t for t in self.tournaments()}
@@ -170,7 +192,7 @@ class InsuranceService(RecordService[InsurancePolicy]):
         values = {
             "provider": c.text("provider", 200, required=True),
             "policy_number": c.text("policy_number", 80),
-            "valid_from": c.day("valid_from") or (t.starts_on if t else None),
+            "valid_from": c.day("valid_from"),
             "valid_until": c.day("valid_until") or (t.last_day if t else None),
             "tournament_id": tid,
             "notes": c.long_text("notes", 2000),

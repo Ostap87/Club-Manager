@@ -52,6 +52,8 @@
   "insurance.warning.dates": "Потрібна перевірка дат страховки",
   "insurance.dates": "поліс {policy}, турнір {tournament}",
   "insurance.dates_until": "поліс до {policy}, турнір {tournament}",
+  "insurance.dates_own": "поліс {policy}",
+  "insurance.dates_until_own": "поліс до {policy}",
   "insurance.flash.saved": "Поліс збережено",
   "insurance.flash.deleted": "Поліс видалено",
   "insurance.flash.scan_saved": "Скан поліса збережено",
