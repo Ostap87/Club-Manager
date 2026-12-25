@@ -78,10 +78,10 @@ def _titles(db: Session) -> list[str]:
     return [d.title for d in _told(db)]
 
 
-def _break(job_id: str = "membership.daily_check", at: datetime = NOW) -> Path:
+def _break(job_id: str = "membership.daily_check", at: datetime | None = None) -> Path:
     path = storage_settings().data_dir / "jobs" / f"{job_id}.failed"
     path.parent.mkdir(parents=True, exist_ok=True)
-    stamp = at.timestamp()
+    stamp = (at or NOW).timestamp()
     path.write_text(
         f'{{"since": {stamp}, "at": {stamp}, "count": 1, "error": "ValueError"}}', "utf-8"
     )

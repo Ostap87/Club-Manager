@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.db import Base
 from app.core.models import User
 from app.core.web.release import off_the_loop, releasing
 
@@ -83,7 +84,7 @@ def test_work_in_the_thread_pool_lets_go_before_the_loop_hears_of_it(session: Se
 
 
 def test_after_a_failed_write_the_signed_in_person_is_still_known(session: Session) -> None:
-    User.__table__.create(session.connection())  # type: ignore[attr-defined]
+    Base.metadata.create_all(session.connection())
     me = User(username="me", password_hash="x", display_name="Me")
     session.add(me)
     session.commit()
