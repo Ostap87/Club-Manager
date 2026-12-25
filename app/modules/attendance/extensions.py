@@ -28,9 +28,10 @@ training, and why. The marking sheets show it by the name; nobody is marked by i
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import NamedTuple
 
 from sqlalchemy import Select
 from sqlalchemy.orm import Session
@@ -96,8 +97,7 @@ class SourceName:
     own: bool = False  # the viewer leads it
 
 
-@dataclass(frozen=True)
-class Spell:
+class Spell(NamedTuple):
     """An athlete is on the lists of a source from ``joined`` until the day before ``left``."""
 
     athlete_id: str
@@ -122,9 +122,20 @@ class RosterSource:
     # (session, ctx) -> everything of this source the viewer may see, the switched-off too:
     # the journal names its trainings by it and is filtered by it
     names: Callable[[Session, ClubContext], list[SourceName]] | None = None
-    # (session, club id, a statement of athlete ids, first day, today) -> when these
-    # athletes were on its lists between the two days. No viewer: for arithmetic.
-    spells: Callable[[Session, str, Select[tuple[str]], date, date], list[Spell]] | None = None
+    # For arithmetic, without a viewer. (session, club id, a statement of athlete ids, first
+    # day, today, the sources asked about or None) -> when these athletes were on its lists
+    # between the two days
+    spells: (
+        Callable[
+            [Session, str, Select[tuple[str]], date, date, Collection[str] | None], list[Spell]
+        ]
+        | None
+    ) = None
+    # The same without the last -> how many of them were on each list on some day, and the
+    # most lists one of them was on
+    sizes: (
+        Callable[[Session, str, Select[tuple[str]], date, date], tuple[dict[str, int], int]] | None
+    ) = None
 
 
 @dataclass(frozen=True)

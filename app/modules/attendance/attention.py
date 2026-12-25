@@ -19,9 +19,12 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import aliased
 
 from app.core.attention import DEFAULT_ACTION, AttentionItem, AttentionQuery, AttentionSource
+from app.core.auth.service import sign
+from app.core.config import get_settings
 from app.core.ui import blocked_path
 from app.modules.athletes.coach_contacts import staff_threads
 from app.modules.athletes.domain import is_minor
+from app.modules.athletes.extensions import Viewer
 from app.modules.athletes.models import Athlete, AthleteParent, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import CONTACTS, CORE
@@ -108,10 +111,13 @@ def absent(q: AttentionQuery) -> Iterator[AttentionItem]:
         ),
         q.ctx,
     )
-    found = {m.athlete_id: m for m in long_absent(q.session, q.ctx.club_id, who, need, q.today)}
+    viewer = Viewer(q.ctx, q.perms)
+    missing = long_absent(q.session, q.ctx.club_id, who, need, q.today, viewer)
+    found = {m.athlete_id: m for m in missing}
     if not found:
         return
     ids = sorted(found)
+    secret = get_settings().resolved_secret_key()
     names = AttendanceService(q.session, q.ctx, q.perms).source_names()
     private = may_read_visits(q.session, q.ctx, q.perms, private=True)
     threads = staff_threads(q.session, q.ctx, q.perms, ids)
@@ -138,14 +144,17 @@ def absent(q: AttentionQuery) -> Iterator[AttentionItem]:
             else:  # nothing to write by: the figures of the attendance, or no button
                 href, action = f"/athletes/{athlete_id}" if profile else "", DEFAULT_ACTION
             groups = [names[s].label for s in m.sources if s in names]
+            # The coach checks the list before writing to anybody.
+            silent = q.t.gettext("attendance.attention.silent", count=m.silent) if m.silent else ""
             yield AttentionItem(
                 key=athlete_id,
-                # The row of misses, not its length: one more is the same matter.
-                occurrence=f"after:{m.before.isoformat()}",
+                # The row of misses, not its length: one more is the same matter. Signed: the
+                # fingerprint is sent to every reader, and a day is quickly guessed.
+                occurrence=sign(secret, f"attendance.absent:{athlete_id}:{m.before}"),
                 title=q.t.ngettext("attendance.attention.missed", m.missed),
                 subject=f"{last_name} {first_name}",
                 athlete_id=athlete_id,
-                detail=" · ".join(p for p in (_last_visit(q, m, private), *groups) if p),
+                detail=" · ".join(p for p in (_last_visit(q, m, private), silent, *groups) if p),
                 since=m.first,
                 href=href,
                 action_key=action,

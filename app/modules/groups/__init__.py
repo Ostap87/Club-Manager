@@ -47,7 +47,7 @@ from app.modules.groups.service import (
     source_names,
     training_closed,
 )
-from app.modules.groups.spells import spells
+from app.modules.groups.spells import sizes, spells
 from app.modules.groups.summary import summary as block_summary
 from app.modules.groups.tours import TOURS
 from app.modules.groups.waitlist import on_startup
@@ -121,6 +121,7 @@ module = ModuleSpec(
                 closed=training_closed,
                 names=source_names,
                 spells=spells,
+                sizes=sizes,
             )
         ],
         SEARCH_EXTENSION_POINT: SEARCH,

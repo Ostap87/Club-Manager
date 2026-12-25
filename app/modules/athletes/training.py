@@ -18,10 +18,12 @@ from app.modules.athletes.extensions import (
     PAUSES,
     TRAINING_COUNT,
     TRAINING_VISITS,
+    Away,
     ExpectedSource,
     PauseSource,
     TrainingCounter,
     TrainingVisit,
+    Viewer,
     VisitSource,
 )
 
@@ -181,28 +183,52 @@ def pause_days(
     return days, named
 
 
-def expected_from(
-    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, today: date
-) -> dict[str, date]:
-    """Since which day each athlete is expected at trainings (after today: not now). Not in
-    the answer: whoever has no valid membership; nobody is expected in a club where no
-    module that is on knows about memberships. For arithmetic, without a viewer."""
+def _expected(session: Session, club_id: str) -> list[ExpectedSource]:
     access = ModuleAccess(session, club_id)
-    sources = [
+    return [
         item
         for module, item in registry.extensions(EXPECTED)
         if isinstance(item, ExpectedSource) and access.is_enabled(module)
     ]
+
+
+def expected_from(
+    session: Session,
+    club_id: str,
+    athlete_ids: Sequence[str],
+    first: date,
+    today: date,
+    viewer: Viewer | None = None,
+) -> dict[str, date]:
+    """Since which day each athlete is expected at trainings (after today: not now). Not in
+    the answer: whoever has no valid membership; nobody is expected in a club where no
+    module that is on knows about memberships. For arithmetic, without a viewer."""
+    sources = [s for s in _expected(session, club_id) if s.since is not None]
     if not any(s.required for s in sources):
         return {}
     out = dict.fromkeys(athlete_ids, date.min)
     for source in sorted(sources, key=lambda s: not s.required):
-        if not out:
+        if not out or source.since is None:
             break
-        found = source.since(session, club_id, list(out), first, today)
+        found = source.since(session, club_id, list(out), first, today, viewer)
         if source.required:
             out = {a: day for a, day in out.items() if a in found}
         for a, day in found.items():
             if a in out:
                 out[a] = max(out[a], day)
+    return out
+
+
+def told_away(
+    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, today: date
+) -> dict[str, list[Away]]:
+    """What the families said beforehand about trainings between these days. For arithmetic,
+    without a viewer."""
+    out: dict[str, list[Away]] = {}
+    if not athlete_ids:
+        return out
+    for source in _expected(session, club_id):
+        if source.away is not None:
+            for a, words in source.away(session, club_id, athlete_ids, first, today).items():
+                out.setdefault(a, []).extend(words)
     return out

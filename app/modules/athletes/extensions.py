@@ -81,7 +81,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -378,16 +378,55 @@ class PauseSource:
 
 
 @dataclass(frozen=True)
+class Away:
+    """Days, or one training, the family said beforehand the athlete would not come to."""
+
+    first: date
+    last: date
+    source: str = ""  # one training alone: "group:<id>", with the hour it has now
+    start: time | None = None
+    # The word holds for the trainings that begin after it was said and not after it was
+    # taken back (the club's time, without a zone).
+    said: datetime = datetime.min
+    back: datetime = datetime.max
+
+    def covers(self, source: str | None, day: date, start: time | None) -> bool:
+        """``start``: None for a sheet without an hour; it begins at the day's end."""
+        if not self.first <= day <= self.last:
+            return False
+        if self.source and (self.source != source or (start and start != self.start)):
+            return False
+        begins = datetime.combine(day, start) if start else datetime.combine(day, time.max)
+        return self.said < begins <= self.back
+
+
+@dataclass(frozen=True)
+class Viewer:
+    """Whose page it is: only for what the page has read for them already. What is counted
+    is the same without it."""
+
+    ctx: ClubContext
+    perms: PermissionService
+
+
+@dataclass(frozen=True)
 class ExpectedSource:
     """``athlete.expected``. For arithmetic, without a viewer: who is told what comes of it
     must not learn why (no word about a membership or an illness)."""
 
-    # (session, club id, athlete ids, first day looked at, today) -> athlete id -> the first
-    # day an absence says something; tomorrow for somebody who is excused today
-    since: Callable[[Session, str, Sequence[str], date, date], Mapping[str, date]]
-    # Only the athletes in the answer are expected at all (a valid membership); otherwise
-    # nothing is known against those who are not in it.
+    # (session, club id, athlete ids, first day looked at, today, viewer) -> athlete id -> the first
+    # day an absence says something; tomorrow for somebody who is not expected today
+    since: (
+        Callable[[Session, str, Sequence[str], date, date, Viewer | None], Mapping[str, date]]
+        | None
+    ) = None
+    # Only the athletes in the answer of ``since`` are expected at all (a valid membership);
+    # otherwise nothing is known against those who are not in it.
     required: bool = False
+    # The same without the viewer -> the trainings that are neither missed nor visited
+    away: Callable[[Session, str, Sequence[str], date, date], Mapping[str, list[Away]]] | None = (
+        None
+    )
 
 
 @dataclass(frozen=True)

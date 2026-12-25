@@ -220,7 +220,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.pauses` | athletes | `PauseSource` (by club, athlete and a range of days; no viewer) | the memberships name the days an athlete did not have to come (frozen, and no other membership valid); the attendance picture (`attendance/picture.py`) does not count an absence of such a day. The figures are the same for everybody; that it was a pause is told only to those who may read `resource` |
-| `athlete.expected` | athletes | `ExpectedSource` (many athletes at once, by club; no viewer; `required`) | since which day an absence says something: the memberships (valid today; the first day or the end of the last freeze), the restrictions, the words of the families «Не прийду». Read with `athletes.training.expected_from`; what comes of it never names the reason |
+| `athlete.expected` | athletes | `ExpectedSource` (many athletes at once, by club; no viewer; `since`, `required`, `away`) | since which day an absence says something: the memberships (valid today; the beginning of those that follow each other, or the end of the last freeze) and the restrictions that forbid training. `away`: the days and trainings of the notices «Не прийду», which are no misses. Read with `athletes.training.expected_from` and `told_away`; what comes of it never names the reason |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
 | `portal.link` | portal | a function `(session, ctx, link)`, called before the commit when an account got an athlete's cabinet or lost it, whether the module is on or not | family: the cabinets of the children go with the parent's own account |
@@ -356,9 +356,15 @@ and a contributor does not depend on the attention module.
   the page as not checked; the others are shown. Nothing of the error reaches the page.
 - **Athletes who stopped coming** (`attendance/absent.py`): a valid membership and the
   club's number of trainings missed in a row (`attendance.missed_in_a_row`, 3 at first,
-  "0" is off). The last 14 days of marks leave out nearly everybody, and only the rest is
-  read closely: about a dozen queries, whatever the size of the club. The occurrence is
-  the last day before the row of misses, so a longer row is not news and a new one is.
+  "0" is off). An absent mark is a miss; no mark is one only on a sheet that looks finished
+  (nobody absent, two or more present and a third of the list), and the row then says so.
+  Excused trainings and those the family told of are passed over; a visit, a freeze and a
+  restriction that forbids training end the row of misses, a renewal does not. The last 14
+  days of marks leave out nearly everybody; 45 days of sheets are read, and up to 120 only
+  for those absent longer. About twenty small queries, whatever the size of the club. The
+  occurrence is the last day before the row of misses, so a longer row is not news and a
+  new one is; it is signed with the server's key, because its fingerprint goes to every
+  reader and the day may be that of a freeze or of somebody else's private training.
 - **Requests without an answer** (cabinet messages, Telegram, trial requests) wait for the
   hours of the club option `attention.request_hours` (72 unless the club says otherwise),
   counted from the first message after the last answer: `query.unanswered_before`.

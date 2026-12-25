@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
-from app.modules.athletes.extensions import AthleteFlag, HeaderBadge
+from app.modules.athletes.extensions import AthleteFlag, HeaderBadge, Viewer
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.records import Cleaner, RecordService, Saved
 from app.modules.restrictions.models import Restriction
@@ -143,10 +143,15 @@ def not_training(
 
 
 def expected_since(
-    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, today: date
+    session: Session,
+    club_id: str,
+    athlete_ids: Sequence[str],
+    _first: date,
+    today: date,
+    _viewer: Viewer | None,
 ) -> dict[str, date]:
-    """``athlete.expected``: the day after the last restriction, tomorrow while there is one.
-    Also a restriction that lets the athlete train with limits: the club knows about it."""
+    """``athlete.expected``: the day after the last restriction that forbade training,
+    however long ago, tomorrow while there is one. Whoever trains with limits does come."""
     out: dict[str, date] = {}
     ids = list(athlete_ids)
     for i in range(0, len(ids), 500):
@@ -160,9 +165,8 @@ def expected_since(
                 Restriction.club_id == club_id,
                 Restriction.deleted_at.is_(None),
                 Restriction.athlete_id.in_(ids[i : i + 500]),
+                Restriction.level == NO_TRAINING,
                 Restriction.since <= today,
-                or_(Restriction.until.is_(None), Restriction.until >= first),
-                or_(Restriction.closed_on.is_(None), Restriction.closed_on > first),
             )
         )
         for athlete_id, since, until, closed_on in rows:

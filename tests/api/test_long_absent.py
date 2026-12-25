@@ -15,13 +15,14 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.db import utcnow
+from app.core.models import User
 from app.modules.absence.models import Absence
 from app.modules.athletes.models import Athlete, AthleteParent
-from app.modules.attendance.absent import LATELY, LOOK_BACK
+from app.modules.attendance.absent import LOOK_BACK, NEAR
 from app.modules.attendance.models import AttendanceMark, AttendanceSession
 from app.modules.attention.models import AttentionMark
-from app.modules.attention.service import sweep
-from app.modules.groups.models import TrainingGroupMember
+from app.modules.attention.service import fingerprint, sweep
+from app.modules.groups.models import TrainingGroup, TrainingGroupMember
 from app.modules.membership.models import Membership, MembershipFreeze
 from app.modules.private_training.models import PrivateTraining, PrivateTrainingAthlete
 from app.modules.restrictions.models import Restriction
@@ -43,6 +44,10 @@ def ago(days: int) -> date:
     return TODAY - timedelta(days=days)
 
 
+def _id(hall: Hall, last: str) -> str:
+    return hall.db.scalars(select(Athlete.id).where(Athlete.last_name == last)).one()
+
+
 class Hall:
     """A member club of the coach with a group; Ганна comes to every training."""
 
@@ -53,6 +58,8 @@ class Hall:
         self.group = self.make_group("Діти")
         self.kid = self.person("Перший")
         self.always = self.person("Ганна")
+        self.second = self.person("Друга", term=0)  # no membership: never in the list
+        self.came = {self.always: P, self.second: P}
 
     def make_group(self, name: str, home: str = "") -> str:
         return str(_group(self.admin, home or self.club, name)["id"])
@@ -161,20 +168,52 @@ def test_never_came(hall: Hall) -> None:
 
 def test_sheets_where_nobody_is_marked_absent(hall: Hall) -> None:
     for n in (10, 8):
-        hall.sheet(n, {hall.always: P})
+        hall.sheet(n, hall.came)
     # Neither says that this child was not there: nobody is marked, or some are absent
     # and the child was passed over.
     hall.sheet(7, {}, note="Прийшли всі")
     other = hall.person("Інша", joined=7)
-    hall.sheet(6, {hall.always: P, other: A})
+    hall.sheet(6, {**hall.came, other: A})
     assert hall.rows() == {}
-    hall.sheet(5, {hall.always: P})
+    hall.sheet(5, hall.came)
     assert hall.rows() == {hall.kid: "Пропущено 3 тренування поспіль"}
+    # The coach checks before writing.
+    assert "без відмітки в списку: 3" in hall.one()["detail"]
+    hall.missed(4)
+    item = hall.one()
+    assert item["title"] == "Пропущено 4 тренування поспіль"
+    assert "без відмітки в списку: 3" in item["detail"]
+
+
+@pytest.mark.parametrize(
+    ("listed", "present", "shown"),
+    [(3, 1, False), (3, 2, True), (6, 2, True), (7, 2, False), (7, 3, True), (9, 1, False)],
+)
+@pytest.mark.parametrize("mark", [None, "qr"])
+def test_a_sheet_that_does_not_look_finished(
+    hall: Hall, listed: int, present: int, shown: bool, mark: str | None
+) -> None:
+    """Two present and a third of the list, also when all were marked by the entrance."""
+    more = [hall.person(f"Ще{i}", term=0) for i in range(listed - 3)]
+    hall.join(hall.person("Колишня", joined=60, term=0), hall.make_group("Інші"), 60)
+    here = [hall.always, hall.second, *more][:present]
+    hall.db.execute(
+        update(TrainingGroupMember)
+        .where(TrainingGroupMember.athlete_id == _id(hall, "Колишня"))
+        .values(left_on=ago(20))
+    )
+    hall.db.commit()
+    for n in (10, 8, 6):
+        sheet = hall.sheet(n, dict.fromkeys(here, P))
+        for m in sheet.marks:
+            m.source = mark
+    hall.db.commit()
+    assert (hall.kid in hall.rows()) is shown
 
 
 def test_a_training_of_today_that_is_still_being_marked(hall: Hall) -> None:
     hall.missed(4, 2)
-    sheet = hall.sheet(0, {hall.always: P})
+    sheet = hall.sheet(0, hall.came)
     assert hall.rows() == {}
     mark = AttendanceMark(club_id=hall.seed.club.id, session_id=sheet.id, athlete_id=hall.kid)
     mark.status = A
@@ -188,9 +227,8 @@ def test_the_day_is_the_clubs_day(
 ) -> None:
     """The sheet of today turns into one of yesterday at the club's midnight, also in the
     weeks around the change of the clock (UTC+2 and UTC+3 both have 23:00 UTC tomorrow)."""
-    hall.sheet(4, {hall.always: P})
-    hall.sheet(2, {hall.always: P})
-    hall.sheet(0, {hall.always: P})
+    for n in (4, 2, 0):
+        hall.sheet(n, hall.came)
     late = datetime(TODAY.year, TODAY.month, TODAY.day, hour, tzinfo=UTC)
     if not shown:
         late -= timedelta(hours=3)
@@ -270,9 +308,9 @@ def test_a_new_member_and_one_who_left(hall: Hall) -> None:
     # The trainings before joining, marked or not, are not theirs.
     new = hall.person("Новий", joined=7)
     for n in (12, 10, 8, 6, 4):
-        hall.sheet(n, {hall.always: P, hall.kid: P})
+        hall.sheet(n, {**hall.came, hall.kid: P})
     assert hall.rows() == {}
-    hall.sheet(2, {hall.always: P, hall.kid: P})
+    hall.sheet(2, {**hall.came, hall.kid: P})
     assert set(hall.rows()) == {new}
     hall.db.execute(
         update(TrainingGroupMember)
@@ -289,7 +327,7 @@ def test_a_new_member_and_one_who_left(hall: Hall) -> None:
 def test_a_club_without_groups_goes_by_the_absent_marks(hall: Hall) -> None:
     disable_module(hall.admin, "groups")
     for n in (9, 7, 5):
-        hall.sheet(n, {hall.always: P}, None)
+        hall.sheet(n, hall.came, None)
     assert hall.rows() == {}
     for n in (8, 6, 4):
         hall.sheet(n, {hall.kid: A, hall.always: P}, None)
@@ -301,7 +339,7 @@ def test_trainings_of_long_ago(hall: Hall) -> None:
     who = hall.person("Давній", joined=200, term=190)
     hall.missed(beyond, 30, 20, who=who)
     assert who not in hall.rows()
-    hall.missed(LATELY.days, who=who)
+    hall.missed(14, who=who)
     assert hall.rows()[who] == "Пропущено 3 тренування поспіль"
 
 
@@ -311,7 +349,7 @@ def test_trainings_of_long_ago(hall: Hall) -> None:
 def test_only_with_a_valid_membership(hall: Hall) -> None:
     free = hall.person("Без", term=0)
     for n in (10, 8, 6):
-        hall.sheet(n, {hall.always: P})
+        hall.sheet(n, hall.came)
     assert set(hall.rows()) == {hall.kid}
     row = hall.db.scalars(select(Membership).where(Membership.athlete_id == hall.kid)).one()
     row.start_date = ago(9)  # one of the three was before it
@@ -331,6 +369,41 @@ def test_only_with_a_valid_membership(hall: Hall) -> None:
     hall.db.commit()
     assert hall.rows() == {}
     assert free not in hall.rows()
+
+
+@pytest.mark.parametrize(("gap", "n"), [(0, 5), (7, 5), (8, 2)])
+def test_a_renewal_does_not_begin_the_row_anew(hall: Hall, gap: int, n: int) -> None:
+    """Once a week, a month at a time: the memberships that follow each other are one."""
+    _option(hall.admin, "2")
+    hall.missed(34, 27, 20, 13, 6)
+    row = hall.db.scalars(select(Membership).where(Membership.athlete_id == hall.kid)).one()
+    row.start_date = ago(15)
+    days = {"start_date": ago(50).isoformat(), "end_date": ago(16 + gap).isoformat()}
+    hall.db.commit()
+    _membership(hall.admin, hall.kid, hall.plan, **days)
+    assert hall.one()["title"].startswith(f"Пропущено {n} ")
+
+
+def test_a_freeze_and_used_up_trainings_before_the_renewal(hall: Hall) -> None:
+    _option(hall.admin, "2")
+    hall.missed(34, 27, 20, 13, 6)
+    row = hall.db.scalars(select(Membership).where(Membership.athlete_id == hall.kid)).one()
+    row.start_date = ago(15)
+    days = {"start_date": ago(50).isoformat(), "end_date": ago(16).isoformat()}
+    hall.db.commit()
+    old = _membership(hall.admin, hall.kid, hall.plan, **days)["id"]
+    freeze = hall.put(
+        MembershipFreeze(
+            club_id=hall.seed.club.id, membership_id=old, start_date=ago(30), end_date=ago(26)
+        )
+    )
+    assert hall.one()["title"].startswith("Пропущено 3 ")
+    freeze.deleted_at = utcnow()
+    earlier = hall.db.get(Membership, old)
+    assert earlier is not None
+    earlier.sessions_total = earlier.sessions_before = 8  # nothing left to come with
+    hall.db.commit()
+    assert hall.one()["title"].startswith("Пропущено 2 ")
 
 
 def test_a_freeze(hall: Hall) -> None:
@@ -357,7 +430,7 @@ def test_a_health_restriction(hall: Hall) -> None:
             club_id=hall.seed.club.id,
             athlete_id=hall.kid,
             title="Коліно",
-            level="limited",
+            level="no_training",
             since=ago(9),
         )
     )
@@ -370,8 +443,29 @@ def test_a_health_restriction(hall: Hall) -> None:
     row.closed_on, row.until = None, ago(5)
     hall.db.commit()
     assert hall.rows() == {}
+    row.level = "limited"  # trains, with limits
+    hall.db.commit()
+    assert hall.one()["title"] == "Пропущено 5 тренувань поспіль"
+    row.level = "no_training"
+    hall.db.commit()
+    assert hall.rows() == {}
     disable_module(hall.admin, "restrictions")
     assert set(hall.rows()) == {hall.kid}
+
+
+def test_a_restriction_of_long_ago_names_the_same_row(
+    hall: Hall, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is put aside stays so while the days looked at move on."""
+    who = hall.person("Давній", joined=200, term=190)
+    row = Restriction(club_id=hall.seed.club.id, athlete_id=who, title="Коліно")
+    row.level, row.since, row.closed_on = "no_training", ago(150), ago(LOOK_BACK.days - 1)
+    hall.put(row)
+    hall.missed(20, 10, 4, who=who)
+    assert _decide(hall.admin, "resolve", hall.one()).status_code == 200
+    late = utcnow() + timedelta(days=3)
+    monkeypatch.setattr(clock, "_utcnow", lambda: late)
+    assert hall.rows() == {}
 
 
 @pytest.mark.parametrize("status", ["paused", "left"])
@@ -388,13 +482,14 @@ def test_paused_left_and_deleted(hall: Hall, status: str) -> None:
     assert hall.rows() == {}
 
 
-def test_excused_marks(hall: Hall) -> None:
+def test_excused_marks_are_skipped(hall: Hall) -> None:
     hall.missed(10, 8)
     hall.sheet(6, {hall.kid: E, hall.always: P})
-    hall.missed(4, 2)
     assert hall.rows() == {}
-    hall.missed(1)
+    hall.missed(4)
     assert hall.one()["title"] == "Пропущено 3 тренування поспіль"
+    hall.sheet(2, {hall.kid: E, hall.always: P})
+    assert set(hall.rows()) == {hall.kid}
 
 
 def _notice(hall: Hall, first: int, last: int, **over: Any) -> Absence:
@@ -411,22 +506,48 @@ def _notice(hall: Hall, first: int, last: int, **over: Any) -> Absence:
     return row
 
 
-def test_absence_told_in_advance(hall: Hall) -> None:
+def test_absence_told_in_advance_is_skipped(hall: Hall) -> None:
     hall.missed(10, 8, 6)
-    ahead = _notice(hall, -2, -5)  # about days that have not come: says nothing of these
+    ahead = _notice(
+        hall, -2, -5, created_at=utcnow() - timedelta(days=30)
+    )  # about days that have not come: says nothing of these
     assert set(hall.rows()) == {hall.kid}
-    ahead.first_on = ago(1)  # and today
+    ahead.first_on = ago(1)  # and today: the three are missed all the same
     hall.db.commit()
-    assert hall.rows() == {}
+    assert set(hall.rows()) == {hall.kid}
     ahead.first_on, ahead.last_on = ago(8), ago(8)
     hall.db.commit()
-    assert hall.rows() == {}  # 6 alone is left
-    ahead.first_on, ahead.last_on = ago(20), ago(5)
+    assert hall.rows() == {}  # 10 and 6
+    hall.missed(4)
+    assert hall.one()["title"] == "Пропущено 3 тренування поспіль"
+    ahead.first_on, ahead.last_on = ago(20), ago(3)
+    hall.db.commit()
+    assert hall.rows() == {}
     ahead.withdrawn_at = utcnow() - timedelta(days=11)  # came back before the first of them
     hall.db.commit()
     assert set(hall.rows()) == {hall.kid}
     disable_module(hall.admin, "absence")
     ahead.withdrawn_at = None
+    hall.db.commit()
+    assert set(hall.rows()) == {hall.kid}
+
+
+@pytest.mark.parametrize(("hour", "shown"), [(17, True), (19, False)])
+def test_a_word_taken_back_on_the_day(hall: Hall, hour: int, shown: bool) -> None:
+    """Taken back after the training of that day began, it still covers it."""
+    hall.missed(10, 8, 6)  # at 18:00
+    row = _notice(hall, 9, 2)
+    zone = clock.club_local_now(hall.db, hall.seed.club.id).tzinfo
+    row.withdrawn_at = datetime.combine(ago(8), time(hour), tzinfo=zone).astimezone(UTC)
+    hall.db.commit()
+    assert bool(hall.rows()) is shown
+
+
+def test_a_word_said_after_the_training_says_nothing(hall: Hall) -> None:
+    hall.missed(10, 8, 6)
+    row = _notice(hall, 8, 8)
+    assert hall.rows() == {}
+    row.created_at = utcnow() - timedelta(days=6)
     hall.db.commit()
     assert set(hall.rows()) == {hall.kid}
 
@@ -437,9 +558,15 @@ def test_absence_told_about_one_training(hall: Hall) -> None:
     hall.missed(10, 8, 6)
     row = _notice(hall, 8, 8, training=slot, group_id=hall.group, starts_at="18:00")
     assert hall.rows() == {}
-    row.withdrawn_at = utcnow() - timedelta(days=8, hours=12)
+    row.withdrawn_at = utcnow() - timedelta(days=9)
     hall.db.commit()
     assert set(hall.rows()) == {hall.kid}
+    row.withdrawn_at = None
+    hall.db.commit()
+    second = hall.make_group("Сила")
+    hall.join(hall.kid, second, 60)
+    hall.missed(8, group=second)  # another training of that day
+    assert hall.one()["title"] == "Пропущено 3 тренування поспіль"
 
 
 # ---- the club's choice -------------------------------------------------------------------
@@ -506,6 +633,53 @@ def test_the_coach_of_the_club_with_the_right_to_the_attendance(
     assert _of(coach_client, SOURCE) == []
 
 
+def test_sheets_without_a_group_show_only_whom_the_viewer_may_see(
+    hall: Hall, coach_client: TestClient
+) -> None:
+    set_level(hall.admin, hall.seed, "attendance", "read")
+    foreign = _athlete(hall.admin, "Чужий", _born(10), club(hall.admin, "Клуб Б"))
+    days = {"start_date": ago(50).isoformat(), "end_date": ago(-30).isoformat()}
+    _membership(hall.admin, foreign, hall.plan, **days)
+    paused, gone = hall.person("Пауза"), hall.person("Видалений")
+    for n in (9, 7, 5):
+        marks = dict.fromkeys((hall.kid, foreign, paused, gone), A)
+        hall.sheet(n, {**marks, hall.always: P}, None)
+    assert set(hall.rows()) == {hall.kid, foreign, paused, gone}
+    hall.db.execute(update(Athlete).where(Athlete.id == paused).values(status="paused"))
+    hall.db.execute(update(Athlete).where(Athlete.id == gone).values(deleted_at=utcnow()))
+    hall.db.commit()
+    assert set(hall.rows()) == {hall.kid, foreign}
+    assert set(hall.rows(coach_client)) == {hall.kid}
+
+
+def test_only_active_groups_of_the_same_club(hall: Hall) -> None:
+    hall.missed(10, 8, 6)
+    group = hall.db.get(TrainingGroup, hall.group)
+    assert group is not None and set(hall.rows()) == {hall.kid}
+    group.is_active = False
+    hall.db.commit()
+    assert hall.rows() == {}
+    group.is_active = True
+    hall.db.commit()
+    assert set(hall.rows()) == {hall.kid}
+    elsewhere = club(hall.admin, "Клуб Б")  # moved; the old group is not theirs any more
+    hall.db.execute(update(Athlete).where(Athlete.id == hall.kid).values(member_club_id=elsewhere))
+    hall.db.commit()
+    assert hall.rows() == {}
+
+
+def test_what_names_the_row_does_not_give_the_day_away(hall: Hall) -> None:
+    """The fingerprint goes to every reader: nobody may find the start of the membership
+    or the day of a private training by trying the days."""
+    hall.missed(10, 8, 6)
+    sent = hall.one()["occurrence"]
+    days = [ago(n).isoformat() for n in range(100)]
+    keys = [hall.kid, "attendance.absent", hall.seed.club.id]
+    tried = {f"after:{d}" for d in days} | set(days) | {f"{k}:{d}" for k in keys for d in days}
+    assert sent not in {fingerprint(t) for t in tried}
+    assert sent == hall.one()["occurrence"]
+
+
 def test_modules_that_are_off(hall: Hall) -> None:
     hall.missed(10, 8, 6)
     assert set(hall.rows()) == {hall.kid}
@@ -568,6 +742,19 @@ def test_to_the_parents(hall: Hall, app: FastAPI, coach_client: TestClient) -> N
     assert hall.one()["href"] == f"/athletes/{hall.kid}#parents"
 
 
+def test_an_account_that_cannot_sign_in_reads_nothing(hall: Hall, app: FastAPI) -> None:
+    hall.missed(10, 8, 6)
+    _join(app, _invite(hall.admin, hall.kid, "parent")["url"], "mama")
+    assert hall.one()["href"] == f"/messages/{hall.kid}"
+    parent = hall.db.scalars(select(User).where(User.username == "mama")).one()
+    parent.is_active = False
+    hall.db.commit()
+    assert hall.one()["href"] == f"/athletes/{hall.kid}#parents"
+    parent.is_active, parent.deleted_at = True, utcnow()
+    hall.db.commit()
+    assert hall.one()["href"] == f"/athletes/{hall.kid}#parents"
+
+
 def test_to_an_adult(hall: Hall, app: FastAPI) -> None:
     adult = hall.person("Дорослий", years=30)
     hall.missed(10, 8, 6, who=adult)
@@ -600,8 +787,9 @@ def test_as_many_queries_for_many_as_for_two(hall: Hall) -> None:
             who = hall.person(f"Людина{n}{i:02}")
             hall.join(who, second, 60)
         if n == 2:
+            here = [hall.person(f"Тут{i}", term=0) for i in range(6)]
             for day in (10, 8, 6):
-                hall.sheet(day, {hall.always: P})
+                hall.sheet(day, {hall.always: P, hall.second: P, **dict.fromkeys(here, P)})
         ask()
         with queries() as seen:
             r = ask()
@@ -609,3 +797,30 @@ def test_as_many_queries_for_many_as_for_two(hall: Hall) -> None:
         counts.append(len(seen))
     assert len(hall.rows()) == 15
     assert counts[0] == counts[1]
+
+
+def test_a_group_that_does_not_train_now(hall: Hall) -> None:
+    """The holidays: nothing for the last weeks says nothing about anybody."""
+    hall.missed(NEAR.days + 5, NEAR.days + 3, NEAR.days + 1)
+    assert hall.rows() == {}
+    hall.missed(NEAR.days)
+    assert hall.one()["title"] == "Пропущено 4 тренування поспіль"
+
+
+def test_misses_of_three_groups_and_of_no_group_together(hall: Hall) -> None:
+    """One in each: whoever came just before them is not left out."""
+    second, third = hall.make_group("Сила"), hall.make_group("Бій")
+    hall.join(hall.kid, second, 60)
+    hall.join(hall.kid, third, 60)
+    for n in (20, 17, 14):
+        hall.sheet(n, {hall.kid: P, hall.always: P})
+        hall.sheet(n - 1, {hall.kid: P}, second)
+    hall.missed(6)
+    hall.missed(5, group=second)
+    assert hall.rows() == {}
+    hall.missed(4, group=third)
+    assert hall.one()["title"] == "Пропущено 3 тренування поспіль"
+    _option(hall.admin, "4")
+    assert hall.rows() == {}
+    hall.sheet(3, {hall.kid: A}, None)
+    assert hall.one()["title"] == "Пропущено 4 тренування поспіль"
