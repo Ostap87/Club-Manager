@@ -97,6 +97,10 @@ class AttentionItem:
     # The channel of notices that does not work ("email", "telegram"): the notice about it
     # goes by the others.
     channel: str = ""
+    # The cause is there, but nothing is to be done just now (the family has written that
+    # the athlete is not coming): the item is not shown, and what people decided about it
+    # holds until it is shown again.
+    quiet: bool = False
 
 
 @dataclass
@@ -178,6 +182,6 @@ def waits(source: AttentionSource) -> Callable[[Session, Actor], bool]:
             PermissionService(session, actor),
             get_translator(get_settings().default_locale),
         )
-        return next(iter(source.items(query)), None) is not None
+        return any(not item.quiet for item in source.items(query))
 
     return ask

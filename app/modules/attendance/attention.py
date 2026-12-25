@@ -159,6 +159,7 @@ def absent(q: AttentionQuery) -> Iterator[AttentionItem]:
                 since=m.first,
                 href=href,
                 action_key=action,
+                quiet=m.told,
             )
 
 

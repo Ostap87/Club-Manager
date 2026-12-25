@@ -14,7 +14,8 @@ A training of a group counts from the day the athlete joined it until the day th
 A cancelled or moved training has no sheet on its old day, and a training written on two
 sheets is one training. A training with an excused mark, or one the family said beforehand
 the athlete would not come to (``athletes.training.told_away``), is passed over: it is no
-miss and ends nothing.
+miss and ends nothing. While such a word is about today, the row is counted but not shown
+(``told``): the family has just written to the club.
 
 The row of misses begins anew after any day on which the athlete came anywhere (another
 group, the entrance, a private training) and after whatever the other modules say
@@ -63,6 +64,7 @@ class Missing:
     last_mark: date | None  # the last day marked present, ever
     last_private: TrainingVisit | None  # not everybody may be told of it
     groups: tuple[tuple[str, str], ...]  # whose trainings were missed: "group:<id>", name
+    told: bool = False  # the family has said the athlete is not coming today
 
 
 class _Sheet(NamedTuple):
@@ -165,13 +167,14 @@ def long_absent(
     if need < 1:
         return []
     first, near = today - LOOK_BACK, today - NEAR
-    everybody = who
+    # Whoever has left the club since was on the lists of the days before that.
+    everybody = select(Athlete.id).where(Athlete.club_id == club_id)
     sheets = _sheets(session, club_id, near, today)
     if not sheets:
         return []
     of_nobody = any(s.source is None for s in sheets)
     loose = _marked_absent(session, club_id, near, today) if of_nobody else {}
-    sizes, lists = _sizes(session, club_id, who, first, today)
+    sizes, lists = _sizes(session, club_id, everybody, first, today)
     who = who.where(_long_away(club_id, sheets, need, lists, bool(loose), today))
     trained = {s.source for s in sheets}
     spells = {
@@ -258,6 +261,7 @@ def long_absent(
                     groups=tuple(
                         sorted({(s.source, s.name) for s in spells.get(a, ()) if s.source in of})
                     ),
+                    told=any(x.now(today) for x in away.get(a, ())),
                 )
             )
     return out
@@ -395,8 +399,8 @@ def _finished(
     sizes: dict[str, int],
     on_lists: Callable[[set[str]], dict[str, list[Spell]]],
 ) -> set[str]:
-    """Those of the sheets that say who did not come by not marking them. The list of the
-    day is taken as it is known now: those who have left the club since are not on it."""
+    """Those of the sheets that say who did not come by not marking them, by the
+    list of that day: with those who have left the club since."""
 
     def marked(status: str) -> Any:
         return func.sum(case((AttendanceMark.status == status, 1), else_=0))

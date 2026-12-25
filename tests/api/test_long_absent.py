@@ -211,6 +211,31 @@ def test_a_sheet_that_does_not_look_finished(
     assert (hall.kid in hall.rows()) is shown
 
 
+@pytest.mark.parametrize("how", ["left", "paused", "deleted"])
+def test_the_list_of_the_day_has_those_who_left_since(hall: Hall, how: str) -> None:
+    """Two of nine is a sheet begun and left, also when six of them are gone by now. When
+    they went is known by the last change of the card: whoever went before is not on it."""
+    gone = [hall.person(f"Ще{i}", term=0) for i in range(6)]
+    for n in (10, 8, 6):
+        hall.sheet(n, hall.came)
+    assert hall.rows() == {}
+
+    def went(days: int) -> None:
+        when = utcnow() - timedelta(days=days)
+        values = {"deleted_at": when} if how == "deleted" else {"status": how}
+        hall.db.execute(
+            update(Athlete).where(Athlete.id.in_(gone)).values(**values, updated_at=when)
+        )
+        hall.db.commit()
+
+    went(0)
+    assert hall.rows() == {}
+    went(20)
+    assert set(hall.rows()) == {hall.kid}
+    went(LOOK_BACK.days + 5)
+    assert set(hall.rows()) == {hall.kid}
+
+
 def test_a_training_of_today_that_is_still_being_marked(hall: Hall) -> None:
     hall.missed(4, 2)
     sheet = hall.sheet(0, hall.came)
@@ -512,7 +537,7 @@ def test_absence_told_in_advance_is_skipped(hall: Hall) -> None:
         hall, -2, -5, created_at=utcnow() - timedelta(days=30)
     )  # about days that have not come: says nothing of these
     assert set(hall.rows()) == {hall.kid}
-    ahead.first_on = ago(1)  # and today: the three are missed all the same
+    ahead.first_on, ahead.last_on = ago(1), ago(1)  # nor does yesterday, without a training
     hall.db.commit()
     assert set(hall.rows()) == {hall.kid}
     ahead.first_on, ahead.last_on = ago(8), ago(8)
@@ -541,6 +566,47 @@ def test_a_word_taken_back_on_the_day(hall: Hall, hour: int, shown: bool) -> Non
     row.withdrawn_at = datetime.combine(ago(8), time(hour), tzinfo=zone).astimezone(UTC)
     hall.db.commit()
     assert bool(hall.rows()) is shown
+
+
+def test_no_row_while_the_family_has_said_they_are_not_coming(hall: Hall) -> None:
+    """They have just written to the club. The misses stay, and so does what was decided."""
+    hall.missed(10, 8, 6)
+    now = _notice(hall, 0, -3)
+    assert hall.rows() == {}
+    assert SOURCE not in hall.admin.get("/attention").text
+    now.first_on, now.last_on = ago(-1), ago(-3)  # from tomorrow
+    hall.db.commit()
+    assert set(hall.rows()) == {hall.kid}
+    now.first_on, now.withdrawn_at = ago(0), utcnow()
+    hall.db.commit()
+    assert set(hall.rows()) == {hall.kid}
+    now.first_on, now.last_on, now.withdrawn_at = ago(5), ago(0), None
+    hall.db.commit()
+    assert hall.rows() == {}
+    now.last_on = ago(1)  # over: the same three
+    hall.db.commit()
+    assert hall.one()["title"] == "Пропущено 3 тренування поспіль"
+
+
+def test_a_word_about_the_training_of_today(hall: Hall) -> None:
+    slot = _slot(hall.admin, hall.group, TODAY.isoweekday(), started_on=ago(30).isoformat())["id"]
+    hall.missed(10, 8, 6)
+    _notice(hall, 0, 0, training=slot, group_id=hall.group, starts_at="18:00")
+    assert hall.rows() == {}
+
+
+def test_what_was_decided_holds_through_a_notice(hall: Hall) -> None:
+    hall.missed(10, 8, 6)
+    assert _decide(hall.admin, "resolve", hall.one()).status_code == 200
+    notice = _notice(hall, 0, 0)
+    assert sweep(hall.db) == 0
+    notice.first_on = notice.last_on = ago(1)
+    hall.db.commit()
+    assert hall.rows() == {}
+    hall.sheet(5, {hall.kid: P})  # the cause itself is gone, also during a notice
+    notice.last_on = ago(0)
+    hall.db.commit()
+    assert sweep(hall.db) == 1
 
 
 def test_a_word_said_after_the_training_says_nothing(hall: Hall) -> None:

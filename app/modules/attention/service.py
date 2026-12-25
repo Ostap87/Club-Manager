@@ -111,6 +111,8 @@ class Overview:
     sources: list[AttentionSource] = field(default_factory=list)
     # The sources that could not answer just now.
     failed: list[AttentionSource] = field(default_factory=list)
+    # The entries nobody is shown now (``AttentionItem.quiet``), for ``sweep`` alone.
+    quiet: list[Entry] = field(default_factory=list)
     _by_athlete: dict[str, list[Entry]] | None = field(default=None, repr=False)
 
     def in_state(self, state: str) -> list[Entry]:
@@ -263,7 +265,7 @@ class AttentionService:
                     if moment
                     else occurrence
                 )
-                out.entries.append(
+                (out.quiet if item.quiet else out.entries).append(
                     Entry(
                         source,
                         item,
@@ -404,7 +406,8 @@ def _sweep_person(session: Session, club_id: str, user_id: str, t: Translator) -
     before = {place: (m.id, _decision(m)) for place, m in svc._my_marks().items()}
     overview = svc.overview({source for source, _key in before})
     asked = {s.key for s in overview.sources} - {s.key for s in overview.failed}
-    in_force = {(e.source.key, e.item.key) for e in overview.entries if e.state != OPEN}
+    found = [*overview.entries, *overview.quiet]
+    in_force = {(e.source.key, e.item.key) for e in found if e.state != OPEN}
     cleared = 0
     for place, (mark_id, decision) in before.items():
         if place[0] not in asked or place in in_force:
