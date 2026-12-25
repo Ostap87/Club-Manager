@@ -162,6 +162,8 @@ CALLER = "its caller records the change"
 DEMO = "the demo data of an empty installation"
 
 DIRECT_WRITES = {
+    ("modules/cloud/service.py", "retry_errors"): RECORDED,
+    ("modules/cloud/sync.py", "_copy_is_there"): QUEUE,
     ("cli.py", "_record_as_stored"): LOG,
     ("core/audit/retention.py", "_remove_chunk"): RECORDED,
     ("core/audit/retention.py", "_delete_named"): CALLER,
