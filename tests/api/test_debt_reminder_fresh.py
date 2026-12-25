@@ -349,9 +349,7 @@ def test_a_reminder_queued_by_the_version_before(
     """What waits at the upgrade has the key and the link it always had: found by them."""
     rule = _debt_rule(db, seed)
     occasion = START + timedelta(days=3)
-    key = delivery.dedup_key(
-        rule.id, "membership_debt", owes["m"], occasion, "telegram", "-100200"
-    )
+    key = delivery.dedup_key(rule.id, "membership_debt", owes["m"], occasion, "telegram", "-100200")
     db.add(
         Delivery(
             club_id=seed.club.id,

@@ -667,7 +667,7 @@ def debt_now(session: Session, d: Delivery) -> Rendered | str:
     is not named here: it has its own day and its own reminder, which the scan finds."""
     rule = session.get(ReminderRule, d.rule_id) if d.rule_id is not None else None
     athlete_id = d.athlete_id or _link_id(d.link, "/athletes/")
-    if rule is None or athlete_id is None:
+    if rule is None or rule.kind != RuleKind.MEMBERSHIP_DEBT or athlete_id is None:
         return DEBT_GONE
 
     def about(item: Item) -> bool:
