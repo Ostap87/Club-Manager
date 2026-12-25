@@ -47,11 +47,11 @@ def spells(
     sources: Collection[str] | None = None,
 ) -> list[Spell]:
     m = TrainingGroupMember
-    columns = (m.athlete_id, m.group_id, m.joined_on, m.left_on)
+    columns = (m.athlete_id, m.group_id, m.joined_on, m.left_on, TrainingGroup.name)
     stmt = _members(columns, club_id, who, first, today)
     if sources is not None:
         stmt = stmt.where(m.group_id.in_(sorted(s.partition(":")[2] for s in sources)))
-    return [Spell(a, source_of(g), joined, left) for a, g, joined, left in session.execute(stmt)]
+    return [Spell(a, source_of(g), *rest) for a, g, *rest in session.execute(stmt)]
 
 
 def sizes(

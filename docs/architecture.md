@@ -359,9 +359,9 @@ and a contributor does not depend on the attention module.
   "0" is off). An absent mark is a miss; no mark is one only on a sheet that looks finished
   (nobody absent, two or more present and a third of the list), and the row then says so.
   Excused trainings and those the family told of are passed over; a visit, a freeze and a
-  restriction that forbids training end the row of misses, a renewal does not. The last 14
-  days of marks leave out nearly everybody; 45 days of sheets are read, and up to 120 only
-  for those absent longer. About twenty small queries, whatever the size of the club. The
+  restriction that forbids training end the row of misses, a renewal does not. The
+  database leaves out whoever came too lately for it; 45 days of sheets are read, and up to 120 only
+  for those absent longer. About fifteen small queries, whatever the size of the club. The
   occurrence is the last day before the row of misses, so a longer row is not news and a
   new one is; it is signed with the server's key, because its fingerprint goes to every
   reader and the day may be that of a freeze or of somebody else's private training.

@@ -118,7 +118,8 @@ def absent(q: AttentionQuery) -> Iterator[AttentionItem]:
         return
     ids = sorted(found)
     secret = get_settings().resolved_secret_key()
-    names = AttendanceService(q.session, q.ctx, q.perms).source_names()
+    # The groups are of the member club of the athlete, whom the viewer sees.
+    named = AttendanceService(q.session, q.ctx, q.perms).named_sources()
     private = may_read_visits(q.session, q.ctx, q.perms, private=True)
     threads = staff_threads(q.session, q.ctx, q.perms, ids)
     profile = q.perms.can_read(CORE) and not blocked_path(q.session, q.ctx.actor, "/athletes")
@@ -143,7 +144,7 @@ def absent(q: AttentionQuery) -> Iterator[AttentionItem]:
                 href = f"/athletes/{athlete_id}#{'parents' if to_parents else 'contacts'}"
             else:  # nothing to write by: the figures of the attendance, or no button
                 href, action = f"/athletes/{athlete_id}" if profile else "", DEFAULT_ACTION
-            groups = [names[s].label for s in m.sources if s in names]
+            groups = [name for source, name in m.groups if source.partition(":")[0] in named]
             # The coach checks the list before writing to anybody.
             silent = q.t.gettext("attendance.attention.silent", count=m.silent) if m.silent else ""
             yield AttentionItem(

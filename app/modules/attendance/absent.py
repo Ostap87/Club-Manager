@@ -62,7 +62,7 @@ class Missing:
     before: date
     last_mark: date | None  # the last day marked present, ever
     last_private: TrainingVisit | None  # not everybody may be told of it
-    sources: tuple[str, ...]  # whose trainings were missed: "group:<id>"
+    groups: tuple[tuple[str, str], ...]  # whose trainings were missed: "group:<id>", name
 
 
 class _Sheet(NamedTuple):
@@ -166,28 +166,14 @@ def long_absent(
         return []
     first, near = today - LOOK_BACK, today - NEAR
     everybody = who
-    sizes, lists = _sizes(session, club_id, who, first, today)
-    loose = _marked_absent(session, club_id, near, today)
-    # Of ``need`` misses over so many lists at least a share is of one list. Whoever came on
-    # the day of the last training of a list but so many, or later, has not missed them; it
-    # is the database that leaves these out, and they are nearly everybody.
-    of_groups = -(-need // max(1, lists))
-    # The sheets of no group are one list more, for those marked absent on them.
-    of_all = -(-need // (lists + 1))
-    latest = _latest(session, club_id, {1, of_groups, of_all}, near, today)
-    if not latest:
+    sheets = _sheets(session, club_id, near, today)
+    if not sheets:
         return []
-
-    def not_since(share: int, days: Iterable[tuple[str | None, int, date]]) -> Any:
-        enough = max((day for _, n, day in days if n == share), default=near)
-        return Athlete.id.not_in(_came_since(club_id, enough, today))
-
-    long_away = not_since(of_groups, (x for x in latest if x[0]))
-    if loose:
-        on_them = Athlete.id.in_(_absent_marks(club_id, near, today))
-        long_away = or_(long_away, and_(on_them, not_since(of_all, latest)))
-    who = who.where(long_away)
-    trained = {source for source, _, _ in latest}
+    of_nobody = any(s.source is None for s in sheets)
+    loose = _marked_absent(session, club_id, near, today) if of_nobody else {}
+    sizes, lists = _sizes(session, club_id, who, first, today)
+    who = who.where(_long_away(club_id, sheets, need, lists, bool(loose), today))
+    trained = {s.source for s in sheets}
     spells = {
         a: found
         for a, found in _spells(session, club_id, who, first, today).items()
@@ -198,8 +184,6 @@ def long_absent(
     close = {*spells, *_among(session, loose.keys() - spells.keys(), who)}
     if not close:
         return []
-    groups = {s.source for found in spells.values() for s in found}
-    sheets = _sheets(session, club_id, near, today, groups)
     held = _Held(sheets, spells)
     came = _last_present(session, close, today)
     before = {a: came.get(a, date.min) for a in close}
@@ -261,6 +245,7 @@ def long_absent(
         n = len({s.training for s in missed})
         if n >= need:
             sure = {s.training for s in missed if s in marked}
+            of = {s.source for s in missed}
             out.append(
                 Missing(
                     athlete_id=a,
@@ -270,7 +255,9 @@ def long_absent(
                     before=before[a],
                     last_mark=came.get(a),
                     last_private=private.get(a),
-                    sources=tuple(sorted({s.source for s in missed if s.source})),
+                    groups=tuple(
+                        sorted({(s.source, s.name) for s in spells.get(a, ()) if s.source in of})
+                    ),
                 )
             )
     return out
@@ -299,22 +286,28 @@ def _sheets(
     return [_Sheet._make(row) for row in session.execute(stmt.order_by(s.held_on))]
 
 
-def _latest(
-    session: Session, club_id: str, places: set[int], first: date, today: date
-) -> list[tuple[str | None, int, date]]:
-    """The days of the trainings of each list at these places, the last one being 1."""
-    s = AttendanceSession
-    ranked = (
-        select(
-            s.source,
-            func.row_number().over(partition_by=s.source, order_by=s.held_on.desc()).label("n"),
-            s.held_on,
-        )
-        .where(*_live(club_id, first, today))
-        .subquery()
-    )
-    rows = session.execute(select(ranked).where(ranked.c.n.in_(sorted(places))))
-    return [(source, n, day) for source, n, day in rows]
+def _long_away(
+    club_id: str, sheets: list[_Sheet], need: int, lists: int, loose: bool, today: date
+) -> ColumnElement[bool]:
+    """The condition that leaves out nearly everybody: whoever cannot have missed ``need``
+    trainings since they came. Of so many misses over ``lists`` groups at least a share is
+    of one group, and whoever came on the day of its last training but so many, or later,
+    has not missed them."""
+    near = today - NEAR
+    days: dict[str | None, list[date]] = {}
+    for sheet in sheets:
+        days.setdefault(sheet.source, []).append(sheet.day)
+
+    def not_since(share: int, sources: Iterable[str | None]) -> ColumnElement[bool]:
+        last = (days[s][-share] for s in sources if len(days[s]) >= share)
+        return Athlete.id.not_in(_came_since(club_id, max(last, default=near), today))
+
+    away = not_since(-(-need // max(1, lists)), (s for s in days if s))
+    if not loose:
+        return away
+    # The sheets of no group are one list more, for those marked absent on them.
+    on_them = Athlete.id.in_(_absent_marks(club_id, near, today))
+    return or_(away, and_(on_them, not_since(-(-need // (lists + 1)), days)))
 
 
 def _came_since(club_id: str, first: date, today: date) -> Select[tuple[str]]:

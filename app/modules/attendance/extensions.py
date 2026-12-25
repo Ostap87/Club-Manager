@@ -104,6 +104,7 @@ class Spell(NamedTuple):
     source: str  # "group:<id>"
     joined: date
     left: date | None = None  # None: still is
+    name: str = ""  # of the source, for those who may see it
 
 
 @dataclass(frozen=True)

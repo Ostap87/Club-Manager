@@ -476,19 +476,27 @@ class AttendanceService:
         names = {k: v for k, v in self.source_names().items() if k in used}
         return list(self.session.scalars(coaches.order_by(User.display_name))), names
 
-    def source_names(self) -> dict[str, SourceName]:
-        """The names of the roster sources' values the viewer may see: "group:<id>" -> the
-        training group."""
+    def named_sources(self) -> dict[str, RosterSource]:
+        """The roster sources whose values the viewer may see the names of, by key."""
         actor = self.ctx.actor
         access = ModuleAccess(self.session, self.ctx.club_id)
         return {
-            f"{item.key}:{found.value}": found
+            item.key: item
             for module, item in registry.extensions(ROSTER_SOURCE)
             if isinstance(item, RosterSource)
             and item.names is not None
             and access.is_enabled(module, actor.role)
             and not module_hidden(self.session, actor, module)
             and (not item.resource or self.perms.can_read(item.resource))
+        }
+
+    def source_names(self) -> dict[str, SourceName]:
+        """The names of the roster sources' values the viewer may see: "group:<id>" -> the
+        training group."""
+        return {
+            f"{key}:{found.value}": found
+            for key, item in self.named_sources().items()
+            if item.names is not None
             for found in item.names(self.session, self.ctx)
         }
 
