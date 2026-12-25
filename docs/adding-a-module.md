@@ -711,6 +711,8 @@ add `attention` to `depends_on`: the contract is in core.
 * An item that stands for several events (three failed notices, a conversation) has a
   constant `occurrence` and a `moment`, the time of the newest event: a decision holds
   until something newer happens, not until the group merely changes.
+* `quiet=True` for a cause that is there while nothing is to be done just now: the item is
+  not shown, and the decisions about it hold. Leaving it out would clear them.
 * Leave out trouble that passes by itself (one failed connection): an item that comes and
   goes several times a day teaches people to ignore the page.
 * `href` leads to where the person acts. Check the right the target needs and choose

@@ -399,6 +399,10 @@ class Away:
         begins = datetime.combine(day, start) if start else datetime.combine(day, time.max)
         return self.said < begins <= self.back
 
+    def now(self, today: date) -> bool:
+        """The word is about today and was not taken back."""
+        return self.first <= today <= self.last and self.back == datetime.max
+
 
 @dataclass(frozen=True)
 class Viewer:
