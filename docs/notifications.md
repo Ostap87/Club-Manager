@@ -130,6 +130,13 @@ loop does not answer it a second time.
     this reminder does, with the de-duplication key of the new day. Whoever comes second is
     cancelled, so nothing is told twice.
 
+  Whoever is not a recipient of the rule any more does not get what waited: `Not a recipient
+  of this reminder any more`. That is an address, a user or a group taken out of the rule, a
+  destination switched off, a user who unticked the kind or the channel or has another
+  address now. It is compared as the scan does it, by the channel and the address, with the
+  list of recipients read once for a run of the queue. Added again, they are told if the scan
+  still finds it due. The cabinets are asked for their own settings instead.
+
   A cancelled reminder gives its key back here too, with the same exception. A
   congratulation on a medal is compared with the result: corrected, it names the present
   place; deleted or no medal any more, it is not sent. What was sent already is not taken back

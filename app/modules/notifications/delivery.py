@@ -198,7 +198,7 @@ def kind_readable(session: Session, club_id: str, user_id: str, role: Role, kind
 
 def user_recipients(session: Session, club_id: str, user_id: str, kind: str) -> list[Recipient]:
     role = member_role(session, club_id, user_id)
-    if role is None:
+    if role is None or role == Role.ATHLETE:  # an account of a cabinet hears by its cabinet
         return []
     pref = pref_of(session, user_id)
     if not wants(pref, kind):
@@ -629,6 +629,7 @@ ACCESS_REVOKED = "Access revoked"
 OUT_OF_DATE = "No longer relevant"
 DEBT_GONE = "Nothing is owed any more"
 DEBT_APART = "The debt has a reminder of its own"
+NOT_ASKED = "Not a recipient of this reminder any more"
 MOVED = "It has another day now and a reminder of its own"
 # Nothing is left of what the reminder of the kind was about.
 GONE: dict[str, str] = {
@@ -730,19 +731,31 @@ class Again:
     last_day: date | None
 
 
-def reminder_now(session: Session, d: Delivery, today: date) -> Again | str:
+def reminder_now(
+    session: Session, d: Delivery, today: date, listed: dict[str, list[Recipient]]
+) -> Again | str:
     """A reminder of a rule waited (a retry, the quiet hours, the queue, the program was
     off): its words from what is true at this moment, or the reason not to send it.
 
     ``items_now`` says what there is about the athlete, the tournament or the departure
     now, by the same queries as the scan. Which of it the reminder is about is told by its
-    dedup key (``_same_occasion``; for a debt ``_debt_to_tell``)."""
+    dedup key (``_same_occasion``; for a debt ``_debt_to_tell``).
+
+    ``listed``: the present recipients of the rules, read once for a run of the queue, like
+    the rules. Whoever the scan would not tell now (the same channel and address) is not sent
+    what waited. A cabinet was asked for its own settings already (``still_allowed``)."""
     rule = session.get(ReminderRule, d.rule_id) if d.rule_id is not None else None
     if rule is None or rule.kind != d.kind.removeprefix(cabinet.PREFIX):
         return OUT_OF_DATE
+    asked: list[Recipient] = []
     if d.athlete_id is not None:
         items = cabinet.items_now(session, rule, today, d.athlete_id)
     else:
+        if rule.id not in listed:
+            listed[rule.id] = recipients_for(session, rule)
+        asked = [r for r in listed[rule.id] if (r.channel, r.address) == (d.channel, d.recipient)]
+        if not asked:
+            return NOT_ASKED
         about = (d.link or "").split("?", 1)[0].rsplit("/", 1)[-1] or None
         if about is None and rule.kind != RuleKind.CUSTOM:
             return OUT_OF_DATE
@@ -767,7 +780,9 @@ def reminder_now(session: Session, d: Delivery, today: date) -> Again | str:
     if d.athlete_id is not None:
         text = cabinet.text_again(session, d, item)
         return Again(text, key, last) if text is not None else ACCESS_REVOKED
-    if d.recipient_user_id is not None:
+    if not any(r.can_see(item) for r in asked):
+        return ACCESS_REVOKED
+    if d.recipient_user_id is not None:  # the role and the clubs of this moment
         role = member_role(session, d.club_id, d.recipient_user_id)
         coached = coach_clubs(session, d.recipient_user_id) if role == Role.COACH else frozenset()
         reader = Recipient(d.channel, d.recipient, d.recipient_user_id, role=role, clubs=coached)
@@ -1051,6 +1066,7 @@ def dispatch(
     ).all()
     enabled: dict[str, bool] = {}
     rules_ok: dict[str, bool] = {}
+    listed: dict[str, list[Recipient]] = {}
     dead_clubs: dict[str, str | None] = {}
     for delivery_id in due:
         d = session.get(Delivery, delivery_id)
@@ -1089,7 +1105,7 @@ def dispatch(
                 if reason is None and not still_allowed(session, d, rules_ok, now):
                     reason = ACCESS_REVOKED
                 if reason is None and d.rule_id is not None:
-                    found = reminder_now(session, d, local.date())
+                    found = reminder_now(session, d, local.date(), listed)
                     if isinstance(found, str):
                         reason = found
                     else:
