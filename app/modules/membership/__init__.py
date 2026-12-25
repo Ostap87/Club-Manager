@@ -19,6 +19,7 @@ from app.core.rbac.permissions import Resource
 from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.modules.athletes.extensions import (
+    EXPECTED,
     FAMILY_PANEL,
     FLAGS,
     MEMBER_CLUB_DATA,
@@ -27,6 +28,7 @@ from app.modules.athletes.extensions import (
     PROFILE_SECTION,
     SELECTION_LINKS,
     TIMELINE,
+    ExpectedSource,
     FlagProvider,
     PauseSource,
     ProfileSection,
@@ -41,6 +43,7 @@ from app.modules.membership.events import (
     PaymentDetailsChanged,
     PaymentRecorded,
 )
+from app.modules.membership.expected import expected_since
 from app.modules.membership.family_discount import CARD as PORTAL_FAMILY
 from app.modules.membership.family_discount import panel_context
 from app.modules.membership.handlers import (
@@ -192,6 +195,7 @@ module = ModuleSpec(
         PORTAL_CARD: [PORTAL, PORTAL_DETAILS, PORTAL_FAMILY, PORTAL_HISTORY],
         MEMBER_CLUB_DATA: [CLUB_DETAILS],
         PAUSES: [PauseSource(MEMBERSHIP, pause_days)],
+        EXPECTED: [ExpectedSource(expected_since, required=True)],
         JOB_EXTENSION_POINT: [
             ScheduledJob(
                 "membership.daily_check",

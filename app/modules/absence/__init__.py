@@ -15,8 +15,14 @@ from app.modules.absence.router import (
     training_action,
     web,
 )
-from app.modules.absence.service import MODULE, reasons
-from app.modules.athletes.extensions import PORTAL_CARD, PORTAL_TRAINING, PortalCard
+from app.modules.absence.service import MODULE, expected_since, reasons
+from app.modules.athletes.extensions import (
+    EXPECTED,
+    PORTAL_CARD,
+    PORTAL_TRAINING,
+    ExpectedSource,
+    PortalCard,
+)
 from app.modules.attendance.extensions import ABSENCE_NOTICE, AbsenceNotice
 from app.modules.attendance.service import ATTENDANCE
 
@@ -43,6 +49,7 @@ module = ModuleSpec(
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         ABSENCE_NOTICE: [AbsenceNotice(reasons)],
+        EXPECTED: [ExpectedSource(expected_since)],
         PORTAL_CARD: [
             PortalCard(
                 key="absence",

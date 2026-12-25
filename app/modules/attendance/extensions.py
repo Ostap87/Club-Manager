@@ -32,6 +32,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -96,6 +97,16 @@ class SourceName:
 
 
 @dataclass(frozen=True)
+class Spell:
+    """An athlete is on the lists of a source from ``joined`` until the day before ``left``."""
+
+    athlete_id: str
+    source: str  # "group:<id>"
+    joined: date
+    left: date | None = None  # None: still is
+
+
+@dataclass(frozen=True)
 class RosterSource:
     key: str  # "group" in "group:<id>"
     # (session, ctx, value, day of the training) -> the roster the viewer may use on
@@ -111,6 +122,9 @@ class RosterSource:
     # (session, ctx) -> everything of this source the viewer may see, the switched-off too:
     # the journal names its trainings by it and is filtered by it
     names: Callable[[Session, ClubContext], list[SourceName]] | None = None
+    # (session, club id, a statement of athlete ids, first day, today) -> when these
+    # athletes were on its lists between the two days. No viewer: for arithmetic.
+    spells: Callable[[Session, str, Select[tuple[str]], date, date], list[Spell]] | None = None
 
 
 @dataclass(frozen=True)

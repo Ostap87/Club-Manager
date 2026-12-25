@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -140,6 +140,39 @@ def not_training(
         for athlete_id, r in active_by_athlete(session, ctx, athlete_ids, day).items()
         if r.level == NO_TRAINING
     }
+
+
+def expected_since(
+    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, today: date
+) -> dict[str, date]:
+    """``athlete.expected``: the day after the last restriction, tomorrow while there is one.
+    Also a restriction that lets the athlete train with limits: the club knows about it."""
+    out: dict[str, date] = {}
+    ids = list(athlete_ids)
+    for i in range(0, len(ids), 500):
+        rows = session.execute(
+            select(
+                Restriction.athlete_id,
+                Restriction.since,
+                Restriction.until,
+                Restriction.closed_on,
+            ).where(
+                Restriction.club_id == club_id,
+                Restriction.deleted_at.is_(None),
+                Restriction.athlete_id.in_(ids[i : i + 500]),
+                Restriction.since <= today,
+                or_(Restriction.until.is_(None), Restriction.until >= first),
+                or_(Restriction.closed_on.is_(None), Restriction.closed_on > first),
+            )
+        )
+        for athlete_id, since, until, closed_on in rows:
+            tomorrow = today + timedelta(days=1)
+            free = min(
+                tomorrow, closed_on or tomorrow, until + timedelta(days=1) if until else tomorrow
+            )
+            if free > since:
+                out[athlete_id] = max(out.get(athlete_id, free), free)
+    return out
 
 
 def header_badges(session: Session, ctx: ClubContext, athlete: Athlete) -> list[HeaderBadge]:

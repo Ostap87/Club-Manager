@@ -1,5 +1,5 @@
-"""Collects ``athlete.training_count``, ``athlete.training_visits`` and ``athlete.pauses``
-from the enabled modules."""
+"""Collects ``athlete.training_count``, ``athlete.training_visits``, ``athlete.pauses`` and
+``athlete.expected`` from the enabled modules."""
 
 from __future__ import annotations
 
@@ -14,9 +14,11 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.ui import module_hidden
 from app.modules.athletes.extensions import (
+    EXPECTED,
     PAUSES,
     TRAINING_COUNT,
     TRAINING_VISITS,
+    ExpectedSource,
     PauseSource,
     TrainingCounter,
     TrainingVisit,
@@ -177,3 +179,30 @@ def pause_days(
                 and PermissionService(session, viewer.actor).can_read(item.resource)
             )
     return days, named
+
+
+def expected_from(
+    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, today: date
+) -> dict[str, date]:
+    """Since which day each athlete is expected at trainings (after today: not now). Not in
+    the answer: whoever has no valid membership; nobody is expected in a club where no
+    module that is on knows about memberships. For arithmetic, without a viewer."""
+    access = ModuleAccess(session, club_id)
+    sources = [
+        item
+        for module, item in registry.extensions(EXPECTED)
+        if isinstance(item, ExpectedSource) and access.is_enabled(module)
+    ]
+    if not any(s.required for s in sources):
+        return {}
+    out = dict.fromkeys(athlete_ids, date.min)
+    for source in sorted(sources, key=lambda s: not s.required):
+        if not out:
+            break
+        found = source.since(session, club_id, list(out), first, today)
+        if source.required:
+            out = {a: day for a, day in out.items() if a in found}
+        for a, day in found.items():
+            if a in out:
+                out[a] = max(out[a], day)
+    return out

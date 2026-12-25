@@ -32,6 +32,10 @@ a person is shown of it is decided by :mod:`app.modules.athletes.training`.
 ``athlete.pauses``: the days an athlete does not have to come (a frozen membership): an
 absence on such a day is not counted against them.
 
+``athlete.expected``: since which day an athlete is expected at trainings, for many athletes
+at once: since the membership began or the freeze ended, after an illness, after a word of the
+family. The attendance asks before it says that somebody has stopped coming.
+
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
 
@@ -104,6 +108,7 @@ DAY_TRAINING = "training.day"
 TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PAUSES = "athlete.pauses"
+EXPECTED = "athlete.expected"
 PORTAL_CARD = "athlete.portal_card"
 ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
@@ -373,6 +378,19 @@ class PauseSource:
 
 
 @dataclass(frozen=True)
+class ExpectedSource:
+    """``athlete.expected``. For arithmetic, without a viewer: who is told what comes of it
+    must not learn why (no word about a membership or an illness)."""
+
+    # (session, club id, athlete ids, first day looked at, today) -> athlete id -> the first
+    # day an absence says something; tomorrow for somebody who is excused today
+    since: Callable[[Session, str, Sequence[str], date, date], Mapping[str, date]]
+    # Only the athletes in the answer are expected at all (a valid membership); otherwise
+    # nothing is known against those who are not in it.
+    required: bool = False
+
+
+@dataclass(frozen=True)
 class SheetRow:
     label: str
     value: str
@@ -485,6 +503,15 @@ class ProgramChat:
     # (session, ctx, perms, athlete) -> the page of the staff; "": this person may not write
     # or nobody reads the athlete's cabinet yet.
     staff: Callable[[Session, ClubContext, PermissionService, Athlete], str]
+    # The same for many athletes at once, those with a reader only: (session, ctx, perms,
+    # athlete ids) -> athlete id -> (the page, who reads there: "parent", "self").
+    threads: (
+        Callable[
+            [Session, ClubContext, PermissionService, Sequence[str]],
+            Mapping[str, tuple[str, frozenset[str]]],
+        ]
+        | None
+    ) = None
 
 
 @dataclass(frozen=True)

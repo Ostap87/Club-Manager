@@ -671,3 +671,35 @@ def reasons(
             if n.athlete_id not in found or not n.days:
                 found[n.athlete_id] = reason_text(n, t)
     return found
+
+
+# ---- athlete.expected -------------------------------------------------------------------
+
+
+def expected_since(
+    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, today: date
+) -> dict[str, date]:
+    """``ExpectedSource.since``: the day after the last one the family said beforehand the
+    athlete would not come on; tomorrow while such a word holds today. A word taken back
+    counts for the days before that; one about days still ahead says nothing yet."""
+    out: dict[str, date] = {}
+    ids = list(athlete_ids)
+    now = club_local_now(session, club_id)
+    for i in range(0, len(ids), 500):
+        notices = notices_of(session, club_id, ids[i : i + 500], first, today, withdrawn=True)
+        for s in with_trainings(session, club_id, notices):
+            back = s.notice.withdrawn_at
+            if s.notice.days:
+                last = min(s.notice.last_on, today)
+                if back is not None:
+                    taken = _aware(back).astimezone(now.tzinfo).date()
+                    last = min(last, taken - timedelta(days=1))
+                if last < s.notice.first_on:
+                    continue
+            elif back is not None or s.training is None or s.training.day > today:
+                continue
+            else:
+                last = s.training.day
+            free = last + timedelta(days=1)
+            out[s.notice.athlete_id] = max(out.get(s.notice.athlete_id, free), free)
+    return out
