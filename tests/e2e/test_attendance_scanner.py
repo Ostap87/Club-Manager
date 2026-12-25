@@ -15,7 +15,7 @@ import pytest
 import segno
 from playwright.sync_api import Browser, Page, Route, expect
 
-from tests.e2e.conftest import SERVER_ZONE
+from tests.e2e.conftest import SERVER_ZONE, fits_width
 from tests.e2e.test_attendance import _api
 from tests.e2e.test_smoke import login
 
@@ -146,7 +146,7 @@ def test_the_reception_reads_code_after_code(
         desk.goto("/schedule")
         desk.locator("[data-scanner-open]").tap()
         desk.wait_for_url("**/attendance/scan")
-        assert desk.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+        fits_width(desk)
         expect(desk.locator("[data-scan-video]")).to_be_visible()
 
         result = desk.locator("[data-scan-result]")
@@ -250,7 +250,7 @@ def test_the_reception_reads_code_after_code(
         # The field is under the picture: the page goes to the answer, the focus stays.
         expect(result).to_be_in_viewport(ratio=1)
         expect(desk.locator("[data-scan-input]")).to_be_focused()
-        assert desk.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+        fits_width(desk)
     finally:
         desk.context.close()
         # Leave the shared server as it was found.

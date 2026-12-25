@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
+from tests.e2e.conftest import fits_width
 from tests.e2e.test_smoke import login
 
 pytestmark = pytest.mark.e2e
@@ -60,7 +61,7 @@ def test_rows_never_wrap_and_show_the_current_page(
             page.locator("[data-admin-tabs] [aria-current]").inner_text().strip()
         )
         # No sideways scroll of the page itself.
-        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        fits_width(page)
     page.context.close()
 
 
@@ -99,7 +100,7 @@ def test_phone_has_one_select_that_opens_the_page(browser: Browser, base_url: st
     assert box["y"] + box["height"] - crumb["y"] <= 80
     # The page's name is the select's: the heading is for screen readers only.
     assert page.locator("h1.page-title").evaluate("el => el.getBoundingClientRect().width") <= 1
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    fits_width(page)
     select.select_option("trash")
     page.wait_for_url("**/admin/trash")
     expect(page.locator("[data-settings-select]")).to_have_value("trash")
@@ -136,7 +137,7 @@ def test_home_page_cards(browser: Browser, base_url: str, viewport: dict[str, in
     heights = rows.evaluate_all("els => els.map(e => e.getBoundingClientRect().height)")
     floor = 56 if viewport is PHONE else 44
     assert heights and min(heights) >= floor - 0.5, heights
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    fits_width(page)
     rows.filter(has=page.locator("text=Видалені записи")).first.click()
     page.wait_for_url("**/admin/trash")
     page.context.close()
