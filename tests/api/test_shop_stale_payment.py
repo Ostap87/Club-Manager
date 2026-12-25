@@ -3,14 +3,19 @@ the first correction stands, the second page is told that the order has changed.
 
 from __future__ import annotations
 
+import threading
+import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+import httpx
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.db import LOCK_WAIT
 from app.modules.shop.payment import income
 from tests.api.test_at_once import _headers, _together, live  # noqa: F401  (a fixture)
 from tests.api.test_shop import _item, _order
@@ -229,3 +234,27 @@ def test_an_old_page_does_not_cancel_what_was_paid_meanwhile(
     two = _order(admin_client, item["id"], customer="Гість")["id"]
     admin_client.post(f"/shop/orders/{two}", data={**form, "was": "new"})
     assert _rows(admin_client)[two]["status"] == "cancelled"
+
+
+def test_a_refusal_lets_the_lock_go(admin_client: TestClient, live: str) -> None:  # noqa: F811
+    """Refused API calls and forms for the same order at one moment: a refusal that keeps
+    the write lock makes a form wait for it inside the event loop, and all stands still."""
+    item = _item(admin_client, "Річ", sizes=[], price="500")
+    one = _order(admin_client, item["id"], customer="Гість")["id"]
+    headers = _headers(admin_client)
+    gate = threading.Barrier(16)
+
+    def ask(n: int) -> int:
+        with httpx.Client(base_url=live, headers=headers, timeout=60) as http:
+            gate.wait(60)
+            if n % 2:
+                form = {"status": "ordered", "was": "issued"}
+                return http.post(f"/shop/orders/{one}/together", data=form).status_code
+            body = {"status": "ordered", "was": "issued"}
+            return http.patch(f"{ORDERS}/{one}", json=body).status_code
+
+    began = time.monotonic()
+    with ThreadPoolExecutor(16) as pool:
+        answers = Counter(pool.map(ask, range(16)))
+    assert answers == {422: 8, 303: 8}
+    assert time.monotonic() - began < LOCK_WAIT / 1000
