@@ -6,6 +6,9 @@ rem
 rem When the migrations fail the server is NOT started: the code would run on a database
 rem of another version. The task tries again every minute, so each try leaves one line in
 rem server.log; what the migrations said is in upgrade.log, written anew by every try.
+rem The same when the port is taken: an old server may still work on this database, and the
+rem migrations must not run under it (stop.cmd ends it). That server holds server.log, so
+rem this line goes to upgrade.log.
 if not defined SCM_APP set SCM_APP=%USERPROFILE%\club-manager
 if not defined SCM_OPS set SCM_OPS=%USERPROFILE%\club-manager-ops
 if not defined SCM_PORT set SCM_PORT=8100
@@ -16,6 +19,8 @@ if not exist "%SCM_OPS%\logs" mkdir "%SCM_OPS%\logs"
 cd /d "%SCM_APP%" || exit /b 1
 rem Keep one previous log once the current one passes 20 MB.
 if exist "%LOG%" for %%F in ("%LOG%") do if %%~zF GTR 20000000 move /y "%LOG%" "%SCM_OPS%\logs\server.prev.log" >nul
+netstat -ano -p TCP | findstr /r /c:"TCP  *127\.0\.0\.1:%SCM_PORT%  *0\.0\.0\.0:0 " >nul
+if not errorlevel 1 goto port_taken
 uv run --no-dev python -m app.cli db upgrade > "%UPLOG%" 2>&1
 if errorlevel 1 goto upgrade_failed
 echo ===== %DATE% %TIME% start >> "%LOG%"
@@ -25,4 +30,8 @@ exit /b %ERRORLEVEL%
 
 :upgrade_failed
 echo ===== %DATE% %TIME% NOT STARTED: the migrations failed (db upgrade), see %UPLOG% >> "%LOG%"
+exit /b 1
+
+:port_taken
+echo ===== %DATE% %TIME% NOT STARTED: port %SCM_PORT% is taken, maybe by an old server: stop.cmd > "%UPLOG%"
 exit /b 1

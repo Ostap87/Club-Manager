@@ -568,14 +568,16 @@ settings).
 2. Copy the scripts from [`deploy/windows/`](../deploy/windows/) to
    `%USERPROFILE%\club-manager-ops` (outside the checkout, so `git pull` never replaces
    a script while it runs). `run.cmd` applies migrations and serves on
-   `127.0.0.1:8100`; `stop.cmd` stops it; `update.cmd` updates;
+   `127.0.0.1:8100`; `stop.cmd` stops it (exit code 0 only when the process is gone and
+   the port is free); `update.cmd` updates; `server.ps1` does the work of the two;
    `reset-2fa.cmd LOGIN` switches two-step sign-in off for an account whose phone and
    recovery codes are lost. The paths and the port
-   can be changed with the `SCM_APP`, `SCM_OPS` and `SCM_PORT` variables in the scripts.
+   can be changed with the `SCM_APP`, `SCM_OPS` and `SCM_PORT` variables in the scripts,
+   the name of the task with `SCM_TASK`.
 
    ```powershell
    New-Item -ItemType Directory -Force $env:USERPROFILE\club-manager-ops | Out-Null
-   Copy-Item $env:USERPROFILE\club-manager\deploy\windows\*.cmd $env:USERPROFILE\club-manager-ops
+   Copy-Item $env:USERPROFILE\club-manager\deploy\windows\* $env:USERPROFILE\club-manager-ops
    ```
 
 3. Register a scheduled task that starts the app at boot. The `S4U` logon type runs it
@@ -610,39 +612,61 @@ settings).
    PC itself first and start the funnel afterwards.
 
 **Updating:** run `%USERPROFILE%\club-manager-ops\update.cmd` on the PC, or over SSH
-(`ssh <pc> club-manager-ops\update.cmd`). It makes a backup, stops the app, runs
+(`ssh <pc> club-manager-ops\update.cmd`), **as administrator**: Windows may refuse other
+windows to end the server that the task started. It makes a backup, stops the app, runs
 `git pull --ff-only`, `uv sync`, the CSS build and migrations, starts the task again and
 waits for `/healthz`. It ends with `Server is up` and exit code 0 only when the version it
-meant to install answers; every failure ends with exit code 1 and says what happened:
+meant to install answers from a process that was started by this update; every failure ends
+with exit code 1 and says what happened.
+
+`update.cmd v1.5.1 <commit>` installs that release instead of the newest `main`; the commit
+(all 40 digits, from the release page) is optional and must be the one the tag points to.
+Both are checked before anything is touched, and a release older than the installed version
+is refused.
 
 | What failed | What the script does | State afterwards |
 |-------------|----------------------|------------------|
+| the tag or its commit is not right | stops at once | nothing changed, the server was never stopped |
+| the server does not stop: no rights, it does not end in 30 s, another program is on the port | stops there: no `git pull`, no migration; a program that is not Club-Manager is never ended | nothing changed; the script says whether the old server still answers, and starts it again if it did stop |
 | the backup | stops at once | nothing changed, the server was never stopped |
 | `git pull` | starts the version that was running | nothing changed |
 | `uv sync` or the CSS build | returns the code to the commit that was running (`git reset --keep`), installs its dependencies, builds its CSS, starts it | the old version runs, no migration was applied; if the way back fails too, the server stays stopped and the commands are printed |
-| the migrations | does **not** start the server | the database may be changed in part: the script names the backup it made in step 1 and prints the commands that put the old code and that backup back |
-| the new version does not answer in 60 s | nothing more | the new code and its migrations are in place; see `logs\server.log` |
+| the migrations | does **not** start the server | the database may be changed in part: the task is switched off, also after a restart of the PC; the script names the backup it made in step 1 and prints the commands that put the old code and that backup back |
+| the new version does not answer in 2 minutes | nothing more | the new code and its migrations are in place; see `logs\server.log` |
 
 After failed migrations either remove the cause and run `update.cmd` again, or follow the
 printed commands (`git reset --keep <old commit>`, `uv sync --no-dev`, the CSS build,
-`backup restore "<the backup>" --yes`, `db upgrade`, `schtasks /Run /TN ClubManager`; the
+`backup restore "<the backup>" --yes`, `db upgrade`,
+`schtasks /Change /TN ClubManager /ENABLE`, `schtasks /Run /TN ClubManager`; the
 restore keeps the present data in `data\restore-previous-<time>`).
 
-`run.cmd` does not start the server either when the migrations fail. The task tries again
-every minute, so each try adds one line to `logs\server.log`
-(`NOT STARTED: the migrations failed`); what the migrations said is in `logs\upgrade.log`,
-written anew by each try.
+From the stop until the start the task is switched off, so that its "restart every minute"
+cannot bring the server back in the middle. If the window of the update was closed half way,
+run `update.cmd` again: it switches the task on at the end.
 
-When `deploy/windows/` changes, copy the scripts again while the app is stopped
-(`stop.cmd` first): `cmd.exe` reads a running batch file as it goes. **The scripts changed
-after 1.4.0** (`update.cmd` and `run.cmd`, as described above): an update made with the old
-`update.cmd` brings the new files into the checkout but still runs the old ones, so copy
-them once more after it:
+`run.cmd` does not start the server either when the migrations fail (an older version always
+fails on the database of a newer one) or when the port is taken. The task tries again
+every minute, so each try adds one line to `logs\server.log`
+(`NOT STARTED: the migrations failed`); what the migrations said, or that the port is taken,
+is in `logs\upgrade.log`, written anew by each try.
+
+When `deploy/windows/` changes, copy the scripts again (all files, `server.ps1` too) while
+the app is stopped: `cmd.exe` reads a running batch file as it goes. **The scripts changed
+after 1.5.0** (`stop.cmd`, `update.cmd`, `run.cmd`, and `server.ps1` is new). The old
+`update.cmd` does not check that the server stopped, so take the new scripts from the release
+**before** the update, in PowerShell as administrator:
 
 ```powershell
-& $env:USERPROFILE\club-manager-ops\stop.cmd
-Copy-Item $env:USERPROFILE\club-manager\deploy\windows\*.cmd $env:USERPROFILE\club-manager-ops
-Start-ScheduledTask ClubManager
+$tag = "v1.5.1"      # the release you install
+cd $env:USERPROFILE\club-manager
+git fetch origin "refs/tags/${tag}:refs/tags/${tag}"
+git archive --format=zip -o $env:TEMP\scm-scripts.zip $tag deploy/windows
+Expand-Archive -Force $env:TEMP\scm-scripts.zip $env:TEMP\scm-scripts
+powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\scm-scripts\deploy\windows\server.ps1 stop
+if ($LASTEXITCODE -eq 0) {
+    Copy-Item $env:TEMP\scm-scripts\deploy\windows\* $env:USERPROFILE\club-manager-ops
+    & $env:USERPROFILE\club-manager-ops\update.cmd $tag
+}
 ```
 
 Notes:

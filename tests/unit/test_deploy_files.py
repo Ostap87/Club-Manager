@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import re
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic.util import CommandError
 from uvicorn.middleware.proxy_headers import _TrustedHosts
+
+from app.core import migrate
+from tests.conftest import make_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
@@ -185,13 +191,19 @@ def _sections(script: str) -> dict[str, str]:
 
 def test_the_windows_update_never_calls_a_failure_fine() -> None:
     parts = _sections(_read("deploy/windows/update.cmd"))
-    main = parts[""]
+    # Labels of the way that installs: everything before the first way out of a failure.
+    way = ("", "backup", "stop", "release", "pulled")
+    main = "\n".join(parts[name] for name in way)
     # The commit that was running is remembered before anything changes.
     assert main.index("git rev-parse HEAD") < main.index("backup create") < main.index("git pull")
     # No step falls through to the start: each failure has its own way out.
     for step, where in (
+        ("git fetch origin", "no_tag"),
+        ("merge-base --is-ancestor", "not_ahead"),
         ("backup create", "backup_failed"),
+        ("call :server stop", "stop_failed"),
         ("git pull --ff-only", "pull_failed"),
+        ("git merge --ff-only", "pull_failed"),
         ("uv sync --no-dev", "back"),
         ("tailwind.py build", "back"),
         ("db upgrade", "migration_failed"),
@@ -199,11 +211,20 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
         after = main[main.index(step) :].splitlines()[1]
         assert after == f"if errorlevel 1 goto {where}", step
     assert "||" not in main.partition("[1/6]")[2]
+    # The task is off and the server gone before the code changes; looked at once more
+    # before the database does. A release is checked before anything is touched.
+    stop = main.index("call :server stop")
+    assert main.index("wrong_commit") < main.index("backup create") < main.index(":server hold")
+    assert main.index(":server hold") < stop < main.index("git pull")
+    again = main.index("call :server stop", stop + 1)
+    assert main.index("tailwind.py build") < again < main.index("db upgrade")
+    assert main[again:].splitlines()[1] == "if errorlevel 1 goto back"
     # "Server is up" is said on the way that installed what was meant, and only there.
     assert main.rstrip().endswith("exit /b 0") and main.count("exit /b 0") == 1
-    assert all("Server is up" not in text for name, text in parts.items() if name)
-    failures = set(parts) - {"", "start"}
+    assert all("Server is up" not in text for name, text in parts.items() if name not in way)
+    failures = set(parts) - {*way, "start", "server"}
     assert failures >= {"pull_failed", "back", "back_failed", "migration_failed", "new_silent"}
+    assert failures >= {"stop_failed", "hold_failed", "wrong_commit", "stays_off"}
     for name in failures:
         assert parts[name].rstrip().endswith("exit /b 1"), name
         assert "exit /b 0" not in parts[name], name
@@ -221,8 +242,21 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
     assert commands == []
     assert "%BACKUP%" in failed and 'backup restore "%BACKUP%" --yes' in failed
     assert "git reset --keep %OLD%" in failed and "NOT started" in failed
-    # Ready means /healthz says 200: the server runs on a database of its own version.
-    assert "/healthz" in parts["start"] and "-eq 200" in parts["start"]
+    # Ready means /healthz says 200 (the server runs on a database of its own version) and
+    # comes from a process that began after this start.
+    assert "call :server confirm -Since %SINCE%" in parts["start"]
+    confirm = _read("deploy/windows/server.ps1").partition("function Confirm-Start")[2]
+    assert "Get-Health) -ne 200" in confirm and "-lt $Since" in confirm
+
+
+def test_the_windows_stop_says_how_it_ended() -> None:
+    parts = _sections(_read("deploy/windows/stop.cmd"))
+    lines = parts[""].splitlines()
+    call = next(n for n, line in enumerate(lines) if line.endswith('-File "%HELPER%" stop'))
+    assert lines[call + 1] == "exit /b %ERRORLEVEL%" and "exit /b 0" not in parts[""]
+    # Windows PowerShell 5.1 reads a file without a mark in the code page of the PC.
+    assert _read("deploy/windows/server.ps1").isascii()
+    assert "*.ps1 text eol=crlf" in _read(".gitattributes")
 
 
 def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
@@ -230,13 +264,36 @@ def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
     main = parts[""]
     upgrade = main.index("db upgrade")
     assert main[upgrade:].splitlines()[1] == "if errorlevel 1 goto upgrade_failed"
+    # Not under an old server that still holds the port.
+    assert main.index("goto port_taken") < upgrade
     assert upgrade < main.index("uvicorn")
     # What the migrations said goes to a file of its own, written anew by every try; the
     # log that grows gets one line per try (the task tries again every minute).
     assert 'db upgrade > "%UPLOG%" 2>&1' in main
-    failed = parts["upgrade_failed"].splitlines()
-    assert len(failed) == 2 and failed[0].startswith("echo ") and failed[0].endswith('>> "%LOG%"')
-    assert failed[1] == "exit /b 1"
+    # An old server that holds the port holds server.log too: nobody else can write there.
+    for name, log in (("upgrade_failed", '>> "%LOG%"'), ("port_taken", '> "%UPLOG%"')):
+        failed = [line for line in parts[name].splitlines() if line]
+        assert len(failed) == 2 and failed[0].startswith("echo "), name
+        assert failed[0].endswith(f" {log}") and failed[1] == "exit /b 1", name
     # The guide says that the copies outside the checkout must be made again.
     guide = _read("docs/deployment.md")
     assert "The scripts changed" in guide and "upgrade.log" in guide
+    assert "server.ps1" in guide
+
+
+@pytest.mark.sqlite_only("a copy of the file; the version table is the same on a server")
+def test_an_older_program_refuses_a_newer_database(tmp_path: Path, template_db: Path) -> None:
+    """What the task meets when the old code is put back without its data: ``db upgrade``
+    fails, so ``run.cmd`` does not start the server, however often it tries."""
+    database = tmp_path / "scm.db"
+    database.write_bytes(template_db.read_bytes())
+    with contextlib.closing(sqlite3.connect(database)) as db, db:
+        changed = db.execute(
+            "UPDATE alembic_version SET version_num = 'core_9999' WHERE version_num LIKE 'core_%'"
+        )
+        assert changed.rowcount == 1
+        before = sorted(db.execute("SELECT version_num FROM alembic_version"))
+    with pytest.raises(CommandError, match="core_9999"):
+        migrate.upgrade(make_settings(tmp_path))
+    with contextlib.closing(sqlite3.connect(database)) as db:
+        assert sorted(db.execute("SELECT version_num FROM alembic_version")) == before
