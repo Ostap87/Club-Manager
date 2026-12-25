@@ -23,6 +23,8 @@ from app.core.config import Settings
 from app.core.db import utcnow
 from tests.conftest import clock_was_ahead, make_settings
 
+pytestmark = pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
+
 
 @pytest.fixture
 def data(settings: Settings) -> Settings:

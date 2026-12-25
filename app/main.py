@@ -15,7 +15,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
@@ -68,6 +68,7 @@ from app.core.web import search as search_router
 from app.core.web import tours as tours_router
 from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
 from app.core.web.failures import UnhandledErrors
+from app.core.web.in_turn import InTurnMiddleware
 from app.core.web.log_mask import install_query_mask
 from app.core.web.public import mount_public_routers
 from app.core.web.readable import readable_text
@@ -384,6 +385,8 @@ def _install_middleware(app: FastAPI, settings: Settings) -> None:
         finally:
             db.close()
 
+    app.add_middleware(InTurnMiddleware, specs=registry.all())
+
     async def signed_in(scope: Scope) -> bool:
         cookie = Request(scope).cookies.get(SESSION_COOKIE)
         return bool(cookie) and await run_in_threadpool(session_in_use, str(cookie))
@@ -492,6 +495,21 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
             errors = json.loads(json.dumps(exc.errors(), default=str))
             return JSONResponse({"detail": "validation_error", "errors": errors}, 422)
         # Web forms validate user input themselves; reaching here means a tampered request.
+        return _error_page(request, settings, 400, "error.bad_request")
+
+    @app.exception_handler(DataError)
+    async def _refused_by_the_database(request: Request, exc: DataError) -> Response:
+        """PostgreSQL does not take a value SQLite would have stored: a zero byte in a text,
+        a text longer than its column, a number out of range. Logged, because a form or a
+        schema should have said it first."""
+        # The statement without its values (``hide_parameters``): the fault may be ours.
+        what = (exc.statement or "")[:500]
+        log.warning(
+            "%s %s: the database refused a value: %s", request.method, request.url.path, what
+        )
+        log.debug("The refused value", exc_info=exc)
+        if _is_api(request):
+            return JSONResponse({"detail": "validation_error", "errors": {}}, 422)
         return _error_page(request, settings, 400, "error.bad_request")
 
 

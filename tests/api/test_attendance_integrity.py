@@ -6,7 +6,6 @@ The people and numbers are invented."""
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, time, timedelta
@@ -35,6 +34,7 @@ from tests.api.test_groups import _group, _members, _slot
 from tests.api.test_membership_sessions import _membership, _numbers, _plan
 from tests.api.test_session_changes import _cancel, _slot_id
 from tests.conftest import Seed, club_day
+from tests.support.other_writer import write_lock_is_free
 
 TODAY = club_day()
 API = "/api/v1/attendance"
@@ -45,19 +45,6 @@ hall = test_attendance_sheet.hall  # the fixture: a group that trained three day
 
 def _pending(admin: TestClient) -> list[dict[str, Any]]:
     return list(admin.get("/api/v1/changes", params={"status": "pending"}).json())
-
-
-def _write_locked(settings: Settings) -> bool:
-    """Is the write lock of the database taken now (by the request under test)?"""
-    conn = sqlite3.connect(settings.data_dir / "scm.db", timeout=0, isolation_level=None)
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        conn.execute("ROLLBACK")
-        return False
-    except sqlite3.OperationalError:
-        return True
-    finally:
-        conn.close()
 
 
 def _sessions(db: Session) -> list[AttendanceSession]:
@@ -117,7 +104,7 @@ def _watched_find(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> Iterat
     real = AttendanceService.find
 
     def find(self: Any, *args: Any, **kw: Any) -> Any:
-        seen.append(_write_locked(settings))
+        seen.append(not write_lock_is_free())
         return real(self, *args, **kw)
 
     with monkeypatch.context() as patch:
@@ -599,7 +586,7 @@ def test_a_training_is_cancelled_under_the_lock_of_the_marks(
     real = ChangeService._refuse_marked
 
     def refuse(self: Any, *args: Any, **kw: Any) -> None:
-        seen.append(_write_locked(settings))
+        seen.append(not write_lock_is_free())
         real(self, *args, **kw)
 
     monkeypatch.setattr(ChangeService, "_refuse_marked", refuse)

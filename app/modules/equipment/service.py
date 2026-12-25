@@ -168,7 +168,9 @@ class EquipmentService:
         if kind:
             stmt = stmt.where(EquipmentItem.kind == kind)
         things = self.items_repo.list(
-            stmt.order_by(EquipmentItem.name, EquipmentItem.inventory_number, EquipmentItem.id)
+            stmt.order_by(
+                EquipmentItem.name, EquipmentItem.inventory_number.nulls_first(), EquipmentItem.id
+            )
         )
         rows = self._item_rows(things, self.issues_repo.query())
         if q.strip():
@@ -367,7 +369,7 @@ class EquipmentService:
                 stmt = stmt.where(EquipmentIssue.due_on < self.ctx.today())
         return stmt.order_by(
             EquipmentIssue.returned_on.is_not(None),
-            EquipmentIssue.returned_on.desc(),
+            EquipmentIssue.returned_on.desc().nulls_last(),
             EquipmentIssue.due_on.nulls_last(),
             EquipmentIssue.id,
         )

@@ -204,7 +204,7 @@ def test_an_sqlite_without_returning_is_refused_at_the_start(
 
 def test_the_statement_that_begins_is_chosen_by_the_database() -> None:
     assert _begin("sqlite") == "BEGIN IMMEDIATE"
-    # Elsewhere the transaction is open from the first statement: nothing is sent.
+    # PostgreSQL has a transaction from the first statement; its lock is another one (below).
     assert _begin("postgresql") is None and _begin("mysql") is None
 
 

@@ -23,7 +23,7 @@ app/modules/injuries/
 
 Business tables inherit `BusinessModel`, which adds `id` (ULID), `club_id`,
 `created_at/updated_at/created_by/updated_by`, `deleted_at/deleted_by`, and turns on the
-field-level audit log. Use portable SQLAlchemy types only (SQLite now, PostgreSQL later).
+field-level audit log. Use portable SQLAlchemy types only (SQLite is shipped, the tests run on PostgreSQL too).
 
 ```python
 from __future__ import annotations

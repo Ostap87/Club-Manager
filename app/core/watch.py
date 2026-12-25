@@ -49,7 +49,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit.service import actor_for
 from app.core.config import Settings, get_settings
-from app.core.db import savepoint, utcnow
+from app.core.db import begin_write, savepoint, utcnow
 from app.core.i18n import get_translator
 from app.core.jobs import ScheduledJob, partly_failed, session_job
 from app.core.mailer import mailer_for
@@ -172,6 +172,9 @@ def count_export(session: Session, records: int) -> None:
     actor = actor_for(session)
     if actor.user_id is None or actor.club_id is None or records <= 0:
         return
+    # The lock first, outside of what may fail quietly: without it nothing can be written,
+    # the entry of the change log neither, and then the export must not go out.
+    begin_write(session)
     session.flush()  # the entry of the change log is not part of what may be undone here
     try:
         with savepoint(session):

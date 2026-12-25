@@ -404,7 +404,7 @@ written to the audit log and, when invalid, to the server log.
   refuses a `begin_nested()` anywhere else): on SQLite a plain `begin_nested()` that is
   the first write of its transaction is committed for good when it is released, so the
   caller's rollback no longer undoes it. The helper begins the transaction itself, with
-  the write lock (`BEGIN IMMEDIATE`): a block that read and then wrote would fail at
+  the write lock (`BEGIN IMMEDIATE`; on PostgreSQL an advisory lock): a block that read and then wrote would fail at
   once with "database is locked" if somebody else committed in between, so it waits
   its turn at its start instead (for `busy_timeout` at most). The same test refuses the
   other spellings (`begin(nested=True)`, `begin(True)`, a `SAVEPOINT` statement written
@@ -781,8 +781,7 @@ access rules.
   writes a sheet (a scan, a coach's tap, a sheet sent as a whole, an approved proposal)
   and whatever cancels or moves a training takes one lock before it reads
   (`attendance.service.lock_marks` inside `savepoint`: `BEGIN IMMEDIATE` on SQLite; the
-  member club's row `FOR NO KEY UPDATE` on PostgreSQL, which holds up nothing but the
-  other writers of marks), so several server processes queue up. Behind the lock a
+  write lock of `begin_write` and the member club's row on PostgreSQL), so several server processes queue up. Behind the lock a
   partial unique index allows one live sheet per training of a group (member club,
   group, day, hour); sheets doubled before the index came keep `twin` and stay outside
   it until an administrator has left one (`attendance_0005`). The rate limit of the
@@ -798,6 +797,10 @@ access rules.
 * **Threads.** `SCM_REQUEST_THREADS` (16) requests are worked on at the same moment. The
   work is Python's, one thread at a time, so more threads make everybody slower; fewer
   leave no reserve when some of them wait for a mail server.
+* **Pages in turn.** Of the pages a module names in `ModuleSpec.in_turn` (the cabinet) three
+  are worked on at once; the others wait in `app.core.web.in_turn` without a thread and
+  without a connection. A hundred families then get their pages in half the time, and the
+  door does not wait among them. Nothing is kept between two requests.
 * **Read once a request.** `app.core.db.read_once(session, key, read)` keeps what a page,
   its menu and its cards all ask for (the switches of the functions, the athletes of the
   account, a preference) until the session writes, commits or rolls back. It works only in
@@ -1450,10 +1453,41 @@ Designed for, not built yet:
 | --- | --- |
 | Telegram surveys | reminders, conversations with the bot, posts, broadcasts the group commands `/events` and `/ask` and polls (the module `polls`: a kind of broadcast answered in Telegram or in the cabinet) already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A survey that fills in the card of an athlete can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles, club options and the time zone are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
-| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. Only SQLite is shipped and tested: the driver is not among the dependencies, and the built-in backups refuse another database (use `pg_dump`). |
+| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. The tests run on it too ([below](#tests-on-postgresql)), but only SQLite is shipped: the driver is not in the image, nothing copies the data of an installation, and the built-in backups refuse another database (use `pg_dump`). |
 | S3-compatible storage | implement the `Storage` interface (`app/core/storage`) and select it in `configure_storage`. |
 
 Built since this list was first written: athlete self-service is the personal cabinet
 (module `portal`, "Accounts of athletes and parents" above, with the messages, the edits
 through change requests and the reminders), and the phone UI is the same templates made
 responsive plus the PWA ("Installed on a phone" above), not a second set of templates.
+
+## Tests on PostgreSQL
+
+The suite uses SQLite, as an installation does. The same tests run on a PostgreSQL server
+when its address is given:
+
+```
+uv sync --group postgres
+url=$(bash scripts/postgres_for_tests.sh start) && SCM_TEST_DATABASE=$url uv run --group postgres pytest --ignore=tests/e2e
+bash scripts/postgres_for_tests.sh stop
+```
+
+Each process migrates one database from nothing and every test gets a copy of it
+(`tests/support/postgres.py`). The workflow `postgres.yml` does this at night when `main`
+has changed since the last run that passed, by hand for any branch, and, for a pull request that touches migrations or
+the handling of the database, as one short job. It is not a required check.
+
+What to keep in mind when writing code for both:
+
+- **The write lock.** Those who call `begin_write()` or `savepoint()` wait for one another
+  on both databases: SQLite by its own lock, PostgreSQL by an advisory lock that goes with
+  the transaction. "Read, decide, write" is safe only after one of them. A plain write
+  without them waits on SQLite only. Take this lock before any lock of a row
+  (`with_for_update`): in the other order two requests can stop each other, and PostgreSQL
+  ends one of them. After five seconds of waiting the statement fails on both.
+- **Empty values in an order.** SQLite puts them first, PostgreSQL last: say
+  `.nulls_first()` or `.nulls_last()` (`tests/unit/test_order_of_empty.py`).
+- **Lengths.** PostgreSQL refuses a text longer than its column; SQLite stores it.
+- **Plain SQL.** `true` and `false`, not `1` and `0`; a JSON column has no order.
+
+A test about SQLite alone is marked `@pytest.mark.sqlite_only("why")`.

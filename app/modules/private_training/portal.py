@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.db import read_once
 from app.core.i18n import Translator
 from app.core.models import User
 from app.modules.athletes.coach_contacts import out as contact_out
@@ -43,17 +44,31 @@ def own(club_id: str, athlete: Athlete) -> Any:
     )
 
 
+def _ahead(session: Session, club_id: str, athlete: Athlete, today: date) -> Any:
+    """Those from today on that are not held yet: the card and the next training ask."""
+
+    def read() -> Any:
+        day, hour = PrivateTraining.held_on, PrivateTraining.starts_at
+        return session.execute(
+            own(club_id, athlete)
+            .where(day >= today, PrivateTraining.status != TrainingStatus.HELD.value)
+            .order_by(day, hour, PrivateTraining.id)
+            .limit(AHEAD)
+        ).all()
+
+    return read_once(session, ("private_training.ahead", club_id, athlete.id, today), read)
+
+
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
     """What is ahead from today on (a cancelled training too: people must see that it is
     off) and the last held ones."""
-    base = own(club_id, athlete)
     day, hour = PrivateTraining.held_on, PrivateTraining.starts_at
-    held = PrivateTraining.status == TrainingStatus.HELD.value
-    ahead = session.execute(
-        base.where(day >= today, ~held).order_by(day, hour, PrivateTraining.id).limit(AHEAD)
-    ).all()
+    ahead = _ahead(session, club_id, athlete, today)
     past = session.execute(
-        base.where(held).order_by(day.desc(), hour.desc(), PrivateTraining.id).limit(PAST)
+        own(club_id, athlete)
+        .where(PrivateTraining.status == TrainingStatus.HELD.value)
+        .order_by(day.desc(), hour.desc(), PrivateTraining.id)
+        .limit(PAST)
     ).all()
     if not ahead and not past:
         return None
@@ -88,13 +103,7 @@ def coming(
 ) -> list[PortalTraining]:
     """``athlete.portal_training``: the private trainings that are not over yet."""
     today, clock = now.date(), f"{now:%H:%M}"
-    day, hour = PrivateTraining.held_on, PrivateTraining.starts_at
-    rows = session.execute(
-        own(club_id, athlete)
-        .where(day >= today, PrivateTraining.status != TrainingStatus.HELD.value)
-        .order_by(day, hour, PrivateTraining.id)
-        .limit(AHEAD)
-    ).all()
+    rows = _ahead(session, club_id, athlete, today)
     found = []
     for training, coach, _discipline in rows:
         # A training past midnight ends before it starts by the clock: not over yet.

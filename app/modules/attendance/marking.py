@@ -336,7 +336,7 @@ class MarkingService:
                 AttendanceSession.held_on == target.day,
                 AttendanceMark.status == MarkStatus.PRESENT.value,
             )
-            .order_by(AttendanceSession.start_time, AttendanceSession.id)
+            .order_by(AttendanceSession.start_time.nulls_first(), AttendanceSession.id)
         )
         if target.existing is not None:
             stmt = stmt.where(AttendanceSession.id != target.existing.id)

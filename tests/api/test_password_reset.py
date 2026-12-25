@@ -134,7 +134,7 @@ def test_same_answer_for_unknown_no_address_and_deactivated(
     _mail_on(admin_client)
     gone = add_user(db, seed.club, "gone", COACH_PASSWORD, Role.COACH)
     _set_email(db, gone, "gone@example.com")
-    db.execute(text('UPDATE "user" SET is_active = 0 WHERE id = :i'), {"i": gone.id})
+    db.execute(text('UPDATE "user" SET is_active = false WHERE id = :i'), {"i": gone.id})
     db.commit()  # deactivated, with an address
     answers = []
     with TestClient(app) as guest:
@@ -273,7 +273,7 @@ def test_after_reset_sessions_end_lockout_clears_2fa_stays(
             ok = _login(guest, "coach", NEW_PASSWORD)
             assert ok.status_code == 200 and ok.json()["two_factor_required"] is False
         assert before.get("/api/v1/auth/me").status_code == 401  # signed out everywhere
-    db.execute(text('UPDATE "user" SET totp_enabled = 1 WHERE id = :i'), {"i": seed.coach.id})
+    db.execute(text('UPDATE "user" SET totp_enabled = true WHERE id = :i'), {"i": seed.coach.id})
     db.commit()
     with TestClient(app) as guest:
         _forgot(guest, "coach")

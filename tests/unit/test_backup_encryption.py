@@ -25,6 +25,8 @@ from app.core.models import Club
 from app.modules.cloud import crypto
 from tests.conftest import make_settings
 
+pytestmark = pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
+
 OLD = Path(__file__).parents[1] / "support" / "backups"
 OLD_PLAIN = OLD / "scm-backup-20261201-030000.zip"
 MAGIC = b"TEST1"

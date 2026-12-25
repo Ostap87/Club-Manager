@@ -196,9 +196,11 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
 
     # Last week's training: the other day, picked by the arrow and the date.
     page.goto("/attendance/day")
-    page.fill("#sel-date", (today - timedelta(days=7)).isoformat())
-    page.locator("#sel-date").dispatch_event("change")
-    page.wait_for_url("**/attendance/day?date=*")
+    # fill() sends the change itself: one more by hand would open the page twice, and the
+    # second opening would stop the next goto().
+    week_ago = (today - timedelta(days=7)).isoformat()
+    page.fill("#sel-date", week_ago)
+    page.wait_for_url(f"**/attendance/day?date={week_ago}")
     page.goto("/attendance/day?date=" + today.isoformat())
     page.locator("[data-training]", has_text="Телефонна").tap()
     expect(page.locator("li[data-row]")).to_have_count(12)
@@ -244,6 +246,41 @@ def test_marking_from_a_phone(browser: Browser, base_url: str) -> None:
     expect(page.locator("[data-count-all]")).to_have_text("11")
     page.unroute("**/mark")
     context.close()
+
+
+def test_a_day_typed_on_a_keyboard_opens_when_it_is_whole(page: Page) -> None:
+    """Every digit makes a whole date and sends a change: the page may not leave after
+    the first one. A day picked without the keyboard opens at once."""
+    login(page)
+    if not page.request.get("/api/v1/member-clubs").json():
+        token = page.request.get("/api/v1/auth/me").json()["csrf_token"]
+        made = page.request.post(
+            "/admin/member-clubs",
+            form={"name": "Клавіатурний", "color": "blue", "sort_order": "1", "csrf_token": token},
+            max_redirects=0,
+        )
+        assert made.status in (200, 303), made.status
+    start = "/attendance/day?date=2026-03-05"
+    opened: list[str] = []
+    page.on("request", lambda r: opened.append(r.url) if r.is_navigation_request() else None)
+    for finish in ("Enter", "button"):
+        page.goto(start)
+        show = page.locator("[data-day-show]")
+        expect(show).to_be_hidden()
+        opened.clear()
+        page.locator("#sel-date").focus()
+        page.keyboard.type("11112025", delay=60)  # the same digits in any order of day and month
+        expect(page.locator("#sel-date")).to_have_value("2025-11-11")
+        assert opened == []
+        expect(show).to_be_visible()
+        if finish == "Enter":
+            page.keyboard.press("Enter")
+        else:
+            show.click()
+        page.wait_for_url("**/attendance/day?date=2025-11-11")
+        assert len(opened) == 1, opened
+    page.fill("#sel-date", "2026-03-04")  # as the calendar does: no key pressed
+    page.wait_for_url("**/attendance/day?date=2026-03-04")
 
 
 def test_a_refused_device_shows_the_error_summary_and_its_link_focuses_the_field(

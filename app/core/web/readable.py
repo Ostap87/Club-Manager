@@ -3,7 +3,8 @@ application, like the check of the form token).
 
 JSON may name half of a character (``"\\ud800"``): no database, file or answer can hold it, so
 the request would fail wherever it is used first. It is refused with 422. A zero byte in the
-address names no record: 404. (One in a body is refused by the database that minds it.)
+address names no record: 404. (One in a body is
+refused by the database that minds it, with the same 422: ``DataError`` in ``app/main.py``.)
 """
 
 from __future__ import annotations

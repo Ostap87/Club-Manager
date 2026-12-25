@@ -895,7 +895,9 @@ class TrashService:
             # The mark's ``entity_id`` is the day in ISO form: it sorts as the day does.
             AuditLog.entity_id <= until.isoformat(),
         )
-        rows = self.session.execute(stmt.order_by(AuditLog.entity_id.desc()).limit(4 * NOTICE_DAYS))
+        rows = self.session.execute(
+            stmt.order_by(AuditLog.entity_id.desc().nulls_last()).limit(4 * NOTICE_DAYS)
+        )
         for day_, changes in rows:
             if (changes or {}).get("channel", [None, None])[1] != channel:
                 continue
@@ -1176,7 +1178,7 @@ def _audit_marks(session: Session, club_id: str, today: date) -> ColumnElement[b
     notices = session.scalars(
         select(AuditLog.id)
         .where(*of_trash, AuditLog.action == AUDIT_NOTICE)
-        .order_by(AuditLog.entity_id.desc())
+        .order_by(AuditLog.entity_id.desc().nulls_last())
         .limit(8 * NOTICE_DAYS)
     )
     return AuditLog.id.in_([*hold, *notices])

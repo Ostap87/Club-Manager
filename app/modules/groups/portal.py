@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.db import read_once
 from app.core.i18n import Translator
 from app.core.models import User
 from app.modules.athletes.coach_contacts import out as contact_out
@@ -80,7 +81,14 @@ def _changes(
 
 
 def _groups(session: Session, club_id: str, athlete: Athlete, today: date) -> list[TrainingGroup]:
-    """The groups the athlete is in on this day."""
+    """The groups the athlete is in on this day: the card and the next training ask."""
+    key = ("groups.portal", club_id, athlete.id, today)
+    return list(read_once(session, key, lambda: _groups_on(session, club_id, athlete, today)))
+
+
+def _groups_on(
+    session: Session, club_id: str, athlete: Athlete, today: date
+) -> list[TrainingGroup]:
     return list(
         session.scalars(
             select(TrainingGroup)

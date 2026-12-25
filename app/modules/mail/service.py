@@ -560,7 +560,7 @@ class MailService:
             .where(
                 MailMessage.mailbox_id == msg.mailbox_id, MailMessage.thread_key == msg.thread_key
             )
-            .order_by(MailMessage.sent_at)
+            .order_by(MailMessage.sent_at.nulls_first())
         )
         return list(rows) or [msg]
 

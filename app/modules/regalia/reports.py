@@ -43,7 +43,7 @@ def _prepare(session: Session, ctx: ClubContext, rows: Sequence[Any]) -> Mapping
                 Title.deleted_at.is_(None),
                 Title.athlete_id.in_(ids[i : i + 500]),
             )
-            .order_by(Title.awarded_on.desc())
+            .order_by(Title.awarded_on.desc().nulls_last())
         ):
             titles.setdefault(x.athlete_id, []).append(x)
     return {KEY: current, TITLES: titles}

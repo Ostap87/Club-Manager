@@ -12,13 +12,17 @@
 <div class="card empty-state">{{ icon("shield") }}<p>{{ _("attendance.mark.no_clubs") }}</p></div>
 {% else %}
 <div class="space-y-6">
-  <form method="get" action="/attendance/day" class="flex items-end gap-2" data-guide="attendance-pick" x-data @change="$el.requestSubmit()">
+  <form method="get" action="/attendance/day" class="flex items-end gap-2" data-guide="attendance-pick" x-data="{ keys: false, typed: false }"
+        @pointerdown="keys = false" @keydown="keys = true" @change="keys ? typed = true : $el.requestSubmit()">
+    {# A day picked in the calendar opens at once. Typed on a keyboard, every digit makes a
+       whole date: the page waits for Enter or the button, not to leave in the middle. #}
     {% if before %}<a class="btn btn-secondary w-11 justify-center px-0" href="/attendance/day?date={{ before.isoformat() }}" rel="prev" aria-label="{{ _('attendance.day.before') }}" title="{{ _('attendance.day.before') }}">{{ icon("chevron-left", "size-4") }}</a>{% endif %}
     <div class="min-w-0 flex-1 sm:max-w-56">
       <label class="sr-only" for="sel-date">{{ _("attendance.field.held_on") }}</label>
       <input class="input tabular-nums" id="sel-date" type="date" name="date" value="{{ day.isoformat() }}" max="{{ today.isoformat() }}">
     </div>
     {% if after %}<a class="btn btn-secondary w-11 justify-center px-0" href="/attendance/day?date={{ after.isoformat() }}" rel="next" aria-label="{{ _('attendance.day.after') }}" title="{{ _('attendance.day.after') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
+    <button class="btn btn-secondary" type="submit" x-show="typed" x-cloak data-day-show>{{ _("attendance.day.show") }}</button>
     <noscript><button class="btn btn-secondary" type="submit">{{ _("attendance.day.show") }}</button></noscript>
   </form>
   {% if trainings %}

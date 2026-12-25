@@ -765,7 +765,7 @@ def run(session: Session, now: datetime | None = None) -> None:
             Broadcast.scheduled_at <= now,
             Broadcast.deleted_at.is_(None),
         )
-        .order_by(Broadcast.scheduled_at, Broadcast.id)
+        .order_by(Broadcast.scheduled_at.nulls_first(), Broadcast.id)
     ).all()
     for broadcast_id in due:
         _one(session, broadcast_id, _start_scheduled, now)
