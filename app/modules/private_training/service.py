@@ -379,6 +379,23 @@ class PrivateTrainingService:
         )
         return self.view(self.repo.list(stmt))
 
+    def held_with(self, athlete: Athlete) -> list[tuple[PrivateTraining, str]]:
+        """Every held private training of the athlete the viewer sees, the newest first, with
+        the name of its coach (empty: the account may not be seen)."""
+        self.perms.require(f"{PRIVATE}.read")
+        found = list(
+            self.repo.list(
+                self._with(athlete)
+                .where(PrivateTraining.status == TrainingStatus.HELD.value)
+                .order_by(PrivateTraining.held_on.desc(), PrivateTraining.starts_at.desc())
+            )
+        )
+        ids = {x.coach_user_id for x in found if x.coach_user_id}
+        seen = ids - set(kept_hidden(self.session, self.ctx.actor, ids))
+        rows = self.session.execute(select(User.id, User.display_name).where(User.id.in_(seen)))
+        names = {user_id: name for user_id, name in rows}
+        return [(x, names.get(x.coach_user_id or "", "")) for x in found]
+
     def view(self, items: Iterable[PrivateTraining]) -> list[TrainingRow]:
         items = list(items)
         athlete_ids = {a for t in items for a in self.live_ids(t)}

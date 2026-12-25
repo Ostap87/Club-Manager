@@ -9,7 +9,10 @@ ENTITIES: list[AuditEntity] = [
         "insurance_policy",
         "entity.insurance_policy",
         important=True,
-        fields={"scan_key": "insurance.field.scan"},
+        fields={
+            "scan_key": "insurance.field.scan",
+            "event_name": "insurance.field.event_name",
+        },
         title=owned("insurance_policy", "athlete_id", "athlete", "policy_number"),
     ),
     AuditEntity(

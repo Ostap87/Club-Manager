@@ -188,7 +188,18 @@ class TimelineEntry:
 
 
 # What the history can be narrowed to (``athletes.history.kind.*``), in this order.
-HISTORY_KINDS = ("payment", "membership", "group", "competition", "rank", "document", "club")
+HISTORY_KINDS = (
+    "payment",
+    "membership",
+    "training",
+    "group",
+    "competition",
+    "rank",
+    "document",
+    "equipment",
+    "shop",
+    "club",
+)
 
 
 @dataclass(frozen=True)

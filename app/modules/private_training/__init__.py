@@ -18,12 +18,15 @@ from app.modules.athletes.extensions import (
     PORTAL_CARD,
     PORTAL_TRAININGS,
     PROFILE_SECTION,
+    TIMELINE,
     TRAINING_VISITS,
     DayTrainings,
     ProfileSection,
+    TimelineProvider,
     VisitSource,
 )
 from app.modules.private_training.audit import ENTITIES as AUDIT_ENTITIES
+from app.modules.private_training.history import entries as history
 from app.modules.private_training.portal import CARD, coming, family_coaches
 from app.modules.private_training.router import api, profile_context, web
 from app.modules.private_training.seed import seed
@@ -74,6 +77,7 @@ module = ModuleSpec(
     depends_on=["athletes", "membership"],
     seed=seed,
     extensions={
+        TIMELINE: [TimelineProvider(PRIVATE, history, "training")],
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         TRAINING_VISITS: [VisitSource(PRIVATE, held_visits, private=True)],

@@ -30,6 +30,8 @@ SCAN = FileCategory("insurance_scan", "exchange.files.insurance_scan", INSURANCE
 
 
 def _latest(xc: ExchangeContext, athlete: Athlete | None) -> InsurancePolicy | None:
+    """The last general policy: one bought for a tournament would be a general one in the
+    club that receives the athlete, which does not have that tournament."""
     if athlete is None:
         return None
     return xc.session.scalars(
@@ -38,6 +40,7 @@ def _latest(xc: ExchangeContext, athlete: Athlete | None) -> InsurancePolicy | N
             InsurancePolicy.club_id == xc.ctx.club_id,
             InsurancePolicy.athlete_id == athlete.id,
             InsurancePolicy.deleted_at.is_(None),
+            InsurancePolicy.is_general(),
         )
         .order_by(InsurancePolicy.valid_until.desc(), InsurancePolicy.created_at.desc())
     ).first()

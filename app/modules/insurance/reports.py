@@ -83,7 +83,7 @@ def _filter(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
     covering = select(InsurancePolicy.athlete_id).where(
         InsurancePolicy.club_id == rc.ctx.club_id,
         InsurancePolicy.deleted_at.is_(None),
-        InsurancePolicy.tournament_id.is_(None),
+        InsurancePolicy.is_general(),
         InsurancePolicy.valid_until >= today,
         or_(InsurancePolicy.valid_from.is_(None), InsurancePolicy.valid_from <= today),
     )

@@ -13,11 +13,14 @@ from app.modules.athletes.extensions import (
     ATHLETE_FILES,
     PORTAL_CARD,
     PROFILE_SECTION,
+    TIMELINE,
     ProfileSection,
+    TimelineProvider,
 )
 from app.modules.equipment.attention import SOURCES as ATTENTION_SOURCES
 from app.modules.equipment.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.equipment.files import FILES
+from app.modules.equipment.history import entries as history
 from app.modules.equipment.portal import CARD as PORTAL
 from app.modules.equipment.profile import context as profile_context
 from app.modules.equipment.profile import summary as profile_summary
@@ -42,6 +45,7 @@ module = ModuleSpec(
     depends_on=["athletes"],
     seed=seed,
     extensions={
+        TIMELINE: [TimelineProvider(ISSUE, history, "equipment")],
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         TRASH_EXTENSION_POINT: TRASH_KINDS,

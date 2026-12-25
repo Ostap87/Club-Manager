@@ -20,6 +20,7 @@ from app.modules.insurance.service import (
     INSURANCE,
     InsuranceStatus,
     athlete_status,
+    counts_at,
     insurance_service,
 )
 
@@ -42,11 +43,7 @@ def sheet_rows(
         found = repo.list(repo.query().where(Tournament.id == tournament_id))
         if found:
             tour = found[0]
-            covering = [
-                p
-                for p in policies
-                if p.tournament_id == tour.id or p.covers(tour.starts_on, tour.last_day)
-            ]
+            covering = [p for p in policies if counts_at(p, tour)]
             label = t.gettext("insurance.sheet.for_tournament")
             if not covering:
                 return [SheetRow(label, t.gettext("insurance.warning.missing"), wide=True)]

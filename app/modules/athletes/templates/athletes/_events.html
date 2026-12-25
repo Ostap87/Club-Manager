@@ -2,7 +2,7 @@
    its filter leads to. The answer to HTMX is this piece alone; it goes into the
    `data-events-box` around it, which stays, so of two quick taps the last one wins. #}
 {% from "core/partials/_icons.html" import icon %}
-{% set icons = {"payment": "wallet", "membership": "id-badge", "group": "users", "competition": "trophy", "rank": "star", "document": "document", "club": "shield"} %}
+{% set icons = {"payment": "wallet", "membership": "id-badge", "training": "user", "group": "users", "competition": "trophy", "rank": "star", "document": "document", "equipment": "archive", "shop": "package", "club": "shield"} %}
 {% macro go(id, kind, n="") %}{% set href = base ~ ("&" if "?" in base else "?") ~ "kind=" ~ kind ~ ("&n=" ~ n if n else "") %}id="ev-{{ id }}" href="{{ href }}" hx-get="{{ href }}" hx-target="closest [data-events-box]" hx-sync="closest [data-events-box]:replace"{% endmacro %}
 <div class="grid gap-4" data-events="{{ events.kind }}">
   {% if events.kinds|length > 1 %}

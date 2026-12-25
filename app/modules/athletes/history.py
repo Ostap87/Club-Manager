@@ -10,7 +10,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -41,6 +43,7 @@ class History:
     total: int  # of the chosen kind
     # The payments are left out: the athlete is under 18 and the parents see them.
     parents_pay: bool = False
+    asked: int = PAGE  # how many lines were asked for, in whole portions
 
     @property
     def more(self) -> int:
@@ -95,7 +98,7 @@ def _gather(
     # Within a day the order of the kinds: the payment above the membership it is for.
     order = {k: i for i, k in enumerate(HISTORY_KINDS)}
     found.sort(key=lambda x: (-x[1].on.toordinal(), order[x[0]]))
-    return History(found[: _number(n)], kinds, kind, len(found), hidden)
+    return History(found[: _number(n)], kinds, kind, len(found), hidden, _number(n))
 
 
 def staff(
@@ -138,8 +141,24 @@ def cabinet(
     return _gather(session, ctx, athlete, t, providers, kind, n, parents_pay)
 
 
-def unkept(response: Response) -> Response:
-    """One address, two answers (a page and its piece for HTMX): the browser keeps neither."""
+def unkept(request: Request, response: Response, events: History, *pages: str) -> Response:
+    """One address, two answers (a page and its piece for HTMX): the browser keeps neither.
+
+    With a piece the address of the page it goes into (one of ``pages``) gets what was
+    chosen, so that «Back» from a record opens the same list again."""
+    here = urlsplit(request.headers.get("HX-Current-URL", ""))
+    if request.headers.get("HX-Request") and here.path in pages:
+        # A tab named by the address is the one it was opened with, not the one on screen.
+        kept = [
+            (k, "history" if k == "tab" else v)
+            for k, v in parse_qsl(here.query)
+            if k not in ("kind", "n")
+        ]
+        if events.kind:
+            kept.append(("kind", events.kind))
+        if events.asked > PAGE:
+            kept.append(("n", str(events.asked)))
+        response.headers["HX-Replace-Url"] = here.path + ("?" + urlencode(kept) if kept else "")
     response.headers["Vary"] = "HX-Request"
     response.headers["Cache-Control"] = "no-store"
     return response
