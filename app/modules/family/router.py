@@ -35,6 +35,7 @@ from app.modules.athletes.models import Athlete
 from app.modules.attendance.qr import qr_svg
 from app.modules.family import rules
 from app.modules.family.models import CONFIRMED, WAITING
+from app.modules.family.options import by_admin
 from app.modules.family.schemas import (
     AnswerIn,
     CodeIn,
@@ -148,6 +149,7 @@ def _family_page(
         waiting=[(r, svc.may_end(current, r)) for r in found if r.relation.status == WAITING],
         open_cabinets={m.athlete.id for m in mine},
         choices=svc.choices(current),
+        documents=by_admin(db, ctx.club_id),
         others=[m for m in mine if m.athlete.id != current.athlete.id],
         code=code,
         refused=invite is None and svc.was_refused(current.athlete, token),
@@ -232,6 +234,7 @@ def _join_page(
         token=token,
         word=offer.word_of_asker(),
         parental=offer.invite.choice not in (rules.SIBLING, rules.RELATIVE),
+        documents=by_admin(db, ctx.club_id),
         errors=errors or {},
         chosen=chosen,
     )
@@ -332,7 +335,9 @@ def _staff_page(
         ages={r.relative.other.id: age_on(r.relative.other.birth_date, today) for r in rows},
         guardian_gap=rules.GUARDIAN_GAP,
         can_edit=svc.can_edit(),
-        choices=rules.choices_for(athlete, today),
+        choices=svc.choices(athlete),
+        parents=svc.adds_parents(),
+        documents=svc.asks_documents(),
         candidates=svc.candidates(athlete),
         errors=errors or {},
         v=values or {},
@@ -353,9 +358,10 @@ async def staff_family_add(
 ) -> Response:
     svc = StaffFamily(db, ctx, perms)
     form = await request.form()
-    values = {k: str(form.get(k) or "") for k in ("other_id", "choice", "checked")}
+    values = {k: str(form.get(k) or "") for k in ("other_id", "choice", "checked", "documents")}
+    ticked = bool(values["checked"]), bool(values["documents"])
     try:
-        svc.create(athlete_id, values["other_id"], values["choice"], bool(values["checked"]))
+        svc.create(athlete_id, values["other_id"], values["choice"], *ticked)
     except ValidationFailed as exc:
         db.rollback()
         errors = {("add" if k == "_" else k): e for k, e in exc.errors.items()}
@@ -388,14 +394,16 @@ async def staff_family_answer(
     form = await request.form()
     try:
         if verdict == "confirm":
-            svc.confirm(athlete_id, relation_id, bool(form.get("checked")))
+            ticked = bool(form.get("checked")), bool(form.get("documents"))
+            svc.confirm(athlete_id, relation_id, *ticked)
         elif verdict == "decline":
             svc.decline(athlete_id, relation_id)
         else:
             svc.end(athlete_id, relation_id)
     except ValidationFailed as exc:
         db.rollback()
-        return _staff_page(page, db, ctx, perms, svc.athlete(athlete_id), exc.errors)
+        errors = {"_": next(iter(exc.errors.values()))}
+        return _staff_page(page, db, ctx, perms, svc.athlete(athlete_id), errors)
     db.commit()
     return redirect(_staff_path(athlete_id), flash=("success", VERDICTS[verdict]))
 
@@ -405,7 +413,11 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
     perms = PermissionService(session, ctx.actor)
     svc = StaffFamily(session, ctx, perms)
     rows = svc.of(athlete)
-    manage = svc.can_edit() or bool(_panels(session, ctx, perms, athlete))
+    manage = (
+        svc.can_edit()
+        or any(r.may_answer or r.may_end for r in rows)
+        or bool(_panels(session, ctx, perms, athlete))
+    )
     if not rows and not manage:
         return None
     waiting = sum(1 for r in rows if r.relative.relation.status == WAITING)
@@ -534,14 +546,18 @@ def api_my_family_end(athlete_id: str, relation_id: str, db: DbSession, ctx: Clu
     return Response(status_code=204)
 
 
-def _staff_out(r: StaffRow, can_edit: bool, t: Translator) -> StaffRelativeOut:
+def _staff_out(r: StaffRow, t: Translator) -> StaffRelativeOut:
     row = r.relative.relation
     return StaffRelativeOut(
-        **_out(r.relative, can_edit, t).model_dump(),
+        **_out(r.relative, r.may_end, t).model_dump(),
         asked_name=row.asked_name,
         agreed_name=row.agreed_name,
         gives_access=r.gives_access,
         access=r.access,
+        may_answer=r.may_answer,
+        waits_for=r.waits_for,
+        needs_documents=r.needs_documents,
+        documents_seen=row.documents_seen,
         problem=r.problem,
         child_alone=row.child_alone,
         doubt=r.doubt,
@@ -552,17 +568,17 @@ def _staff_answer(
     db: Session, ctx: ClubContext, perms: PermissionService, aid: str
 ) -> StaffFamilyOut:
     svc = StaffFamily(db, ctx, perms)
-    t, can_edit = get_translator("uk"), svc.can_edit()
+    t = get_translator("uk")
     return StaffFamilyOut(
-        can_edit=can_edit,
-        relatives=[_staff_out(r, can_edit, t) for r in svc.of(svc.athlete(aid))],
+        can_edit=svc.can_edit(),
+        relatives=[_staff_out(r, t) for r in svc.of(svc.athlete(aid))],
     )
 
 
 @api.get("/athletes/{athlete_id}/family", response_model=StaffFamilyOut)
 def api_family(athlete_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> StaffFamilyOut:
-    """The athlete's family in the club. Those with ``waiting`` need an answer of somebody
-    who may change athletes."""
+    """The athlete's family in the club. Those with ``may_answer`` need your answer; who
+    answers the others that wait is in ``waits_for``."""
     return _staff_answer(db, ctx, perms, athlete_id)
 
 
@@ -572,7 +588,8 @@ def api_family_add(
 ) -> StaffFamilyOut:
     """Write a relation down: confirmed at once, both cards must be yours to see. A
     parent's own account gets the cabinet of a child under 18."""
-    StaffFamily(db, ctx, perms).create(athlete_id, body.other_id, body.choice, body.checked)
+    ticked = body.checked, body.documents
+    StaffFamily(db, ctx, perms).create(athlete_id, body.other_id, body.choice, *ticked)
     db.commit()
     return _staff_answer(db, ctx, perms, athlete_id)
 
@@ -582,7 +599,7 @@ def api_family_confirm(
     athlete_id: str, relation_id: str, body: ConfirmIn, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> StaffFamilyOut:
     """It is true. A parent's own account gets the cabinet of a child under 18."""
-    StaffFamily(db, ctx, perms).confirm(athlete_id, relation_id, body.checked)
+    StaffFamily(db, ctx, perms).confirm(athlete_id, relation_id, body.checked, body.documents)
     db.commit()
     return _staff_answer(db, ctx, perms, athlete_id)
 

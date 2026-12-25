@@ -30,6 +30,10 @@ class StaffRelativeOut(RelativeOut):
         description="Confirmed, it gives the parent's own account the child's cabinet"
     )
     access: str = Field(description="open | closed (by the staff) | no_account | empty")
+    may_answer: bool = Field(description="It waits, and you may confirm or decline it")
+    waits_for: str = Field(description="Who confirms it instead of you (a message key) | empty")
+    needs_documents: bool = Field(description="Confirm it with `documents`")
+    documents_seen: bool
     problem: str | None = Field(description="Why it cannot be confirmed (a message key)")
     child_alone: bool = Field(description="A child under 18 spoke by an own account, no parent")
     doubt: bool = Field(description="Confirmed, but the cards no longer allow it")
@@ -93,6 +97,12 @@ class ConfirmIn(BaseModel):
     checked: bool = Field(
         default=False, description="A guardian less than 16 years older: the documents were seen"
     )
+    documents: bool = Field(
+        default=False,
+        description="The administrator saw the documents: asked for a parent or a guardian when "
+        "the club has them confirmed by an administrator only. Kept: that it was said, by whom "
+        "and when; nothing of the documents",
+    )
 
 
 class CreateIn(ConfirmIn):
@@ -101,5 +111,5 @@ class CreateIn(ConfirmIn):
 
 
 class StaffFamilyOut(BaseModel):
-    can_edit: bool
+    can_edit: bool = Field(description="You may write a relation down")
     relatives: list[StaffRelativeOut]

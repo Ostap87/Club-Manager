@@ -188,8 +188,10 @@ def _allowed(
         actor.is_admin and has_admin_right(session, actor, source.admin_right)
     ):
         return False
-    return all(perms.can_read(r) for r in source.permissions) and all(
-        perms.decision(a) == Decision.ALLOW for a in source.actions
+    return (
+        all(perms.can_read(r) for r in source.permissions)
+        and all(perms.decision(a) == Decision.ALLOW for a in source.actions)
+        and all(perms.decision(a) != Decision.DENY for a in source.or_proposals)
     )
 
 
