@@ -688,11 +688,8 @@ class ShopService:
         count once in each status they have."""
         base = self._visible_orders().subquery()
         orders = func.count(func.distinct(func.coalesce(base.c.basket_id, base.c.id)))
-        by = dict(
-            self.session.execute(select(base.c.status, orders).group_by(base.c.status))
-            .tuples()
-            .all()
-        )
+        found = self.session.execute(select(base.c.status, orders).group_by(base.c.status))
+        by: dict[str, int] = {status: number for status, number in found}
         out = {s: by.get(s, 0) for s in STATUSES}
         out["open"] = int(self.session.scalar(select(orders).where(base.c.status.in_(OPEN))) or 0)
         out["all"] = int(self.session.scalar(select(orders)) or 0)
