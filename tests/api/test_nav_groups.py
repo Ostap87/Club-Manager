@@ -273,7 +273,9 @@ def test_the_count_of_unread_chats_is_on_the_entry_and_on_its_tab(
 def test_pins_of_the_pages_that_became_tabs(
     admin_client: TestClient, coach_client: TestClient, seed: Seed
 ) -> None:
-    admin_client.cookies.set("scm_nav_pins", "/mail|/nowhere|/messages")
+    # The domain is the one the answers of the server use: the pin form replaces this cookie.
+    old = "/mail|/nowhere|/messages"
+    admin_client.cookies.set("scm_nav_pins", old, domain="testserver.local", path="/")
     nav = _nav(admin_client, "/mail")
     top = nav.split("<details", 1)[0]
     pinned = re.findall(r'<div class="nav-row">\s*<a href="([^"]+)" class="([^"]+)"', top)
