@@ -230,7 +230,9 @@ Whoever changes the letters of a mailbox together with its settings (a save, a r
 new letter, disconnecting, the worker that sends) locks the row of the mailbox first and
 reads it again, then the letters (`sync.lock_mailbox`). So a save comes wholly before or
 wholly after, and no two of them wait for each other. A refusal gives the lock back at once
-(`service._gives_back`), not when the request ends. What the old settings came to (a
+(`service._gives_back`), not when the request ends. Nothing is locked while a mail server
+is asked: a local change (read, flag, move) is written down as done after the answer, one
+letter at a time, and one made meanwhile stays for the next run. What the old settings came to (a
 refused login, an error, "works") is not written on the ones saved meanwhile.
 
 What a new password does is said in the mailbox form before it is saved

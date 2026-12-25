@@ -574,65 +574,83 @@ def apply_pending(session: Session, mb: Mailbox, imap: ImapSession) -> None:
             )
         )
     )
-    if not rows:
-        return
     folders = {
         f.id: f for f in session.scalars(select(MailFolder).where(MailFolder.mailbox_id == mb.id))
     }
+    # Nothing is held while the server is asked: each answer is written down on its own.
+    session.commit()
     by_role = {f.role: f for f in folders.values()}
     for folder_id in {m.folder_id for m in rows}:
         folder = folders.get(folder_id)
         if folder is None:
             continue
-        mine = [m for m in rows if m.folder_id == folder_id]
+        # What is sent now; what is changed here meanwhile stays for the next run.
+        mine = [(m, dict(m.pending or {})) for m in rows if m.folder_id == folder_id]
         try:
             status = imap.select(folder.raw_name, readonly=False)
         except MailError as e:
             if not _permanent(e):
                 raise
-            for msg in mine:  # the folder is gone or refuses changes: give up on them
-                msg.pending = None
-                msg.removed = False
-            session.commit()
+            for msg, asked in mine:  # the folder is gone or refuses changes: give up on them
+                _settle(session, msg, asked)
             continue
-        for msg in mine:
+        for msg, asked in mine:
             try:
-                _apply_one(session, imap, msg, status, folder, by_role)
+                gone = _apply_one(imap, msg, asked, status, folder, by_role)
             except MailError as e:
                 if not _permanent(e):
                     raise
-                msg.pending = None
-                msg.removed = False
-        session.flush()
-        _recount(session, folder)
+                gone = False
+            _settle(session, msg, asked, gone=gone)
+        begin_write(session)
+        # Another account may have been set meanwhile, and the folders went with the old one.
+        if session.scalar(select(MailFolder.id).where(MailFolder.id == folder.id)) is not None:
+            _recount(session, folder)
         session.commit()
 
 
 def _apply_one(
-    session: Session,
     imap: ImapSession,
     msg: MailMessage,
+    asked: dict[str, object],
     status: transport.FolderStatus,
     folder: MailFolder,
     by_role: dict[str, MailFolder],
-) -> None:
-    pending = dict(msg.pending or {})
+) -> bool:
+    """Ask the server for these changes. True: the letter is not in this folder any more."""
     if msg.uidvalidity != status.uidvalidity:
-        session.delete(msg)
-        return
+        return True
     for key, flag in (("seen", "\\Seen"), ("flagged", "\\Flagged"), ("answered", "\\Answered")):
-        if key in pending:
-            imap.store([msg.uid], flag, add=bool(pending[key]))
-    target = pending.get("move")
-    if isinstance(target, str):
-        dest = by_role.get(target)
-        if dest is not None and dest.id != folder.id:
-            imap.move([msg.uid], dest.raw_name)
-            # The moved copy arrives with a new UID on the next sync of ``dest``.
-            session.delete(msg)
-            return
-        msg.removed = False
-    msg.pending = None
+        if key in asked:
+            imap.store([msg.uid], flag, add=bool(asked[key]))
+    target = asked.get("move")
+    dest = by_role.get(target) if isinstance(target, str) else None
+    if dest is None or dest.id == folder.id:
+        return False
+    imap.move([msg.uid], dest.raw_name)
+    return True  # the moved copy arrives with a new UID on the next sync of ``dest``
+
+
+def _settle(
+    session: Session, msg: MailMessage, asked: dict[str, object], *, gone: bool = False
+) -> None:
+    """Write down that these changes are done (or given up), and nothing more: the letter
+    may have been changed again while the server answered, or dropped from the copy."""
+    begin_write(session)
+    now = session.scalar(
+        select(MailMessage)
+        .where(MailMessage.id == msg.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if now is not None and gone:
+        session.delete(now)
+    elif now is not None:
+        left = {k: v for k, v in (now.pending or {}).items() if k not in asked or asked[k] != v}
+        now.pending = left or None
+        if "move" not in left:
+            now.removed = False
+    session.commit()
 
 
 # ---- bodies and attachments -----------------------------------------------------------------

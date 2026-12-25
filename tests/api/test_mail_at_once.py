@@ -25,13 +25,13 @@ from app.core.db import get_db, utcnow
 from app.core.storage import current_storage
 from app.modules.mail import service as mail_service
 from app.modules.mail import sync, transport
-from app.modules.mail.fake import FakeServer
+from app.modules.mail.fake import FakeImap, FakeServer
 from app.modules.mail.models import Mailbox, MailOutbox
 from app.modules.mail.service import MailService
 from app.modules.mail.settings import MailEnv
 from app.modules.mail.transport import AuthFailed, MailError
 from tests.api.test_at_once import _headers, live  # noqa: F401 - the fixture of the server
-from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, run_jobs
+from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, messages, run_jobs
 from tests.conftest import page_csrf
 from tests.support.other_writer import write_lock_is_free
 
@@ -600,3 +600,116 @@ def test_a_mailbox_with_very_many_unsent_letters_can_be_disconnected(
     r = admin_client.post(f"{url}/delete", data=form, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/mail"
     assert _status(db) == {}
+
+
+# ---- what was changed here goes to the mail server ----------------------------------------
+
+
+@pytest.fixture
+def pair(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> tuple[str, str, str]:
+    """A mailbox and its two letters, both just marked as read, not yet on the server."""
+    for n in (1, 2):
+        server.add("INBOX", inbox_raw(n))
+    mailbox = str(connect(admin_client)["id"])
+    full_sync(db, settings, mailbox)
+    jobs.clear()
+    ids = {m["subject"]: m["id"] for m in messages(admin_client, mailbox)}
+    for one in ids.values():
+        _mark(admin_client, one, seen=True)
+    return mailbox, ids["Лист 1"], ids["Лист 2"]
+
+
+def _mark(c: TestClient, letter: str, **flags: bool) -> None:
+    assert c.patch(f"/api/v1/mail/messages/{letter}", json=flags).status_code == 200
+
+
+def _on_store(monkeypatch: pytest.MonkeyPatch, act: Callable[[int], None]) -> None:
+    """``act(n)`` runs while the server is asked for the n-th change, once each."""
+    original, calls = FakeImap.store, []
+
+    def store(self: FakeImap, uids: list[int], flag: str, *, add: bool) -> None:
+        calls.append(1)
+        act(len(calls))
+        original(self, uids, flag, add=add)
+
+    monkeypatch.setattr(FakeImap, "store", store)
+
+
+def test_nobody_waits_while_the_mail_server_answers(
+    pair: tuple[str, str, str], settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free: list[bool] = []
+    _on_store(monkeypatch, lambda _n: free.append(write_lock_is_free()))
+    sync.work_now(pair[0], settings)
+    assert free == [True, True]
+
+
+def test_a_change_made_while_the_one_before_it_is_on_its_way_is_not_lost(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    pair: tuple[str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mailbox, one, two = pair
+
+    def act(n: int) -> None:
+        if n == 1:
+            for letter in (one, two):  # the one on its way and the one that waits
+                _mark(admin_client, letter, seen=False, flagged=True)
+
+    _on_store(monkeypatch, act)
+    sync.work_now(mailbox, settings)
+    run_jobs(jobs)
+    assert [m.flags for m in server.folders["INBOX"].messages.values()] == [{"\\Flagged"}] * 2
+    full_sync(db, settings, mailbox)
+    shown = messages(admin_client, mailbox)
+    assert [(m["seen"], m["flagged"]) for m in shown] == [(False, True)] * 2
+    assert not sync._has_work(db, _box(db, mailbox))
+
+
+def test_a_break_in_the_middle_neither_loses_nor_repeats_a_change(
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    pair: tuple[str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def act(n: int) -> None:
+        if n == 2:
+            raise MailError("network")
+
+    _on_store(monkeypatch, act)
+    sync.work_now(pair[0], settings)
+    assert len(server.stores) == 1 and _box(db, pair[0]).status == "error"
+    full_sync(db, settings, pair[0])
+    assert sorted(uid for _f, uid, _flag, _add in server.stores) == [1, 2]
+    assert _box(db, pair[0]).status == "ok"
+
+
+def test_the_settings_change_while_the_mail_server_answers(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    jobs: list,
+    pair: tuple[str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cached letters go at that moment; the worker goes on without them."""
+    mailbox = pair[0]
+
+    def act(n: int) -> None:
+        if n == 1:
+            r = admin_client.patch(f"/api/v1/mail/mailboxes/{mailbox}", json={"imap_port": 994})
+            assert r.status_code == 200
+
+    _on_store(monkeypatch, act)
+    sync.work_now(mailbox, settings)
+    run_jobs(jobs)
+    box = _box(db, mailbox)
+    assert (box.status, box.last_error) == ("ok", None)
+    assert [m["seen"] for m in messages(admin_client, mailbox)] == [True, True]
