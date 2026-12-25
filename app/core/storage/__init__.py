@@ -189,10 +189,10 @@ class ObservedStorage(Storage):
         return self.inner.get(key)
 
     def delete(self, key: str) -> None:
-        existed = self.inner.exists(key)
+        """The listeners hear of it also when the file was missing already (lost by the
+        disk): what they keep about it is over all the same."""
         self.inner.delete(key)
-        if existed:
-            self._emit(StorageEvent("delete", key))
+        self._emit(StorageEvent("delete", key))
 
     def exists(self, key: str) -> bool:
         return self.inner.exists(key)

@@ -198,12 +198,18 @@ The widget flags outstanding errors without exposing account identifiers or erro
 - **The `cloud.sync` job (every 3 minutes).** It uploads queued files, 50 per run. A
   temporary failure (no Internet, Google 5xx, 429 rate limit) is retried after 1, 5, 30,
   120 and 720 minutes, respecting `Retry-After`. After `SCM_CLOUD_MAX_ATTEMPTS` (default
-  8) attempts the file is marked "error". "Повторити" in the tab re-queues it.
+  8) attempts the file is marked "error". "Повторити" in the tab repeats what failed: an
+  upload is uploaded again, a deletion of a copy is deleted again. A file that is no longer
+  on the disk is never uploaded, and a copy is deleted only when the file was deleted on
+  purpose, is not on the disk and mirrored deletions are still on; otherwise the copy stays.
+  An error of a file deleted on purpose, or of a backup, that is neither on the disk nor in
+  Drive is closed by the button. A file nobody deleted that is lost in both places stays.
+  The table of all the states is at the top of `app/modules/cloud/service.py`.
 - **Drive is full.** The file gets the error "На Google Диску закінчилося місце", and the
   storage warnings appear.
 - **Revoked access.** The account switches to "Потрібно підключити знову"; the queue is
   kept.
-- **The `cloud.verify` job (daily at 04:30).** It checks that every uploaded copy still
+- **The `cloud.verify` job (daily at 04:31).** It checks that every uploaded copy still
   exists in Drive. A copy removed from Drive is uploaded again. It also queues files of
   "automatic" areas that have no copy yet, for example files stored while the cloud was
   disconnected.
@@ -213,7 +219,8 @@ The widget flags outstanding errors without exposing account identifiers or erro
 
 When a file is removed in the app for good (purge, or a replaced scan), the cloud copy is
 **kept** by default. With "Видаляти копію в хмарі…" switched on, the copy is moved to the
-Drive trash, where Google keeps it for 30 days. Soft-deleted records keep their files and
+Drive trash, where Google keeps it for 30 days. If the file is on the disk again by then,
+the copy stays; it also stays when mirrored deletions are switched off meanwhile. Soft-deleted records keep their files and
 their copies.
 
 ## Who can do what
@@ -348,7 +355,15 @@ it asks to run `python -m app.cli backup check`. `decrypt` of this module is for
 After each backup (scheduled, "Create backup now" or `backup create`), the zip is queued.
 The next `cloud.sync` run encrypts it and uploads it in 8 MiB chunks (resumable upload).
 Older copies beyond the retention are moved to the Drive trash by the **next**
-`cloud.sync` run (retention runs before the uploads of a run).
+`cloud.sync` run (retention runs before the uploads of a run). Before that the job looks in
+Drive for the copies it keeps (the ten newest every time, older ones when the daily check has
+not seen them for 36 hours, at most 50 questions per run). If one is missing or Drive does
+not answer, no backup is deleted in that run. When Drive refuses to answer about a copy, or
+has not answered for a day, the cloud tab and "Потребує уваги" say so until it does.
+
+A backup whose name has a later date than its upload was made while the clock of the server
+was wrong. It counts as made when it was uploaded, or when the wrong date was noticed. It
+takes no place among the copies to keep, and is deleted once enough newer backups are there.
 
 Backups made with `python -m app.cli backup create` are queued too; the running server
 uploads them at its next `cloud.sync` run.
@@ -358,7 +373,7 @@ uploads them at its next `cloud.sync` run.
 | Job / command                                   | What it does                                    |
 |-------------------------------------------------|-------------------------------------------------|
 | `cloud.sync` (every 3 min)                      | upload, retry, restore, mirror deletions, quota |
-| `cloud.verify` (daily 04:30)                    | re-upload copies missing in Drive               |
+| `cloud.verify` (daily 04:31)                    | re-upload copies missing in Drive               |
 | `python -m app.cli jobs run cloud.sync`         | run a sync now                                  |
 | `python -m app.modules.cloud key-export`        | print the cloud encryption key                  |
 | `python -m app.modules.cloud fetch-backup`      | download the latest backup from Drive           |

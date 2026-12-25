@@ -17,7 +17,7 @@ from app.core.attention import (
 )
 from app.core.db import utcnow
 from app.modules.cloud.models import AccountStatus, CloudObject, ObjectStatus
-from app.modules.cloud.service import CloudService
+from app.modules.cloud.service import CloudService, standing_retention
 
 PAGE = "/admin/cloud"
 STUCK_AFTER = timedelta(hours=3)
@@ -68,20 +68,37 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
             href=PAGE,
             action_key="cloud.attention.open",
         )
-    count, first, last = q.session.execute(
+    standing = None if lost else standing_retention(q.session, q.ctx.club_id)
+    if standing is not None:
+        yield AttentionItem(
+            key="retention",
+            occurrence="retention",
+            title=q.t.gettext("cloud.retention.title"),
+            subject=subject,
+            detail=q.t.gettext("cloud.retention.detail"),
+            since=q.day(standing.updated_at),
+            tone=WARNING,
+            href=PAGE,
+            action_key="cloud.attention.open",
+        )
+    count, deletions, first, last = q.session.execute(
         select(
-            func.count(), func.min(CloudObject.updated_at), func.max(CloudObject.updated_at)
+            func.count(),
+            func.count().filter(CloudObject.delete_failed),
+            func.min(CloudObject.updated_at),
+            func.max(CloudObject.updated_at),
         ).where(
             CloudObject.club_id == q.ctx.club_id,
             CloudObject.status == ObjectStatus.ERROR.value,
         )
     ).one()
     if count:
+        what = "files" if not deletions else "copies" if deletions == count else "both"
         yield AttentionItem(
             key="files",
             occurrence="files",
             moment=last,
-            title=q.t.gettext("cloud.attention.files"),
+            title=q.t.gettext(f"cloud.attention.{what}"),
             subject=subject,
             detail=q.t.ngettext("cloud.attention.files_count", int(count)),
             since=q.day(first),

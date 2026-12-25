@@ -23,7 +23,7 @@ from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep
 from app.core.storage.space import format_size
 from app.core.web.templating import PageDep, redirect
-from app.modules.cloud.models import AccountStatus, CloudObject
+from app.modules.cloud.models import UNCONFIRMED, AccountStatus, CloudObject
 from app.modules.cloud.service import (
     MODULE,
     RESOURCE,
@@ -33,6 +33,7 @@ from app.modules.cloud.service import (
     connected_account,
     find_settings_row,
     quota_info,
+    standing_retention,
 )
 from app.modules.cloud.sync import revoke_in_background, start_connect_worker
 
@@ -46,9 +47,13 @@ def widget_context(db: Session, ctx: ClubContext) -> dict[str, Any]:
         return {}
     problem = db.scalar(
         select(CloudObject.id)
-        .where(CloudObject.club_id == ctx.club_id, CloudObject.last_error.is_not(None))
+        .where(
+            CloudObject.club_id == ctx.club_id,
+            CloudObject.last_error.is_not(None),
+            CloudObject.last_error.not_like(f"{UNCONFIRMED}%"),
+        )
         .limit(1)
-    )
+    ) or standing_retention(db, ctx.club_id)
     return {
         "state": AccountStatus(account.status).value,
         "last_sync_at": account.last_sync_at,
@@ -79,6 +84,7 @@ def _page_context(svc: CloudService, storage: Any) -> dict[str, Any]:
         "areas": svc.area_rows(),
         "backup_counts": svc.backup_counts(),
         "errors_list": svc.recent_errors(),
+        "standing": standing_retention(svc.session, svc.ctx.club_id) if acc else None,
         "missing": svc.missing_locally(storage) if acc else [],
         "quota": quota_info(svc.session, svc.ctx.club_id),
         "is_superadmin": svc.ctx.actor.is_superadmin,
@@ -189,10 +195,12 @@ def upload_all(
 
 
 @web.post("/admin/cloud/retry")
-def retry(db: DbSession, ctx: ClubCtx, actor: AdminActor, area: str | None = None) -> Response:
-    CloudService(db, ctx).retry_errors(area)
+def retry(
+    db: DbSession, ctx: ClubCtx, storage: StorageDep, actor: AdminActor, area: str | None = None
+) -> Response:
+    result = CloudService(db, ctx).retry_errors(storage, area)
     db.commit()
-    return _back("success", "cloud.flash.retry")
+    return _back(*result.message)
 
 
 @web.post("/admin/cloud/objects/{object_id}/restore")
@@ -490,8 +498,10 @@ def api_upload_all(
 
 
 @api.post("/cloud/retry", response_model=CountOut, status_code=202)
-def api_retry(db: DbSession, ctx: ClubCtx, actor: AdminActor, area: str | None = None) -> Any:
-    n = CloudService(db, ctx).retry_errors(area)
+def api_retry(
+    db: DbSession, ctx: ClubCtx, storage: StorageDep, actor: AdminActor, area: str | None = None
+) -> Any:
+    n = CloudService(db, ctx).retry_errors(storage, area).repeated
     db.commit()
     return CountOut(queued=n)
 
