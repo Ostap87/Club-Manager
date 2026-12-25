@@ -40,7 +40,7 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes import selfedit
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.queries import scoped
+from app.modules.athletes.queries import NAMES_ONLY, scoped
 from app.modules.portal.models import PortalLink
 
 ACCOUNT = "athlete.account"
@@ -243,6 +243,9 @@ class PortalService:
                 Athlete.deleted_at.is_(None),
             )
             .order_by(PortalLink.relation != "self", Athlete.sort_name)
+            # The club, the disciplines and the parents are on the profile alone: there they
+            # are read when asked for.
+            .options(*NAMES_ONLY)
         )
         return [(link, a) for link, a in rows]
 

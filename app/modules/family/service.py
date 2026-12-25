@@ -150,6 +150,8 @@ def _relatives(
         )
         .order_by(FamilyRelation.created_at, FamilyRelation.id)
     ).all()
+    if not rows:  # most athletes: nobody to look for
+        return []
     wanted = {i for r in rows for i in (r.athlete_id, r.other_id)}
     people = {
         a.id: a

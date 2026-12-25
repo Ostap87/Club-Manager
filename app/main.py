@@ -267,7 +267,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # check the link and the module themselves.
     mount_public_routers(app, registry)
 
-    for spec in registry.all():
+    # A request tries the routes one after another. The families open the cabinet all at once,
+    # so its routes stand first; no other module answers at the same addresses.
+    for spec in sorted(registry.all(), key=lambda s: s.name != "portal"):
         # The module first (absent when off), then an administrator's right for the
         # module's settings pages (owner's decision Q8).
         guard = [Depends(module_guard(spec.name)), Depends(require_module_area)]
