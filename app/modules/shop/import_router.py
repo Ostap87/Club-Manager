@@ -12,7 +12,7 @@ import binascii
 import json
 from typing import Annotated, Any, BinaryIO
 
-from fastapi import APIRouter, File, Form, Query, Request, UploadFile
+from fastapi import File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import FormData
@@ -26,7 +26,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, StorageFull
-from app.core.web.release import ReleasingRoute
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.importer import (
     COLUMNS,
@@ -40,8 +40,8 @@ from app.modules.shop.photos import MB, ZIP_MAX_BYTES, NoPhotos, Photos, ZipRefu
 from app.modules.shop.service import ITEM, ShopService
 from app.modules.shop.staging import drop_staged, purge_staged, stage_zip, staged_zip
 
-web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
-api = APIRouter(tags=["shop"], route_class=ReleasingRoute)
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["shop"])
 
 
 def require_import(perms: PermissionService) -> None:

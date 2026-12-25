@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Request
+from fastapi import Form, Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ActorDep, DbSession, Perms, SettingsDep, safe_next
+from app.core.web.release import APIRouter
 from app.core.web.templating import (
     MAX_NAV_PINS,
     NAV_PINS_COOKIE,

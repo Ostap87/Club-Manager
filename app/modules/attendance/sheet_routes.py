@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, Request
+from fastapi import Form, Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
@@ -16,6 +16,7 @@ from app.core.i18n import Translator, get_translator
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.attendance.marking import (
     DAY,

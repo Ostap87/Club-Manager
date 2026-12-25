@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -32,6 +32,7 @@ from app.core.auth.sign_in_changes import EMAIL, note
 from app.core.config import Settings
 from app.core.models import User, UserSession
 from app.core.rbac.account_scope import is_protected
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)

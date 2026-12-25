@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, Option
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.filters import people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, Request
+from fastapi import Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
@@ -40,6 +40,7 @@ from app.core.models import Club, User, UserSession
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.permissions import resources
 from app.core.ui import hidden_ui
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)

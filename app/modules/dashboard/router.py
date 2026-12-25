@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -25,6 +25,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.start_page import home_href, start_page
 from app.core.ui import blocked_path, hidden_ui
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.dashboard.widgets import ONBOARDING_DISMISSED, _club_rows
 

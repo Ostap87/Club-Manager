@@ -6,13 +6,14 @@ from datetime import date, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, FilterBar, multi_params
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.groups.filters import matching, mine_field, only, quick_fields
 from app.modules.groups.models import TrainingGroup, TrainingPlan

@@ -14,13 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import read_once
 from app.core.models import ModuleSetting, Role
 from app.core.rbac.permissions import Resource, resources
+from app.core.web.release import APIRouter
 
 if TYPE_CHECKING:
     from app.core.config import Settings

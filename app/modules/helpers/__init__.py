@@ -7,11 +7,10 @@ badge visible only to users who can see that entry."""
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import HeaderBadgeProvider
 from app.modules.helpers.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.helpers.router import api, header_badges, web

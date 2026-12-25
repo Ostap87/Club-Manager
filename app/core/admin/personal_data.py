@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import Form, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -33,6 +33,7 @@ from app.core.retention import (
     save,
 )
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(prefix="/personal-data", include_in_schema=False)

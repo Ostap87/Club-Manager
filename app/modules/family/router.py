@@ -12,7 +12,7 @@ import re
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from markupsafe import Markup
 from sqlalchemy.orm import Session
@@ -28,6 +28,7 @@ from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.extensions import FAMILY_PANEL, ProfileSection

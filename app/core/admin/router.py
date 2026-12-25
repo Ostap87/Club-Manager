@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Form, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -43,6 +43,7 @@ from app.core.modules.registry import actor_role_labels
 from app.core.rbac.account_scope import is_protected, may_change_account
 from app.core.rbac.admin_rights import ADMIN_RIGHTS, BY_KEY
 from app.core.rbac.permissions import Level
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[AdminArea])

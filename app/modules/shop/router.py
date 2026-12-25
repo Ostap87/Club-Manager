@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import File, Query, Request, UploadFile
 from fastapi.responses import Response
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
@@ -14,7 +14,7 @@ from app.core.errors import ValidationFailed
 from app.core.money import CURRENCIES, fmt_money
 from app.core.saved_filters import address
 from app.core.storage import StorageDep, file_response
-from app.core.web.release import ReleasingRoute
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.basket import Asked
 from app.modules.shop.filters import catalogue_bar, orders_bar
@@ -42,8 +42,8 @@ from app.modules.shop.service import (
 )
 from app.modules.shop.stock import CHART, clean_names, size_views
 
-web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
-api = APIRouter(tags=["shop"], route_class=ReleasingRoute)
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["shop"])
 
 ITEM_FIELDS = (
     "code",

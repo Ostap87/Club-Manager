@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, Request, UploadFile
+from fastapi import Form, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
@@ -16,6 +16,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, StorageDep
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.duplicates import CODE
 from app.modules.athletes.schemas import DuplicateOut

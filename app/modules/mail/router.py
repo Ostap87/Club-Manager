@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Query, Request, UploadFile
+from fastapi import Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from jinja2 import pass_context
 from markupsafe import Markup
@@ -26,6 +26,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep
 from app.core.storage.names import content_disposition
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.mail import sync

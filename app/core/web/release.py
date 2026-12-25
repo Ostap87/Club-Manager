@@ -17,6 +17,7 @@ import inspect
 from collections.abc import Callable
 from typing import Any
 
+import fastapi
 from fastapi.routing import APIRoute
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -67,7 +68,17 @@ def releasing(endpoint: Callable[..., Any]) -> Callable[..., Any]:
 
 
 class ReleasingRoute(APIRoute):
-    """``APIRouter(route_class=ReleasingRoute)``: for routes that write under the lock."""
+    """A route whose endpoint lets the database go when it is refused."""
 
     def __init__(self, path: str, endpoint: Callable[..., Any], **options: Any) -> None:
         super().__init__(path, releasing(endpoint), **options)
+
+
+class APIRouter(fastapi.APIRouter):
+    """The router of the whole program, instead of FastAPI's own: SQLite has one write lock for
+    everything, so a refusal of any page may stop any other (``test_architecture.py`` looks
+    that nobody makes the other one)."""
+
+    def __init__(self, *args: Any, **options: Any) -> None:
+        options.setdefault("route_class", ReleasingRoute)
+        super().__init__(*args, **options)

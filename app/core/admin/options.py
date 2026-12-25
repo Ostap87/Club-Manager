@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -24,6 +24,7 @@ from app.core.options import (
     OptionState,
     UnknownOption,
 )
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 
 # Mounted under the admin routers: /admin/options and /api/v1/admin/options.

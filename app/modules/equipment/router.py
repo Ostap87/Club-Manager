@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession
@@ -14,6 +14,7 @@ from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, FilterBar, Option, Params, multi_params
 from app.core.i18n import Translator
 from app.core.money import CURRENCIES, fmt_money
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.filters import club_field, people_bar
 from app.modules.athletes.service import MemberClubService

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Response
+from fastapi import Response
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import ClubCtx, DbSession
@@ -13,6 +13,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep
 from app.modules.athletes.extensions import HeaderBadge, TimelineEntry, in_cabinet
 from app.modules.athletes.models import Athlete

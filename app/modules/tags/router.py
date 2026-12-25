@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from app.core.db import savepoint
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import BulkOutcome, BulkService
 from app.modules.athletes.extensions import BlockSummary

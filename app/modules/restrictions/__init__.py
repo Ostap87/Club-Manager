@@ -4,12 +4,11 @@ picking a team, so an injured athlete is not entered for a tournament by mistake
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import (
     FLAGS,
     HEADER_BADGES,

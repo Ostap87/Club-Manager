@@ -165,7 +165,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter
+from app.core.web.release import APIRouter  # not FastAPI's: a refusal lets the lock go
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 

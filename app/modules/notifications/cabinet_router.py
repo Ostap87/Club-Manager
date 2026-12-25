@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from app.core.auth.deps import Auth, ClubCtx, DbSession, SettingsDep, client_ip
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.models import Role, User
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.notifications.cabinet import KINDS, cabinets_ready
 from app.modules.notifications.models import Channel, NotificationPref

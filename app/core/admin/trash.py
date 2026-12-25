@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Query, Request
+from fastapi import Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -29,6 +29,7 @@ from app.core.trash import (
     TrashKind,
     TrashService,
 )
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers: /admin/trash and /api/v1/admin/trash.

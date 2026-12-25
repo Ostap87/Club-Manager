@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy import Select
 
@@ -22,6 +22,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import PREVIEW_ALL, ReportEngine, ReportState, to_csv
 from app.core.ui import hidden_ui
 from app.core.watch import count_export
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep
 from app.modules.athletes import flags, queries
 from app.modules.athletes.basket import Basket, may_select, selection_context

@@ -6,7 +6,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from fastapi import APIRouter
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
@@ -16,6 +15,7 @@ from app.core.phones import compact_phone
 from app.core.storage import StorageDep
 from app.core.ui import blocked_path
 from app.core.watch import count_card
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import selection_links
 from app.modules.athletes.coach_contacts import staff_chat

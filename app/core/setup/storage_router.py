@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException
+from fastapi import Form, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -24,6 +24,7 @@ from app.core.errors import ValidationFailed
 from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.storage.space import QUOTA_EXTENSION_POINT, disk_usage, format_size
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(include_in_schema=False)

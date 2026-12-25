@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.rbac.service import PermissionService
 from app.core.watch import count_cards
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.duplicates import PossibleDuplicates
 from app.modules.athletes.filters import club_field, search_placeholder

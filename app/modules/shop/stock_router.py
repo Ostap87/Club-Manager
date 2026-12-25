@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -16,15 +16,15 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
 from app.core.models import User
 from app.core.tenancy import NotFound
-from app.core.web.release import ReleasingRoute
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.models import ShopItem
 from app.modules.shop.router import AVAILABILITY_BADGE, SizeOut, size_out
 from app.modules.shop.service import ITEM, ShopService
 from app.modules.shop.stock import AVAILABILITY, CHART, REASON_MAX, STOCK_MAX, size_views
 
-web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
-api = APIRouter(tags=["shop"], route_class=ReleasingRoute)
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["shop"])
 
 NUMBER = "number_"  # a field of the form of arrival: number_<id of the size>
 DESCRIBED = ("name", "availability", "expected_on")

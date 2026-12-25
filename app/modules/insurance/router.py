@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import File, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUpload
@@ -21,6 +21,7 @@ from app.core.names import fold_name, sort_key
 from app.core.rbac.permissions import Decision
 from app.core.storage import StorageDep, file_response
 from app.core.storage.names import document_name
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub

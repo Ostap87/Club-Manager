@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException
+from fastapi import Form, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -26,6 +26,7 @@ from app.core.backup import keys, mirror
 from app.core.backup.keys import BackupKey
 from app.core.config import Settings
 from app.core.errors import ValidationFailed
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(prefix="/backups/encryption", include_in_schema=False)

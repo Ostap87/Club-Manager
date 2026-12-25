@@ -4,8 +4,6 @@ log with retries, and each user's own notification settings."""
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.auth.reset_channels import RESET_CHANNEL_EXTENSION_POINT
@@ -22,6 +20,7 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_NOTICE_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.notifications import (
     admin_contact_notice,
     appointees_notice,

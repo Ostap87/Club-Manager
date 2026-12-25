@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, Request
+from fastapi import Form, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
@@ -20,6 +20,7 @@ from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, FilterBar, Option, back_to, multi_params
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.cabinet import RULE_KINDS as CABINET_KINDS
 from app.modules.notifications.cabinet import cabinets_ready

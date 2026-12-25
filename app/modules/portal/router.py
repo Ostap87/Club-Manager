@@ -8,7 +8,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from app.core.invitations.service import InvitationService
 from app.core.models import Invitation, Role
 from app.core.storage import StorageDep, file_response
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import history
 from app.modules.athletes.coach_contacts import out as contact_out

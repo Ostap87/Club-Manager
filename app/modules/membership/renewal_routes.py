@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -17,7 +17,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.filters import multi_params
 from app.core.rbac.service import PermissionService
-from app.core.web.release import ReleasingRoute
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.basket import chosen_ids
 from app.modules.membership import domain, listing
@@ -47,8 +47,8 @@ OWN = "own:"  # + membership id: which of ``FOLLOW`` a person has typed
 FOLLOW = ("end_date", "base_price")  # nobody typed them: they follow the plan and the start
 INSTEAD = "instead:"  # + plan id
 
-web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
-api = APIRouter(prefix="/membership/renewals", tags=["membership"], route_class=ReleasingRoute)
+web = APIRouter(include_in_schema=False)
+api = APIRouter(prefix="/membership/renewals", tags=["membership"])
 
 
 def _service(db: Any, ctx: Any, perms: PermissionService, settings: Any) -> RenewalService:

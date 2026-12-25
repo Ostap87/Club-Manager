@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, HTTPException
+from fastapi import Form, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -37,6 +37,7 @@ from app.core.rbac.defaults import (
 from app.core.rbac.permissions import Level, Resource, resources
 from app.core.rbac.presets import PRESETS, level_for
 from app.core.rbac.service import PermissionDenied
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers (``app/core/admin/router.py``), which add the admin

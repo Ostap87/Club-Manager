@@ -3,12 +3,11 @@ accompanies them, the travel plan, a CSV export and a printable A4 sheet."""
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.competitions.extensions import TournamentSection
 from app.modules.teams.audit import ENTITIES as AUDIT_ENTITIES

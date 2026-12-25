@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.core.filters import QUICK, Field, FilterBar, Option, Params, back_to, m
 from app.core.i18n import Translator, get_translator
 from app.core.models import Role
 from app.core.names import finder
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.extensions import PortalBrief

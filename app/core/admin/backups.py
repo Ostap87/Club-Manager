@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from app.core.backup import keys, mirror
 from app.core.config import Settings
 from app.core.context import Actor
 from app.core.rbac.service import PermissionDenied
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers: /admin/backups and /api/v1/admin/backups.

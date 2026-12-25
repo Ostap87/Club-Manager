@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Form, HTTPException
+from fastapi import Form, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -18,6 +18,7 @@ from app.core.context import Actor
 from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.modules.registry import ModuleAccess, registry
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers (``app/core/admin/router.py``), which add the admin

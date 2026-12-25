@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.core.filters import QUICK, Field, Option
 from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.names import sort_key
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.absence.schemas import AbsenceIn, AbsenceOut, ComingOut, StaffAbsenceOut
 from app.modules.absence.service import (

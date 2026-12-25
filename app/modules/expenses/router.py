@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import File, Form, Request, UploadFile
 from fastapi.responses import Response
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
@@ -25,6 +25,7 @@ from app.core.money import fmt_money
 from app.core.storage import StorageDep, file_response
 from app.core.storage.held import held, hold, release
 from app.core.storage.names import document_name
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.expenses.models import Expense, ExpenseCategory
 from app.modules.expenses.schemas import (

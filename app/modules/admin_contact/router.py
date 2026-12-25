@@ -4,11 +4,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
 from app.core.auth.deps import ActorDep, ClubCtx, DbSession
 from app.core.errors import ValidationFailed
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.admin_contact.schemas import AdminContactIn, AdminContactOut
 from app.modules.admin_contact.service import (

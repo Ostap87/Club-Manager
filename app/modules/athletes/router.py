@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import Query, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
 from starlette.datastructures import FormData, UploadFile
@@ -29,6 +29,7 @@ from app.core.storage.held import held, hold, release
 from app.core.storage.images import CropBox, document, square_photo
 from app.core.ui import hidden_ui
 from app.core.watch import count_card, count_cards
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes import history, queries
 from app.modules.athletes.disciplines import expand_ids

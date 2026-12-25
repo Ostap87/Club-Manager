@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, Option
 from app.core.i18n import Translator
 from app.core.models import Role
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.filters import people_bar

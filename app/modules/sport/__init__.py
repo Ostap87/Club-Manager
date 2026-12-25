@@ -3,13 +3,12 @@ memberships with annual fees. Reference data is per club and editable by the adm
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.sport.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.sport.reports import EXTENSION

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Form, HTTPException, Query, Request
+from fastapi import Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,7 @@ from app.core.filters import MAX_QUERY, QUICK, FilterBar, Option, multi_params
 from app.core.filters import Field as FilterField
 from app.core.models import ChangeRequest, ChangeStatus
 from app.core.web.paging import ALL
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)

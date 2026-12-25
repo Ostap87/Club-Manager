@@ -3,8 +3,6 @@ QR attendance: the athletes' personal codes and the entrance devices that scan t
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import (
@@ -20,6 +18,7 @@ from app.core.modules.registry import (
 )
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import (
     ENTRY_CODE,
     PORTAL_CARD,

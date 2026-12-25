@@ -7,13 +7,12 @@ schedule."""
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import (
     BULK_ACTIONS,
     FAMILY_COACHES,

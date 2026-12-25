@@ -9,7 +9,7 @@ import re
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
 from app.core.auth.confirm import Confirmed
@@ -26,7 +26,7 @@ from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.paging import paginate
-from app.core.web.release import ReleasingRoute
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.models import AthleteStatus
@@ -83,8 +83,8 @@ from app.modules.membership.service import (
 )
 from app.modules.membership.trainings import Usage
 
-web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
-api = APIRouter(prefix="/membership", tags=["membership"], route_class=ReleasingRoute)
+web = APIRouter(include_in_schema=False)
+api = APIRouter(prefix="/membership", tags=["membership"])
 
 
 def _svc(db: Any, ctx: ClubContext, perms: PermissionService, currency: str) -> MembershipService:

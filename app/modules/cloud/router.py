@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from jinja2 import pass_context
 from markupsafe import Markup
@@ -22,6 +22,7 @@ from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep
 from app.core.storage.space import format_size
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.cloud.models import UNCONFIRMED, AccountStatus, CloudObject
 from app.modules.cloud.service import (

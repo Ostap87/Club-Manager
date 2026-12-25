@@ -7,7 +7,7 @@ from datetime import date
 from itertools import groupby
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -22,6 +22,7 @@ from app.core.rbac.service import PermissionDenied
 from app.core.reports import format_value, to_cell, to_csv
 from app.core.search import matches, words
 from app.core.watch import count_cards
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteShare
 from app.modules.athletes.service import CONTACTS

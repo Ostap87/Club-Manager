@@ -5,14 +5,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import File, Request, UploadFile
 from fastapi.responses import Response
 from starlette.datastructures import UploadFile as StarletteUpload
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep, file_response
-from app.core.web.release import ReleasingRoute
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.basket import seen_lines, totals, typed_quantities, with_line
 from app.modules.shop.gallery import MORE_MAX, Gallery
@@ -20,8 +20,8 @@ from app.modules.shop.payment import METHODS
 from app.modules.shop.router import ItemOut, _common, _item_out, _orders_access, _svc
 from app.modules.shop.service import ITEM, ORDER, QUANTITY_MAX, ShopService
 
-web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
-api = APIRouter(tags=["shop"], route_class=ReleasingRoute)
+web = APIRouter(include_in_schema=False)
+api = APIRouter(tags=["shop"])
 
 PAGE = "/shop/basket"
 FIELDS = ("athlete_id", "customer", "note", "issued", "paid", "paid_on", "paid_method")

@@ -11,7 +11,7 @@ from html import escape
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import HTTPException, Query
 from fastapi.responses import Response
 from PIL import Image
 
@@ -28,6 +28,7 @@ from app.core.help.markdown import Heading, Picture, render
 from app.core.i18n import Translator
 from app.core.models import Role
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import STATIC_DIR, PageDep, static_url
 
 log = logging.getLogger("scm.help")

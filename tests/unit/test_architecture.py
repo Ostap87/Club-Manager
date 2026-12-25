@@ -149,3 +149,21 @@ def test_savepoints_and_commit_hooks_go_through_the_helpers() -> None:
     # The helper file itself: one savepoint, the one listener of each event.
     by_hand = [instead for _line, instead in transaction_offences(DB.read_text(encoding="utf-8"))]
     assert len(by_hand) == 2 and len(set(by_hand)) == 2, by_hand
+
+
+# ---- one router: a refused endpoint lets the write lock go -------------------------------
+
+
+def test_every_router_is_the_one_of_the_program() -> None:
+    """``app.core.web.release``: with FastAPI's own a refusal may keep the write lock, and
+    the whole program waits."""
+    offenders = []
+    for f in APP.rglob("*.py"):
+        if f == CORE / "web" / "release.py":
+            continue
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("fastapi"):
+                offenders += [f"{f.name}: {a.name}" for a in node.names if a.name == "APIRouter"]
+            if isinstance(node, ast.Attribute) and node.attr == "APIRouter":
+                offenders.append(f"{f.name}: .APIRouter")
+    assert not offenders, offenders
