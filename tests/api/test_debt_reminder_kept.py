@@ -168,7 +168,8 @@ def test_told_once_although_the_days_were_changed(
     after: int,
     sent: bool,
 ) -> None:
-    """Sent before the change or waiting through it: one message each, staff and cabinet."""
+    """Sent before the change or waiting through it: one message each, staff and cabinet.
+    One that waited goes on the new day when that is still ahead."""
     child = _athlete(admin_client, "Дитина", _born(10))
     _join(app, _invite(admin_client, child, "parent")["url"], "mum")
     _m(admin_client, child, owes["plan"], start_date=_ago(3))
@@ -180,7 +181,7 @@ def test_told_once_although_the_days_were_changed(
     _patch(admin_client, rule, days_before=after)
     total = 3 if sent else 0
     for ahead in range(5):
-        assert _scan(db, ahead) == 0
+        assert _scan(db, ahead) == (3 if (sent, after, ahead) == (False, 5, 2) else 0)
         total += _go(db, wire, _now("10:30", TODAY + timedelta(days=ahead)))["sent"]
     assert total == 3
     # The preview knows them too.

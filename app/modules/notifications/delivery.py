@@ -746,6 +746,8 @@ def debt_now(session: Session, d: Delivery, today: date) -> Rendered | str:
         ):
             return DEBT_APART
         item = items[0]
+    elif item.occasion > today and item in debts_to_come(rule, items, today):
+        return DEBT_APART  # its first day or the days of the rule changed: told on the new day
     if d.athlete_id is not None:
         return cabinet.text_again(session, d, item) or ACCESS_REVOKED
     if d.recipient_user_id is not None:
