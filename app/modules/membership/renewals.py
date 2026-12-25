@@ -42,6 +42,7 @@ from app.core.models import ChangeRequest, ChangeStatus
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.search import translator
+from app.core.ui import shown
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.membership import discounts, domain
@@ -52,6 +53,7 @@ from app.modules.membership.service import (
     MEMBERSHIP,
     PAYMENT,
     RENEWABLE,
+    UI_DEBTORS,
     Debt,
     MembershipService,
     Row,
@@ -317,7 +319,8 @@ class RenewalService:
         live = self._live(people)
         own = _by_athlete(live)
         stand = standings(self.session, self.ctx.club_id, live, self.today)
-        debts = debts_by_athlete(live) if self.perms.can_read(PAYMENT) else {}
+        told = self.perms.can_read(PAYMENT) and shown(self.session, self.ctx.actor, UI_DEBTORS)
+        debts = debts_by_athlete(live) if told else {}
         waiting = _waiting(self.session, self.ctx.club_id)
         plans = {p.id: p for p in self.svc.plans.all()}
         takes = {

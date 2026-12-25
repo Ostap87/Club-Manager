@@ -55,6 +55,8 @@ def backup_job(settings: Settings) -> ScheduledJob | None:
         lambda: run_scheduled_backup(settings),
         {"hour": settings.backup_cron_hour, "minute": 0},
         description="Make the nightly backup",
+        # Made up at the latest so that the next night's is not "right after" it.
+        catch_up=timedelta(hours=24) - MIN_INTERVAL - timedelta(hours=1),
     )
 
 

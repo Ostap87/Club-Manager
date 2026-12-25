@@ -554,6 +554,8 @@ def api_my_history(
     athlete_id: str, db: DbSession, ctx: ClubCtx, kind: str = "", n: int = history.PAGE
 ) -> HistoryOut:
     """What happened and when, newest first; `n` lines, by twenty; `kind` is one of `kinds`."""
+    if not _is_athlete(ctx):  # the staff read it in the profile
+        raise NotFound(f"Athlete {athlete_id}")
     current = PortalService(db, ctx).my_athlete(athlete_id, ctx.today())
     return HistoryOut.of(_history(db, ctx, current, get_translator("uk"), kind, str(n)))
 

@@ -1042,6 +1042,8 @@ def debt_flags(
     list of debtors from a coach hid this as well."""
     if not shown(session, ctx.actor, UI_DEBTORS):
         return {}
+    if not PermissionService(session, ctx.actor).can_read(MEMBERSHIP):
+        return {}  # a payment is a part of its membership
     found: list[Membership] = []
     for i in range(0, len(athlete_ids), 500):
         found += session.scalars(

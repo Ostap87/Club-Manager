@@ -13,6 +13,7 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import DatasetExtension, ReportColumn, ReportFilter, ReportKind, RunContext
+from app.core.ui import shown
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.queries import somebody_has
 from app.modules.membership import domain
@@ -20,6 +21,7 @@ from app.modules.membership.models import Membership
 from app.modules.membership.service import (
     MEMBERSHIP,
     PAYMENT,
+    UI_DEBTORS,
     Standing,
     debt_number,
     debts_by_athlete,
@@ -72,7 +74,17 @@ def _issued(session: Session, ctx: ClubContext) -> bool:
     return somebody_has(session, ctx, Membership)
 
 
+def _debts_open(session: Session, ctx: ClubContext, perms: PermissionService | None) -> bool:
+    """Who owes is told to those who read the memberships (a payment is a part of one) and
+    from whom the administrator does not keep the list of debtors."""
+    return (
+        perms is not None and perms.can_read(MEMBERSHIP) and shown(session, ctx.actor, UI_DEBTORS)
+    )
+
+
 def _debt_options(session: Session, ctx: ClubContext, t: Translator) -> list[tuple[str, str]]:
+    if not _debts_open(session, ctx, PermissionService(session, ctx.actor)):
+        return []
     return [
         ("yes", t.gettext("membership.filter.owes.yes")),
         ("no", t.gettext("membership.filter.owes.no")),
@@ -84,6 +96,8 @@ def _debt_list_options(session: Session, ctx: ClubContext, t: Translator) -> lis
 
 
 def _owes(stmt: Select[Any], value: Any, rc: RunContext) -> Select[Any]:
+    if value in ("yes", "no") and not _debts_open(rc.session, rc.ctx, rc.perms):
+        return stmt.where(false())  # also in an address typed by hand
     ids = list(debts_by_athlete(_read(rc)))
     if value == "yes":
         return stmt.where(Athlete.id.in_(ids))
@@ -165,7 +179,7 @@ def _debt(a: Athlete, rc: RunContext) -> Any:
     number: in the currency of the current membership, or else in the one the debt is
     in (two currencies do not fit a column)."""
     m = _m(a, rc)
-    if m is None:
+    if m is None or not _debts_open(rc.session, rc.ctx, rc.perms):
         return None
     owed = totals(rc.data.get("membership_debts", {}).get(a.id, []))
     return debt_number(owed, m.currency)

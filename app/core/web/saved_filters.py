@@ -25,7 +25,9 @@ def save_set(
         return Response(status_code=404)
     done = saved_filters.save(db, actor, key, name, query)
     db.commit()
-    flash = ("success", "filter.saved.done") if done else ("error", "filter.saved.refused")
+    full = not done and len(saved_filters.sets(db, actor, key)) >= saved_filters.MAX_SETS
+    refused = "filter.saved.limit" if full else "filter.saved.refused"
+    flash = ("success", "filter.saved.done") if done else ("error", refused)
     return redirect(saved_filters.address(key, query), flash=flash)
 
 

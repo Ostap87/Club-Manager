@@ -265,6 +265,9 @@ def test_filters_of_the_month(admin_client: TestClient, db: Session) -> None:
     # A category of the summary leaves the other filters on.
     html = admin_client.get("/expenses?month=2026-02&receipt=no").text
     assert f"/expenses?month=2026-02&amp;receipt=no&amp;category={ids['other']}" in html
+    # ...and leads to that category alone, also from a list of one category.
+    html = admin_client.get(f"/expenses?month=2026-02&category={ids['other']}").text
+    assert f"category={ids['other']}&amp;category=" not in html
     empty = admin_client.get("/expenses?month=2026-02&q=немає").text
     assert "За цей місяць таких витрат немає." in empty and "export.csv" not in empty
 

@@ -323,6 +323,8 @@ def card(session: Session, club_id: str, athlete: Athlete, _today: date) -> dict
 
 
 def _out(shown: Mapping[str, Any]) -> dict[str, Any]:
+    if shown.get("parents_pay"):  # a minor's own cabinet: the same rule as for the debt
+        return {"parents_pay": True}
     return {"percent": str(shown["value"])}
 
 

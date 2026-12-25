@@ -90,6 +90,7 @@ def test_two_sets_saved_at_once_are_both_kept(
 def test_only_a_few_and_only_of_a_list(admin_client: TestClient, db: Session, seed: Seed) -> None:
     for n in range(MAX_SETS + 2):
         _send(admin_client, "/filters/athletes", name=f"Набір {n}", query=f"f.years.min={n + 1}")
+    assert "Спершу приберіть один із них" in admin_client.get("/athletes").text  # why not
     value = db.scalar(select(UserPref.value).where(UserPref.key == "filters.athletes"))
     assert [v["name"] for v in value or []] == [f"Набір {n}" for n in range(MAX_SETS)]
     for name, query in (("", "status=active"), ("Лише пошук", "q=а&panel=1"), ("Порожньо", "")):

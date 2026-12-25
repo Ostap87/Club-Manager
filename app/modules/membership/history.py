@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
 from app.core.i18n import Translator
+from app.core.models import Role
 from app.core.rbac.service import PermissionService
 from app.core.ui import shown
 from app.modules.athletes.extensions import TimelineEntry, TrainingVisit, day_of, in_cabinet
@@ -115,6 +116,10 @@ def money(
     session: Session, ctx: ClubContext, athlete: Athlete, t: Translator
 ) -> list[TimelineEntry]:
     today = ctx.today()
+    # A payment is a part of its membership: the staff read it with the right to both.
+    staff = ctx.actor.role != Role.ATHLETE
+    if staff and not PermissionService(session, ctx.actor).can_read(MEMBERSHIP):
+        return []
     # Whom the administrator keeps the list of debtors from does not read of debts here.
     debts = shown(session, ctx.actor, UI_DEBTORS)
     out = []

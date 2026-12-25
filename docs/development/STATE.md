@@ -324,6 +324,19 @@ its driver in the image. SQLite stays the supported database.
 Left for later: sign-in with passkeys (needs the final address of the club), an update of
 Pillow when a corrected version is out (the faulty function is not used here).
 
+Found by the review before the release and left for the next version:
+
+- Several clubs in one installation: a trouble of the whole installation that ends while
+  the club holding its record cannot tell (`attention/troubles.py`, the "gone" loop) stays
+  open, and its next occurrence is not told. One club is not affected.
+- Renewal of some hundreds of memberships at once reads each athlete by a query of its own
+  while it holds the write lock (`renewals.py`, `MembershipService.clean`): measure it with
+  500 rows and read the athletes once.
+- The renewal form with 500 ticked rows and many opened ones may pass the limit of 1000
+  form fields.
+- An invitation of a parent to a child's cabinet from the cabinet page needs no documents,
+  also where family links are confirmed by the club administrator only (owner, 25.12.2026).
+
 ## Release 1.4.1
 
 Six reviewers who had not seen the code before went through 1.4.0 (attendance, cabinet,

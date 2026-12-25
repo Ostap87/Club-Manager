@@ -285,6 +285,21 @@ def test_the_cabinet(pair: Pair, app: FastAPI, admin_client: TestClient) -> None
     assert not any(shown(pid) for pid in clients)
 
 
+def test_a_minor_whose_parents_pay_is_not_told_the_discount(
+    pair: Pair, app: FastAPI, admin_client: TestClient
+) -> None:
+    who = person(admin_client, "Підліток", 15, pair.mma)
+    tie(admin_client, pair.father, who, "child")
+    give(admin_client, who, "10")
+    teen = _join(app, _invite(admin_client, who, "self")["url"], "teen", "Teen")
+    assert "data-portal-family-discount" in teen.get("/my/payment", params={"a": who}).text
+    _join(app, _invite(admin_client, who, "parent")["url"], "mum", "Mum")
+    page = teen.get("/my/payment", params={"a": who}).text  # the same rule as for the debt
+    assert "data-portal-family-discount" not in page and "data-parents-pay" in page
+    cards = teen.get(f"/api/v1/my/athletes/{who}/cards/payment").json()
+    assert [c["data"] for c in cards if c["key"] == "family_discount"] == [{"parents_pay": True}]
+
+
 def test_the_change_log(pair: Pair, admin_client: TestClient, db: Session) -> None:
     give(admin_client, pair.son, "10")
     give(admin_client, pair.son, "10")  # the same again: no entry

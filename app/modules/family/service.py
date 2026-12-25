@@ -287,6 +287,8 @@ def sync_access(session: Session, ctx: ClubContext, row: FamilyRelation) -> None
         row.access_allowed = allowed  # ended by the program, not by the staff's hand
     if own is None or child.deleted_at is not None or rules.is_adult(child, ctx.today()):
         return
+    if not ModuleAccess(session, ctx.club_id).is_enabled(MODULE):
+        return  # switched off: nothing new is given; what has to end, ended above
     if _live_links(session, ctx.club_id, athlete_id=child.id, user_id=own.user_id):
         return  # the parent has it already, by the staff's own hand
     link = PortalLink(
@@ -333,6 +335,8 @@ def link_changed(session: Session, ctx: ClubContext, link: PortalLink) -> None:
         PortalLink.club_id == ctx.club_id,
         PortalLink.user_id == link.user_id,
         PortalLink.relation == "self",
+        PortalLink.ended_at.is_(None),  # an account that was the parent's own is not one now
+        PortalLink.deleted_at.is_(None),
     )
     for row in _parental(
         session,

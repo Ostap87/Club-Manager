@@ -24,7 +24,7 @@ from app.core.changes.service import ChangeRequestService
 from app.core.clock import club_context, club_today
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import read_once, savepoint, utcnow
+from app.core.db import begin_write, read_once, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import (
@@ -381,6 +381,7 @@ class PortalService:
     ) -> PortalLink:
         """Give an account that exists already the cabinet of one more athlete. The
         caller has checked the actor's right, as for ``invite``."""
+        begin_write(self.session)  # before the link: the family module asks for it after
         errors: dict[str, str] = {}
         wrong = relation_error(self.session, athlete, relation, today)
         if wrong:
@@ -419,6 +420,7 @@ class PortalService:
     def end_link(self, athlete: Athlete, link_id: str) -> None:
         """Take the access away. The account stays; without another athlete linked to it
         the cabinet is empty."""
+        begin_write(self.session)  # before the link, in the order of everybody who takes both
         link = self.links.get(link_id)
         if link.athlete_id != athlete.id or link.ended_at is not None:
             raise NotFound(f"PortalLink {link_id}")
@@ -589,6 +591,7 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
     if relation_error(session, athlete, relation, club_today(session, club_id)):
         return
     link = PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
+    begin_write(session)
     session.add(link)
     try:
         session.flush()

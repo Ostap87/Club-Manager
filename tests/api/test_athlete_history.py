@@ -281,10 +281,11 @@ def test_no_line_and_no_link_beyond_the_rights(
         assert set_level(admin_client, seed, resource, "read") == 204, resource
     groups = told(coach_client, a, kind="group")
     assert groups["total"] == 2 and "Чужа група" not in str(groups)  # a group of others
-    # The sums are open, the pages of the memberships are not.
-    paid = told(coach_client, a, kind="payment")["lines"]
-    assert len(paid) == 3 and {x["href"] for x in paid} == {None}
+    # A payment is a part of its membership: no sums without the right to the membership.
+    assert told(coach_client, a, kind="payment")["kind"] == ""
+    assert "сплачено" not in str(told(coach_client, a)).lower()
     assert set_level(admin_client, seed, "membership", "read") == 204
+    assert len(told(coach_client, a, kind="payment")["lines"]) == 3
     assert set_level(admin_client, seed, "tournament", "read") == 204
     hrefs = {x["href"] for x in told(coach_client, a)["lines"]} - {None}
     assert f"/tournaments/{life.cup.id}" in hrefs and f"/membership/{life.first.id}" in hrefs

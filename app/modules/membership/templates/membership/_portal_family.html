@@ -1,3 +1,5 @@
 {# The personal cabinet: the discount of the family, only while the family has it. #}
+{% if card.parents_pay %}<p class="text-sm" data-parents-pay>{{ _("membership.portal.parents_pay") }}</p>{% else %}
 <p class="text-lg font-semibold tabular-nums" data-portal-family-discount>{{ card.percent }}</p>
 <p class="mt-1 text-sm text-muted">{{ _("membership.family.portal_hint") }}</p>
+{% endif %}

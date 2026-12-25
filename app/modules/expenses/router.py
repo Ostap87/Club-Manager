@@ -131,7 +131,8 @@ def month_page(
         m=m,
         bar=bar,
         of_category={
-            c.category.id: f"{bar.address()}&{urlencode({'category': c.category.id})}"
+            c.category.id: bar.address(lambda n, _v: n == "category")
+            + f"&{urlencode({'category': c.category.id})}"
             for c in m.by_category
         },
         month=month_key(first),

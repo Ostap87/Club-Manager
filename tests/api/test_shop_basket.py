@@ -736,6 +736,26 @@ def test_a_minor_is_not_shown_the_payments(
     assert "data-due" in mum.get("/my/shop/orders").text
     html = teen.me.get("/my/shop/orders").text
     assert "Сумка" in html and "data-due" not in html and "плачено" not in html
+    assert {o["paid"] for o in teen.me.get(MINE).json()} == {None}  # nor by the API
+    assert {o["paid"] for o in mum.get(MINE).json()} == {True, False}
+
+
+def test_a_basket_is_listed_whole_or_not_at_all(
+    admin_client: TestClient,
+    teen: Teen,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.shop import cabinet as shop_cabinet
+
+    things = [
+        _item(admin_client, name, sizes=[], price="100")
+        for name in ("Річ А", "Річ Б", "Річ В", "Річ Г")
+    ]
+    _place(teen.me, _line(things[0]), _line(things[1]), url=f"{MINE}/together", athlete_id=teen.id)
+    _place(teen.me, _line(things[2]), _line(things[3]), url=f"{MINE}/together", athlete_id=teen.id)
+    monkeypatch.setattr(shop_cabinet, "ORDERS_SHOWN", 3)  # the limit falls inside a basket
+    html = teen.me.get("/my/shop/orders").text
+    assert re.findall(r'font-semibold">(Річ .)</p>', html) == ["Річ В", "Річ Г"]
 
 
 def test_an_import_keeps_the_photo_chosen_as_the_main(
