@@ -7,9 +7,12 @@
     {% if name %}{{ name }}{% if address %} &lt;{% endif %}{% endif %}{% if address %}<span class="copy-value">{{ address }}</span>{% if name %}&gt;{% endif %}{{ copy_btn(address, _("common.copy_what.email")) }}{% endif %}{% if not loop.last %}, {% endif %}
   {% else %}—{% endfor %}
 {%- endmacro %}
+{# The list this letter was opened from goes along with every action (router.ListPlace). #}
+{% set list_param = {"list": place.query}|urlencode %}
+{% macro list_field() %}<input type="hidden" name="list" value="{{ place.query }}">{% endmacro %}
 <article data-reading="{{ message.id }}"{% if waiting %} hx-get="/mail/messages/{{ message.id }}/state" hx-trigger="every 2s" hx-swap="none"{% endif %}>
   <header class="space-y-2 border-b border-line p-4">
-    <a class="btn btn-ghost btn-sm -ml-2 lg:hidden" href="/mail{{ qs(mb=message.mailbox_id, folder=message.folder_id) }}">{{ icon("chevron-left", "size-4") }}{{ _("mail.back") }}</a>
+    <a class="btn btn-ghost btn-sm -ml-2 lg:hidden" href="{{ place.url(message.id, keep=True) }}" data-back-to-list>{{ icon("chevron-left", "size-4") }}{{ _("mail.back") }}</a>
     <h2 id="read-h" class="text-lg font-semibold break-words" data-subject>{{ message.subject or _("mail.no_subject") }}</h2>
     <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-sm">
       <dt class="text-ink-500 dark:text-ink-400">{{ _("mail.field.from") }}</dt>
@@ -26,7 +29,7 @@
       <li class="badge badge-accent flex items-center gap-1" data-link="{{ l.entity_type }}">
         <a href="{{ l.href }}">{{ icon("user" if l.entity_type != "team" else "users", "size-3.5 inline") }} {{ l.label }}</a>
         {% if msg_can_write and l.source == "manual" %}
-        <form method="post" action="/mail/links/{{ l.id }}/delete" class="inline">{{ csrf() }}<button type="submit" class="ml-0.5" title="{{ _('mail.unlink') }}">{{ icon("x", "size-3") }}<span class="sr-only">{{ _("mail.unlink") }}</span></button></form>
+        <form method="post" action="/mail/links/{{ l.id }}/delete" class="inline">{{ csrf() }}{{ list_field() }}<button type="submit" class="ml-0.5" title="{{ _('mail.unlink') }}">{{ icon("x", "size-3") }}<span class="sr-only">{{ _("mail.unlink") }}</span></button></form>
         {% endif %}
       </li>
       {% endfor %}
@@ -34,21 +37,22 @@
     {% endif %}
     <div class="flex flex-wrap gap-1.5 pt-1">
       {% if msg_can_write %}
-      <a class="btn btn-secondary btn-sm" href="/mail/compose?reply={{ message.id }}&amp;mode=reply" data-reply>{{ icon("reply", "size-4") }}{{ _("mail.reply") }}</a>
-      <a class="btn btn-secondary btn-sm" href="/mail/compose?reply={{ message.id }}&amp;mode=reply_all">{{ _("mail.reply_all") }}</a>
-      <a class="btn btn-secondary btn-sm" href="/mail/compose?reply={{ message.id }}&amp;mode=forward">{{ icon("send", "size-4") }}{{ _("mail.forward") }}</a>
+      <a class="btn btn-secondary btn-sm" href="/mail/compose?reply={{ message.id }}&amp;mode=reply&amp;{{ list_param }}" data-reply>{{ icon("reply", "size-4") }}{{ _("mail.reply") }}</a>
+      <a class="btn btn-secondary btn-sm" href="/mail/compose?reply={{ message.id }}&amp;mode=reply_all&amp;{{ list_param }}">{{ _("mail.reply_all") }}</a>
+      <a class="btn btn-secondary btn-sm" href="/mail/compose?reply={{ message.id }}&amp;mode=forward&amp;{{ list_param }}">{{ icon("send", "size-4") }}{{ _("mail.forward") }}</a>
       <form method="post" action="/mail/messages/{{ message.id }}/flags">{{ csrf() }}
         <input type="hidden" name="seen" value="0">
-        <input type="hidden" name="back" value="/mail{{ qs(mb=message.mailbox_id, folder=message.folder_id) }}">
+        {{ list_field() }}
         <button class="btn btn-ghost btn-sm" type="submit">{{ _("mail.mark_unread") }}</button>
       </form>
       <form method="post" action="/mail/messages/{{ message.id }}/flags">{{ csrf() }}
         <input type="hidden" name="flagged" value="{{ '0' if message.flagged else '1' }}">
-        <input type="hidden" name="back" value="/mail?m={{ message.id }}">
+        {{ list_field() }}
         <button class="btn btn-ghost btn-sm" type="submit" data-flag>{{ icon("star", "size-4 " ~ ("text-amber-500" if message.flagged else "")) }}{{ _("mail.unflag" if message.flagged else "mail.flag") }}</button>
       </form>
       {% for target in ("archive", "trash") %}
       <form method="post" action="/mail/messages/{{ message.id }}/move"{% if target == "trash" %} data-confirm="{{ _('mail.trash_confirm') }}"{% endif %}>{{ csrf() }}
+        {{ list_field() }}
         <input type="hidden" name="target" value="{{ target }}">
         <button class="btn btn-ghost btn-sm {% if target == 'trash' %}text-rose-600 dark:text-rose-400{% endif %}" type="submit" data-move="{{ target }}">{{ icon("archive" if target == "archive" else "trash", "size-4") }}{{ _("mail.move." ~ target) }}</button>
       </form>
@@ -61,7 +65,7 @@
   <ul class="flex flex-wrap gap-2 border-b border-line p-4" data-attachments>
     {% for a in attachments %}
     <li>
-      <a class="btn btn-secondary btn-sm max-w-xs" href="/mail/attachments/{{ a.id }}" data-attachment="{{ a.id }}">
+      <a class="btn btn-secondary btn-sm max-w-xs" href="/mail/attachments/{{ a.id }}?{{ list_param }}" data-attachment="{{ a.id }}">
         {{ icon("paperclip", "size-4") }}<span class="truncate">{{ a.filename }}</span>
         <span class="text-xs text-ink-500 dark:text-ink-400">{{ _("mail.size_kb", n=((a.size / 1024)|round(0, "ceil")|int)) }}</span>
         {% if a.requested and not a.storage_key %}<span class="text-xs">{{ _("mail.attachment.preparing") }}</span>{% endif %}
@@ -77,7 +81,7 @@
       {% if message.has_remote_images and not show_images %}
       <p class="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-images-blocked>
         {{ icon("eye-off", "size-4") }}{{ _("mail.images_blocked") }}
-        <a class="font-medium underline" href="/mail?m={{ message.id }}&amp;images=1">{{ _("mail.show_images") }}</a>
+        <a class="font-medium underline" href="{{ place.letter(message.id, images=1) }}">{{ _("mail.show_images") }}</a>
       </p>
       {% endif %}
       <iframe class="h-[65vh] w-full rounded-lg border border-line bg-white" title="{{ _('mail.body_frame') }}"
@@ -90,7 +94,7 @@
       <p class="text-sm text-ink-600 dark:text-ink-300">{{ _("mail.body.too_large") }}</p>
     {% else %}
       <p class="text-sm text-rose-600 dark:text-rose-400">{{ _("mail.body.error") }}</p>
-      <form method="post" action="/mail/messages/{{ message.id }}/body/retry" class="mt-2">{{ csrf() }}<button class="btn btn-secondary btn-sm" type="submit">{{ _("mail.retry") }}</button></form>
+      <form method="post" action="/mail/messages/{{ message.id }}/body/retry" class="mt-2">{{ csrf() }}{{ list_field() }}<button class="btn btn-secondary btn-sm" type="submit">{{ _("mail.retry") }}</button></form>
     {% endif %}
   </div>
 
@@ -99,7 +103,7 @@
     <h3 id="thread-h" class="mb-2 text-sm font-semibold">{{ _("mail.thread", count=thread|length) }}</h3>
     <ul class="space-y-1 text-sm">
       {% for t in thread %}
-      <li><a class="flex justify-between gap-2 rounded px-2 py-1 hover:bg-tint/70 {% if t.id == message.id %}font-medium{% endif %}" href="/mail?m={{ t.id }}">
+      <li><a class="flex justify-between gap-2 rounded px-2 py-1 hover:bg-tint/70 {% if t.id == message.id %}font-medium{% endif %}" href="{{ place.letter(t.id) }}">
         <span class="truncate">{{ t.from_name or t.from_addr }}</span><span class="shrink-0 text-xs text-ink-500">{{ fmt_dt(t.sent_at) }}</span></a></li>
       {% endfor %}
     </ul>
@@ -110,7 +114,7 @@
   <details class="border-t border-line p-4 text-sm">
     <summary class="cursor-pointer font-medium">{{ icon("user-plus", "size-4 inline") }} {{ _("mail.link.add") }}</summary>
     <form method="post" action="/mail/messages/{{ message.id }}/links" class="mt-3 flex flex-wrap items-end gap-2" x-data="{ q: '', items: [] }">
-      {{ csrf() }}
+      {{ csrf() }}{{ list_field() }}
       <input type="hidden" name="entity_type" value="athlete">
       <div class="min-w-56 flex-1">
         <label class="label" for="link-q">{{ _("mail.link.athlete") }}</label>

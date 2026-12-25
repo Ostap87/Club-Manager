@@ -5,10 +5,11 @@ work is queued and done by :mod:`app.modules.mail.sync` after the commit."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -36,6 +37,7 @@ from app.modules.mail.service import (
     LEVELS,
     MOVE_TARGETS,
     OWNER,
+    PAGE_SIZE,
     MailService,
     Upload,
     addresses_label,
@@ -95,6 +97,62 @@ def _qs(**params: Any) -> str:
     return ("?" + urlencode(clean)) if clean else ""
 
 
+_ID = re.compile(r"[0-9A-Z]{26}")
+
+
+@dataclass(frozen=True)
+class ListPlace:
+    """Where in the list of letters a person is: the mailbox, the folder, the filters and
+    the page. A letter carries it as the query of its list (``list``), and nothing in it is
+    ever used as an address: only the known parts are read, each one checked."""
+
+    mb: str = ""
+    folder: str = ""
+    q: str = ""
+    unread: bool = False
+    flagged: bool = False
+    offset: int = 0
+
+    @classmethod
+    def parse(cls, raw: object) -> ListPlace:
+        try:
+            got = {k: v[-1] for k, v in parse_qs(str(raw or "")[:4000], max_num_fields=20).items()}
+        except ValueError:
+            return cls()
+        offset = got.get("offset", "")
+        if not _ID.fullmatch(got.get("mb", "")):
+            return cls()
+        return cls(
+            **{k: got[k] for k in ("mb", "folder") if _ID.fullmatch(got.get(k, ""))},
+            q=got.get("q", "")[:200],
+            unread=got.get("unread") == "True",
+            flagged=got.get("flagged") == "True",
+            offset=int(offset) if re.fullmatch(r"[0-9]{1,6}", offset) else 0,
+        )
+
+    def of(self, msg: MailMessage) -> ListPlace:
+        """The same place, or the letter's own folder when the list is not known (it was
+        opened from a profile, a notice...) or is of another mailbox."""
+        return (
+            self
+            if self.mb == msg.mailbox_id
+            else ListPlace(mb=msg.mailbox_id, folder=msg.folder_id)
+        )
+
+    @property
+    def query(self) -> str:
+        return urlencode({k: v for k, v in asdict(self).items() if v})
+
+    def url(self, row: str = "", *, keep: bool = False) -> str:
+        """The list, at the row of a letter; ``keep``: it stays there even when it no longer
+        fits the filter (it has just been read)."""
+        kept = row if keep and (self.unread or self.flagged) else ""
+        return f"/mail{_qs(**asdict(self), keep=kept)}" + (f"#m-{row}" if row else "")
+
+    def letter(self, message_id: str, **more: Any) -> str:
+        return f"/mail{_qs(**asdict(self), m=message_id, **more)}"
+
+
 def _render(page: Page, name: str, status_code: int = 200, **extra: Any) -> HTMLResponse:
     extra.setdefault("test_parts", _test_parts)
     extra.setdefault("qs", _qs)
@@ -118,6 +176,7 @@ def mail_page(
     flagged: Annotated[bool, Query()] = False,
     m: Annotated[str, Query()] = "",
     offset: Annotated[int, Query(ge=0)] = 0,
+    keep: Annotated[str, Query(max_length=26)] = "",
 ) -> Response:
     svc = _svc(db, ctx, settings)
     boxes = svc.mailboxes()
@@ -132,7 +191,15 @@ def mail_page(
         svc.folder(current, folder or (message.folder_id if message else None)) if current else None
     )
     rows, more = (
-        svc.messages(current, fold, q=q, unread=unread, flagged=flagged, offset=offset)
+        svc.messages(
+            current,
+            fold,
+            q=q,
+            unread=unread,
+            flagged=flagged,
+            offset=offset,
+            keep=message.id if message else keep,
+        )
         if current
         else ([], False)
     )
@@ -159,6 +226,14 @@ def mail_page(
         unread=unread,
         flagged=flagged,
         offset=offset,
+        place=ListPlace(
+            mb=current.id if current else "",
+            folder=fold.id if fold else "",
+            q=q,
+            unread=unread,
+            flagged=flagged,
+            offset=offset,
+        ),
         message=message,
         can_write=svc.can_write(current.id) if current else False,
         can_connect=svc.perms.can("mail.create"),
@@ -234,8 +309,9 @@ async def message_flags(
     )
     db.commit()
     _kick(msg.mailbox_id, settings)
-    back = str(form.get("back") or f"/mail?m={msg.id}")
-    return redirect(back if back.startswith("/mail") else "/mail")
+    place = ListPlace.parse(form.get("list")).of(msg)
+    # Marked unread: back to the list (an open letter is read again at once).
+    return redirect(place.url(msg.id, keep=True) if seen == "0" else place.letter(msg.id))
 
 
 @web.post("/mail/messages/{message_id}/move")
@@ -246,25 +322,53 @@ async def message_move(
     msg = svc.message(message_id)
     form = await request.form()
     target = str(form.get("target") or "")
+    place = ListPlace.parse(form.get("list")).of(msg)
+    beside = _row_beside(svc, place, msg)
     svc.move(msg, target)
     db.commit()
     _kick(msg.mailbox_id, settings)
+    if not beside and place.offset:  # it was the only one on its page
+        place = replace(place, offset=max(0, place.offset - PAGE_SIZE))
     return redirect(
-        f"/mail{_qs(mb=msg.mailbox_id, folder=msg.folder_id)}",
+        place.url(beside),
         flash=("success", f"mail.flash.moved.{target}"),
     )
 
 
+def _row_beside(svc: MailService, place: ListPlace, msg: MailMessage) -> str:
+    """The letter that takes this one's row in the list once it is gone: the next one, or
+    the one before it at the end of the page."""
+    if svc.access(place.mb) is None:
+        return ""
+    mb = svc.mailbox(place.mb)
+    folder = next((f for f in svc.folders(mb) if f.id == place.folder), None)
+    rows, _more = svc.messages(
+        mb,
+        folder,
+        q=place.q,
+        unread=place.unread,
+        flagged=place.flagged,
+        offset=place.offset,
+        keep=msg.id,
+    )
+    ids = [r.id for r in rows]
+    if msg.id not in ids:
+        return ""
+    at = ids.index(msg.id)
+    return next(iter([*ids[at + 1 : at + 2], *ids[max(0, at - 1) : at]]), "")
+
+
 @web.post("/mail/messages/{message_id}/body/retry")
-def message_body_retry(
-    message_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+async def message_body_retry(
+    message_id: str, request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, settings)
     msg = svc.message(message_id)
+    place = ListPlace.parse((await request.form()).get("list")).of(msg)
     svc.request_body(msg)
     db.commit()
     _kick(msg.mailbox_id, settings)
-    return redirect(f"/mail?m={msg.id}")
+    return redirect(place.letter(msg.id))
 
 
 @web.post("/mail/messages/{message_id}/links")
@@ -276,12 +380,13 @@ async def message_link_add(
     form = await request.form()
     svc.add_link(msg, str(form.get("entity_type") or ""), str(form.get("entity_id") or ""))
     db.commit()
-    return redirect(f"/mail?m={msg.id}", flash=("success", "mail.flash.linked"))
+    place = ListPlace.parse(form.get("list")).of(msg)
+    return redirect(place.letter(msg.id), flash=("success", "mail.flash.linked"))
 
 
 @web.post("/mail/links/{link_id}/delete")
-def message_link_delete(
-    link_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+async def message_link_delete(
+    link_id: str, request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, settings)
     from app.modules.mail.models import MailLink
@@ -290,7 +395,8 @@ def message_link_delete(
     message_id = row.message_id if row else ""
     svc.remove_link(link_id)
     db.commit()
-    return redirect(f"/mail?m={message_id}")
+    place = ListPlace.parse((await request.form()).get("list")).of(svc.message(message_id))
+    return redirect(place.letter(message_id))
 
 
 @web.get("/mail/link-options")
@@ -343,6 +449,7 @@ def attachment_download(
     ctx: ClubCtx,
     settings: SettingsDep,
     storage: StorageDep,
+    listing: Annotated[str, Query(alias="list")] = "",
 ) -> Response:
     svc = _svc(db, ctx, settings)
     att, msg = svc.attachment(attachment_id)
@@ -354,7 +461,8 @@ def attachment_download(
     svc.request_attachment(att)
     db.commit()
     _kick(msg.mailbox_id, settings)
-    return redirect(f"/mail?m={msg.id}", flash=("info", "mail.flash.attachment_preparing"))
+    place = ListPlace.parse(listing).of(msg)
+    return redirect(place.letter(msg.id), flash=("info", "mail.flash.attachment_preparing"))
 
 
 # ---- web: compose ------------------------------------------------------------------------

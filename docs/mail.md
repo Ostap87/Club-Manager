@@ -264,6 +264,12 @@ Cyrillic (case-insensitive with `casefold`, done in Python because SQLite `lower
 ASCII-only). Filters: unread, flagged. Actions: mark unread, flag, archive, move to trash,
 back to inbox; they are applied locally at once and written to the server by the worker.
 
+A letter carries the list it was opened from (`router.ListPlace`: mailbox, folder, search,
+filters, offset) through its links and forms, so "До списку" and every action come back to
+the same page and row (`#m-<id>`). The state is parsed into known, checked parts and never
+used as an address. With "unread" or "flagged" on, the letter just read (or unmarked) stays
+in its row (`keep`) and says why it is still there.
+
 ## Cache and retention
 
 `mail.cleanup` (daily, 03:40) drops cached bodies and downloaded attachments of messages

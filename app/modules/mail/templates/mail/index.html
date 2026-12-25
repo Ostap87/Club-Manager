@@ -134,8 +134,8 @@
     {% if q %}<p class="px-3 pt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("mail.search_all") }}</p>{% endif %}
     <ul class="divide-y divide-tint" data-messages>
       {% for r in rows %}
-      <li>
-        <a class="block px-3 py-2.5 hover:bg-tint/70 {% if message and r.id == message.id %}bg-accent-50 dark:bg-accent-950/40{% endif %}" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, m=r.id) }}" data-message="{{ r.id }}">
+      <li id="m-{{ r.id }}" class="scroll-mt-24">
+        <a class="block px-3 py-2.5 hover:bg-tint/70 {% if message and r.id == message.id %}bg-accent-50 dark:bg-accent-950/40{% endif %}" href="{{ place.letter(r.id) }}" data-message="{{ r.id }}">
           <div class="flex items-baseline justify-between gap-2">
             <span class="min-w-0 truncate text-sm {% if not r.seen %}font-semibold{% endif %}">
               {% if folder and folder.role in ("sent", "drafts") %}{{ addresses_label(r.to_addrs) or "—" }}{% else %}{{ r.from_name or r.from_addr or "—" }}{% endif %}
@@ -148,6 +148,7 @@
             {% if r.has_attachments %}{{ icon("paperclip", "size-3.5 text-ink-400") }}{% endif %}
             <span class="min-w-0 truncate text-sm {% if not r.seen %}font-medium{% endif %}">{{ r.subject or _("mail.no_subject") }}</span>
           </div>
+          {% if (unread and r.seen) or (flagged and not r.flagged) %}<p class="text-xs text-ink-500 dark:text-ink-400" data-kept>{{ _("mail.kept.read" if unread and r.seen else "mail.kept.unflagged") }}</p>{% endif %}
           {% if r.snippet %}<p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ r.snippet }}</p>{% endif %}
         </a>
       </li>

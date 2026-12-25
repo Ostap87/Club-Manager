@@ -516,15 +516,18 @@ class MailService:
         flagged: bool = False,
         offset: int = 0,
         limit: int = PAGE_SIZE,
+        keep: str = "",
     ) -> tuple[list[MailMessage], bool]:
-        """A page of messages, newest first; ``q`` searches the whole mailbox."""
+        """A page of messages, newest first; ``q`` searches the whole mailbox. ``keep``: a
+        letter that stays in its place though it no longer fits ``unread`` / ``flagged``
+        (it has just been read, or its mark taken off)."""
         stmt = self._visible_messages().where(MailMessage.mailbox_id == mb.id)
         if folder is not None and not q.strip():
             stmt = stmt.where(MailMessage.folder_id == folder.id)
         if unread:
-            stmt = stmt.where(MailMessage.seen.is_(False))
+            stmt = stmt.where(MailMessage.seen.is_(False) | (MailMessage.id == keep))
         if flagged:
-            stmt = stmt.where(MailMessage.flagged.is_(True))
+            stmt = stmt.where(MailMessage.flagged.is_(True) | (MailMessage.id == keep))
         stmt = stmt.order_by(MailMessage.sent_at.desc().nulls_last(), MailMessage.uid.desc())
         needle = " ".join(q.casefold().split())
         if needle:
