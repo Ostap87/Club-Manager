@@ -31,9 +31,10 @@ a membership: money is the parents' business.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -47,7 +48,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete
 from app.modules.notifications import clubs
-from app.modules.notifications.messages import render
+from app.modules.notifications.messages import Rendered, render
 from app.modules.notifications.models import (
     Channel,
     Delivery,
@@ -309,6 +310,13 @@ class Notice:
     # Nothing when the account was told about the same page after this moment.
     unless_told_since: datetime | None = None
     last_day: date | None = None  # see ``Delivery.last_day``
+    # Other ``key`` s that mean the same was told already (``Item.same_told``).
+    same: Callable[[], Iterable[tuple[object, ...]]] = tuple
+
+
+def _text(o: Owner, kind: str, context: dict[str, Any]) -> Rendered:
+    who = o.athlete.first_name if o.athletes_owned > 1 else ""
+    return render(f"my_{kind}", who=who, **context)
 
 
 class Queuer:
@@ -342,8 +350,7 @@ class Queuer:
             pref = self._pref(o.user_id)
             if not wants(pref, notice.kind):
                 continue
-            who = o.athlete.first_name if o.athletes_owned > 1 else ""
-            rendered = render(f"my_{notice.kind}", who=who, **notice.context)
+            rendered = _text(o, notice.kind, notice.context)
             for channel, address in channels_of(self.session, o.user_id, pref):
                 if over_cap(self.session, o.user_id, channel, self.cap, self.now, self.timezone):
                     self.over_cap += 1  # it stays in the application only
@@ -354,6 +361,7 @@ class Queuer:
                     self.session, self.club_id, PREFIX + notice.kind, notice.path, recipient, since
                 ):
                     continue
+                same = (notice_key(k, notice.athlete_id, channel, o.user_id) for k in notice.same())
                 delivery = d.queue(
                     self.session,
                     club_id=self.club_id,
@@ -365,6 +373,7 @@ class Queuer:
                     path=notice.path,
                     athlete_id=notice.athlete_id,
                     last_day=notice.last_day,
+                    same=same,
                 )
                 if delivery is not None:
                     n += 1
@@ -480,6 +489,21 @@ _CONTEXT_KEYS = (
 )
 
 
+def _context(item: Item) -> dict[str, Any]:
+    return {k: v for k, v in item.context.items() if k in _CONTEXT_KEYS}
+
+
+def text_again(session: Session, d: Delivery, item: Item) -> Rendered | None:
+    """The words of a waiting notice made again from what is true now; None: the account
+    does not own the athlete any more."""
+    assert d.athlete_id is not None and d.recipient_user_id is not None
+    today = club_today(session, d.club_id)
+    found = owner(session, d.club_id, d.recipient_user_id, d.athlete_id, today)
+    if found is None:
+        return None
+    return _text(found, d.kind.removeprefix(PREFIX), _context(item))
+
+
 def queue_rule(
     session: Session,
     rule: ReminderRule,
@@ -508,11 +532,12 @@ def queue_rule(
         notice = Notice(
             kind=rule.kind,
             athlete_id=item.athlete_id,
-            key=(item.once_per(rule), item.entity_type, item.entity_id, item.occasion),
-            context={k: v for k, v in item.context.items() if k in _CONTEXT_KEYS},
+            key=item.key_parts(rule),
+            context=_context(item),
             path=f"{PAGE_OF.get(rule.kind, '/my')}?a={item.athlete_id}",
             rule_id=rule.id,
             last_day=last_day(item, not_before),
+            same=partial(item.same_told, rule),
         )
         q.add(notice, found)
     return q.queued
@@ -525,22 +550,54 @@ def reach_today(session: Session, rule: ReminderRule, today: date) -> int:
     if rule.kind not in RULE_KINDS or not cabinets_ready(session, rule.club_id):
         return 0
     items = rule_items(session, rule, today)
+    return len({o.user_id for o, _ in _hearers(session, rule, items, today)})
+
+
+def _hearers(
+    session: Session, rule: ReminderRule, items: list[Item], today: date
+) -> list[tuple[Owner, Item]]:
+    """Who would hear of what: the accounts that own the athlete of an item, may hear this
+    kind and want it."""
     owners = owners_of(session, rule.club_id, [i.athlete_id for i in items if i.athlete_id], today)
-    accounts = {
-        o.user_id
+    pairs = [
+        (o, i)
         for i in items
         for o in owners.get(i.athlete_id or "", [])
         if o.may_hear(rule.kind, today)
-    }
-    if not accounts:
-        return 0
+    ]
+    if not pairs:
+        return []
     prefs = {
         p.user_id: p
         for p in session.scalars(
-            select(NotificationPref).where(NotificationPref.user_id.in_(accounts))
+            select(NotificationPref).where(
+                NotificationPref.user_id.in_({o.user_id for o, _ in pairs})
+            )
         )
     }
-    return sum(1 for user_id in accounts if wants(prefs.get(user_id), rule.kind))
+    return [(o, i) for o, i in pairs if wants(prefs.get(o.user_id), rule.kind)]
+
+
+def would_hear(
+    session: Session, rule: ReminderRule, due: list[Item], today: date
+) -> list[tuple[str, Item, set[str]]]:
+    """(account, item, dedup keys) of the notices :func:`queue_rule` would make of ``due``;
+    a key that is there already means it was told. The application is the channel every
+    cabinet has, so its keys stand for all."""
+    if not rule.to_cabinets or not cabinets_ready(session, rule.club_id):
+        return []
+    items = rule_items(session, rule, today, due)
+    return [
+        (
+            o.user_id,
+            i,
+            {
+                notice_key(parts, o.athlete.id, Channel.IN_APP.value, o.user_id)
+                for parts in (i.key_parts(rule), *i.same_told(rule))
+            },
+        )
+        for o, i in _hearers(session, rule, items, today)
+    ]
 
 
 # ---- event-driven ---------------------------------------------------------------------------

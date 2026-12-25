@@ -9,7 +9,7 @@ Recipient visibility is applied later, per recipient, from ``Item.member_club_id
 from __future__ import annotations
 
 import calendar
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -71,6 +71,9 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
     "family_request": (_CORE,),  # delivery.FAMILY_KIND, the family module
     "summary_monthly": ("summary",),  # the monthly letter of the summary module
 }
+# Kind -> an element of the interface the administrator may hide from a coach: what it shows
+# is then not told by a reminder either (``membership.service.UI_DEBTORS``).
+KIND_UI: dict[str, str] = {RuleKind.MEMBERSHIP_DEBT: "ui:membership.tab.debtors"}
 # Kinds only an administrator receives: a recipient who is no longer one gets nothing,
 # whatever channel it was queued for (the role is asked again right before sending).
 STORAGE_LOW = "storage_low"  # before 1.5.0; now PROGRAM_TROUBLE
@@ -94,6 +97,8 @@ ADMIN_KINDS = frozenset(
 ADMIN_CONTACT = "admin_contact"
 
 
+# The largest "days before" of a rule.
+MAX_DAYS = 365
 # The "day" of an occasion that has none of its own: it is told once, whenever it is found.
 ONCE = date.min
 # What one look at the rules keeps between them (see due_items).
@@ -120,6 +125,23 @@ class Item:
     def once_per(self, rule: ReminderRule) -> str:
         """What a recipient is told once per: the rule, or the kind of rule."""
         return rule.kind if self.any_rule else rule.id
+
+    def key_parts(self, rule: ReminderRule) -> tuple[object, ...]:
+        """The occasion in a dedup key; the channel and the recipient follow."""
+        return (self.once_per(rule), self.entity_type, self.entity_id, self.occasion)
+
+    def same_told(self, rule: ReminderRule) -> Iterator[tuple[object, ...]]:
+        """The ``key_parts`` the same debt would have had with another number of days in the
+        rule: a debt told before the days were changed is not told again after it. Made one
+        by one: there are many, and mostly the key itself settles it."""
+        if self.entity_type != "membership_debt":
+            return
+        from app.modules.membership.domain import shift
+
+        start = shift(self.occasion, -rule.days_before)
+        for n in range(MAX_DAYS + 1):
+            if n != rule.days_before:
+                yield (*self.key_parts(rule)[:-1], shift(start, n))
 
 
 def source_available(session: Session, club_id: str, kind: str) -> bool:
@@ -453,36 +475,81 @@ def _membership_debt(
     The sum named is everything the person owes, by currency: also for the earlier
     memberships, whose debt stays when the next one is issued, and also after the
     athlete left the club. One reminder a person: about the latest membership that is
-    due."""
-    from app.modules.membership.models import Membership
-    from app.modules.membership.service import debts_by_athlete, money_text, totals
-
+    due (``debt_due``: not before the day the rule was switched on)."""
     # Somebody who left still owes what they owe.
     athletes = {a.id: a for a in session.scalars(_athletes(rule, left=True))}
-    live = session.scalars(
-        select(Membership).where(
-            Membership.club_id == rule.club_id,
-            Membership.deleted_at.is_(None),
-            Membership.athlete_id.in_(athletes),
-        )
-    )
     items = []
-    for aid, debts in debts_by_athlete(live).items():
+    for aid, debts in _debts(session, rule.club_id, athletes).items():
         for m, _owed in debts:
-            late = (today - m.start_date).days - rule.days_before
-            if 0 <= late <= DEBT_LATE_DAYS:
-                items.append(
-                    _athlete_item(
-                        athletes[aid],
-                        "membership_debt",
-                        m.id,
-                        today - timedelta(days=late),
-                        debt=money_text(totals(debts)),
-                        plan=m.plan.name,
-                    )
-                )
+            if debt_due(rule, m.start_date, today):
+                items.append(_debt_item(rule, athletes[aid], m, debts))
                 break
     return items
+
+
+def debt_due(rule: ReminderRule, start: date, today: date) -> bool:
+    """Whether the rule reminds today of a debt for a membership that began on ``start``.
+
+    The reminder day (``days_before`` days after the start) has come, not more than
+    ``DEBT_LATE_DAYS`` ago, and is not earlier than ``effective_from``. The reminder day
+    decides, not the day of the entry: a membership entered late, or whose price was
+    corrected, is told when its reminder day is the rule's first day or later. One entered
+    today with an old start, whose reminder day was before the rule was switched on, is a
+    missed one like the others of that time and is not told."""
+    late = (today - start).days - rule.days_before
+    if not 0 <= late <= DEBT_LATE_DAYS:
+        return False
+    return rule.effective_from is None or today - timedelta(days=late) >= rule.effective_from
+
+
+def _debts(session: Session, club_id: str, athlete_ids: Iterable[str]) -> dict[str, list[Any]]:
+    """What these people owe now, by the money rules of the membership module."""
+    from app.modules.membership.models import Membership
+    from app.modules.membership.service import debts_by_athlete
+
+    return debts_by_athlete(
+        session.scalars(
+            select(Membership)
+            .where(
+                Membership.club_id == club_id,
+                Membership.deleted_at.is_(None),
+                Membership.athlete_id.in_(athlete_ids),
+            )
+            # One session sends a whole queue: a payment made meanwhile must be seen.
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def _debt_item(rule: ReminderRule, athlete: Athlete, m: Any, debts: list[Any]) -> Item:
+    from app.modules.membership.domain import shift
+    from app.modules.membership.service import money_text, totals
+
+    return _athlete_item(
+        athlete,
+        "membership_debt",
+        m.id,
+        shift(m.start_date, rule.days_before),
+        debt=money_text(totals(debts)),
+        plan=m.plan.name,
+    )
+
+
+def debts_of(session: Session, rule: ReminderRule, athlete_id: str) -> list[Item] | None:
+    """What this athlete owes at this moment, an item for every unpaid membership as the scan
+    makes them, the latest first; each names the whole sum. None: the rule is not about this
+    athlete any more, or the module of the memberships is off."""
+    if not source_available(session, rule.club_id, rule.kind):
+        return None
+    athlete = session.scalar(
+        _athletes(rule, left=True)
+        .where(Athlete.id == athlete_id)
+        .execution_options(populate_existing=True)
+    )
+    if athlete is None:
+        return None
+    debts = _debts(session, rule.club_id, [athlete_id]).get(athlete_id, [])
+    return [_debt_item(rule, athlete, m, debts) for m, _owed in debts]
 
 
 def _team_departure(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:

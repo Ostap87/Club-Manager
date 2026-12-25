@@ -98,6 +98,11 @@ class ReminderRule(BusinessModel, Base):
     # Also remind the personal cabinets (the athlete from 15 and the parents) that own
     # the athletes the rule reports on (see :mod:`.cabinet`).
     to_cabinets: Mapped[bool] = mapped_column(Boolean, default=False)
+    # membership_debt only: the club day the rule was switched on. A debt whose reminder day
+    # is earlier was missed and is not reminded of. Empty: the person asked for the missed
+    # ones too, or the rule was already on before 1.5.1 (``rules.debt_due``). It moves along
+    # with ``days_before``, so the same memberships stay new.
+    effective_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     # The latest club day the scan is done with for this rule: its reminders queued (its
     # send time had come) or, a day before today, given up. When the day before today is
     # missing from the row of days (the club's time zone was moved east across midnight
