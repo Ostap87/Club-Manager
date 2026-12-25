@@ -1,2 +1,2 @@
 {% if who %}{{ who }}: {% endif %}{{ _("notifications.my.medical.title", date=until|d) }}
-{{ _("notifications.my.medical.body") }} ({% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %})
+{{ _("notifications.my.medical.body") }} ({{ when(days) }})

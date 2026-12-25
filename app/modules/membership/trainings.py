@@ -603,7 +603,9 @@ class Occasion:
         return f"{key}_{self.frozen}" if self.frozen else key
 
 
-def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None:
+def occasion(
+    m: Membership, usage: Usage | None, today: date, *, old: bool = False
+) -> Occasion | None:
     """What there is to tell about the trainings of a membership today, or None: it is by
     time only, is not running low, is over by its date (that was told by the date), got
     there more than ``FRESH_DAYS`` ago, or is running low while frozen: its state says
@@ -614,7 +616,7 @@ def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None
     left), "used up" is another; a reminder keyed by the membership and
     :attr:`Occasion.key` is sent once. ``on`` only says how fresh the news is: the day of
     the training that took the membership there, or the first training charged when the
-    trainings used before had done it already."""
+    trainings used before had done it already. ``old``: also what is no news any more."""
     if usage is None or not usage.counted:
         return None
     if domain.ends_on(m, today) < today:
@@ -629,7 +631,7 @@ def occasion(m: Membership, usage: Usage | None, today: date) -> Occasion | None
     days = [x.visit.on for x in usage.taken if not x.over]
     first = days[0] if days else m.start_date
     on = days[reached - 1] if 1 <= reached <= len(days) else first
-    if (today - on).days > FRESH_DAYS:
+    if not old and (today - on).days > FRESH_DAYS:
         return None
     frozen = sum(s.days(on) for s in domain.spans(m) if s.end is not None and s.end < on)
     return Occasion(m.id, kind, usage.left, usage.total, on, frozen)
