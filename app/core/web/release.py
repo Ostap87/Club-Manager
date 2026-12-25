@@ -14,7 +14,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import fastapi
@@ -22,16 +22,30 @@ from fastapi.routing import APIRoute
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import instance_state
+from starlette.concurrency import run_in_threadpool
 
 from app.core.models import User, UserSession
 
 _DONE = "_scm_releases"
 
 
-def _let_go(values: dict[str, Any]) -> None:
-    for session in values.values():
-        if not isinstance(session, Session):
-            continue
+def _sessions(values: Iterable[Any]) -> list[Session]:
+    """The sessions among the arguments, and those that a page or a service among them holds."""
+    found: dict[int, Session] = {}
+    for value in values:
+        # Not getattr: some properties of a request refuse to be read.
+        held = getattr(value, "__dict__", {})
+        for one in (value, held.get("session"), held.get("db")):
+            if isinstance(one, Session):
+                found[id(one)] = one
+    return list(found.values())
+
+
+def _let_go(values: Iterable[Any]) -> None:
+    for session in _sessions(values):
+        if not session.is_active:  # a write failed: nothing can be read before this
+            with contextlib.suppress(SQLAlchemyError):
+                session.rollback()
         # Who is signed in: the page that tells the refusal shows them, and a lock or a
         # rollback has made the session forget what it had read.
         for row in list(session.identity_map.values()):
@@ -39,6 +53,20 @@ def _let_go(values: dict[str, Any]) -> None:
                 with contextlib.suppress(SQLAlchemyError):
                     session.refresh(row)
         session.close()
+
+
+async def off_the_loop[R](work: Callable[..., R], *args: Any, **options: Any) -> R:
+    """The blocking part of an ``async`` endpoint, in the thread pool. When it is refused it
+    lets the database go there: back in the loop it may be too late."""
+
+    def run() -> R:
+        try:
+            return work(*args, **options)
+        except BaseException:
+            _let_go([*args, *options.values()])
+            raise
+
+    return await run_in_threadpool(run)
 
 
 def releasing(endpoint: Callable[..., Any]) -> Callable[..., Any]:
@@ -51,7 +79,7 @@ def releasing(endpoint: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return await endpoint(**values)
         except BaseException:
-            _let_go(values)
+            _let_go(values.values())
             raise
 
     @functools.wraps(endpoint)
@@ -59,7 +87,7 @@ def releasing(endpoint: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return endpoint(**values)
         except BaseException:
-            _let_go(values)
+            _let_go(values.values())
             raise
 
     wrapped = in_the_loop if inspect.iscoroutinefunction(endpoint) else in_a_thread
