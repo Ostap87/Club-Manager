@@ -21,6 +21,7 @@ from app.core.db import utcnow
 from app.core.storage import storage_settings
 from app.modules.mail.models import MailboxStatus, MailOutbox, OutboxStatus, ShareLevel
 from app.modules.mail.service import OWNER, RESOURCE, MailService, mailbox_problem, outbox_view
+from app.modules.mail.sync import is_active
 
 # Tries in a row (2, 5 and 15 minutes apart) before a mailbox that merely has no
 # connection is worth a person's time; a refused password is at once.
@@ -112,6 +113,34 @@ def mailboxes(q: AttentionQuery) -> Iterator[AttentionItem]:
         )
 
 
+def receiving(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """No letters come: a mailbox of the owner's, or one shared with him, whose receiving is
+    on, cannot be read. One notice for all of them, without an address. Of a mailbox he has
+    no access to he hears nothing: its owner sees it on «Потребує уваги»."""
+    broken = [
+        b
+        for b in _service(q).mailboxes()
+        if b.sync_enabled
+        and b.status in BROKEN
+        and (b.status != MailboxStatus.ERROR.value or (b.attempts or 0) >= LASTING_TRIES)
+        and is_active(q.session, b)
+    ]
+    if not broken:
+        return
+    problem = mailbox_problem(broken[0])
+    since = [b.last_sync_at for b in broken if b.last_sync_at]
+    yield AttentionItem(
+        key="receiving",
+        occurrence="broken",
+        title=q.t.gettext("mail.attention.not_received"),
+        subject=q.t.gettext("mail.attention.receiving"),
+        detail=q.t.gettext(f"mail_error.hint.{problem.category}") if problem else "",
+        since=q.day(min(since)) if since else None,
+        tone=DANGER,
+        href="/mail",
+    )
+
+
 SOURCES = [
     AttentionSource(
         "mail.letter",
@@ -128,5 +157,6 @@ SOURCES = [
         icon="mail",
         order=61,
         permissions=(RESOURCE,),
+        troubles=receiving,
     ),
 ]

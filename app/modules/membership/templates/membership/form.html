@@ -29,7 +29,7 @@
   {% if old_debts %}
   <div class="alert alert-warning" role="note" data-old-debt>{{ icon("alert") }}<div>
     <p>{{ _("membership.form.old_debt", sum=old_debt_text) }}</p>
-    <ul class="mt-1 text-sm">{% for dm, owed in old_debts %}<li><a class="font-medium underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=money(owed, dm.currency)) }}</a></li>{% endfor %}</ul>
+    <ul class="mt-1 text-sm [overflow-wrap:anywhere]">{% for dm, owed in old_debts %}<li><a class="font-medium underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=money(owed, dm.currency)) }}</a></li>{% endfor %}</ul>
   </div></div>
   {% endif %}
   {% if question %}{% include "membership/_overlap.html" %}{% endif %}

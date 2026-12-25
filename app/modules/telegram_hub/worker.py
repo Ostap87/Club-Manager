@@ -65,6 +65,8 @@ INTERNAL = "telegram_hub.error.internal"
 NOT_SET = "telegram_hub.error.no_token"
 # How often the bot, and a chat that gave an error, are asked again without a request.
 RECHECK_AFTER = timedelta(minutes=15)
+# A post this late is not sent by itself (as a broadcast, ``app/modules/broadcast``).
+LATE = timedelta(hours=24)
 # No connection for this long is a failure somebody should know about.
 DOWN_AFTER = timedelta(hours=1)
 
@@ -401,6 +403,13 @@ def _due(dt: datetime | None, now: datetime) -> bool:
     return value is None or value <= now
 
 
+def _missed(post: TgPost, now: datetime) -> bool:
+    """Its time was more than a day ago (the server was off): "tomorrow at 18:00" would come
+    after the event. It is not sent by itself; the person may send it again."""
+    at = _aware(post.next_attempt_at) or _aware(post.scheduled_at)
+    return at is not None and now - at > LATE
+
+
 def _posts(
     session: Session,
     bot: BotApi,
@@ -413,7 +422,7 @@ def _posts(
     ).all():
         if _due(post.scheduled_at, now):
             post.status = PostStatus.QUEUED.value
-            post.next_attempt_at = now
+            post.next_attempt_at = post.scheduled_at or now
     session.commit()
     rows = session.scalars(
         select(TgPost)
@@ -460,6 +469,9 @@ def _posts(
                 post.edited_at = now
                 post.pending_action = PendingAction.NONE.value
                 post.last_error = None
+            elif _missed(post, now):
+                post.status = PostStatus.ERROR.value
+                post.last_error = "telegram_hub.error.missed"
             else:
                 if not _claim(session, TgPost, post.id, now):
                     continue

@@ -304,9 +304,11 @@ def queue(
     rule_id: str | None = None,
     path: str | None = None,
     athlete_id: str | None = None,
+    last_day: date | None = None,
 ) -> Delivery | None:
     """Add a queued delivery unless one with the same dedup key exists. ``athlete_id``
-    marks a personal cabinet's notice: the athlete it is about."""
+    marks a personal cabinet's notice: the athlete it is about. ``last_day``: after this
+    day of the club it is not sent any more (``Delivery.last_day``)."""
     if session.scalar(select(Delivery.id).where(Delivery.dedup_key == key)) is not None:
         return None
     d = Delivery(
@@ -322,6 +324,7 @@ def queue(
         body=rendered.body,
         link=path,
         dedup_key=key,
+        last_day=last_day,
         status=DeliveryStatus.QUEUED.value,
         attempts=0,
     )
@@ -333,8 +336,20 @@ def queue(
     return d
 
 
+def last_day(item: Item, not_before: date | None) -> date | None:
+    """The last day the reminder still says something. A reminder the scan sends a day late
+    on purpose (``not_before``: the club's today) goes out today whatever it is about."""
+    if item.last_day is None or not_before is None:
+        return item.last_day
+    return max(item.last_day, not_before)
+
+
 def queue_items(
-    session: Session, rule: ReminderRule, items: Iterable[Item], recipients: list[Recipient]
+    session: Session,
+    rule: ReminderRule,
+    items: Iterable[Item],
+    recipients: list[Recipient],
+    not_before: date | None = None,
 ) -> int:
     n = 0
     for item in items:
@@ -359,6 +374,7 @@ def queue_items(
                 key=key,
                 rule_id=rule.id,
                 path=item.path,
+                last_day=last_day(item, not_before),
             ):
                 n += 1
     return n
@@ -442,10 +458,16 @@ def daily_scan(
             for day in days:
                 # Worked out once: the staff and the cabinets are told about the same items.
                 due = due_items(session, rule, day, memo)
-                queued += queue_items(session, rule, due, recipients_for(session, rule))
+                queued += queue_items(session, rule, due, recipients_for(session, rule), today)
                 if rule.to_cabinets and rule_owner_ok(session, rule):
                     queued += cabinet.queue_rule(
-                        session, rule, day, cap=cap, timezone=zone.key, due=due
+                        session,
+                        rule,
+                        day,
+                        cap=cap,
+                        timezone=zone.key,
+                        due=due,
+                        not_before=today,
                     )
             session.commit()
             n += queued  # counted once it is stored: a rule that breaks queued nothing
@@ -539,12 +561,15 @@ def backoff(attempts: int) -> timedelta:
 
 
 def _message(
-    d: Delivery, settings: NotifySettings, label: str, footer: str = ""
+    d: Delivery, settings: NotifySettings, label: str, footer: str = "", late: str = ""
 ) -> OutgoingMessage:
+    """``late``: the sentence that says of which day the message is."""
     link = d.link
     if link and d.channel != Channel.IN_APP:
         link = f"{settings.public_url}{link}" if settings.public_url else None
     body = d.body
+    if late:  # "in 3 days" was counted from that day
+        body = f"{body}\n\n{late}" if body else late
     if footer and d.channel == Channel.EMAIL and d.kind.startswith(cabinet.PREFIX):
         body = f"{body}\n\n{footer}" if body else footer  # how to switch it off
     return OutgoingMessage(
@@ -560,6 +585,9 @@ def _message(
 
 
 ACCESS_REVOKED = "Access revoked"
+OUT_OF_DATE = "No longer relevant"
+# A message that waited this long (the server was off) says of which day it is.
+LATE = timedelta(days=1)
 
 
 def club_block(session: Session, d: Delivery, cache: dict[str, str | None]) -> str | None:
@@ -596,7 +624,9 @@ def club_block(session: Session, d: Delivery, cache: dict[str, str | None]) -> s
     return clubs.CANCEL_REASON[found] if found is not None else None
 
 
-def still_allowed(session: Session, d: Delivery, rules: dict[str, bool]) -> bool:
+def still_allowed(
+    session: Session, d: Delivery, rules: dict[str, bool], now: datetime | None = None
+) -> bool:
     """Re-check right before sending, on every channel (Telegram, e-mail, in-app): access
     may have been revoked after queueing. The rule and its author, the recipient's
     membership and role, the resources of the kind (``KIND_RESOURCES``, also for the
@@ -629,7 +659,7 @@ def still_allowed(session: Session, d: Delivery, rules: dict[str, bool]) -> bool
         if role != Role.ATHLETE and not _event_allowed(session, d, d.recipient_user_id):
             return False
     # A personal cabinet's notice: the ownership, the kind and the channel, again.
-    return d.athlete_id is None or cabinet.still_allowed(session, d)
+    return d.athlete_id is None or cabinet.still_allowed(session, d, now=now)
 
 
 def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
@@ -824,9 +854,13 @@ def dispatch(
                 stats["deferred"] = stats.get("deferred", 0) + 1
                 continue
         else:
-            reason = club_block(session, d, dead_clubs)
+            local = now.astimezone(club_timezone(session, d.club_id))
+            if d.last_day is not None and d.last_day < local.date():
+                reason = OUT_OF_DATE
+            else:
+                reason = club_block(session, d, dead_clubs)
             try:
-                if reason is None and not still_allowed(session, d, rules_ok):
+                if reason is None and not still_allowed(session, d, rules_ok, now):
                     reason = ACCESS_REVOKED
             except Exception as e:  # another module's bug must neither send nor stop the batch
                 session.rollback()
@@ -881,6 +915,9 @@ def dispatch(
             if quiet[d.club_id] is not None:
                 # A cabinet's Telegram and e-mail wait for the end of the quiet hours.
                 d.next_attempt_at = quiet[d.club_id]
+                if d.last_day is not None and d.kind == f"{cabinet.PREFIX}{RuleKind.CUSTOM.value}":
+                    # The words are the club's own: the morning after they are still read.
+                    d.last_day = max(d.last_day, local.date() + timedelta(days=1))
                 session.commit()
                 stats["deferred"] = stats.get("deferred", 0) + 1
                 continue
@@ -902,9 +939,16 @@ def dispatch(
             continue
         session.refresh(d)
         channel = channels.get(d.channel)
+        written = _aware(d.created_at)
+        late = ""
+        if guard is None and written is not None and now - written >= LATE:
+            day = written.astimezone(club_timezone(session, d.club_id))
+            late = t.gettext("notifications.msg.late", date=day.strftime("%d.%m.%Y"))
         try:
             result = (
-                channel.send(_message(d, settings, label, footer)) if channel is not None else None
+                channel.send(_message(d, settings, label, footer, late))
+                if channel is not None
+                else None
             )
         except Exception as e:  # a channel bug must not stop the batch
             log.error("Delivery %s: channel error %s", d.id, type(e).__name__)

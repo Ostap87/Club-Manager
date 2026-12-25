@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.clock import club_today
+from app.core.clock import club_timezone, club_today
 from app.core.db import utcnow
 from app.core.models import ChangeRequest, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
@@ -308,6 +308,7 @@ class Notice:
     rule_id: str | None = None
     # Nothing when the account was told about the same page after this moment.
     unless_told_since: datetime | None = None
+    last_day: date | None = None  # see ``Delivery.last_day``
 
 
 class Queuer:
@@ -363,6 +364,7 @@ class Queuer:
                     rule_id=notice.rule_id,
                     path=notice.path,
                     athlete_id=notice.athlete_id,
+                    last_day=notice.last_day,
                 )
                 if delivery is not None:
                     n += 1
@@ -412,6 +414,7 @@ def _tournament_items(session: Session, rule: ReminderRule, today: date) -> list
                     "days": (t.starts_on - today).days,
                 },
                 athlete_id=reg.athlete_id,
+                last_day=t.starts_on,
             )
         )
     return items
@@ -428,6 +431,7 @@ def _custom_items(session: Session, rule: ReminderRule, today: date) -> list[Ite
             occasion=rule.custom_date,
             context={"text": rule.custom_text or rule.name, "on": rule.custom_date},
             athlete_id=a.id,
+            last_day=rule.custom_date,
         )
         for a in session.scalars(_athletes(rule))
     ]
@@ -484,9 +488,13 @@ def queue_rule(
     cap: int,
     timezone: str,
     due: list[Item] | None = None,
+    not_before: date | None = None,
 ) -> int:
     """Queue the cabinet notices of a rule that has ``to_cabinets`` on. Does not commit
-    (except every :data:`BATCH` notices). ``due``: see :func:`rule_items`."""
+    (except every :data:`BATCH` notices). ``due``: see :func:`rule_items`; ``not_before``:
+    see :func:`.delivery.last_day`."""
+    from app.modules.notifications.delivery import last_day
+
     if not rule.to_cabinets or not cabinets_ready(session, rule.club_id):
         return 0
     items = rule_items(session, rule, today, due)
@@ -504,6 +512,7 @@ def queue_rule(
             context={k: v for k, v in item.context.items() if k in _CONTEXT_KEYS},
             path=f"{PAGE_OF.get(rule.kind, '/my')}?a={item.athlete_id}",
             rule_id=rule.id,
+            last_day=last_day(item, not_before),
         )
         q.add(notice, found)
     return q.queued
@@ -817,11 +826,10 @@ def _decided_row(session: Session, what: str, record_id: str) -> Any:
     return session.get(TournamentRequest, record_id)
 
 
-def _tournament_name(session: Session, tournament_id: str) -> str:
+def _tournament(session: Session, tournament_id: str) -> Any:
     from app.modules.competitions.models import Tournament
 
-    t = session.get(Tournament, tournament_id)
-    return t.name if t is not None else ""
+    return session.get(Tournament, tournament_id)
 
 
 def on_decided(
@@ -841,7 +849,8 @@ def on_decided(
         return 0
     today = club_today(session, club_id)
     q = Queuer(session, club_id, today, cap=cap, timezone=timezone)
-    name = _tournament_name(session, row.tournament_id) if what == "tournament" else ""
+    asked = _tournament(session, row.tournament_id) if what == "tournament" else None
+    name = asked.name if asked is not None else ""
     q.add(
         Notice(
             kind=CHANGE_DECIDED,
@@ -849,6 +858,7 @@ def on_decided(
             key=(CHANGE_DECIDED, row.id, row.status),
             context={"what": what, "approved": row.status == ACCEPTED, "note": "", "name": name},
             path=f"{page}?a={row.athlete_id}",
+            last_day=(asked.ends_on or asked.starts_on) if asked is not None else None,
         ),
         owners_of(session, club_id, [row.athlete_id], today).get(row.athlete_id, []),
     )
@@ -1102,20 +1112,27 @@ def _announcement_up(session: Session, d: Delivery, athlete: Athlete, today: dat
     )
 
 
-def _session_change_up(session: Session, d: Delivery, today: date) -> bool:
+def _session_change_up(session: Session, d: Delivery, now: datetime) -> bool:
     """The changed training a queued notice tells about is still changed that way and
-    still ahead: the change may have been edited or withdrawn while the notice waited
+    is not over: the change may have been edited or withdrawn while the notice waited
     for the end of the quiet hours. The change is named by the link of the notice, its
     version by the dedup key."""
     if "groups" not in registry or not ModuleAccess(session, d.club_id).is_enabled("groups"):
         return False
-    from app.modules.groups.models import TrainingSessionChange
+    from app.modules.groups.models import TrainingSessionChange, TrainingSlot
 
     change_id = (d.link or "").partition("#change-")[2]
     change = session.get(TrainingSessionChange, change_id) if change_id else None
     if change is None or change.club_id != d.club_id or change.deleted_at is not None:
         return False
-    if max(change.held_on, change.new_date or change.held_on) < today:
+    slot = session.get(TrainingSlot, change.slot_id)
+    planned = slot.ends_at if slot is not None else "23:59"
+    ends = max(
+        (change.held_on, planned),
+        (change.new_date or change.held_on, change.new_ends_at or planned),
+    )
+    here = now.astimezone(club_timezone(session, d.club_id))
+    if ends < (here.date(), here.strftime("%H:%M")):
         return False
     key = (SESSION_CHANGE, change.id, change.version)
     return notice_key(key, d.athlete_id or "", d.channel, d.recipient_user_id or "") == d.dedup_key
@@ -1151,7 +1168,9 @@ def announcement_club(session: Session, d: Delivery) -> str | None:
     return None
 
 
-def still_allowed(session: Session, d: Delivery, today: date | None = None) -> bool:
+def still_allowed(
+    session: Session, d: Delivery, today: date | None = None, now: datetime | None = None
+) -> bool:
     """A queued cabinet notice may still go out: the cabinets are on, the account still
     owns the athlete today, may hear this kind and still wants it, the announcement it
     tells about is still up, and the channel is still switched on."""
@@ -1173,7 +1192,7 @@ def still_allowed(session: Session, d: Delivery, today: date | None = None) -> b
             return False
     if kind == ANNOUNCEMENT and not _announcement_up(session, d, found.athlete, today):
         return False
-    if kind == SESSION_CHANGE and not _session_change_up(session, d, today):
+    if kind == SESSION_CHANGE and not _session_change_up(session, d, now or utcnow()):
         return False
     if (d.link or "").startswith(ORDER_AT) and not _order_waits(session, d):
         return False

@@ -553,6 +553,7 @@ def test_only_the_program_itself_is_told_of() -> None:
         "attention.backup",
         "attention.jobs",
         "cloud.failure",
+        "mail.mailbox",
         "notifications.delivery",
         "storage_monitor.space",
         "telegram_hub.failure",

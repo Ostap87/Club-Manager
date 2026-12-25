@@ -3,11 +3,11 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_value with context %}
 <div class="flex flex-wrap items-center gap-2" data-portal-membership>
-  <span class="font-medium">{{ card.m.plan.name }}</span>
+  <span class="min-w-0 font-medium [overflow-wrap:anywhere]">{{ card.m.plan.name }}</span>
   <span class="badge {{ card.badge }}">{{ _("membership.status." ~ card.status, date=fmt_date(card.m.start_date)) }}</span>
 </div>
 {% if card.next %}
-<p class="mt-2 text-sm" data-portal-next>{{ _("membership.portal.next", plan=card.next.plan.name, date=fmt_date(card.next.start_date)) }}</p>
+<p class="mt-2 text-sm [overflow-wrap:anywhere]" data-portal-next>{{ _("membership.portal.next", plan=card.next.plan.name, date=fmt_date(card.next.start_date)) }}</p>
 {% endif %}
 {% if card.fz.current %}
 <p class="mt-2 flex items-center gap-1.5 text-sm" data-portal-frozen>{{ icon("clock", "size-4") }}{% if card.fz.current.freeze.end_date %}{{ _("membership.freeze.now_until", date=fmt_date(card.fz.current.freeze.end_date)) }}{% else %}{{ _("membership.freeze.now_open") }}{% endif %} · {{ _("membership.portal.frozen_since", date=fmt_date(card.fz.current.freeze.start_date)) }}</p>

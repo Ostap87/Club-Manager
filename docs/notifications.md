@@ -71,6 +71,15 @@ loop does not answer it a second time.
   that one day is caught up: after the module, a rule or the server was off for longer,
   old reminders are not sent. Notices of the cabinets that already wait for the end of
   the quiet hours keep the wake-up time counted in the old zone.
+- **A last day.** What reminds of an event has `notification_delivery.last_day`, the last day
+  (the club's) it still says something: a tournament, a team's departure, a birthday, a
+  reminder of the club's own with its date, equipment before its day of return, the answer
+  about a tournament (its end), a test message (the next day). After it the delivery is
+  cancelled ("No longer relevant") and not sent. A notice of a changed training is not sent
+  once the training is over. Everything else has no last day: a debt, a certificate, an
+  insurance or a membership that ends or has ended, equipment not returned, answers and
+  messages of the club, the notice before deleted records go for good. What goes out a day
+  or more after it was written says of which day it is.
 - **Retries.** A failed delivery is retried after 1, 5, 30, 120 and 720 minutes, up to
   `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or
@@ -384,7 +393,8 @@ kind `my.broadcast` (an account of a cabinet) or `broadcast` (a contact of the c
   stopped, or Telegram or the mail server took the message and did not answer) is not repeated by the queue: the recipient is "Не підтверджено" until the
   sender decides.
 - **The schedule** is the club's own clock. The job `broadcast.run` looks every minute; a
-  broadcast more than 24 hours late is cancelled, not sent.
+  broadcast more than 24 hours late is cancelled, not sent. The same holds for the messages
+  of one that had begun ("Not sent in time"): the sender may send them again.
 - **Checked again** at the start and before each message: the sender's account and rights,
   the age rules, the person's address. The quiet hours hold for Telegram and e-mail.
 - **Opening the window from another module.** `/broadcasts/new?group=<id>` (also
