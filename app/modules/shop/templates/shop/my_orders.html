@@ -10,6 +10,8 @@
 <ul class="grid gap-3" data-my-orders>
   {% for g in groups %}
   {% set head = g[0] %}{% set own = is_own(head) %}{% set fresh = g|selectattr("status", "equalto", "new")|list %}
+  {# A paid thing is cancelled by the club. Where the parents pay, the button stays: without it the minor would see that it is paid. #}
+  {% if head.athlete_id not in parents_pay %}{% set fresh = fresh|rejectattr("paid")|list %}{% endif %}
   {% set live = g|rejectattr("status", "equalto", "cancelled")|list or g %}
   <li class="card p-4" data-my-order-group="{{ head.id }}">
     <div class="grid gap-3">
@@ -21,7 +23,7 @@
         </div>
         <div class="flex items-center gap-2">
           <span class="badge {{ status_badge[o.status] }}">{{ _("shop.status." ~ o.status) }}</span>
-          {% if own and o.status == "new" %}
+          {% if own and o in fresh %}
           <form method="post" action="/my/shop/orders/{{ o.id }}/cancel">
             {{ csrf() }}
             <button class="btn btn-ghost btn-sm" type="submit" aria-label="{{ o.item_name }}: {{ _('shop.cabinet.cancel') }}" data-cancel-order>{{ _("shop.cabinet.cancel") }}</button>

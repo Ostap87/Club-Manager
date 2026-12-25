@@ -14,7 +14,13 @@ from app.core.i18n import Translator
 from app.modules.athletes.extensions import PORTAL_DOCUMENTS, PortalBrief, PortalCard
 from app.modules.athletes.models import Athlete
 from app.modules.insurance.models import InsurancePolicy, PolicyUpload
-from app.modules.insurance.service import STATUS_BADGE, athlete_status
+from app.modules.insurance.service import (
+    STATUS_BADGE,
+    athlete_status,
+    compared,
+    dates_to_check,
+    own_dates,
+)
 from app.modules.portal.models import PENDING
 from app.modules.portal.uploads import latest
 
@@ -32,6 +38,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         )
     )
     status, current = athlete_status(policies, today)
+    doubtful = [p for p in policies if dates_to_check(p, today)]
     return {
         "athlete": athlete,
         "policy": current,
@@ -39,7 +46,13 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         "badge": STATUS_BADGE[status],
         # Bought for one competition: they do not count for the state above, but a family
         # that sent one looks for it here.
-        "for_events": [p for p in policies if not p.general and p.valid_until >= today],
+        "for_events": [
+            p for p in policies if not p.general and p.valid_until >= today and p not in doubtful
+        ],
+        # A tournament hidden from the cabinets does not tell its days here either.
+        "to_check": [
+            own_dates(p) if p.tournament.hidden else compared(p, p.tournament) for p in doubtful
+        ],
         "upload": latest(session, PolicyUpload, club_id, athlete.id, since=current),
         "today": today,
     }

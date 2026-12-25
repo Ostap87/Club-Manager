@@ -57,7 +57,7 @@ class StaffUploads(uploads.StaffUploads[PolicyUpload]):
         begin_write(self.session)
         found = self.get(upload_id, hold=True)
         svc = InsuranceService(self.session, self.ctx, self.perms)
-        values = svc.clean(raw, found.athlete)
+        values = svc.clean(svc.from_first_day(raw), found.athlete)
         if values["valid_until"] < self.ctx.today():
             raise ValidationFailed({"valid_until": "insurance.upload.error.expired"})
         policy = svc.insert(found.athlete, {**values, "scan_key": self._keep_file(found.upload)})

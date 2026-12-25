@@ -309,18 +309,23 @@ class CabinetShop:
         return Basket(self.session, self.ctx, QUANTITY_MAX, "shop.cabinet.error.quantity")
 
     def cancel_together(self, order: ShopOrder) -> None:
-        """What is still new of everything the account asked for with ``order``."""
-        stmt = self._own().where(ShopOrder.basket_id == order.basket_id, ShopOrder.status == "new")
+        """What is still new and not paid of everything the account asked for with
+        ``order``."""
+        stmt = self._own().where(
+            ShopOrder.basket_id == order.basket_id,
+            ShopOrder.status == "new",
+            ShopOrder.paid.is_(False),
+        )
         # In the order in which the staff locks them: nobody waits for the other.
         stmt = stmt.order_by(ShopOrder.id)
         rows = list(self.session.scalars(stmt)) if order.basket_id else [order]
-        if not rows:
-            raise ValidationFailed({"status": "shop.cabinet.error.not_new"})
-        for row in rows:
+        for row in rows or [order]:  # nothing left to cancel: ``cancel`` says why
             self.cancel(row)
 
     def cancel(self, order: ShopOrder) -> ShopOrder:
-        """The account withdraws its own request while nobody has acted on it yet.
+        """The account withdraws its own request while nobody has acted on it yet: a paid
+        one is the club's to cancel, there is money to give back. The refusal does not say
+        that it is paid: a minor whose parents pay is not told.
 
         One conditional UPDATE, not "read, compare, write": when the staff takes the
         request up at the same moment, the row no longer says "new" and nothing is
@@ -333,6 +338,7 @@ class CabinetShop:
                 ShopOrder.club_id == self.ctx.club_id,
                 ShopOrder.deleted_at.is_(None),
                 ShopOrder.status == "new",
+                ShopOrder.paid.is_(False),
             )
             .values(status="cancelled", updated_at=utcnow(), updated_by=self.ctx.actor.user_id)
             .execution_options(synchronize_session=False)
@@ -340,7 +346,8 @@ class CabinetShop:
         changed = int(getattr(done, "rowcount", 0))
         self.session.refresh(order)
         if changed != 1:
-            raise ValidationFailed({"status": "shop.cabinet.error.not_new"})
+            why = "no_cancel" if order.status == "new" else "not_new"
+            raise ValidationFailed({"status": f"shop.cabinet.error.{why}"})
         record(
             self.session,
             "update",

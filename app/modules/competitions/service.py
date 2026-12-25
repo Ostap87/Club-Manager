@@ -79,7 +79,19 @@ class ResultAdded(DomainEvent):
 # ---- extension point: registration checks ---------------------------------------------
 
 type Entry = tuple[Athlete, Tournament]
-type Warnings = dict[tuple[str, str], list[str]]
+
+
+@dataclass(frozen=True)
+class RegistrationWarning:
+    """``key``: the i18n key of the warning; ``detail``: that of the words after it (the
+    dates that do not agree) with their ``values``."""
+
+    key: str
+    detail: str = ""
+    values: Mapping[str, str] = field(default_factory=dict)
+
+
+type Warnings = dict[tuple[str, str], list[RegistrationWarning]]
 
 
 @dataclass(frozen=True)
@@ -87,7 +99,7 @@ class RegistrationCheck:
     """Contributed by other modules (e.g. insurance) to warn about a registration.
 
     ``check(session, ctx, entries)`` gets every (athlete, tournament) of the page at once
-    and returns the i18n keys of the warnings by ``(athlete id, tournament id)``: the number
+    and returns the warnings by ``(athlete id, tournament id)``: the number
     of its queries must not depend on the number of entries. It must not block the
     registration, only inform the coach.
     """

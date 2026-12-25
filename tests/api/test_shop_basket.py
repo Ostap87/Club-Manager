@@ -207,11 +207,15 @@ def test_an_old_page_moves_nothing(admin_client: TestClient) -> None:
     first, second = _place(admin_client, _line(tee), _line(tee))
     form = {"csrf_token": page_csrf(admin_client, "/shop/orders"), "status": "ready"}
     url = f"/shop/orders/{first['id']}/together"
+    html = admin_client.get("/shop/orders").text
+    old = _field(html.split(f'action="{url}"', 1)[1], "was")
     _patch(admin_client, second["id"], status="cancelled")
-    admin_client.post(url, data={**form, "was": "new,new"})
+    admin_client.post(url, data={**form, "was": old})
     rows = {o["id"]: o["status"] for o in admin_client.get("/api/v1/shop/orders").json()}
     assert rows.get(first["id"]) == "new"
-    r = admin_client.post(url, data={**form, "was": "new,cancelled"}, follow_redirects=False)
+    html = admin_client.get("/shop/orders").text
+    now = _field(html.split(f'action="{url}"', 1)[1], "was")
+    r = admin_client.post(url, data={**form, "was": now}, follow_redirects=False)
     assert r.headers["location"] == "/shop/orders?status=open"
     rows = {o["id"]: o["status"] for o in admin_client.get("/api/v1/shop/orders").json()}
     assert rows[first["id"]] == "ready"
@@ -320,7 +324,8 @@ def test_an_old_page_does_not_undo_a_payment(admin_client: TestClient) -> None:
     assert (row["status"], row["paid"], row["paid_method"]) == ("ordered", True, "card")
     assert row["price"] == "80.00"
     # What was changed on the form is written.
-    form |= {"was": "ordered", "paid_was": "1", "price_was": "80,00", "price": "75,50"}
+    was = _field(admin_client.get("/shop/orders").text.split(f'action="{url}"', 1)[1], "was")
+    form |= {"was": was, "paid_was": "1", "price_was": "80,00", "price": "75,50"}
     admin_client.post(url, data=form)
     row = admin_client.get("/api/v1/shop/orders").json()[0]
     assert (row["paid"], row["price"]) == (False, "75.50")
@@ -797,7 +802,7 @@ def test_the_price_the_day_and_the_sum_of_one_thing(admin_client: TestClient) ->
     form = {
         "csrf_token": page_csrf(admin_client, "/shop/orders"),
         "status": "new",
-        "was": "new",
+        "was": _field(page.split(f'action="/shop/orders/{a["id"]}"', 1)[1], "was"),
         "paid": "1",
         "paid_was": "1",
         "paid_on": early,
