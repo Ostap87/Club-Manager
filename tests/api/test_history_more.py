@@ -19,7 +19,7 @@ from app.modules.equipment.models import EquipmentIssue, EquipmentItem
 from app.modules.membership.models import Membership, MembershipPlan
 from app.modules.private_training.models import PrivateTraining, PrivateTrainingAthlete
 from app.modules.shop.models import ShopOrder
-from tests.api.conftest_b import athlete, club, disable_module, set_level
+from tests.api.conftest_b import athlete, club, disable_module, set_level, without_ids
 from tests.api.test_athlete_history import HX, _cabinet, made, texts, told
 from tests.api.test_portal import _athlete
 from tests.conftest import Seed
@@ -137,7 +137,7 @@ def test_what_the_staff_reads(
     private = [x for x in out["lines"] if x["kind"] == "training"]
     assert [x["on"] for x in private] == ["2026-03-13", "2026-03-11"]  # held ones only
     assert private[1]["href"] == f"/private-trainings/{ids['private']}"
-    assert "таємна" not in str(out) and "777" not in str(out) and "Видалене" not in str(out)
+    assert "таємна" not in str(out) and "777" not in without_ids(out) and "Видалене" not in str(out)
     hrefs = {x["href"] for x in out["lines"]} - {None}
     assert f"/equipment/items/{ids['thing']}" in hrefs
     for href in hrefs:

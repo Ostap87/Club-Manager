@@ -30,7 +30,7 @@ from app.core.rbac.service import PermissionService
 from app.core.ui import hidden_ui
 from app.modules.attention.models import AttentionMark
 from app.modules.attention.service import has_sources, sweep
-from tests.api.conftest_b import athlete, club, disable_module, set_level
+from tests.api.conftest_b import athlete, club, disable_module, set_level, without_ids
 from tests.api.test_medical import _cert
 from tests.api.test_membership import _membership, _plan
 from tests.api.test_ui_config import ui_set
@@ -263,7 +263,7 @@ def test_each_source_needs_its_own_right(
     assert seen() == {"membership.term"}
     [term] = _all(coach_client)
     assert "/membership/new" not in term["href"] and term["action"] == "Відкрити"
-    assert "900" not in str(term)
+    assert "900" not in without_ids(term)
     set_level(admin_client, seed, "membership.payment", "read")
     assert seen() == {"membership.term", "membership.debt"}
     set_level(admin_client, seed, "membership", "none")
