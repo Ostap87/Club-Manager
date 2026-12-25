@@ -20,7 +20,7 @@ from app.core.models import ChangeRequest
 from app.modules.athletes.models import WeightEntry
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.medical.models import MedicalCertificate
-from tests.api.conftest_b import athlete, club, set_level
+from tests.api.conftest_b import athlete, club, enable_widgets, set_level
 from tests.api.test_cabinet_request_access import _ask
 from tests.api.test_filters_admin import _requests, _trashed, queries
 from tests.api.test_membership import _membership, _plan
@@ -172,6 +172,50 @@ def test_what_needs_attention(admin_client: TestClient, db: Session, seed: Seed)
     # One kind of them, by name.
     page = admin_client.get("/attention?source=medical.certificate").text
     assert "Людина00" in page
+
+
+# What a block of the home page and "needs attention" on the same page both go through.
+READ_ONCE = (
+    "membership",
+    "membership_payment",
+    "medical_certificate",
+    "insurance_policy",
+    "tg_chat",
+    "tournament",
+)
+
+
+def test_the_home_page_reads_the_lists_once(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home, plan = club(admin_client, "Дім", [seed.coach.id]), _plan(admin_client)
+    for resource in ("membership", "membership.payment", "medical", "athlete.insurance"):
+        assert set_level(admin_client, seed, resource, "read") == 204
+    for client in (admin_client, coach_client):
+        enable_widgets(client, "medical_overview", "insurance_expiry")
+
+    def more(n: int) -> None:
+        who = athlete(admin_client, f"Людина{n:02}", home)
+        _membership(admin_client, who, plan)
+        policy = InsurancePolicy(
+            club_id=seed.club.id,
+            athlete_id=who,
+            provider="Поліс",
+            valid_from=club_day() - timedelta(days=300),
+            valid_until=club_day() + timedelta(days=3),
+        )
+        db.add_all([_certificate(seed, who, 3), policy])
+        db.commit()
+
+    page = _the_same(admin_client, "/?home=1", more)
+    assert "Людина" in page
+    for client in (admin_client, coach_client):
+        with queries() as seen:
+            assert client.get("/?home=1").status_code == 200
+        for table in READ_ONCE:
+            # The records themselves, not a count of them or a part of another question.
+            lists = [q for q in seen if re.match(rf"SELECT {table}\.\S+, [^()]*FROM {table} ", q)]
+            assert len(lists) == len(set(lists)), table
 
 
 @pytest.mark.parametrize("address", ["/admin/audit", "/admin/audit/export"])

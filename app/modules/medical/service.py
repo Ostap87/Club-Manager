@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
+from app.core.db import read_once
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import ChangeRequest
@@ -184,6 +185,12 @@ class MedicalService:
         return sorted(
             rows, key=lambda r: (r.cert.valid_until if r.cert else far, r.athlete.sort_name)
         )
+
+    def everybody(self, today: date) -> list[Row]:
+        """``rows`` of everybody, with the names alone of the athletes: read once a request
+        (the home page needs them twice). Do not change the rows."""
+        key = ("medical.rows", self.ctx.club_id, self.ctx.actor, self.ctx.include_deleted, today)
+        return list(read_once(self.session, key, lambda: self.rows(today, names_only=True)))
 
     # ---- saving -------------------------------------------------------------------------
 

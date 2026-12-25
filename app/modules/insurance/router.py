@@ -14,6 +14,7 @@ from starlette.datastructures import UploadFile as StarletteUpload
 from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
+from app.core.db import read_once
 from app.core.errors import ValidationFailed
 from app.core.filters import Field, Option, Params, multi_params
 from app.core.i18n import Translator
@@ -106,6 +107,13 @@ def _overview(
         status, policy = athlete_status(by_athlete.get(a.id, []), today)
         rows.append({"a": a, "status": status.value, "policy": policy})
     return rows
+
+
+def overview_once(session: Session, ctx: ClubContext, today: date) -> list[dict[str, Any]]:
+    """``_overview`` with the names alone of the athletes, read once a request (the home page
+    needs it twice). Do not change the rows."""
+    key = ("insurance.rows", ctx.club_id, ctx.actor, ctx.include_deleted, today)
+    return list(read_once(session, key, lambda: _overview(session, ctx, today, names_only=True)))
 
 
 def _urgency(row: Mapping[str, Any]) -> tuple[int, date]:
@@ -219,14 +227,12 @@ def insurance_page(
 
 def expiry_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     today = ctx.today()
-    everyone = _overview(db, ctx, today)
+    everyone = overview_once(db, ctx, today)
     rows = [
-        r
+        {**r, "days": (r["policy"].valid_until - today).days}
         for r in everyone
         if r["status"] in (InsuranceStatus.EXPIRING.value, InsuranceStatus.EXPIRED.value)
     ]
-    for r in rows:
-        r["days"] = (r["policy"].valid_until - today).days
     # Still-valid soonest first, then the most recently expired.
     rows.sort(key=lambda r: (r["days"] < 0, abs(r["days"])))
     missing = sum(1 for r in everyone if r["status"] == "none")

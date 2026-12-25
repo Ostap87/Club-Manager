@@ -12,7 +12,7 @@ from sqlalchemy import Select, extract, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import read_once, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.modules.registry import ModuleAccess, registry
@@ -20,6 +20,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import TenantRepository
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import NAMES_ONLY
 from app.modules.athletes.records import Cleaner, RecordService
 from app.modules.athletes.service import AthleteRepository, DisciplineService, MemberClubService
 from app.modules.competitions.models import (
@@ -166,10 +167,14 @@ class TournamentService:
         stmt = self.repo.query()
         last_day = func.coalesce(Tournament.ends_on, Tournament.starts_on)
         if upcoming is True:
-            stmt = stmt.where(last_day >= today).order_by(
+            coming = stmt.where(last_day >= today).order_by(
                 Tournament.starts_on, Tournament.name, Tournament.id
             )
-        elif upcoming is False:
+            # Two blocks of the home page ask for the same ones.
+            ctx = self.ctx
+            key = ("tournaments.coming", ctx.club_id, ctx.actor, ctx.include_deleted, today)
+            return [*read_once(self.session, key, lambda: self.repo.list(coming))]
+        if upcoming is False:
             stmt = stmt.where(last_day < today).order_by(Tournament.starts_on.desc(), Tournament.id)
         else:
             stmt = stmt.order_by(Tournament.starts_on.desc(), Tournament.id)
@@ -210,7 +215,7 @@ class TournamentService:
                 Registration.tournament_id.in_(ids),
                 Registration.athlete_id.in_(self._visible_ids()),
             )
-            .options(selectinload(Registration.athlete))
+            .options(selectinload(Registration.athlete).options(*NAMES_ONLY))
         )
         return list(self.session.scalars(stmt))
 

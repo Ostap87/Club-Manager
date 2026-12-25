@@ -35,7 +35,7 @@ from app.core.audit.service import record
 from app.core.clock import club_timezone
 from app.core.config import Settings
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import read_once, utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import Role, User, UserClub
 from app.core.rbac.admin_rights import kept_hidden, visible_users
@@ -236,31 +236,35 @@ class MailService:
     def levels(self) -> dict[str, str]:
         """mailbox id -> the actor's access (``owner`` / ``write`` / ``read``)."""
         if self._levels is None:
-            levels: dict[str, str] = {}
-            own = self.session.scalars(
-                select(Mailbox.id).where(
-                    Mailbox.club_id == self.ctx.club_id,
-                    Mailbox.owner_user_id == self.me,
-                    Mailbox.deleted_at.is_(None),
-                )
-            )
-            for mid in own:
-                levels[mid] = OWNER
-            shared = self.session.execute(
-                select(MailboxShare.mailbox_id, MailboxShare.level)
-                .join(Mailbox, Mailbox.id == MailboxShare.mailbox_id)
-                .where(
-                    MailboxShare.club_id == self.ctx.club_id,
-                    MailboxShare.grantee_user_id == self.me,
-                    MailboxShare.deleted_at.is_(None),
-                    Mailbox.deleted_at.is_(None),
-                    Mailbox.owner_user_id != self.me,
-                )
-            )
-            for mid, level in shared:
-                levels.setdefault(mid, level)
-            self._levels = levels
+            key = ("mail.levels", self.ctx.club_id, self.me)
+            self._levels = dict(read_once(self.session, key, self._read_levels))
         return self._levels
+
+    def _read_levels(self) -> dict[str, str]:
+        levels: dict[str, str] = {}
+        own = self.session.scalars(
+            select(Mailbox.id).where(
+                Mailbox.club_id == self.ctx.club_id,
+                Mailbox.owner_user_id == self.me,
+                Mailbox.deleted_at.is_(None),
+            )
+        )
+        for mid in own:
+            levels[mid] = OWNER
+        shared = self.session.execute(
+            select(MailboxShare.mailbox_id, MailboxShare.level)
+            .join(Mailbox, Mailbox.id == MailboxShare.mailbox_id)
+            .where(
+                MailboxShare.club_id == self.ctx.club_id,
+                MailboxShare.grantee_user_id == self.me,
+                MailboxShare.deleted_at.is_(None),
+                Mailbox.deleted_at.is_(None),
+                Mailbox.owner_user_id != self.me,
+            )
+        )
+        for mid, level in shared:
+            levels.setdefault(mid, level)
+        return levels
 
     def access(self, mailbox_id: str) -> str | None:
         return self.levels().get(mailbox_id)
@@ -295,7 +299,11 @@ class MailService:
         ids = list(self.levels())
         if not ids:
             return []
-        rows = self.session.scalars(select(Mailbox).where(Mailbox.id.in_(ids)))
+        rows = read_once(
+            self.session,
+            ("mail.mailboxes", *ids),
+            lambda: list(self.session.scalars(select(Mailbox).where(Mailbox.id.in_(ids)))),
+        )
         return sorted(rows, key=lambda m: (self.access(m.id) != OWNER, m.display_name.casefold()))
 
     def mailbox(self, mailbox_id: str) -> Mailbox:
