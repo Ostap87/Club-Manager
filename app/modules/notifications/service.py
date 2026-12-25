@@ -26,6 +26,7 @@ from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
+from app.core.ui import shown
 from app.modules.athletes.domain import normalize_email
 from app.modules.athletes.models import Discipline, MemberClub
 from app.modules.athletes.service import MemberClubService
@@ -38,6 +39,7 @@ from app.modules.notifications.delivery import (
     missed_debts,
     queue,
     retry_now,
+    rule_owner_ok,
 )
 from app.modules.notifications.messages import render
 from app.modules.notifications.models import (
@@ -51,7 +53,13 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
-from app.modules.notifications.rules import KIND_RESOURCES, KINDS, MAX_DAYS, PROGRAM_TROUBLE
+from app.modules.notifications.rules import (
+    KIND_RESOURCES,
+    KIND_UI,
+    KINDS,
+    MAX_DAYS,
+    PROGRAM_TROUBLE,
+)
 
 NOTIFICATION = "notification"
 CHANNELS = tuple(c.value for c in Channel)
@@ -146,8 +154,23 @@ class RuleService:
         return self.perms.decision(f"{NOTIFICATION}.create") == Decision.ALLOW
 
     def allowed_kinds(self) -> list[str]:
-        """Kinds whose data the actor may read under the permission matrix."""
-        return [k for k in KINDS if all(self.perms.can_read(r) for r in KIND_RESOURCES.get(k, ()))]
+        """Kinds whose data the actor may read under the permission matrix and which are not
+        hidden from this coach with their page."""
+        return [
+            k
+            for k in KINDS
+            if all(self.perms.can_read(r) for r in KIND_RESOURCES.get(k, ()))
+            and (k not in KIND_UI or shown(self.session, self.ctx.actor, KIND_UI[k]))
+        ]
+
+    def silent(self, rules: Sequence[ReminderRule]) -> set[str]:
+        """Ids of the enabled rules that send nothing: whoever saved them last may not see
+        or send this any more (``delivery.rule_owner_ok``)."""
+        return {
+            r.id
+            for r in rules
+            if r.enabled and r.deleted_at is None and not rule_owner_ok(self.session, r)
+        }
 
     # choices offered in the form (also the allowed values)
     def destinations(self) -> Sequence[NotificationDestination]:

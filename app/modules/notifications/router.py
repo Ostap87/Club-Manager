@@ -168,6 +168,7 @@ def rules_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Resp
     return page.render(
         "notifications/rules.html",
         rules=rules,
+        silent=svc.silent(rules),
         clubs={c.id: c for c in clubs_named(db, ctx.club_id, club_ids)},
         club_notes=club_problems(db, [*club_ids, *(d.member_club_id for d in dests.values())]),
         dests=dests,
@@ -221,7 +222,7 @@ def _rule_form(
     if stored and stored not in {c.id for c in choices}:
         choices += clubs_named(svc.session, svc.ctx.club_id, [stored])
     destinations = svc.destinations()
-    off = hidden_kinds(svc.session, svc.ctx.club_id)
+    off, allowed = hidden_kinds(svc.session, svc.ctx.club_id), svc.allowed_kinds()
     return page.render(
         "notifications/rule_form.html",
         status_code=status,
@@ -230,7 +231,8 @@ def _rule_form(
         errors=errors or {},
         missed=missed,
         # A kind whose module is off reports nothing: offered only to the rule that has it.
-        kinds=[k for k in svc.allowed_kinds() if k not in off or (rule and rule.kind == k)],
+        # So is a kind the person may not choose: saving must not turn it into another one.
+        kinds=[k for k in KINDS if (k in allowed and k not in off) or (rule and rule.kind == k)],
         clubs=choices,
         club_notes=club_problems(svc.session, [stored, *(d.member_club_id for d in destinations)]),
         disciplines=svc.disciplines(),

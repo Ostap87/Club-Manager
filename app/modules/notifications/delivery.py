@@ -33,6 +33,7 @@ from app.core.jobs import partly_failed
 from app.core.models import ChangeRequest, ChangeStatus, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
+from app.core.ui import hidden_for
 from app.modules.athletes.models import Athlete, member_club_coach
 from app.modules.athletes.queries import live_clubs
 from app.modules.notifications import cabinet, clubs
@@ -62,6 +63,7 @@ from app.modules.notifications.outgoing import config_for
 from app.modules.notifications.rules import (
     ADMIN_KINDS,
     KIND_RESOURCES,
+    KIND_UI,
     PROGRAM_TROUBLE,
     Item,
     Memo,
@@ -181,7 +183,14 @@ def user_channels(pref: NotificationPref | None) -> list[tuple[str, str]]:
 
 
 def kind_readable(session: Session, club_id: str, user_id: str, role: Role, kind: str) -> bool:
-    """Whether the user's permission matrix lets them see what a ``kind`` reminder says."""
+    """Whether the user's permission matrix lets them see what a ``kind`` reminder says, and
+    the page that shows the same is not hidden from this coach."""
+    if (
+        role == Role.COACH
+        and kind in KIND_UI
+        and KIND_UI[kind] in hidden_for(session, club_id, user_id)
+    ):
+        return False
     perms = PermissionService(session, Actor(user_id, None, club_id, role))
     return all(perms.can_read(r) for r in KIND_RESOURCES.get(kind, ()))
 

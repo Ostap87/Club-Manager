@@ -95,7 +95,9 @@ loop does not answer it a second time.
   "Скасовано" (`cancelled`, "Access revoked") instead of being sent. The same happens when
   a rule is disabled or deleted after queueing, or a user recipient left the club or lost
   access. A rule saved by an admin is not affected; an admin who edits a coach's rule
-  becomes its author.
+  becomes its author. The rules page says it next to a rule that is silent for this reason.
+  A coach from whom the tab "Боржники" is hidden (the interface settings) hears of no debts,
+  cannot make a rule about them, and one he made before is silent, also for its groups.
 - **A debt is worked out again when sending.** A reminder of a debt may wait: a retry, the
   quiet hours, a long queue. Right before each attempt its text is made again from what the
   person owes at that moment, in every currency. Nothing is owed: it is cancelled

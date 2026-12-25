@@ -71,6 +71,9 @@ KIND_RESOURCES: dict[str, tuple[str, ...]] = {
     "family_request": (_CORE,),  # delivery.FAMILY_KIND, the family module
     "summary_monthly": ("summary",),  # the monthly letter of the summary module
 }
+# Kind -> an element of the interface the administrator may hide from a coach: what it shows
+# is then not told by a reminder either (``membership.service.UI_DEBTORS``).
+KIND_UI: dict[str, str] = {RuleKind.MEMBERSHIP_DEBT: "ui:membership.tab.debtors"}
 # Kinds only an administrator receives: a recipient who is no longer one gets nothing,
 # whatever channel it was queued for (the role is asked again right before sending).
 STORAGE_LOW = "storage_low"  # before 1.5.0; now PROGRAM_TROUBLE

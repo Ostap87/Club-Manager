@@ -288,3 +288,68 @@ def test_the_count_tells_nothing_of_a_person_the_form_does_not_show(
     )
     assert _patch(admin_client, {"id": rule.id}, **body, confirm=True)["enabled"]
     assert _scan(db) == 2
+
+
+# ---- a coach from whom the debtors are hidden -------------------------------------------------
+
+
+def test_hidden_debtors_are_not_told_by_reminders(
+    admin_client: TestClient, db: Session, seed: Seed, owes: dict[str, str]
+) -> None:
+    _create(admin_client, user_ids=[seed.admin.id, seed.coach.id])
+    assert _scan(db) == 2
+    ui_set(admin_client, DEBTORS, False)
+    stats = _go(db, Wire())  # the coach's waits already
+    assert (stats["sent"], stats["cancelled"]) == (1, 1)
+    status = {d.recipient_user_id: d.status for d in _rows(db)}
+    assert status == {seed.admin.id: "sent", seed.coach.id: "cancelled"}
+    assert _scan(db) == 0
+    ui_set(admin_client, DEBTORS, True, seed.coach.id)  # to this one they are shown
+    assert _scan(db) == 1
+
+
+def test_a_rule_of_a_coach_from_whom_the_debtors_are_hidden(
+    admin_client: TestClient,
+    coach_client: TestClient,
+    db: Session,
+    seed: Seed,
+    owes: dict[str, str],
+) -> None:
+    """It stays and is silent, also for the group he chose; the page says why; saved by an
+    administrator, it works again."""
+    set_level(admin_client, seed, "notification", "write")
+    dest = {
+        "name": "Група",
+        "kind": "telegram",
+        "address": "-100200",
+        "member_club_id": owes["home"],
+    }
+    group = admin_client.post(DESTS, json=dest).json()["id"]
+    body = {
+        "member_club_id": owes["home"],
+        "user_ids": [seed.coach.id],
+        "destination_ids": [group],
+    }
+    rule = _create(coach_client, **body)
+    assert "data-rule-silent" not in coach_client.get("/notifications/rules").text
+    assert _scan(db) == 2
+    ui_set(admin_client, DEBTORS, False)
+    wire = Wire()
+    assert _go(db, wire)["cancelled"] == 2 and wire.sent == []
+    assert _scan(db) == 0
+    for client in (coach_client, admin_client):
+        assert client.get("/notifications/rules").text.count("data-rule-silent") == 1
+    # No new one, and no count of what is hidden.
+    missed = _create(coach_client, 422, **body, include_missed=True)
+    assert missed["errors"] == {"kind": "notifications.error.kind_forbidden"}
+    new = coach_client.get("/notifications/rules/new").text
+    assert 'value="membership_debt"' not in new and 'value="membership_expiring"' in new
+    # His own rule is not turned into another kind by opening and saving it.
+    form = coach_client.get(f"/notifications/rules/{rule['id']}").text
+    assert re.search(r'value="membership_debt" selected', form)
+    _patch(admin_client, rule, name="Борг клубу")
+    assert "data-rule-silent" not in admin_client.get("/notifications/rules").text
+    assert _scan(db) == 1  # the group; the coach himself still hears nothing
+    assert db.scalars(select(NotificationDestination.id)).all() == [group]
+    waiting = db.scalars(select(Delivery).where(Delivery.status == "queued")).all()
+    assert [d.recipient for d in waiting] == ["-100200"]
