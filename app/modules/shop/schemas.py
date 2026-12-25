@@ -120,6 +120,11 @@ class StepIn(BaseModel):
     paid: bool | None = None
     paid_on: date | None = None
     paid_method: str | None = None
+    was: str | None = Field(
+        default=None,
+        description="`seen` of all the things ordered together, in the order of their ids, "
+        "joined by commas: refused (422) when somebody changed any of them since",
+    )
 
 
 class OrderPatch(BaseModel):
@@ -139,6 +144,11 @@ class OrderPatch(BaseModel):
     note: str | None = Field(
         default=None,
         description="Not for a request made from a cabinet: its note is the account's own",
+    )
+    was: str | None = Field(
+        default=None,
+        description="`seen` of the order as it was read: refused (422) when somebody changed "
+        "since the status, or the payment or the price that this writes",
     )
 
 
@@ -167,3 +177,4 @@ class OrderOut(BaseModel):
         description="The account that asked from a personal cabinet; null: recorded by the staff",
     )
     created_at: datetime
+    seen: str = Field(description="Send it back as `was` to change only what you have read")

@@ -162,6 +162,10 @@ class OrderRow:
     marks: MinorMarks | None = field(default=None, repr=False, compare=False)  # of the list
 
     @property
+    def was(self) -> str:
+        return seen_as([self.order])
+
+    @property
     def by_minor(self) -> bool:
         """Asked by the athlete's own account while under 18 (``portal.minors``)."""
         if not self.from_cabinet:
@@ -267,10 +271,26 @@ class OrderGroup:
 
 
 def seen_as(orders: Sequence[ShopOrder]) -> str:
-    """How far each of them was when the page was made: an old page is told apart."""
-    return ",".join(
-        f"{o.status}{'+' if o.paid else ''}" for o in sorted(orders, key=lambda o: o.id)
-    )
+    """What the page showed of each of them, in the order of their ids: how far it was and
+    its payment, whole. A page made before somebody else's change is told apart."""
+    return ",".join(f"{o.status}:{payment_seen(o)}" for o in sorted(orders, key=lambda o: o.id))
+
+
+def payment_seen(o: ShopOrder) -> str:
+    """All that a form can write over: paid or not, the day, the way and the price."""
+    price = "" if o.price is None else f"{o.price:.2f}"
+    return f"{int(o.paid)}/{o.paid_on or ''}/{o.paid_method or ''}/{price}"
+
+
+def _changed_since(order: ShopOrder, raw: Mapping[str, Any]) -> bool:
+    """Somebody changed what ``raw`` is about to write over since its page was made. The
+    status always counts; the payment and the price only when one of them is written. A
+    page of before 1.5.1 says the status alone: it writes no payment."""
+    if raw.get("was") in (None, ""):
+        return False
+    status, _, payment = str(raw["was"]).partition(":")
+    pays = any(raw.get(k) is not None for k in ("paid", "paid_on", "paid_method", "price"))
+    return status != order.status or (pays and payment != payment_seen(order))
 
 
 class ShopService:
@@ -778,11 +798,12 @@ class ShopService:
         return cast(ShopOrder, self.session.scalars(order_lock(order.id)).one())
 
     def update_order(self, order: ShopOrder, raw: Mapping[str, Any]) -> ShopOrder:
-        """Move one thing along, mark it paid, change the note. ``was``: the status the
-        person saw; when somebody (or the family) changed it since, nothing is written."""
+        """Move one thing along, mark it paid, change the note. ``was``: ``seen_as`` of
+        the order the person saw; when somebody (or the family) changed since what is to be
+        written over, nothing is written."""
         self.perms.require(f"{ORDER}.update")
         order = self.lock_order(order)
-        if raw.get("was") not in (None, "", order.status):
+        if _changed_since(order, raw):
             raise ValidationFailed({"status": "shop.error.order_changed"})
         values: dict[str, Any] = {}
         if raw.get("status") is not None:

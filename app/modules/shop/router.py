@@ -515,6 +515,7 @@ def _order_out(row: OrderRow) -> OrderOut:
         note=o.note,
         from_cabinet=row.from_cabinet,
         created_at=o.created_at,
+        seen=row.was,
     )
 
 
