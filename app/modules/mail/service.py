@@ -127,12 +127,11 @@ def _about_login(code: str | None) -> bool:
     )
 
 
-def goes_after_login_fix(status: str, last_error: str | None) -> bool:
-    """Whether a new password lets this letter go by itself: it waits in the queue, or it
-    failed because the login was refused."""
-    if status == OutboxStatus.QUEUED.value:
-        return True
-    return status == OutboxStatus.ERROR.value and _about_login(last_error)
+def goes_after_login_fix(status: str) -> bool:
+    """Whether a new password lets this letter go by itself: only one that waits in the
+    queue. The page says of a failed letter that it will not be sent by itself, whatever
+    stopped it (an older version put a refused login there too)."""
+    return status == OutboxStatus.QUEUED.value
 
 
 class LetterGone(Exception):
@@ -475,7 +474,7 @@ class MailService:
             )
         ).all()
         for oid, status, code in rows:
-            if not (_about_login(code) and goes_after_login_fix(status, code)):
+            if not (_about_login(code) and goes_after_login_fix(status)):
                 continue
             # Only as it was read: a worker may have taken it meanwhile.
             self.session.execute(
@@ -522,13 +521,13 @@ class MailService:
             )
 
     def unsent_letters(self, mb: Mailbox) -> UnsentLetters:
-        rows = self.session.execute(
-            select(MailOutbox.status, MailOutbox.last_error).where(
+        rows = self.session.scalars(
+            select(MailOutbox.status).where(
                 MailOutbox.mailbox_id == mb.id, MailOutbox.status.in_(UNSENT)
             )
         ).all()
-        go = sum(goes_after_login_fix(status, code) for status, code in rows)
-        paused = sum(status == OutboxStatus.PAUSED.value for status, _code in rows)
+        go = sum(goes_after_login_fix(status) for status in rows)
+        paused = sum(status == OutboxStatus.PAUSED.value for status in rows)
         return UnsentLetters(go, len(rows) - go, paused)
 
     def disconnect(self, mb: Mailbox, *, unsent: int | None = 0) -> None:

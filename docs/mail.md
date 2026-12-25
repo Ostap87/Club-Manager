@@ -223,8 +223,8 @@ offered only to those who may read them.
 
 What a new password does is said in the mailbox form before it is saved
 (`MailService.unsent_letters`): how many letters go by themselves and how many stay. The
-rule is `goes_after_login_fix`: the queued ones go, and those that failed because of the
-login.
+rule is `goes_after_login_fix`: the queued ones go; the failed and the paused ones wait
+for a click, as the page says beside each of them.
 
 Reasons come from `app/core/mail_errors.py`: a stored code (never server text) maps to a
 category with a hint (`mail_error.hint.*`, e.g. SMTP 535 → "Сервер відхилив вхід.

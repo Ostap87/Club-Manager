@@ -343,5 +343,10 @@ def test_the_form_says_what_a_new_password_does_before_it_is_saved(
     sent = [m.rcpts[0] for m in server.sent]
     assert (len(sent), len(set(sent))) == (goes, goes)
     assert sum(o.status != "sent" for o in _rows(db).values()) == stay
-    # Today's rule: a letter that failed because of the login goes too.
-    assert sorted(sent) == ["held@example.org", "queued@example.org"]
+    # "It will not be sent by itself" holds for the failed letter, until a click.
+    assert sent == ["held@example.org"]
+    failed = _rows(db)["queued@example.org"]
+    assert (failed.status, failed.last_error) == ("error", "auth_535")
+    assert admin_client.post(f"/api/v1/mail/outbox/{failed.id}/retry").status_code == 200
+    _run_everything(db, settings, two, jobs)
+    assert [m.rcpts[0] for m in server.sent] == ["held@example.org", "queued@example.org"]
