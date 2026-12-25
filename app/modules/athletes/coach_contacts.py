@@ -9,7 +9,7 @@ names for this athlete now: the caller passes the ids from the athlete's own row
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date
 
 from sqlalchemy.orm import Session
@@ -94,6 +94,22 @@ def staff_chat(
             return ""
         return str(chat.staff(session, ctx, perms, athlete))
     return None
+
+
+def staff_threads(
+    session: Session, ctx: ClubContext, perms: PermissionService, athlete_ids: Sequence[str]
+) -> dict[str, tuple[str, frozenset[str]]]:
+    """``staff_chat`` for many athletes at once: athlete id -> the address and who reads
+    there ("parent", "self"). Only the athletes this person can write to now."""
+    access = ModuleAccess(session, ctx.club_id)
+    for module, chat in registry.extensions(PROGRAM_CHAT):
+        if (
+            chat.threads is not None
+            and access.is_enabled(module, ctx.actor.role)
+            and not module_hidden(session, ctx.actor, module)
+        ):
+            return dict(chat.threads(session, ctx, perms, athlete_ids))
+    return {}
 
 
 def out(contact: FamilyContact | None) -> dict[str, object] | None:

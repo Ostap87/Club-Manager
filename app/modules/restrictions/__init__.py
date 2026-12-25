@@ -10,10 +10,12 @@ from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import (
+    EXPECTED,
     FLAGS,
     HEADER_BADGES,
     PORTAL_CARD,
     PROFILE_SECTION,
+    ExpectedSource,
     FlagProvider,
     HeaderBadgeProvider,
     ProfileSection,
@@ -30,6 +32,7 @@ from app.modules.restrictions.router import (
 from app.modules.restrictions.seed import seed
 from app.modules.restrictions.service import (
     RESTRICTION,
+    expected_since,
     header_badges,
     level_label,
     list_flags,
@@ -104,6 +107,7 @@ module = ModuleSpec(
         ],
         HEADER_BADGES: [HeaderBadgeProvider(RESTRICTION, header_badges)],
         FLAGS: [FlagProvider(RESTRICTION, list_flags, holds=not_training)],
+        EXPECTED: [ExpectedSource(expected_since)],
     },
     audiences=("coach", "athlete"),
     area="athletes",

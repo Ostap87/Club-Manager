@@ -16,6 +16,7 @@ from app.core.modules.registry import (
     ModuleSpec,
     NavItem,
 )
+from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
 from app.core.web.release import APIRouter
@@ -35,6 +36,7 @@ from app.modules.attendance.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
+from app.modules.attendance.options import OPTIONS
 from app.modules.attendance.picture_routes import my_api
 from app.modules.attendance.portal import CARD as PORTAL
 from app.modules.attendance.qr import SCAN
@@ -147,6 +149,7 @@ module = ModuleSpec(
     extensions={
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         ENTRY_CODE: [ENTRY],

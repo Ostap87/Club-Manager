@@ -58,7 +58,7 @@ RETENTION = ["core.trash_purge", "core.trash_days", "core.audit_days", "core.aud
 RETENTION += ["mail.retention", "mail.retention_days"]
 TRIALS = ["trials.price", "trials.newcomer_days", "trials.privacy_url"]
 FAMILY = ["family.parents_confirmed_by"]
-ATTENTION = ["attention.request_hours"]
+ATTENTION = ["attendance.missed_in_a_row", "attention.request_hours"]
 SIGN_IN = ["core.staff_second_step"]
 SUMMARY = ["summary.send", "summary.recipients"]
 
@@ -242,6 +242,7 @@ def test_defaults_then_a_value_of_every_kind(
     kept |= {"core.audit_days": 90, "core.audit_important_days": 365}
     kept |= {"mail.retention": True, "mail.retention_days": 90}
     kept |= {"trials.price": 0, "trials.newcomer_days": 30, "trials.privacy_url": ""}
+    kept["attendance.missed_in_a_row"] = "3"
     kept["attention.request_hours"] = 72
     kept["family.parents_confirmed_by"] = "rights"
     kept["core.staff_second_step"] = False
@@ -448,6 +449,7 @@ def test_options_of_a_switched_off_module(
         "Пробні заняття",
         "Абонементи",
         "Родинні зв'язки",
+        "Відвідуваність",
         "Потребує уваги",
         "Підсумок місяця",
         "Вхід у програму",
@@ -661,6 +663,7 @@ def test_the_page_lists_and_saves_through_the_form(
         "Пробні заняття",
         "Абонементи",
         "Родинні зв'язки",
+        "Відвідуваність",
         "Потребує уваги",
         "Підсумок місяця",
         "Вхід у програму",

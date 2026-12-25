@@ -30,11 +30,12 @@ from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.absence.events import AbsenceReported, AbsenceWithdrawn
 from app.modules.absence.models import Absence
+from app.modules.athletes.extensions import Away
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.groups import sessions
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSessionChange
-from app.modules.groups.service import GROUP, GroupService, group_service
+from app.modules.groups.service import GROUP, GroupService, group_service, source_of
 from app.modules.groups.sessions import Occurrence
 from app.modules.portal.minors import MinorMarks, sent_by_minor
 
@@ -671,3 +672,36 @@ def reasons(
             if n.athlete_id not in found or not n.days:
                 found[n.athlete_id] = reason_text(n, t)
     return found
+
+
+# ---- athlete.expected -------------------------------------------------------------------
+
+
+def away(
+    session: Session, club_id: str, athlete_ids: Sequence[str], first: date, today: date
+) -> dict[str, list[Away]]:
+    """``ExpectedSource.away``: the days or the training of each notice, and the time it
+    held (``_holds``)."""
+    zone = club_local_now(session, club_id).tzinfo
+    out: dict[str, list[Away]] = {}
+
+    def local(value: datetime) -> datetime:
+        return _aware(value).astimezone(zone).replace(tzinfo=None)
+
+    ids = list(athlete_ids)
+    for i in range(0, len(ids), 500):
+        notices = notices_of(session, club_id, ids[i : i + 500], first, today, withdrawn=True)
+        for s in with_trainings(session, club_id, notices):
+            n, one = s.notice, s.training
+            if one is None and not n.days:
+                continue  # that training did not take place
+            word = Away(
+                s.first_on,
+                s.last_on,
+                source_of(one.slot.group_id) if one else "",
+                time.fromisoformat(one.starts_at) if one else None,
+                local(n.created_at),
+                datetime.max if n.withdrawn_at is None else local(n.withdrawn_at),
+            )
+            out.setdefault(n.athlete_id, []).append(word)
+    return out
