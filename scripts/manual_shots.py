@@ -506,6 +506,8 @@ def take(page: Any, shot: Shot, ids: dict[str, str]) -> None:
         page.wait_for_timeout(250)
     page.wait_for_timeout(350)  # fonts, pictures, the entrance animation
     if shot.clip:
+        # The bar at the top stays in place while the page scrolls: it would lie over the part.
+        page.eval_on_selector_all(".topbar", "bars => bars.forEach(b => b.style.position = 'static')")
         png = page.locator(shot.clip).first.screenshot(timeout=5000)
     else:
         png = page.screenshot(full_page=shot.full)

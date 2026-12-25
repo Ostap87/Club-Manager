@@ -34,6 +34,11 @@ release. Before tagging, an upgrade without Docker was checked on a copy: data m
 `v1.0.0` (`db upgrade`, `create-admin`, `seed-demo`) was upgraded by `db upgrade` of the
 release tree, and sign-in and the athletes were intact.
 
+**State at v1.5.0 (2026-12-25):** the hardware checks 1–5 were not re-run for this
+release. The upgrade from `v1.4.1` passed the rehearsal below with synthetic data. Not
+checked: live mail, Telegram and Google Drive, the owner's GEEKOM, a Synology, real phones
+and their cameras, a screen reader, `linux/arm64`.
+
 **State at v1.3.0 (2026-12-23):** the hardware checks 1–5 were not re-run for this
 release. The upgrade from `v1.2.1` and both images (arm64 emulated) passed the rehearsal
 below with synthetic data. Not checked: live mail, Telegram and Google Drive, the owner's
@@ -114,6 +119,13 @@ with `--allow-downgrade-loss table.column` (or `table` for rows it adds).
 From 1.3.0 to 1.4.x name `--allow-change user_profile.preferred_channel`: `profiles_0002`
 moves the one chosen way of contact into the ordered list `contact_ways`, and the downgrade
 brings it back.
+
+From 1.4.1 to 1.5.0 name `--allow-change athlete.sort_name`, `--allow-change
+athlete.search_text` (`athletes_0011` fills the forms for sorting and search anew) and
+`--allow-change shop_item.sizes` (`shop_0003` makes a row of every size). The part
+"downgrade after use" still names one group of discounts: the script gives its only group a
+percent, and `membership_0007` takes the discounts of families away on the way down, because
+the old version would read them as something else. Groups joined by hand stay.
 
 The report also names the old columns that had no value in any row (a loss there would go
 unnoticed), the old parts of tables the upgrade made different, new links that lead

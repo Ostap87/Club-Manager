@@ -38,11 +38,12 @@
 </label>
 {%- endmacro %}
 
-{% macro _segment(name, options, value) -%}
+{# ``short``: the word for "nothing chosen" where the label stands beside it (a wide screen). #}
+{% macro _segment(name, options, value, short="") -%}
 <div class="segmented w-full">
   {% for val, text in options %}
-  <label class="segmented-item flex-1 cursor-pointer justify-center px-2">
-    <input type="radio" class="sr-only" name="{{ name }}" value="{{ val }}"{% if value == val %} checked{% endif %}>{{ text }}
+  <label class="segmented-item flex-1 cursor-pointer justify-center px-2 lg:flex-auto lg:whitespace-nowrap">
+    <input type="radio" class="sr-only" name="{{ name }}" value="{{ val }}"{% if value == val %} checked{% endif %}>{% if short and not val %}<span class="lg:hidden">{{ text }}</span><span class="max-lg:hidden">{{ short }}</span>{% else %}{{ text }}{% endif %}
   </label>
   {% endfor %}
 </div>
@@ -90,7 +91,7 @@
     {% set options = [("", nothing)] %}
     {% if f.options %}{% for o in f.options %}{% set _x = options.append((o.value, o.text)) %}{% endfor %}
     {% else %}{% set _x = options.append(("yes", _("common.yes"))) %}{% set _x = options.append(("no", _("common.no"))) %}{% endif %}
-    {{ _segment(f.name, options, value or "") }}
+    {{ _segment(f.name, options, value or "", _("filter.any") if primary and not f.everything else "") }}
     {% else %}
     <select class="input filter-select" name="{{ f.name }}" aria-label="{{ f.label }}"{% if f.clears %} data-filter-clears="{{ f.clears }}"{% endif %}>
       <option value=""{% if not value %} selected{% endif %}>{{ nothing }}</option>
