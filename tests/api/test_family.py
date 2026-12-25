@@ -496,6 +496,7 @@ def test_who_may_confirm(fam: Family, coach_client: TestClient, seed: Seed) -> N
     assert set_level(fam.admin, seed, "athlete.core", "read") == 204
     seen = coach_client.get(f"/api/v1/athletes/{fam.son}/family").json()
     assert not seen["can_edit"] and len(seen["relatives"]) == 1
+    assert seen["relatives"][0]["waits_for"] == "family.staff.waits.head"
     answer(coach_client, fam.son, rid, "confirm", expect=403)
     assert set_level(fam.admin, seed, "athlete.core", "write") == 204
     # It opens a cabinet: the right to manage cabinets is asked for as well.
