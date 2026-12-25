@@ -1,5 +1,5 @@
 {# Insurance section. ctx: policies, status, current, statuses {id: status}, badges,
-   tournaments, show_tournament_links, decision / edit_decision, can_upload. #}
+   compared {id: (key, values)} of those whose dates need checking, tournaments, show_tournament_links, decision / edit_decision, can_upload. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_label with context %}
@@ -74,6 +74,7 @@
         <span class="min-w-0 flex-1">
           <span class="block break-words sm:truncate text-sm font-medium">{{ p.provider }}{% if p.policy_number %} <span class="font-normal text-ink-500">№ {{ p.policy_number }}</span>{% endif %}</span>
           <span class="block break-words sm:truncate text-xs tabular-nums text-muted">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% elif p.event_name %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.event_name }}{% endif %}</span>
+          {% if p.id in ctx.compared %}{% set key, dates = ctx.compared[p.id] %}<span class="block break-words text-xs tabular-nums text-warning-fg" data-dates-check>{{ _(key, **dates) }}</span>{% endif %}
         </span>
         {% if p.scan_key %}<a href="/athletes/{{ a.id }}/insurance/{{ p.id }}/scan" class="btn btn-ghost btn-sm" title="{{ _('insurance.scan_open') }}" aria-label="{{ _('insurance.scan_open') }}">{{ icon("document", "size-4") }}</a>{% endif %}
         {{ status_badge(ctx.statuses[p.id]) }}

@@ -866,7 +866,7 @@ def api_tournament_registrations(
     for r in regs:
         data = _registration_out(r)
         if r.status != RegistrationStatus.WITHDRAWN.value:
-            data["warnings"] = warned.get((r.athlete_id, t.id), [])
+            data["warnings"] = [w.key for w in warned.get((r.athlete_id, t.id), [])]
         out.append(RegistrationOut(**data))
     return out
 

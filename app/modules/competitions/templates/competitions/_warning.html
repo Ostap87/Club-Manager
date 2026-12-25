@@ -1,0 +1,3 @@
+{# A warning about a registration (``RegistrationWarning``). #}
+{% from "core/partials/_icons.html" import icon %}
+{% macro warning(w) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w.key) }}</span>{% if w.detail %} <span class="text-xs tabular-nums text-muted" data-warning-detail>{{ _(w.detail, **w.values) }}</span>{% endif %}{% endmacro %}

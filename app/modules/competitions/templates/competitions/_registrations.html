@@ -2,6 +2,7 @@
    ctx: see router.profile_context. #}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "competitions/_warning.html" import warning with context %}
 
 {% macro reg_fields(r, prefix) -%}
 <div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
@@ -61,7 +62,7 @@
           {% if r.weight_class %}<span class="text-ink-500"> · {{ r.weight_class }}</span>{% endif %}
         </span>
         <span class="badge {% if r.status == 'confirmed' %}badge-success{% elif r.status == 'withdrawn' %}badge-muted{% else %}badge-accent{% endif %}">{{ _("competitions.status." ~ r.status) }}</span>
-        {% for w in ctx.warnings.get(r.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(w) }}</span>{% endfor %}
+        {% for w in ctx.warnings.get(r.id, []) %}{{ warning(w) }}{% endfor %}
         {% if r.id in ctx.overweight %}<span class="badge badge-danger tabular-nums" data-overweight>{{ icon("scale") }}{{ _("competitions.weight.badge_over", kg=ctx.overweight[r.id]) }}</span>{% endif %}
         {% if ctx.edit_decision != "deny" or actor.is_admin %}<span class="text-ink-400 transition group-open:rotate-90 print:hidden">{{ icon("chevron-right", "size-4") }}</span>{% endif %}
       </summary>

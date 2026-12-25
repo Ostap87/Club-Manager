@@ -39,6 +39,7 @@ COLORS = {
     InsuranceStatus.EXPIRED: "rose",
     InsuranceStatus.UPCOMING: "sky",
     InsuranceStatus.NONE: "muted",
+    InsuranceStatus.DATES: "amber",
 }
 
 
