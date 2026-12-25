@@ -6,7 +6,7 @@ work is queued and done by :mod:`app.modules.mail.sync` after the commit."""
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any
@@ -27,7 +27,7 @@ from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep
-from app.core.storage.names import content_disposition
+from app.core.storage.names import clean_name, content_disposition
 from app.core.tenancy import NotFound
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
@@ -55,6 +55,7 @@ from app.modules.mail.settings import mail_env
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["mail"])
 MAX_UPLOADS = 10
+SHOWN_NAME = 80  # characters of a file name on the page
 
 
 def _svc(db: Session, ctx: ClubContext, settings: Settings) -> MailService:
@@ -485,12 +486,14 @@ def _compose_page(
     errors: dict[str, str] | None = None,
     status: int = 200,
     chosen: Collection[str] = (),
+    lost_files: Sequence[str] = (),
     letter: MailOutbox | None = None,
     kept: Collection[int] | None = None,
     place: ListPlace | None = None,
 ) -> Response:
-    """``chosen``: the documents ticked, ``letter``: the unsent letter written anew,
-    ``kept``: which of its files go on (None: all), ``place``: the list to come back to."""
+    """``chosen``: the documents ticked, ``lost_files``: the names of the files a browser
+    does not send again, ``letter``: the unsent letter written anew, ``kept``: which of its
+    files go on (None: all), ``place``: the list to come back to."""
     documents = svc.athlete_documents(athlete.id) if athlete else []
     files = list(enumerate(letter.attachments or [])) if letter is not None else []
     offered = {d["key"] for d in documents}
@@ -506,6 +509,7 @@ def _compose_page(
         athlete=athlete,
         documents=documents,
         chosen=chosen,
+        lost_files=lost_files,
         letter=letter,
         letter_files=[(i, a, kept is None or i in kept) for i, a in files if a.get("own")],
         hidden_documents=sum(not a.get("own") and a.get("key") not in offered for _i, a in files),
@@ -584,6 +588,16 @@ def _rewrite_page(page: Page, svc: MailService, letter_id: str) -> Response:
         chosen=chosen,
         letter=item,
     )
+
+
+def _file_names(form: FormData) -> list[str]:
+    """The names of the files a person chose, short enough to show."""
+    names = [
+        clean_name(str(f.filename))
+        for f in form.getlist("files")
+        if not isinstance(f, str) and f.filename
+    ]
+    return [n if len(n) <= SHOWN_NAME else n[: SHOWN_NAME - 1] + "…" for n in names]
 
 
 async def _uploads(form: FormData) -> list[Upload]:
@@ -673,7 +687,8 @@ async def compose_send(
             athlete=person,
             errors=exc.errors,
             status=422,
-            chosen=chosen if letter is not None else (),
+            chosen=chosen,
+            lost_files=_file_names(form),
             letter=letter,
             kept=kept,
             place=ListPlace.parse(form.get("list")),

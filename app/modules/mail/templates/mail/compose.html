@@ -69,6 +69,9 @@
       {% endfor %}
     </fieldset>
     {% endif %}
+    {% if lost_files %}
+    <div class="alert alert-warning" role="alert" data-files-again>{{ icon("alert") }}<p class="min-w-0 [overflow-wrap:anywhere]">{{ _("mail.files_again", names=lost_files[:10]|join(", ")) }}{% if lost_files|length > 10 %} {{ _("mail.files_again_more", n=lost_files|length - 10) }}{% endif %}</p></div>
+    {% endif %}
     <div>
       {{ field_label("f-files", _("mail.field.files")) }}
       <input class="input{% if errors.attachments %} input-invalid{% endif %}" id="f-files" name="files" type="file" multiple{{ invalid_attrs(errors, "attachments", "f-files-hint") }}>

@@ -1,11 +1,12 @@
 """The mail pages keep a person's place: the list with its filters, page and row after a
-letter was read."""
+letter was read, and what was chosen in a letter that was refused."""
 
 from __future__ import annotations
 
 import html
 import re
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -13,14 +14,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.storage import current_storage
+from app.modules.athletes.models import Athlete
 from app.modules.mail import service as mail_service
 from app.modules.mail import sync
 from app.modules.mail.fake import FakeServer
 from app.modules.mail.models import MailFolder, MailMessage
 from app.modules.mail.settings import MailEnv
+from app.modules.medical.models import MedicalCertificate
 from tests.api.test_athletes import ADULT
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw
-from tests.conftest import page_csrf
+from tests.conftest import club_day, page_csrf
 
 TOTAL = 60
 
@@ -162,3 +166,62 @@ def test_the_list_named_by_a_request_is_checked(
         assert admin_client.get(location).status_code == 200
     page = admin_client.get("/mail/compose", params={"list": bad}).text
     assert 'name="list"' not in page and 'href="/mail?mb=' in page
+
+
+# ---- a refused letter --------------------------------------------------------------------
+
+
+def test_a_refused_letter_keeps_the_documents_and_names_the_lost_files(
+    admin_client: TestClient, db: Session, server: FakeServer, jobs: list
+) -> None:
+    mb = connect(admin_client)["id"]
+    one, other = (
+        admin_client.post("/api/v1/athletes", json={**ADULT, "last_name": name}).json()["id"]
+        for name in ("Перший", "Другий")
+    )
+    today = club_day()
+    keys = {}
+    for who, n in ((one, 1), (one, 2), (one, 3), (other, 4)):
+        athlete = db.get(Athlete, who)
+        assert athlete is not None
+        key = f"{athlete.club_id}/medical/scan{n}.pdf"
+        current_storage().put(key, b"%PDF-1.4 scan")
+        db.add(
+            MedicalCertificate(
+                club_id=athlete.club_id,
+                athlete_id=who,
+                issued_on=today,
+                valid_until=today + timedelta(days=100),
+                file_key=key,
+            )
+        )
+        keys[n] = key
+    db.commit()
+    name = "<b>план</b> " + "д" * 300 + ".txt"
+
+    def send(documents: list[str], to: str) -> str:
+        r = admin_client.post(
+            "/mail/compose",
+            data={
+                "csrf_token": page_csrf(admin_client, "/mail"),
+                "mailbox_id": mb,
+                "athlete_id": one,
+                "to": to,
+                "subject": "Довідки",
+                "body": "Текст",
+                "documents": documents,
+            },
+            files=[("files", (name, b"plan", "text/plain"))],
+        )
+        assert r.status_code == 422
+        return r.text
+
+    page = send([keys[1], keys[2]], "not-an-address")
+    ticked = re.findall(r'name="documents" value="([^"]+)" checked', page)
+    assert sorted(ticked) == [keys[1], keys[2]]
+    lost = _attr(page, r"(?s)<div[^>]*data-files-again>(.*?)</div>")
+    assert "план" in lost and "<b>план" not in lost and "д" * 150 not in lost
+    # Somebody else's document is never offered back, the allowed one stays chosen.
+    page = send([keys[1], keys[4]], "a@example.org")
+    assert re.findall(r'name="documents" value="([^"]+)" checked', page) == [keys[1]]
+    assert keys[4] not in page
