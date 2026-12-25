@@ -297,6 +297,10 @@ branch and read by a reviewer who had not written it. One migration: `notificati
 | `fix/151-payments` | The same payment recorded twice at once; stale forms of a membership |
 | `fix/151-notify` | The debt is counted again before a reminder goes; a rule switched on again tells new debts only |
 | `fix/151-misc` | Cloud: the retry repeats what failed, a backup is deleted only when newer ones are there; search; hints read aloud |
+| `feat/151-simpler-menu` | Asked for by the owner: communication is one entry with tabs, rare settings under "More" |
+| `perf/151-home` | Asked for by the owner: the home page and the cabinet read the same lists once a request |
+| `fix/151-stale-reminders` | Asked for by the owner: every reminder of a rule is asked again before it is sent, also whether its recipient is still one |
+| `feat/151-long-absent` | Asked for by the owner: "Needs attention" names who has a membership and has not come for some trainings |
 
 Decisions worth keeping in mind:
 
