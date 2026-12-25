@@ -105,6 +105,18 @@ loop does not answer it a second time.
   deleted) is reminded of once more; a reminder that was sent is not repeated. A coach who
   does not work with the athlete any more does not get the sum (`Access revoked`). The other
   reminders are sent with the words they were queued with.
+- **From which day a rule about debts reminds.** A debt is told on its reminder day (N days
+  after the membership begins) and up to 31 days after it, when it was found late. A rule
+  that is created enabled, switched on, restored from the deleted ones or changed to this
+  kind takes only the debts whose reminder day is that day or later
+  (`reminder_rule.effective_from`). The reminder day decides, not the day of the entry: a
+  membership entered late or a corrected price is told when its reminder day is not
+  earlier; one entered with an old start, whose reminder day was before, counts as missed.
+  "Нагадати й про пропущені борги" on the form (`include_missed` in the API) also takes
+  the missed ones of the last 31 days: first the number of people and reminders is shown
+  (in the API: 409 `missed_debts`), saving again or `confirm: true` accepts it. Other
+  changes of a rule that is on do not move the day. A rule that was on before 1.5.1 has no
+  such day and works as before until it is switched off and on.
 - **A deleted or switched-off member club is silent.** A member club (a branch) that
   lies in the trash or has "Активний" unticked produces no scheduled reminders:
   - a rule limited to it queues nothing, for staff recipients and for cabinets alike;

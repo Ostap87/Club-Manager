@@ -61,6 +61,7 @@ from app.modules.notifications.service import (
     DeliveryLog,
     DestinationService,
     InboxService,
+    MissedDebts,
     PrefService,
     RuleService,
 )
@@ -183,6 +184,7 @@ def _rule_form(
     values: dict[str, Any] | None = None,
     errors: dict[str, str] | None = None,
     status: int = 200,
+    missed: MissedDebts | None = None,
 ) -> Response:
     if values is None:
         values = (
@@ -226,6 +228,7 @@ def _rule_form(
         rule=rule,
         v=values,
         errors=errors or {},
+        missed=missed,
         # A kind whose module is off reports nothing: offered only to the rule that has it.
         kinds=[k for k in svc.allowed_kinds() if k not in off or (rule and rule.kind == k)],
         clubs=choices,
@@ -250,6 +253,10 @@ def _rule_values(form: FormData, *, cabinets: bool) -> dict[str, Any]:
     return values
 
 
+def _missed(exc: ValidationFailed) -> MissedDebts | None:
+    return exc if isinstance(exc, MissedDebts) else None
+
+
 @web.get("/notifications/rules/new")
 def rule_new(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     perms.require(f"{NOTIFICATION}.create")
@@ -266,7 +273,9 @@ async def rule_create(
         svc.create(values)
     except ValidationFailed as exc:
         db.rollback()
-        return _rule_form(page, svc, values=values, errors=exc.errors, status=422)
+        return _rule_form(
+            page, svc, values=values, errors=exc.errors, status=422, missed=_missed(exc)
+        )
     db.commit()
     return redirect("/notifications/rules", flash=("success", "notifications.flash.rule_saved"))
 
@@ -289,7 +298,13 @@ async def rule_update(
     except ValidationFailed as exc:
         db.rollback()
         return _rule_form(
-            page, svc, rule=svc.get(rule_id), values=values, errors=exc.errors, status=422
+            page,
+            svc,
+            rule=svc.get(rule_id),
+            values=values,
+            errors=exc.errors,
+            status=422,
+            missed=_missed(exc),
         )
     db.commit()
     return redirect("/notifications/rules", flash=("success", "notifications.flash.rule_saved"))

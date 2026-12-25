@@ -544,22 +544,50 @@ def reach_today(session: Session, rule: ReminderRule, today: date) -> int:
     if rule.kind not in RULE_KINDS or not cabinets_ready(session, rule.club_id):
         return 0
     items = rule_items(session, rule, today)
+    return len({o.user_id for o, _ in _hearers(session, rule, items, today)})
+
+
+def _hearers(
+    session: Session, rule: ReminderRule, items: list[Item], today: date
+) -> list[tuple[Owner, Item]]:
+    """Who would hear of what: the accounts that own the athlete of an item, may hear this
+    kind and want it."""
     owners = owners_of(session, rule.club_id, [i.athlete_id for i in items if i.athlete_id], today)
-    accounts = {
-        o.user_id
+    pairs = [
+        (o, i)
         for i in items
         for o in owners.get(i.athlete_id or "", [])
         if o.may_hear(rule.kind, today)
-    }
-    if not accounts:
-        return 0
+    ]
+    if not pairs:
+        return []
     prefs = {
         p.user_id: p
         for p in session.scalars(
-            select(NotificationPref).where(NotificationPref.user_id.in_(accounts))
+            select(NotificationPref).where(
+                NotificationPref.user_id.in_({o.user_id for o, _ in pairs})
+            )
         )
     }
-    return sum(1 for user_id in accounts if wants(prefs.get(user_id), rule.kind))
+    return [(o, i) for o, i in pairs if wants(prefs.get(o.user_id), rule.kind)]
+
+
+def would_hear(
+    session: Session, rule: ReminderRule, due: list[Item], today: date
+) -> list[tuple[str, Item, str]]:
+    """(account, item, dedup key) of the notices :func:`queue_rule` would make of ``due``.
+    The application is the channel every cabinet has, so its key stands for all."""
+    if not rule.to_cabinets or not cabinets_ready(session, rule.club_id):
+        return []
+    items = rule_items(session, rule, today, due)
+    return [
+        (
+            o.user_id,
+            i,
+            notice_key(i.key_parts(rule), o.athlete.id, Channel.IN_APP.value, o.user_id),
+        )
+        for o, i in _hearers(session, rule, items, today)
+    ]
 
 
 # ---- event-driven ---------------------------------------------------------------------------

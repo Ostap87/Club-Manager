@@ -18,7 +18,7 @@ from app.core.auth.sign_in_changes import note
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
-from app.core.errors import ValidationFailed
+from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.filters import FilterBar
 from app.core.models import STAFF_ROLES, User, UserClub, UserSession
 from app.core.rbac.admin_rights import kept_hidden, visible_users
@@ -35,6 +35,7 @@ from app.modules.notifications.delivery import (
     cancel_resets,
     coach_clubs,
     dedup_key,
+    missed_debts,
     queue,
     retry_now,
 )
@@ -74,6 +75,24 @@ def _list(raw: Any) -> list[str]:
 
 
 # ---- reminder rules ---------------------------------------------------------------------
+
+
+class MissedDebts(NeedsConfirmation):
+    """A rule about debts is being switched on together with the missed ones: the person
+    sees how many people would hear at once, and confirms that number."""
+
+    def __init__(self, people: int, reminders: int) -> None:
+        super().__init__(
+            "missed_debts",
+            {"people": people, "reminders": reminders},
+            token=f"{people}-{reminders}",
+            template="",
+            errors={"include_missed": "notifications.error.missed"},
+        )
+
+
+def _reminds_of_debts(kind: str, enabled: bool) -> bool:
+    return enabled and kind == RuleKind.MEMBERSHIP_DEBT
 
 
 class RuleRepository(TenantRepository[ReminderRule]):
@@ -265,15 +284,42 @@ class RuleService:
             raise ValidationFailed(errors)
         return v
 
+    def _first_day(
+        self, raw: dict[str, Any], v: dict[str, Any], existing: ReminderRule | None = None
+    ) -> dict[str, Any]:
+        """``effective_from`` of a rule about debts that is being switched on by this change:
+        today, or none when the person wants the missed debts too (``include_missed``) and
+        has seen how many people would hear (``confirm``). Any other change keeps the day."""
+        if not _reminds_of_debts(v["kind"], v["enabled"]):
+            return {}
+        if existing is not None and _reminds_of_debts(existing.kind, existing.enabled):
+            return {}
+        wanted = raw.get("include_missed")
+        if wanted is not True and str(wanted or "") not in ("1", "true", "on"):
+            return {"effective_from": self.ctx.today()}
+        draft = ReminderRule(
+            **v,
+            id=existing.id if existing is not None else "",
+            club_id=self.ctx.club_id,
+            updated_by=self.ctx.actor.user_id,
+        )
+        people, reminders = missed_debts(self.session, draft, self.ctx.today())
+        question = MissedDebts(people, reminders)
+        if people and not question.accepts(raw.get("confirm") or ""):
+            raise question
+        return {"effective_from": None}
+
     def create(self, raw: dict[str, Any]) -> ReminderRule:
         self.perms.require(f"{NOTIFICATION}.create")
-        rule = self.repo.add(ReminderRule(**self.clean(raw)))
+        values = self.clean(raw)
+        rule = self.repo.add(ReminderRule(**values, **self._first_day(raw, values)))
         self.session.flush()
         return rule
 
     def update(self, rule: ReminderRule, raw: dict[str, Any]) -> ReminderRule:
         self.perms.require(f"{NOTIFICATION}.update")
-        for k, v in self.clean(raw, rule).items():
+        values = self.clean(raw, rule)
+        for k, v in {**values, **self._first_day(raw, values, rule)}.items():
             if getattr(rule, k) != v:
                 setattr(rule, k, v)
         self.session.flush()
@@ -283,6 +329,8 @@ class RuleService:
         self.repo.soft_delete(rule)
 
     def restore(self, rule: ReminderRule) -> None:
+        if rule.deleted_at is not None and _reminds_of_debts(rule.kind, rule.enabled):
+            rule.effective_from = self.ctx.today()  # it was silent: as if switched on
         self.repo.restore(rule)
 
 

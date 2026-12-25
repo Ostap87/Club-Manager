@@ -374,6 +374,29 @@ def queue_items(
     return n
 
 
+def missed_debts(session: Session, rule: ReminderRule, today: date) -> tuple[int, int]:
+    """How many people would hear of the debts whose reminder day is over, and how many
+    reminders that makes (a person and a debt; two channels are one). By the queries the
+    scan itself uses, without what was told already; nothing is queued. ``rule`` may be one
+    that is not stored yet."""
+    items = [i for i in due_items(session, rule, today) if i.occasion < today]
+    if not items:
+        return 0, 0
+    told = set(session.scalars(select(Delivery.dedup_key).where(Delivery.rule_id == rule.id)))
+    found = {
+        (r.user_id or f"{r.channel}:{r.address}", "", i.entity_id)
+        for r in recipients_for(session, rule)
+        for i in items
+        if r.can_see(i) and dedup_key(*i.key_parts(rule), r.channel, r.address) not in told
+    }
+    found |= {
+        (user_id, "cabinet", i.entity_id)
+        for user_id, i, key in cabinet.would_hear(session, rule, items, today)
+        if key not in told
+    }
+    return len({who for who, *_ in found}), len(found)
+
+
 def enabled_for(session: Session, club_id: str, cache: dict[str, bool]) -> bool:
     if club_id not in cache:
         cache[club_id] = ModuleAccess(session, club_id).is_enabled(MODULE)

@@ -457,17 +457,31 @@ def _membership_debt(
     The sum named is everything the person owes, by currency: also for the earlier
     memberships, whose debt stays when the next one is issued, and also after the
     athlete left the club. One reminder a person: about the latest membership that is
-    due."""
+    due (``debt_due``: not before the day the rule was switched on)."""
     # Somebody who left still owes what they owe.
     athletes = {a.id: a for a in session.scalars(_athletes(rule, left=True))}
     items = []
     for aid, debts in _debts(session, rule.club_id, athletes).items():
         for m, _owed in debts:
-            late = (today - m.start_date).days - rule.days_before
-            if 0 <= late <= DEBT_LATE_DAYS:
+            if debt_due(rule, m.start_date, today):
                 items.append(_debt_item(rule, athletes[aid], m, debts))
                 break
     return items
+
+
+def debt_due(rule: ReminderRule, start: date, today: date) -> bool:
+    """Whether the rule reminds today of a debt for a membership that began on ``start``.
+
+    The reminder day (``days_before`` days after the start) has come, not more than
+    ``DEBT_LATE_DAYS`` ago, and is not earlier than ``effective_from``. The reminder day
+    decides, not the day of the entry: a membership entered late, or whose price was
+    corrected, is told when its reminder day is the rule's first day or later. One entered
+    today with an old start, whose reminder day was before the rule was switched on, is a
+    missed one like the others of that time and is not told."""
+    late = (today - start).days - rule.days_before
+    if not 0 <= late <= DEBT_LATE_DAYS:
+        return False
+    return rule.effective_from is None or today - timedelta(days=late) >= rule.effective_from
 
 
 def _debts(session: Session, club_id: str, athlete_ids: Iterable[str]) -> dict[str, list[Any]]:

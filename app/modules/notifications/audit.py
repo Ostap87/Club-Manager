@@ -44,6 +44,7 @@ ENTITIES: list[AuditEntity] = [
         fields={
             "destination_ids": "notifications.field.destinations",
             "user_ids": "notifications.field.user_ids",
+            "effective_from": "notifications.field.effective_from",
         },
         values={"kind": choice("notifications.kind.")},
         title=named("reminder_rule", "name"),

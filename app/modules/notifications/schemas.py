@@ -67,6 +67,11 @@ class RuleIn(BaseModel):
     user_ids: list[str] | None = None
     emails: list[str] | None = None
     to_cabinets: bool | None = None
+    # Only when a rule about debts is created enabled or switched on: also the debts whose
+    # reminder day is over. 409 ``missed_debts`` tells how many ``people`` would get how many
+    # ``reminders``; the same call with ``confirm: true`` accepts it.
+    include_missed: bool | None = None
+    confirm: bool | None = None
 
 
 class RuleOut(BaseModel):
@@ -86,6 +91,8 @@ class RuleOut(BaseModel):
     user_ids: list[str]
     emails: list[str]
     to_cabinets: bool = False
+    # membership_debt: reminds of the debts whose reminder day is this one or later.
+    effective_from: date | None = None
     deleted: bool = False
 
 
