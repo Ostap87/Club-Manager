@@ -15,9 +15,11 @@
 {{ _error_summary(errors, labels, ids, target, classes, id) }}
 {%- endmacro %}
 
-{% macro field_error(errors, name) -%}
+{# The id is "<name>-error", or "<id>-error" for a field with an id of its own: two forms of
+   a page may have a field of the same name. #}
+{% macro field_error(errors, name, id=None) -%}
 {% if errors and errors.get(name) %}
-<p class="field-error" id="{{ name }}-error">{{ _(errors[name], min=settings.password_min_length) }}</p>
+<p class="field-error" id="{{ id or name }}-error">{{ _(errors[name], min=settings.password_min_length) }}</p>
 {% endif %}
 {%- endmacro %}
 
@@ -31,26 +33,43 @@
 {%- endmacro %}
 
 {# The error state of a field written by hand: ` aria-invalid="true"` and an
-   aria-describedby with `describedby` (its hint, if any) and "<name>-error" (field_error). #}
-{% macro invalid_attrs(errors, name, describedby="") -%}
+   aria-describedby with `describedby` (its hint, if any) and the id of field_error(errors,
+   name, id): pass the same `id` to both. #}
+{% macro invalid_attrs(errors, name, describedby="", id=None) -%}
 {%- set invalid = errors and errors.get(name) -%}
-{%- set ids = ((describedby ~ " ") if describedby else "") ~ (name ~ "-error" if invalid else "") -%}
+{%- set ids = ((describedby ~ " ") if describedby else "") ~ ((id or name) ~ "-error" if invalid else "") -%}
 {% if invalid %} aria-invalid="true"{% endif %}{% if ids|trim %} aria-describedby="{{ ids|trim }}"{% endif %}
 {%- endmacro %}
 
-{# `id` replaces the default "f-<name>". `attrs` is extra markup for the input: either a fixed
+{# ` aria-describedby="..."` of a field: `own` (ids of the caller), its hint, rules, error. #}
+{% macro _described(own, fid, hint, rules, error) -%}
+{%- set ids = [own or "", fid ~ "-hint" if hint else "", fid ~ "-rules" if rules else "", error or ""]|select|join(" ") -%}
+{% if ids %} aria-describedby="{{ ids }}"{% endif %}
+{%- endmacro %}
+
+{# `id` replaces the default "f-<name>", and the id of the error is then "<id>-error". The
+   hint, the rules and the error are named in aria-describedby; an aria-describedby in
+   `attrs` is joined with them. `attrs` is extra markup for the input: either a fixed
    string of the template (never user data) or a dict such as {"min": 1, "inputmode": "numeric"}.
    `classes` adds classes to the <input> (e.g. "w-28 tabular-nums"). #}
 {% macro input(name, label, value="", type="text", errors=None, required=False, autocomplete=None, hint=None, maxlength=None, rules=False, id=None, attrs="", classes="") -%}
 {% set invalid = errors and errors.get(name) %}
 {% set fid = id or "f-" ~ name %}
+{% set own = "" %}
+{% if attrs is mapping %}
+{% set own = attrs.get("aria-describedby", "") %}
+{% elif attrs and 'aria-describedby="' in attrs %}
+{% set before, after = attrs.split('aria-describedby="', 1) %}
+{% set own, after = after.split('"', 1) %}
+{% set attrs = (before ~ after)|trim %}
+{% endif %}
 <div>
   {{ field_label(fid, label, required) }}
   {# One line, each attribute with its own leading space: with trim_blocks the line breaks
      between {% if %} blocks vanish and the attributes would run together. #}
-  <input class="input{% if classes %} {{ classes }}{% endif %}{% if invalid %} input-invalid{% endif %}" id="{{ fid }}" name="{{ name }}" type="{{ type }}"{% if type != "password" %} value="{{ value or '' }}"{% endif %}{% if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% elif rules %} aria-describedby="{{ fid }}-rules"{% endif %}{% if attrs is mapping %}{% for k, v in attrs.items() %} {{ k }}="{{ v }}"{% endfor %}{% elif attrs %} {{ attrs|safe }}{% endif %}>
-  {% if hint %}<p class="field-hint">{{ hint }}</p>{% endif %}
-  {{ field_error(errors, name) }}
+  <input class="input{% if classes %} {{ classes }}{% endif %}{% if invalid %} input-invalid{% endif %}" id="{{ fid }}" name="{{ name }}" type="{{ type }}"{% if type != "password" %} value="{{ value or '' }}"{% endif %}{% if required %} required{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if invalid %} aria-invalid="true"{% endif %}{{ _described(own, fid, hint, rules, (id or name) ~ "-error" if invalid else "") }}{% if attrs is mapping %}{% for k, v in attrs.items() if k != "aria-describedby" %} {{ k }}="{{ v }}"{% endfor %}{% elif attrs %} {{ attrs|safe }}{% endif %}>
+  {% if hint %}<p class="field-hint" id="{{ fid }}-hint">{{ hint }}</p>{% endif %}
+  {{ field_error(errors, name, id) }}
   {% if rules %}{{ password_rules(fid) }}{% endif %}
 </div>
 {%- endmacro %}
@@ -61,12 +80,12 @@
 {% set fid = id or "f-" ~ name %}
 <div>
   {{ field_label(fid, label, required) }}
-  <select class="input{% if invalid %} input-invalid{% endif %}" id="{{ fid }}" name="{{ name }}"{% if required %} required{% endif %}{% if invalid %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+  <select class="input{% if invalid %} input-invalid{% endif %}" id="{{ fid }}" name="{{ name }}"{% if required %} required{% endif %}{% if invalid %} aria-invalid="true"{% endif %}{{ _described("", fid, hint, False, (id or name) ~ "-error" if invalid else "") }}>
     {% for value, text in options %}
     <option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ text }}</option>
     {% endfor %}
   </select>
-  {% if hint %}<p class="field-hint">{{ hint }}</p>{% endif %}
-  {{ field_error(errors, name) }}
+  {% if hint %}<p class="field-hint" id="{{ fid }}-hint">{{ hint }}</p>{% endif %}
+  {{ field_error(errors, name, id) }}
 </div>
 {%- endmacro %}

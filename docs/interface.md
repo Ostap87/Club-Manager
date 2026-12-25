@@ -221,7 +221,9 @@ page without any code in the template. The styles are in `static/src/behaviour.c
   focus goes to it; without a summary, to the first field with `aria-invalid="true"`.
   A field in a hidden tab opens its tab first. A link of the summary focuses its field.
 - Mark every invalid field with `aria-invalid="true"` and `aria-describedby` (the
-  `input` macro does it).
+  `input` macro does it). The macros `input` and `select` name the hint, the password rules
+  and the error there, in this order. The error has the id `<name>-error`, or `<id>-error`
+  for a field with an `id` of its own: give one to a field whose name is on the page twice.
 - A refused payment reopens the payment dialog with the entered values and its errors
   (no second flash); when the page cannot show that dialog, the error comes as the flash.
 
