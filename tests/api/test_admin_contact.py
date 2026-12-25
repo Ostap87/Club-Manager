@@ -22,7 +22,7 @@ from app.modules.admin_contact.models import AdminContactMessage
 from app.modules.notifications import outgoing
 from app.modules.notifications.admin_contact_notice import KIND, on_admin_contact
 from app.modules.notifications.models import Delivery, Notification, NotificationPref
-from tests.api.conftest_b import disable_module
+from tests.api.conftest_b import disable_module, menu_with_tabs
 from tests.conftest import Seed, add_user, clock_was_ahead, page_csrf, web_login
 
 PASSWORD = "Long-Enough-Pass-2026"
@@ -219,12 +219,12 @@ def test_without_notifications_the_message_is_still_kept(
 def test_the_coach_is_offered_the_page_in_the_menu(
     app: FastAPI, coach_client: TestClient, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
-    assert f'href="{PAGE}"' in coach_client.get("/").text
-    assert f'href="{PAGE}"' not in admin_client.get("/").text
+    assert f'href="{PAGE}"' in menu_with_tabs(coach_client)
+    assert f'href="{PAGE}"' not in menu_with_tabs(admin_client)
     deputy = _person(app, db, seed.club, "deputy", Role.ADMIN)
-    assert f'href="{PAGE}"' not in deputy.get("/").text
+    assert f'href="{PAGE}"' not in menu_with_tabs(deputy)
     powered = _person(app, db, seed.club, "powered", Role.COACH, admin_rights=True)
-    assert f'href="{PAGE}"' in powered.get("/").text
+    assert f'href="{PAGE}"' in menu_with_tabs(powered)
 
 
 def test_an_assistant_and_a_coach_with_the_admin_powers_send_too(
@@ -373,14 +373,14 @@ def test_only_the_super_administrator_finds_the_inbox_in_the_menu(
     app: FastAPI, admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
 ) -> None:
     link = f'href="{INBOX}"'
-    home = admin_client.get("/").text
+    home = menu_with_tabs(admin_client)
     assert link in home and "Повідомлення від тренерів" in home
     assert "суперадмін" not in home.lower()
     deputy = _person(app, db, seed.club, "deputy", Role.ADMIN)
     powered = _person(app, db, seed.club, "powered", Role.COACH, admin_rights=True)
     athlete = _person(app, db, seed.club, "sportsman", Role.ATHLETE, ClubRole.ATHLETE)
     for c in (coach_client, deputy, powered, athlete):
-        assert link not in c.get("/").text
+        assert link not in menu_with_tabs(c)
     for c in (coach_client, deputy, powered):
         assert c.get(INBOX).status_code == 404
     # The help chapter: the one who reads the messages has it, an ordinary administrator not.

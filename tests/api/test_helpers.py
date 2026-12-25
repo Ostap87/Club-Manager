@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog, PermissionGrant, Role, User
+from tests.api.conftest_b import menu_with_tabs
 from tests.api.test_athletes import ADULT
 from tests.conftest import COACH_PASSWORD, Seed, add_user, web_login
 
@@ -195,7 +196,7 @@ def test_share_validation_and_access_page(clients: dict[str, TestClient]) -> Non
 def test_module_gate_for_none_level(app: FastAPI, db: Session, seed: Seed) -> None:
     with TestClient(app) as c:
         web_login(c, "coach", COACH_PASSWORD)  # no helper grant -> level none
-        assert 'href="/helpers"' not in c.get("/").text
+        assert 'href="/helpers"' not in menu_with_tabs(c)
         assert c.get("/helpers").status_code == 403
         assert c.get("/api/v1/helpers").status_code == 403
         assert c.post("/api/v1/helpers", json={"first_name": "A"}).status_code == 403
