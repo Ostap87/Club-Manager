@@ -54,10 +54,10 @@ api = APIRouter(prefix="/api/v1/admin", tags=["admin"], dependencies=[AdminArea]
 
 
 @web.get("")
-def admin_home(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
-    """The settings home page: every section with the pages this administrator may open."""
-    groups = settings_nav.group(settings_nav.build(db, actor))
-    return page.render("core/admin/index.html", home_groups=groups)
+def admin_home(page: PageDep, actor: AdminActor) -> Response:
+    """The settings home page: every section with the pages this administrator may open
+    (``admin_tab_groups`` of the page's context)."""
+    return page.render("core/admin/index.html")
 
 
 @web.get("/go")

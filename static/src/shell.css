@@ -79,6 +79,15 @@
   @media (pointer: coarse) {
     .user-menu .nav-link, .user-menu [role="menuitemradio"] { @apply min-h-11; }
   }
+  /* The pages of one entry of the menu («Зв'язок») above the header of each of them, then
+     the star. On a tab's first page (-whole) they wrap; further in they are one line that
+     scrolls sideways (.settings-row). */
+  .section-tabs { @apply mb-6 flex items-center gap-1; }
+  .section-tabs .tabs { @apply mb-0 min-w-0; }
+  .section-tabs form { @apply shrink-0; }
+  .section-tabs-whole { @apply w-fit max-w-full flex-wrap rounded-2xl bg-tint p-1; }
+  .section-tabs-whole .tabs { @apply contents; }
+  .section-tabs-whole .tab { @apply max-sm:gap-1 max-sm:px-2; }
 }
 /* The scanner of the visitors' codes (app/modules/attendance/templates/attendance/scan.html):
    the picture of the camera, and the answer over it, so nothing on the page moves. */

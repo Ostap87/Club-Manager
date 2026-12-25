@@ -215,6 +215,17 @@ Pages drop their own `{% include "core/admin/_tabs.html" %}`, `block heading` an
 - 390 px: one column; rows at least 56 px.
 - `data-settings-home`, `data-settings-section="<key>"`, `data-settings-page="<key>"`.
 
+#### «Додатково» (1.5.1)
+
+29 pages are too many to look through, so the ones opened seldom are folded, inside their own section (a person who knows the section still finds the page there).
+
+- Folded (`AdminTab.rare`): in «Довідники» the lists filled in once — «Клуби», «Дисципліни», «Вікові групи», «Федерації», «Пояси та розряди», «Вагові категорії», «Пристрої на вході»; in «Резервні копії та дані» — «Копії в хмарі», «Місце на диску», «Перенесення даних (файл)», «Особисті дані».
+- In sight: «Тарифи абонементів», «Знижки на абонементи», «Мітки», «Резервні копії», «Видалені записи» (the way to undo a deletion) and every page of the other three sections. «Журнал змін» alone would be folded in «Система»: a fold of one page saves nothing.
+- Home page: the last row of the card, «Додатково», with the names of all folded pages under it (`core/partials/_fold.html`, id `settings-more-<section>`). It works without scripts.
+- Rows from 768 px: the everyday pages, then the link «Додатково» to that row of the home page. On a folded page the whole section is in the row, the current page marked.
+- Select under 768 px: the everyday pages of every section, then the groups «Додатково: Довідники» and «Додатково: Резервні копії та дані».
+- A page with something broken or waiting (cloud failure, little space, warnings about personal cards) is never folded and has the badge «Потребує уваги» on the home page. If the question fails, the page is shown.
+
 ### 2.8 Who sees what
 
 | | Head administrator | Another administrator | Coach | Cabinet |

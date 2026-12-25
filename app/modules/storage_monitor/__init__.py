@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.core.attention import ATTENTION_EXTENSION_POINT
+from app.core.attention import ATTENTION_EXTENSION_POINT, waits
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, DashboardWidget, ModuleSpec
 from app.modules.storage_monitor.attention import SOURCES as ATTENTION_SOURCES
@@ -37,6 +37,8 @@ module = ModuleSpec(
             affects=("admins",),
             affects_note_key="storage_monitor.admin.affects_note",
             head_only=True,
+            rare=True,
+            waiting=waits(ATTENTION_SOURCES[0]),
         )
     ],
     widgets=[

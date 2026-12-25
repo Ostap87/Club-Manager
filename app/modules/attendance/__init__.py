@@ -135,6 +135,7 @@ module = ModuleSpec(
             58,
             lead_key="attendance.devices.hint",
             affects=("admins", "coaches"),
+            rare=True,
         )
     ],
     # ``qr_routes`` put the QR pages on these routers, the device's own (public) ones too.

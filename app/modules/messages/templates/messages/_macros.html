@@ -2,9 +2,9 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% macro tabs() -%}
-<nav class="tabs mb-4" aria-label="{{ _('messages.tabs') }}">
-  <a class="tab{% if not path.startswith('/messages/announcements') %} tab-active{% endif %}" href="/messages"{% if not path.startswith('/messages/announcements') %} aria-current="page"{% endif %}>{{ _("messages.tab.threads") }}</a>
-  <a class="tab{% if path.startswith('/messages/announcements') %} tab-active{% endif %}" href="/messages/announcements"{% if path.startswith('/messages/announcements') %} aria-current="page"{% endif %}>{{ _("messages.tab.news") }}</a>
+<nav class="subtabs mb-4" aria-label="{{ _('messages.tabs') }}">
+  <a class="subtab{% if not path.startswith('/messages/announcements') %} subtab-active{% endif %}" href="/messages"{% if not path.startswith('/messages/announcements') %} aria-current="page"{% endif %}>{{ _("messages.tab.threads") }}</a>
+  <a class="subtab{% if path.startswith('/messages/announcements') %} subtab-active{% endif %}" href="/messages/announcements"{% if path.startswith('/messages/announcements') %} aria-current="page"{% endif %}>{{ _("messages.tab.news") }}</a>
 </nav>
 {%- endmacro %}
 

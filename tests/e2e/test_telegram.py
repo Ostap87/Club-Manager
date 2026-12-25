@@ -16,8 +16,8 @@ pytestmark = pytest.mark.e2e
 def test_compose_post_to_demo_channel(page: Page) -> None:
     login(page)
     page.goto("/")
-    page.click("nav details[data-nav-group=comms] > summary")
-    page.locator('nav a[href="/telegram"]').first.click()
+    page.locator("aside.sidebar nav a", has_text="Зв'язок").click()
+    page.locator("[data-section-tab='/telegram']").click()
     expect(page).to_have_url(re.compile(r"/telegram$"))
     expect(page.locator("[data-tg-tabs]")).to_be_visible()
 

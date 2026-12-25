@@ -35,6 +35,9 @@
   .settings-home-row:focus-visible { outline-offset: -2px; }
   li:last-child > .settings-home-row { @apply rounded-b-[var(--radius-card)]; }
   .settings-home-icon { @apply shrink-0 text-icon; }
+  /* «Додатково»: the rare pages of a section, folded into the last row of its card. */
+  .settings-more { @apply border-t border-line-soft; }
+  .settings-more .fold-body { @apply border-t border-line-soft p-0; }
   [data-settings-personal] a {
     @apply font-medium text-link underline decoration-accent-300 underline-offset-2 hover:decoration-accent-600
       dark:decoration-accent-700;

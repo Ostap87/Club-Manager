@@ -72,6 +72,7 @@ module = ModuleSpec(
             lead_key="exchange.admin.lead",
             affects=("admins", "coaches"),
             affects_note_key="exchange.admin.affects_note",
+            rare=True,
         )
     ],
     api_router=api,

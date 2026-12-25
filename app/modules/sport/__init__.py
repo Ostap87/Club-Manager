@@ -49,6 +49,7 @@ module = ModuleSpec(
             55,
             lead_key="sport.federations.hint",
             affects=("admins", "coaches"),
+            rare=True,
         ),
         AdminTab(
             "ranks",
@@ -59,6 +60,7 @@ module = ModuleSpec(
             lead_key="sport.ranks.hint",
             affects=("all",),
             affects_note_key="sport.ranks.affects_note",
+            rare=True,
         ),
         AdminTab(
             "weight_categories",
@@ -68,6 +70,7 @@ module = ModuleSpec(
             57,
             lead_key="sport.weights.hint",
             affects=("admins", "coaches"),
+            rare=True,
         ),
     ],
     api_router=api_router,

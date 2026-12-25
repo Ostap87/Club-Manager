@@ -156,6 +156,9 @@ class NavEntry:
     bar: bool = True
     # The place among what the groups hold, for the bottom bar (``NavItem.order_for``).
     order: int = 0
+    # A group of ``NAV_TABBED``: its pages, drawn as one row of tabs above each of them
+    # (``core/partials/_section_tabs.html``).
+    tabs: list[NavEntry] = field(default_factory=list)
 
 
 # Menu groups: key -> (label key, icon). Modules put their entries into a group with
@@ -169,6 +172,8 @@ NAV_GROUPS: dict[str, tuple[str, str]] = {
     "club": ("nav.group.club", "shield"),
     "mine": ("nav.group.mine", "user"),  # the personal cabinet: what the club knows of me
 }
+# Groups that are one entry of the menu; their pages are its tabs, by ``NavItem.order``.
+NAV_TABBED: frozenset[str] = frozenset({"comms"})
 # What a role opens most comes first. A coach works with people and competitions and
 # then talks to them; an administrator looks at reports before the messengers.
 NAV_GROUP_ORDER: dict[Role, tuple[str, ...]] = {
@@ -279,7 +284,7 @@ def _grouped(items: list[NavItem]) -> tuple[list[NavItem], dict[str, list[NavIte
 
 
 def pinnable_hrefs(items: list[NavItem]) -> set[str]:
-    """Entries the user can pin: those shown inside a group."""
+    """Entries the user can pin: those shown inside a group, as its rows or its tabs."""
     _top, by_group = _grouped(menu_items(items))
     return {i.href for members in by_group.values() if len(members) > 1 for i in members}
 
@@ -317,7 +322,8 @@ def build_nav(
 ) -> list[NavEntry]:
     """The sidebar: top-level entries, change requests (last when none wait), the user's
     pinned entries, then the groups in the order of the user's role. A group with a single
-    visible entry is shown as that entry."""
+    visible entry is shown as that entry; a group of ``NAV_TABBED`` is one entry that opens
+    its first page and holds the others as ``tabs``."""
     role = actor.role or Role.COACH
     # The entries with place == "user" are in the user menu of the top bar instead.
     visible = [i for i in visible_nav_items(db, actor, perms) if i.place != "user"]
@@ -387,6 +393,24 @@ def build_nav(
         members = grouped.get(key, [])
         if len(members) == 1:
             entries.append(entry(members[0]))
+        elif members and key in NAV_TABBED:
+            label_key, icon = NAV_GROUPS[key]
+            row = [entry(i, child=True) for i in members]
+            for c in row:
+                c.pinned = c.href in pinned
+            entries.append(
+                NavEntry(
+                    t.gettext(label_key),
+                    row[0].href,
+                    icon,
+                    # On a pinned page the pinned copy is the current one: one per menu.
+                    any(c.active and not c.pinned for c in row),
+                    sum(c.count for c in row),
+                    key=key,
+                    order=min(c.order for c in row),
+                    tabs=row,
+                )
+            )
         elif members:
             label_key, icon = NAV_GROUPS[key]
             children = [entry(i, child=True) for i in members]
@@ -437,6 +461,11 @@ def bottom_nav(nav: list[NavEntry]) -> list[NavEntry]:
         if len(out) == BOTTOM_NAV_SLOTS:
             break
     return out
+
+
+def section_tabs(nav: list[NavEntry]) -> NavEntry | None:
+    """The entry whose tabs are drawn above the current page: the one that holds it."""
+    return next((e for e in nav if any(c.active for c in e.tabs)), None)
 
 
 def build_topbar(db: Session, actor: Actor, t: Translator, path: str) -> list[NavEntry]:
@@ -646,6 +675,7 @@ class Page:
             "user": self.auth.user if self.auth else None,
             "nav": [],
             "bottom_nav": [],
+            "section_tabs": None,
             "topbar": [],
             "topbar_panels": [],
             "club": None,
@@ -705,6 +735,7 @@ class Page:
                 pins=nav_pins(self.request),
             )
             ctx["bottom_nav"] = bottom_nav(ctx["nav"])
+            ctx["section_tabs"] = section_tabs(ctx["nav"])
             if not self.is_htmx:
                 try:
                     ctx["manual_href"] = page_help(actor, self.request.url.path, self.t.lang)
@@ -740,7 +771,9 @@ class Page:
                 ctx["club_switch"] = club_switch.choices(self.db, actor)
             if actor.is_admin and self.request.url.path.startswith("/admin"):
                 ctx["admin_tabs"] = settings_nav.build(self.db, actor)
-                ctx["admin_tab_groups"] = settings_nav.group(ctx["admin_tabs"])
+                ctx["admin_tab_groups"] = settings_nav.group(
+                    ctx["admin_tabs"], settings_nav.waiting(self.db, actor, ctx["admin_tabs"])
+                )
         else:
             # Nobody is signed in (the sign-in page): the installation's only club, if any.
             ctx["brand"] = branding.brand_for(self.db, None)

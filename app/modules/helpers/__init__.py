@@ -36,7 +36,7 @@ module = ModuleSpec(
         )
     ],
     nav=[
-        NavItem("nav.helpers", "/helpers", "user-plus", f"{HELPER}.read", order=75, group="comms")
+        NavItem("nav.helpers", "/helpers", "user-plus", f"{HELPER}.read", order=85, group="comms")
     ],
     api_router=api_router,
     web_router=web,
