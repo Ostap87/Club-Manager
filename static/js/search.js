@@ -115,7 +115,13 @@
     box.replaceChildren(tpl.content.cloneNode(true));
     afterResults(box);
   }
-  function fromSearch(e) { return e.detail && e.detail.elt && e.detail.elt.id === "quick-search-input"; }
+  // The field that asked. Not detail.elt: "htmx:beforeSwap" names the target there.
+  function fromSearch(e) {
+    var elt = e.detail && ((e.detail.requestConfig && e.detail.requestConfig.elt) || e.detail.elt);
+    return !!elt && elt.id === "quick-search-input";
+  }
+  // An error is shown for what is asked now; after a newer text its own answer follows.
+  function failed(e) { if (asked.get(e.detail.xhr) === question()) showError(); }
   document.addEventListener("htmx:beforeRequest", function (e) {
     if (!fromSearch(e)) return;
     asked.set(e.detail.xhr, question());
@@ -131,11 +137,11 @@
       e.detail.isError = false;
     } else if (status >= 400) {
       e.detail.shouldSwap = false;
-      showError();
+      failed(e);
     }
   });
-  document.addEventListener("htmx:sendError", function (e) { if (fromSearch(e)) { setBusy(false); showError(); } });
-  document.addEventListener("htmx:timeout", function (e) { if (fromSearch(e)) { setBusy(false); showError(); } });
+  document.addEventListener("htmx:sendError", function (e) { if (fromSearch(e)) { setBusy(false); failed(e); } });
+  document.addEventListener("htmx:timeout", function (e) { if (fromSearch(e)) { setBusy(false); failed(e); } });
 
   // ---- After an answer: the status for a screen reader and the combobox state.
   function options() {

@@ -147,3 +147,51 @@ def test_enter_does_not_open_a_row_of_the_entity_searched_before(search: Page) -
     _answer(page, held[0])
     expect(page).to_have_url(HOME)
     expect(page.locator("[data-quick-none]")).to_be_visible()
+
+
+@pytest.mark.parametrize("closed", [False, True])
+@pytest.mark.parametrize("status", [500, 403])
+def test_a_refused_search_says_so(search: Page, status: int, closed: bool) -> None:
+    page = search
+    held = _hold(page)
+    _asked(page, held, "пізнен")
+    if closed:
+        page.click("[data-quick-search-close]")
+        expect(page.locator("#quick-search")).to_be_hidden()
+    focus = page.evaluate(FOCUS)
+    body = '<div role="alert" data-quick-forbidden>Недоступно</div><ul id="quick-search-list"></ul>'
+    with page.expect_response("**/search?*"):
+        held[0].fulfill(status=status, content_type="text/html", body=body)
+    said = page.locator("[data-quick-error]" if status == 500 else "[data-quick-forbidden]")
+    expect(said).to_have_count(1)
+    expect(page).to_have_url(HOME)
+    assert page.evaluate(FOCUS) == focus
+    if closed:
+        page.keyboard.press("Control+k")
+    expect(said).to_be_visible()
+    if status == 500:
+        page.unroute("**/search?*")
+        page.click("[data-search-retry]")
+        expect(page.locator("[data-quick-item]")).to_have_count(1)
+        expect(page).to_have_url(HOME)  # Enter was pressed for the answer that failed
+
+
+def test_an_error_for_the_older_text_does_not_cancel_enter(page: Page) -> None:
+    login(page)
+    profile = create_athlete(page, "Помилченко", "Олег", "1995-05-05")
+    page.clock.install()
+    page.goto("/account/password")
+    page.keyboard.press("Control+k")
+    held = _hold(page)
+    page.fill("#quick-search-input", "щось інше")
+    _wait_for(page, held, 1)
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 5)
+    page.fill("#quick-search-input", "помилчен")
+    page.keyboard.press("Enter")
+    with page.expect_response("**/search?*"):
+        held[0].fulfill(status=500, body="broken")
+    page.wait_for_timeout(300)
+    page.clock.resume()
+    _wait_for(page, held, 2)
+    held[1].continue_()
+    expect(page).to_have_url(profile)
