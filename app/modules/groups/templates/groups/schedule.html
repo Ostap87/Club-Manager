@@ -3,11 +3,16 @@
 {% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "groups/_macros.html" import leader with context %}
 {% from "groups/_change.html" import change_badge, change_details, training_url with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.schedule") }}{% endblock %}
 {% block heading %}{{ _("nav.schedule") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-ink-500 dark:text-ink-400">{{ _("groups.schedule.lead") }}{% if can_mark %} {{ _("groups.schedule.lead_mark") }}{% endif %}</p>{% endblock %}
 {% block content %}
 {% include "groups/_tabs.html" %}
+{% if bar.fields %}{{ filter_bar(bar, total) }}{% endif %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
 <div class="mb-4 flex flex-wrap items-center gap-3">
   {% include "groups/_week_nav.html" %}
 </div>
@@ -16,7 +21,7 @@
 <div class="card empty-state">
   {{ icon("clock") }}
   {% if has_groups %}<p>{{ _("groups.schedule.empty_week") }}</p>
-  {% if club_id or mine %}<a class="btn btn-secondary mt-3" href="/schedule?week={{ monday.isoformat() }}" data-filter-reset>{{ _("groups.filter.reset") }}</a>
+  {% if bar.narrowed %}<a class="btn btn-secondary mt-3" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
   {% elif can_write %}<a class="btn btn-secondary mt-3" href="/schedule/groups" data-empty-actions>{{ icon("users", "size-4") }}{{ _("groups.schedule.to_groups") }}</a>{% endif %}
   {% else %}<p class="font-medium">{{ _("groups.empty") }}</p><p class="text-sm">{{ _("groups.empty_hint") }}</p>
   {% if can_write %}<a href="/schedule/groups/new" class="btn btn-primary mt-3" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("groups.new") }}</a>{% endif %}{% endif %}
@@ -62,4 +67,5 @@
   {% endfor %}
 </ol>
 {% endif %}
+</div>
 {% endblock %}

@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.audit.service import record
 from app.core.db import utcnow
+from app.core.jobs import partly_failed
 from app.core.modules.registry import ModuleAccess
 from app.core.options import ClubOptions
 from app.core.storage import current_storage, delete_after_commit
@@ -85,6 +86,7 @@ def run(session: Session, *, now: datetime | None = None) -> dict[str, int]:
         except Exception as e:
             session.rollback()
             log.error("Mail retention failed for a club: %s", type(e).__name__)
+            partly_failed(e)
     return removed
 
 

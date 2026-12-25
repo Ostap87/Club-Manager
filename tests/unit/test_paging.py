@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.core.web.paging import PAGE_ROWS, paginate
+from app.core.web.paging import ALL_ROWS, PAGE_ROWS, paginate
 
 ROWS = list(range(PAGE_ROWS * 2 + 5))
 
@@ -38,3 +38,9 @@ def test_all_rows_on_request() -> None:
     assert pager.here == "/x?tab=all&page=all"
     # A list of one page has nothing to go back to.
     assert not paginate(ROWS[:3], "all", "/x").everything
+
+
+def test_a_very_long_list_has_only_its_pages() -> None:
+    assert paginate(range(ALL_ROWS), "all", "/x").everything
+    pager = paginate(range(ALL_ROWS + 1), "all", "/x")
+    assert len(pager.rows) == PAGE_ROWS and not pager.everything and not pager.can_all

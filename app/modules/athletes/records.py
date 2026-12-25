@@ -34,6 +34,7 @@ from app.core.models import ChangeRequest
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.handlers import found_by_id, names_of
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.service import AthleteRepository
 
@@ -349,13 +350,20 @@ class RecordChangeHandler(ChangeHandler):
             return None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        aid = self._athlete_id(session, ctx, cr)
-        if aid:
-            try:
-                return AthleteRepository(session, ctx).get(aid, include_deleted=True).full_name
-            except NotFound:
-                pass
-        return "—"
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        edited = [cr.entity_id for cr in crs if cr.action != "create"]
+        repo = self._service(session, ctx).repo
+        of = {r.id: str(r.athlete_id) for r in found_by_id(repo, edited)} if edited else {}
+        about = {
+            cr.id: (cr.entity_id if cr.action == "create" else of.get(cr.entity_id or "")) or ""
+            for cr in crs
+        }
+        names = names_of(session, ctx, about.values())
+        return {cr_id: names.get(athlete_id, "—") for cr_id, athlete_id in about.items()}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         if cr.action == "create":

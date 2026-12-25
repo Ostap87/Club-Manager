@@ -4,6 +4,8 @@ the athlete profile and ``/api/v1/private-trainings``."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -13,7 +15,9 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, Option
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.filters import people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.membership.trainings import CHARGED, OVER
 from app.modules.private_training.models import PrivateTraining, TrainingStatus
@@ -73,13 +77,49 @@ def list_page(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     svc = PrivateTrainingService(db, ctx, perms)
-    f = TrainingFilter.parse(dict(request.query_params), ctx.today())
+    text = page.t.gettext
+    statuses = tuple(Option(s, text(f"private_training.status.{s}")) for s in STATUSES)
+    fields = [
+        Field("status", text("private_training.field.status"), "choice", statuses, place=QUICK),
+        Field(
+            "dates",
+            text("private_training.filter.dates"),
+            "dates",
+            place="training",
+            ends=("from", "to"),
+            chip="{value}",
+        ),
+    ]
+    if coaches := tuple(Option(u.id, u.display_name) for u in svc.filter_coaches()):
+        label = text("private_training.field.coach")
+        fields.insert(1, Field("coach", label, "choice", coaches, place=QUICK))
+    people = people_bar(
+        db, ctx, perms, page.t, request, "private", PATH, fields, filters_of_people=False
+    )
+    bar = people.bar
+    first, last = bar.days("dates")
+    asked = {
+        "from": first.isoformat() if first else "",
+        "to": last.isoformat() if last else "",
+        "status": bar.one("status"),
+        "coach": bar.one("coach"),
+    }
+    f = replace(TrainingFilter.parse(asked, ctx.today()), athletes=people.ids)
+    # Whoever is looked for by name is looked for among all trainings, not in these weeks.
+    all_time = bool(bar.q) and not (first or last)
+    if all_time:
+        f = replace(f, date_from=date.min, date_to=date.max)
+    elif first or last:  # one end alone leaves the other open
+        f = replace(f, date_from=first or date.min, date_to=last or date.max)
+    pager = people.paginate(svc.ids(f))
     return page.render(
         "private_training/list.html",
-        rows=svc.rows(f),
+        bar=bar,
+        pager=pager,
+        rows=svc.of_ids(pager.rows),
         f=f,
-        coaches=svc.coaches() if ctx.actor.is_admin else [],
-        statuses=STATUSES,
+        all_time=all_time,
+        open_end=bool(first) != bool(last),
         can_create=perms.can(f"{PRIVATE}.create"),
         **_shared(svc),
     )

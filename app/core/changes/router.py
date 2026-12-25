@@ -6,15 +6,18 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException, Query
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession
 from app.core.changes.service import AlreadyDecided, AuthorLostRight, ChangeRequestService
+from app.core.context import ClubContext
 from app.core.errors import NeedsConfirmation, ValidationFailed
+from app.core.filters import QUICK, FilterBar, Option, multi_params
+from app.core.filters import Field as FilterField
 from app.core.models import ChangeRequest, ChangeStatus
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(prefix="/api/v1/changes", tags=["changes"])
@@ -30,49 +33,61 @@ def _status_param(status: str | None, default: str | None) -> str | None:
 
 @web.get("/admin/changes")
 def admin_changes(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    actor: AdminActor,
-    status: str | None = None,
-    p: int = Query(1, ge=1),
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, actor: AdminActor
 ) -> Response:
-    return _list_page(page, db, ctx, _status_param(status, ChangeStatus.PENDING.value), p, True)
+    return _list_page(request, page, ctx, ChangeRequestService(db, ctx), ChangeStatus.PENDING.value)
 
 
 @web.get("/changes")
-def my_changes(
-    page: PageDep, db: DbSession, ctx: ClubCtx, status: str | None = None, p: int = Query(1, ge=1)
-) -> Response:
+def my_changes(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     if ctx.actor.is_admin:
         return redirect("/admin/changes")
-    to_decide, _mine = ChangeRequestService(db, ctx).waiting()
+    svc = ChangeRequestService(db, ctx)
+    to_decide, _mine = svc.waiting()
     # Somebody who has requests to decide lands on them, as an administrator does.
     default = ChangeStatus.PENDING.value if to_decide else None
-    return _list_page(page, db, ctx, _status_param(status, default), p, False, bool(to_decide))
+    return _list_page(request, page, ctx, svc, default, bool(to_decide))
 
 
 def _list_page(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    status: str | None,
-    p: int,
-    admin: bool,
+    request: Request,
+    page: Page,
+    ctx: ClubContext,
+    svc: ChangeRequestService,
+    default: str | None,
     decides: bool = False,
 ) -> Response:
-    svc = ChangeRequestService(db, ctx)
-    rows, total = svc.list(status, page=p)
-    views = [svc.view(cr, page.t) for cr in rows]
+    admin = ctx.actor.is_admin
+    params = multi_params(request.query_params.multi_items())
+    asked = request.query_params.get("status")
+    status = _status_param(asked, default)
+    kinds = svc.kinds()
+    fields = []
+    if len(kinds) > 1 or params.get("kind"):
+        options = sorted((page.t.gettext(label), key) for key, label in kinds.items())
+        found = tuple(Option(key, text) for text, key in options)
+        label = page.t.gettext("changes.filter.kind")
+        fields.append(FilterField("kind", label, "choice", found, QUICK))
+    base = "/admin/changes" if admin else "/changes"
+    # The state is the tab; the one the page opens with needs no place in the address.
+    bar = FilterBar(
+        "changes",
+        base,
+        fields,
+        params,
+        page.t,
+        page.t.gettext("changes.filter.search"),
+        keep=[("status", (status or "all") if status != default else "")],
+    )
+    pager = bar.paginate(svc.found(status, bar.one("kind"), bar.q), size=svc.PAGE_SIZE)
     return page.render(
         "core/changes/list.html",
-        views=views,
-        total=total,
+        views=svc.briefs(pager.rows, page.t),
+        bar=bar,
+        pager=pager,
+        total=pager.total,
         status=status or "all",
-        statuses=STATUSES,
-        page_no=p,
-        pages=max(1, -(-total // svc.PAGE_SIZE)),
-        base=("/admin/changes" if admin else "/changes"),
+        statuses=[*STATUSES, "all"],
         # An administrator decides every request.
         decides=decides or admin,
     )

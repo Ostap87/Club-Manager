@@ -50,7 +50,7 @@ from app.core.config import Settings, get_settings
 from app.core.context import Actor, acting_as
 from app.core.db import begin_write, utcnow
 from app.core.i18n import Translator, get_translator
-from app.core.jobs import ScheduledJob, session_job
+from app.core.jobs import ScheduledJob, partly_failed, session_job
 from app.core.models import AuditLog, AuditRemoval, AuditRetentionRun, Club, TrashRetentionRun
 from app.core.modules.registry import registry
 from app.core.options import (
@@ -432,6 +432,7 @@ def run_retention(session: Session, settings: Settings | None = None) -> dict[st
         except Exception as e:
             session.rollback()
             log.error("Change log retention failed for %s: %s", club_id, type(e).__name__)
+            partly_failed(e)
         finally:
             if before is None:
                 session.info.pop("actor", None)

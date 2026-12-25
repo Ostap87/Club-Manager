@@ -1,5 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% from "equipment/_parts.html" import tabs, badge, about, who with context %}
 {% block title %}{{ _("nav.equipment") }}{% endblock %}
 {% block heading %}{{ _("nav.equipment") }}{% endblock %}
@@ -11,30 +14,12 @@
 {% block content %}
 {{ tabs("items") }}
 {% if any_items %}
-<form method="get" action="/equipment" class="mb-4 grid gap-2 sm:flex sm:flex-wrap sm:items-end" role="search">
-  <div class="sm:w-64">
-    <label class="sr-only" for="f-q">{{ _("equipment.search") }}</label>
-    <input class="input" id="f-q" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="{{ _('equipment.search') }}">
-  </div>
-  <div>
-    <label class="sr-only" for="f-kind">{{ _("equipment.field.kind") }}</label>
-    <select class="input" id="f-kind" name="kind">
-      <option value="">{{ _("equipment.filter.all_kinds") }}</option>
-      {% for k in kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ _("equipment.kind." ~ k) }}</option>{% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="sr-only" for="f-status">{{ _("equipment.filter.status") }}</label>
-    <select class="input" id="f-status" name="status">
-      <option value="">{{ _("equipment.filter.all_statuses") }}</option>
-      {% for s in statuses %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ _("equipment.filter." ~ s) }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="flex gap-2">
-    <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
-    {% if rows and (q or kind or status) %}<a class="btn btn-ghost" href="/equipment">{{ _("common.reset") }}</a>{% endif %}
-  </div>
-</form>
+{{ filter_bar(bar, pager.total) }}
+{% endif %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{% if any_items %}
+{{ filter_chips(bar) }}
+{{ filter_found(pager.total) }}
 {% endif %}
 {% if rows %}
 <ul class="card divide-y divide-tint p-0" data-equipment-items>
@@ -53,9 +38,10 @@
   </li>
   {% endfor %}
 </ul>
+{{ pager_nav(pager) }}
 {% elif any_items %}
 <div class="card empty-state">{{ icon("archive") }}<p>{{ _("equipment.empty_filtered") }}</p>
-  <a class="btn btn-secondary mt-2" href="/equipment" data-empty-reset>{{ _("common.reset_filters") }}</a>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-reset>{{ _("common.reset_filters") }}</a>
 </div>
 {% else %}
 <div class="card empty-state">{{ icon("archive") }}<p class="font-medium">{{ _("equipment.empty") }}</p>
@@ -63,4 +49,5 @@
   <a class="btn btn-primary mt-2" href="/equipment/items/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("equipment.item.new") }}</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

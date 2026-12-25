@@ -1,5 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ share.title }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb hit-area" href="/sharing">{{ icon("chevron-left", "size-4") }}{{ _("nav.sharing") }}</a>{% endblock %}
 {% block heading %}{{ share.title }}{% endblock %}
@@ -14,15 +17,23 @@
 {% endblock %}
 {% block actions %}
 {% if can_manage %}<a class="btn btn-ghost" href="/sharing/{{ share.id }}/edit">{{ icon("pencil", "size-4") }}{{ _("common.edit") }}</a>{% endif %}
-{% if rows %}<a class="btn btn-secondary" href="/sharing/{{ share.id }}/csv" data-confirm-again>{{ icon("download", "size-4") }}{{ _("athletes.sharing.download_csv") }}</a>{% endif %}
+{% if any_rows %}<a class="btn btn-secondary" href="/sharing/{{ share.id }}/csv" data-confirm-again>{{ icon("download", "size-4") }}{{ _("athletes.sharing.download_csv") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 {% if share.note %}<p class="mb-4 max-w-3xl text-sm text-ink-600 dark:text-ink-300">{{ share.note }}</p>{% endif %}
 <p class="mb-3 flex items-center gap-2 text-sm text-muted">{{ icon("shield", "size-4") }}{{ _("athletes.sharing.readonly_hint") }}</p>
-{% if not rows %}
+{% if not any_rows %}
 <div class="card empty-state">{{ icon("users") }}<p>{{ _("athletes.sharing.no_rows") }}</p></div>
 {% else %}
-<p class="mb-2 text-sm text-ink-600 dark:text-ink-300">{{ ngettext("reports.found", rows|length) }}</p>
+{{ filter_bar(bar, pager.total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{{ filter_found(pager.total) }}
+{% if not rows %}
+<div class="card empty-state">{{ icon("users") }}<p>{{ _("athletes.sharing.not_found") }}</p>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-reset>{{ _("filter.reset_all") }}</a>
+</div>
+{% else %}
 <div class="card overflow-x-auto p-0">
   <table class="table">
     <thead><tr>{% for c in columns %}<th scope="col" class="whitespace-nowrap{{ ' text-right' if c.kind == 'number' else '' }}">{{ _(c.label_key) }}</th>{% endfor %}</tr></thead>
@@ -42,6 +53,9 @@
       {% endfor %}
     </tbody>
   </table>
+</div>
+{{ pager_nav(pager) }}
+{% endif %}
 </div>
 {% endif %}
 {% endblock %}

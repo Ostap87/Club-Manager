@@ -1,5 +1,6 @@
-"""Storage space monitoring: overview for the admin page, the admin banner, the dashboard
-widget and the daily "storage low" notification.
+"""Storage space monitoring: overview for the admin page, the admin banner and the dashboard
+widget. The notice about little space is told from the item of «Потребує уваги»
+(:mod:`.attention`, ``troubles``).
 
 Disk numbers come from :mod:`app.core.storage.space` (cached ~5 min, no directory walk);
 the size breakdown walks ``data/`` and is computed only for the admin page and the API.
@@ -12,14 +13,10 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.clock import club_today
 from app.core.config import Settings
-from app.core.models import Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.storage.space import (
     QUOTA_EXTENSION_POINT,
@@ -33,7 +30,6 @@ from app.core.storage.space import (
 log = logging.getLogger("scm.storage_monitor")
 
 MODULE = "storage_monitor"
-NOTIFICATION_KIND = "storage_low"
 CACHE_SECONDS = 300
 
 
@@ -123,83 +119,3 @@ def banner_state(session_factory: object, settings: Settings, club_id: str) -> B
 def clear_banner_cache() -> None:
     with _banner_lock:
         _banner_cache.clear()
-
-
-# ---- daily check: "storage low" notification for admins -------------------------------------
-
-
-def _admins(session: Session, club_id: str) -> list[str]:
-    """The super-administrators in the club: the details page is theirs alone."""
-    rows = session.scalars(
-        select(UserClub.user_id)
-        .join(User, User.id == UserClub.user_id)
-        .where(
-            UserClub.club_id == club_id,
-            UserClub.role == Role.ADMIN.value,
-            User.is_superadmin.is_(True),
-            User.is_active.is_(True),
-        )
-    )
-    return list(rows)
-
-
-def daily_check(session: Session, settings: Settings, today: date | None = None) -> int:
-    """Queue one "storage low" notification per super-administrator, channel and day while
-    the disk (or a connected cloud) is low. De-duplicated by the notifications delivery
-    log. Returns the number of queued deliveries; commits."""
-    if "notifications" not in registry:
-        return 0
-    from app.core.i18n import get_translator
-    from app.core.models import Club
-    from app.core.storage.space import format_size
-    from app.modules.notifications import delivery as nd
-    from app.modules.notifications.messages import Rendered
-
-    status = space_status(settings, fresh=True)
-    t = get_translator(settings.default_locale)
-    n = 0
-    for club in session.scalars(select(Club)):
-        access = ModuleAccess(session, club.id)
-        if not access.is_enabled(MODULE) or not access.is_enabled("notifications"):
-            continue
-        low_quotas = [q for q in quotas(session, club.id) if q.low]
-        if not status.low and not low_quotas:
-            continue
-        lines = []
-        if status.low:
-            lines.append(
-                t.gettext(
-                    "storage_monitor.notify.disk",
-                    free=format_size(status.free, t.gettext),
-                    percent=status.free_percent,
-                )
-            )
-        for q in low_quotas:
-            lines.append(
-                t.gettext(
-                    "storage_monitor.notify.cloud",
-                    provider=t.gettext(q.provider_label_key),
-                    free=format_size(q.free, t.gettext),
-                )
-            )
-        rendered = Rendered(title=t.gettext("storage_monitor.notify.title"), body="\n".join(lines))
-        day = today or club_today(session, club.id)  # one notice a day, by the club's day
-        for user_id in _admins(session, club.id):
-            pref = nd.pref_of(session, user_id)
-            for channel, address in nd.user_channels(pref):
-                recipient = nd.Recipient(
-                    channel, address or user_id, user_id=user_id, role=Role.ADMIN
-                )
-                key = nd.dedup_key(NOTIFICATION_KIND, club.id, day, channel, recipient.address)
-                if nd.queue(
-                    session,
-                    club_id=club.id,
-                    kind=NOTIFICATION_KIND,
-                    recipient=recipient,
-                    rendered=rendered,
-                    key=key,
-                    path="/admin/storage",
-                ):
-                    n += 1
-    session.commit()
-    return n

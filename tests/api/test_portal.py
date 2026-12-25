@@ -549,7 +549,7 @@ def test_cabinet_cards(app: FastAPI, admin_client: TestClient, db: Session, seed
     keys = {s: re.findall(r'data-portal-card="(\w+)"', html) for s, html in sections.items()}
     assert keys == {
         "training": ["restrictions", "absence", "groups", "attendance"],
-        "payment": ["membership"],
+        "payment": ["membership", "payments"],
         "documents": ["medical", "insurance"],
     }
     page = "".join(sections.values()) + c.get("/my").text
@@ -686,4 +686,4 @@ def test_admin_edits_an_athlete_account_without_changing_its_role(
     assert db.get(User, user.id).display_name == "Нове Ім'я"  # type: ignore[union-attr]
     assert c.get("/my").status_code == 200
     # The invitation dialog of the administration offers the staff roles only.
-    assert 'value="athlete"' not in admin_client.get("/admin/users").text
+    assert '<option value="athlete"' not in admin_client.get("/admin/users").text

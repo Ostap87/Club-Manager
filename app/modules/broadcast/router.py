@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -13,7 +14,9 @@ from starlette.datastructures import FormData
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.clock import club_timezone
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.i18n import get_translator
+from app.core.search import matches, words
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.basket import chosen_ids
 from app.modules.broadcast import engine, sources, texts
@@ -135,9 +138,20 @@ def _blank(selection: Mapping[str, Any]) -> dict[str, Any]:
 
 
 @web.get(BASE)
-def history(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, p: int = 1) -> Response:
+def history(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     svc = BroadcastService(db, ctx, perms)
-    rows, total = svc.history(page=p)
+    t = page.t
+    states = tuple(Option(s.value, t.gettext(f"broadcast.status.{s}")) for s in BroadcastStatus)
+    bar = FilterBar(
+        "broadcasts",
+        BASE,
+        [Field("status", t.gettext("broadcast.field.status"), "choice", states, QUICK)],
+        multi_params(page.request.query_params.multi_items()),
+        t,
+        t.gettext("broadcast.filter.text"),
+    )
+    pager = bar.paginate(svc.found(bar.q, bar.one("status") or ""), size=PAGE_SIZE)
+    rows = svc.page(pager.rows)
     return page.render(
         "broadcast/list.html",
         rows=rows,
@@ -145,8 +159,8 @@ def history(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, p: int = 1
         labels={b.id: svc.sources.label(page.t, b.selection or {}) for b in rows},
         authors=svc.names(b.sender_id or b.created_by for b in rows),
         can_send=svc.can_send(),
-        p=max(p, 1),
-        pages=max(1, -(-total // PAGE_SIZE)),
+        bar=bar,
+        pager=pager,
     )
 
 
@@ -350,15 +364,41 @@ def detail(
     if b.status == BroadcastStatus.DRAFT.value and svc.can_send():
         return redirect(f"{BASE}/{b.id}/edit")
     status = status if status in {s.value for s in RecipientStatus} else ""
-    rows, hidden = svc.recipients(b, status)
+    people, hidden = svc.recipients(b, status)
+    # Only names the viewer sees are searched; how many are left out does not follow the
+    # search, or it would tell whether a hidden person is among them.
+    bar = FilterBar(
+        "broadcast-recipients",
+        f"{BASE}/{b.id}",
+        [],
+        multi_params(page.request.query_params.multi_items()),
+        page.t,
+        page.t.gettext("broadcast.filter.person"),
+        keep=[("status", status)],
+    )
+    counts = svc.counts([b])[b.id]
+    shown: Mapping[str, int] = counts.by_status  # beside the tabs: of those found
+    if bar.q:
+        terms = words(bar.q)
+        found = [
+            r
+            for r in (svc.recipients(b)[0] if status else people)
+            if terms and matches(terms, *(a.full_name for a in r.athletes))
+        ]
+        people = [r for r in found if status in ("", r.recipient.status)]
+        shown = Counter(r.recipient.status for r in found)
+    pager = bar.paginate(people, size=PAGE_SIZE)
     who = b.sender_id or b.created_by
     kind = svc.types().get(b.message_type)
     results = kind.result_url(db, b) if kind and kind.result_url and b.started_at else None
     return page.render(
         "broadcast/detail.html",
         b=b,
-        counts=svc.counts([b])[b.id],
-        rows=rows,
+        counts=counts,
+        shown=shown,
+        rows=svc.with_attempts(pager.rows),
+        bar=bar,
+        pager=pager,
         hidden=hidden,
         visible=svc.may_see_people(b),
         label=svc.sources.label(page.t, b.selection or {}),
@@ -585,7 +625,7 @@ def api_recipients(
                 sent_at=engine.aware(r.recipient.sent_at),
                 next_attempt_at=engine.aware(r.next_attempt_at),
             )
-            for r in rows
+            for r in svc.with_attempts(rows)
         ],
     )
 

@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from anyio import to_thread
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -62,6 +63,7 @@ from app.core.web import branding as branding_router
 from app.core.web import help as help_router
 from app.core.web import prefs as prefs_router
 from app.core.web import pwa as pwa_router
+from app.core.web import saved_filters as saved_filters_router
 from app.core.web import search as search_router
 from app.core.web import tours as tours_router
 from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
@@ -188,6 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        to_thread.current_default_thread_limiter().total_tokens = settings.request_threads
         if not database_current:
             yield
             return
@@ -249,6 +252,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(storage_router.api)
     app.include_router(prefs_router.web)
     app.include_router(tours_router.web)
+    app.include_router(saved_filters_router.web)
     app.include_router(pwa_router.web)
     app.include_router(help_router.web)
     app.include_router(help_router.api)
@@ -455,10 +459,12 @@ def _install_handlers(app: FastAPI, settings: Settings) -> None:
         return _error_page(request, settings, 403, "error.csrf")
 
     @app.exception_handler(NotFound)
-    async def _not_found(request: Request, _exc: NotFound) -> Response:
+    async def _not_found(request: Request, exc: NotFound) -> Response:
         if _is_api(request):
             return JSONResponse({"detail": "not_found"}, status_code=404)
-        return _error_page(request, settings, 404, "error.not_found")
+        if request.headers.get("Sec-Fetch-Dest") == "image":  # nobody reads a page there
+            return Response(status_code=404)
+        return _error_page(request, settings, 404, exc.message_key)
 
     @app.exception_handler(ValidationFailed)
     async def _invalid(request: Request, exc: ValidationFailed) -> Response:

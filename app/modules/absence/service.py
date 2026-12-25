@@ -10,7 +10,7 @@ illness.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
@@ -36,7 +36,7 @@ from app.modules.groups import sessions
 from app.modules.groups.models import TrainingGroup, TrainingGroupMember, TrainingSessionChange
 from app.modules.groups.service import GROUP, GroupService, group_service
 from app.modules.groups.sessions import Occurrence
-from app.modules.portal.minors import sent_by_minor
+from app.modules.portal.minors import MinorMarks, sent_by_minor
 
 MODULE = "absence"
 REASONS = ("illness", "study", "family", "personal", "other")
@@ -92,11 +92,12 @@ class StaffRow(Said):
 
     athlete: Athlete = None  # type: ignore[assignment]
     groups: tuple[TrainingGroup, ...] = ()
+    marks: MinorMarks | None = field(default=None, repr=False, compare=False)  # of the list
 
     @property
     def by_minor(self) -> bool:
         """Sent by the athlete's own account while under 18 (``portal.minors``)."""
-        return sent_by_minor(self.notice)
+        return self.marks.has(self.notice) if self.marks else sent_by_minor(self.notice)
 
 
 def _aware(value: datetime) -> datetime:
@@ -505,6 +506,7 @@ class StaffAbsence:
             if g.id in self.groups:
                 inside.setdefault(m.athlete_id, []).append((m, g))
         rows = []
+        marks = MinorMarks(notices)
         for s in said:
             athlete = athletes.get(s.notice.athlete_id)
             if athlete is None:
@@ -517,7 +519,7 @@ class StaffAbsence:
                 and (m.left_on is None or m.left_on > s.first_on)
             )
             if found:
-                rows.append(StaffRow(s.notice, s.training, athlete, found))
+                rows.append(StaffRow(s.notice, s.training, athlete, found, marks))
         return rows
 
     def upcoming(self, days: int = AHEAD_DAYS) -> list[StaffRow]:

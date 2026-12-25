@@ -2,6 +2,8 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("shop.orders.title") }}{% endblock %}
 {% block heading %}{{ _("shop.orders.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.orders.lead") }}</p>{% endblock %}
@@ -14,14 +16,17 @@
           {% if r.from_cabinet %}<span class="block text-xs text-muted" data-from-cabinet>{{ _("shop.orders.from_cabinet", name=r.from_cabinet) }}</span>{{ by_minor(r.by_minor) }}{% endif %}
 {% endmacro %}
 {% macro paid_words(o) %}{{ _("shop.orders.paid") }}{% if o.paid_on %} {{ fmt_date(o.paid_on) }}{% else %} · {{ _("shop.orders.no_day") }}{% endif %}{% if o.paid_method %}, {{ _("shop.method." ~ o.paid_method)|lower }}{% endif %}{% endmacro %}
-{% macro back_fields() %}<input type="hidden" name="tab" value="{{ status }}">{% if pager.everything or pager.page > 1 %}<input type="hidden" name="page" value="{{ "all" if pager.everything else pager.page }}">{% endif %}{% endmacro %}
+{% macro back_fields() %}<input type="hidden" name="query" value="{{ bar.query }}">{% if pager.everything or pager.page > 1 %}<input type="hidden" name="page" value="{{ "all" if pager.everything else pager.page }}">{% endif %}{% endmacro %}
 {% include "shop/_tabs.html" %}
+{{ filter_bar(bar, pager.total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
 <nav class="subtabs mb-4" aria-label="{{ _('shop.orders.filter') }}">
   {% for t in tabs %}
-  <a class="subtab{% if t == status %} subtab-active{% endif %}" href="/shop/orders?status={{ t }}"{% if t == status %} aria-current="page"{% endif %}>{{ _("shop.orders.tab." ~ t) }} <span class="tabular-nums opacity-70">{{ counts[t] }}</span></a>
+  <a class="subtab{% if t == status %} subtab-active{% endif %}" href="{{ bar.address(status=t) }}"{% if t == status %} aria-current="page"{% endif %}>{{ _("shop.orders.tab." ~ t) }} <span class="tabular-nums opacity-70">{{ counts[t] }}</span></a>
   {% endfor %}
 </nav>
-
+{{ filter_chips(bar) }}
+{{ filter_found(pager.total) }}
 {% if groups %}
 {# One card for what was ordered together: the things, then one tap for the next step and
    one form for the payment. What concerns one thing alone is under "change". #}
@@ -113,13 +118,14 @@
   {% endfor %}
 </ul>
 {{ pager_nav(pager) }}
-{% if more > 0 %}<p class="mt-3 text-sm text-muted" data-orders-more>{{ _("shop.orders.more", shown=loaded, total=counts[status]) }}</p>{% endif %}
 {% else %}
 <div class="card empty-state">
   {{ icon("clipboard") }}
-  <p>{{ _("shop.orders.empty") if counts.all else _("shop.orders.none_yet") }}</p>
-  {% if not counts.all %}<p class="text-sm">{{ _("shop.orders.empty_hint") }}</p><a class="btn btn-primary mt-2" href="/shop" data-empty-actions>{{ icon("package", "size-4") }}{{ _("shop.tab.catalogue") }}</a>
-  {% elif status != "all" %}<a class="btn btn-secondary mt-2" href="/shop/orders?status=all" data-empty-reset>{{ _("shop.orders.show_all") }}</a>{% endif %}
+  <p>{{ _("shop.orders.not_found") if bar.narrowed else (_("shop.orders.empty") if counts.all else _("shop.orders.none_yet")) }}</p>
+  {% if bar.narrowed and not counts.all %}<a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-reset>{{ _("filter.reset_all") }}</a>
+  {% elif not counts.all %}<p class="text-sm">{{ _("shop.orders.empty_hint") }}</p><a class="btn btn-primary mt-2" href="/shop" data-empty-actions>{{ icon("package", "size-4") }}{{ _("shop.tab.catalogue") }}</a>
+  {% elif status != "all" %}<a class="btn btn-secondary mt-2" href="{{ bar.address(status='all') }}" data-empty-reset>{{ _("shop.orders.show_all") }}</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

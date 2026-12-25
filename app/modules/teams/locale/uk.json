@@ -25,9 +25,7 @@
   "teams.filter.past": "Минулі",
   "teams.filter.club": "Клуб",
   "teams.filter.discipline": "Вид спорту",
-  "teams.filter.search": "Пошук за назвою",
-  "teams.filter.apply": "Застосувати",
-  "teams.filter.reset": "Скинути",
+  "teams.filter.search": "Назва команди або місце",
   "teams.audit.members": "Хто їде зі складу",
   "teams.audit.staff": "Хто їде із супроводу",
   "teams.count.members": "У складі",
@@ -121,6 +119,7 @@
   "teams.roster.search": "Пошук спортсмена",
   "teams.roster.weight": "Вага",
   "teams.roster.age_group": "Вікова група",
+  "teams.roster.cut": "Показано перших {n}. Почніть вводити прізвище, щоб знайти решту.",
   "teams.roster.none_found": "Немає спортсменів, яких можна додати",
   "teams.roster.select_all": "Вибрати всіх",
   "teams.roster.selected": "Вибрано",
@@ -211,6 +210,5 @@
   "teams.trash.leg": "Етап поїздки",
   "teams.summary.count.one": "{n} команда",
   "teams.summary.count.few": "{n} команди",
-  "teams.summary.count.many": "{n} команд",
-  "teams.filter.reset_all": "Скинути фільтри"
+  "teams.summary.count.many": "{n} команд"
 }

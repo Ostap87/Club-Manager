@@ -317,7 +317,7 @@ def test_list_and_detail_next_actions(
     html = admin_client.get("/medical", params={"tab": "expired"}).text
     assert 'href="/medical?tab=all" data-empty-actions' in html and "Показати всіх (2)" in html
     html = admin_client.get("/medical", params={"club": club(admin_client, "Порожній")}).text
-    assert "data-empty-actions" in html and "Скинути фільтри" in html
+    assert "data-empty-actions" in html and "Скинути все" in html
     # A certificate without a scan: an in-card empty state that opens the file picker (ST-6).
     html = admin_client.get(f"/medical/{valid['id']}").text
     assert 'data-empty="scan"' in html and 'for="md-file" data-empty-actions' in html

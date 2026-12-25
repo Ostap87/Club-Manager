@@ -14,7 +14,7 @@ from app.core.rbac.service import PermissionDenied
 
 
 class NotFound(Exception):
-    pass
+    message_key = "error.not_found"  # what the page says
 
 
 class TenantRepository[M: BusinessModel]:

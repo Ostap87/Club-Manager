@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -15,6 +16,7 @@ from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
+from app.modules.athletes.handlers import found_by_id, names_of
 from app.modules.athletes.models import Athlete
 from app.modules.membership import discounts, freezes
 from app.modules.membership.domain import fmt_money
@@ -42,10 +44,19 @@ class MembershipChangeHandler(ChangeHandler):
             return None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        m = self._membership(session, ctx, cr)
-        athlete_id = m.athlete_id if m else str(cr.payload.get("athlete_id") or "")
-        a = session.get(Athlete, athlete_id)
-        return a.full_name if a else "—"
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        repo = _service(session, ctx).repo
+        of = {r.id: r.athlete_id for r in found_by_id(repo, (cr.entity_id for cr in crs))}
+        about = {
+            cr.id: of.get(cr.entity_id or "") or str(cr.payload.get("athlete_id") or "")
+            for cr in crs
+        }
+        names = names_of(session, ctx, about.values())
+        return {cr_id: names.get(athlete_id, "—") for cr_id, athlete_id in about.items()}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         return snapshot(self._membership(session, ctx, cr))
@@ -154,9 +165,15 @@ class MembershipFreezeChangeHandler(ChangeHandler):
         return m if m is not None and m.club_id == cr.club_id else None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        m = self._membership(session, cr)
-        a = session.get(Athlete, m.athlete_id) if m is not None else None
-        return a.full_name if a else "—"
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        repo = _service(session, ctx).repo
+        of = {r.id: r.athlete_id for r in found_by_id(repo, map(self._membership_id, crs))}
+        names = names_of(session, ctx, of.values())
+        return {cr.id: names.get(of.get(self._membership_id(cr), ""), "—") for cr in crs}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         return freezes.snapshot(self._freeze(session, cr))

@@ -1,19 +1,18 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
 {% from "shop/_sizes.html" import state_text, size_names with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.shop") }}{% endblock %}
 {% block heading %}{{ _("nav.shop") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("shop.cabinet.lead") }}</p>{% endblock %}
 {% block content %}
 {% include "shop/_my_tabs.html" %}
-{% if categories|length > 1 %}
-<div class="mb-4 flex flex-wrap items-center gap-2">
-  <a class="pill{% if not category %} ring-2 ring-accent-500{% endif %}" href="/my/shop"{% if not category %} aria-current="true"{% endif %}>{{ _("common.all") }}</a>
-  {% for c in categories %}
-  <a class="pill{% if c == category %} ring-2 ring-accent-500{% endif %}" href="/my/shop?category={{ c }}"{% if c == category %} aria-current="true"{% endif %}>{{ _("shop.category." ~ c) }}</a>
-  {% endfor %}
-</div>
-{% endif %}
+{% if items or bar.narrowed %}{{ filter_bar(bar, pager.total) }}{% endif %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{% if items or bar.narrowed %}{{ filter_found(pager.total) }}{% endif %}
 {% if items %}
 <ul class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4" data-my-shop-items>
   {% for i in items %}
@@ -34,12 +33,14 @@
   </li>
   {% endfor %}
 </ul>
+{{ pager_nav(pager) }}
 {% else %}
 <div class="card empty-state">
   {{ icon("package") }}
-  <p>{{ _("shop.empty_category") if category else _("shop.cabinet.empty") }}</p>
-  {% if category %}<a href="/my/shop" class="btn btn-secondary mt-3">{{ _("common.all") }}</a>
+  <p>{{ _("shop.empty_filtered") if bar.narrowed else _("shop.cabinet.empty") }}</p>
+  {% if bar.narrowed %}<a href="{{ bar.reset_url }}" class="btn btn-secondary mt-3" data-filter-reset data-empty-reset>{{ _("shop.all_items") }}</a>
   {% else %}<a href="/my" class="btn btn-secondary mt-3">{{ icon("chevron-left", "size-4") }}{{ _("nav.portal") }}</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

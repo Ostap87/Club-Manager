@@ -246,7 +246,7 @@
   "athletes.doc.required_minor": "Обов'язково для неповнолітніх",
   "athletes.doc.details": "Реквізити документів",
   "athletes.doc.details_open": "Реквізити",
-  "athletes.doc.scan_open": "Переглянути скан",
+  "athletes.doc.scan_open": "Завантажити скан",
   "athletes.doc.scan_add": "Додати скан",
   "athletes.doc.enter": "Внести дані",
   "athletes.doc.change": "Змінити",
@@ -487,6 +487,8 @@
   "athletes.sharing.download_csv": "Завантажити CSV",
   "athletes.sharing.readonly_hint": "Лише перегляд: дані належать іншому клубу.",
   "athletes.sharing.no_rows": "У цьому доступі зараз немає спортсменів.",
+  "athletes.sharing.search_table": "Пошук у цій таблиці",
+  "athletes.sharing.not_found": "За цим пошуком у таблиці нікого немає.",
   "athletes.sharing.flash.saved": "Доступ збережено",
   "athletes.sharing.flash.paused": "Доступ призупинено",
   "athletes.sharing.flash.resumed": "Доступ відновлено",
@@ -554,7 +556,7 @@
   "athletes.import.error.missing": "Виберіть файл CSV",
   "athletes.import.error.too_big": "Файл завеликий",
   "athletes.import.error.too_many": "Забагато рядків в одному файлі (максимум 2000)",
-  "athletes.import.error.encoding": "Не вдалося прочитати файл: збережіть його в UTF-8",
+  "athletes.import.error.encoding": "Не вдалося прочитати файл: в Excel збережіть його як «CSV UTF-8» і завантажте знову",
   "athletes.import.error.empty": "Файл порожній",
   "athletes.import.error.header": "Не знайдено колонок «Прізвище» та «Ім'я» (або «Спортсмен»)",
   "athletes.import.error.discipline": "невідома дисципліна",
@@ -703,5 +705,6 @@
   "athletes.report.kind.contacts.about": "Телефони й пошта спортсменів та їхніх батьків.",
   "athletes.report.kind.documents": "Документи та згоди",
   "athletes.report.kind.documents.about": "Хто з неповнолітніх без згоди, які документи внесено.",
-  "athletes.flag.birthday": "День народження"
+  "athletes.flag.birthday": "День народження",
+  "athletes.file.consent": "Згода"
 }

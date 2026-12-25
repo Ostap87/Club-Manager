@@ -31,6 +31,7 @@ from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import begin_write, utcnow
 from app.core.i18n import Translator, get_translator
+from app.core.jobs import partly_failed
 from app.core.mailer import mailer_for
 from app.core.models import AuditLog, Club, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
@@ -382,9 +383,10 @@ def monthly_job(session: Session, settings: Settings, now: datetime | None = Non
     for club_id in list(session.scalars(select(Club.id).order_by(Club.id))):
         try:
             total += _send_due(session, settings, club_id, now)
-        except Exception:  # one club's failure must not stop the letters of the others
+        except Exception as e:  # one club's failure must not stop the letters of the others
             session.rollback()
             log.exception("Monthly summary failed for a club")
+            partly_failed(e)
     return total
 
 

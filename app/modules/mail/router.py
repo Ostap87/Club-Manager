@@ -5,11 +5,10 @@ work is queued and done by :mod:`app.modules.mail.sync` after the commit."""
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -26,6 +25,7 @@ from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep
+from app.core.storage.names import content_disposition
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.mail import sync
@@ -323,13 +323,11 @@ def link_options(
 
 
 def _attachment_response(data: bytes, filename: str) -> Response:
-    ascii_name = re.sub(r"[^\w.\-]+", "_", filename, flags=re.ASCII).strip("_") or "attachment"
     return Response(
         data,
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="{ascii_name}"; '
-            f"filename*=UTF-8''{quote(filename)}",
+            "Content-Disposition": content_disposition(filename),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
             "Content-Security-Policy": "default-src 'none'; sandbox",
@@ -437,8 +435,9 @@ async def _uploads(form: FormData) -> list[Upload]:
             continue
         up: UploadFile = item  # type: ignore[assignment]
         data = await up.read()
-        if data:
-            out.append(Upload(up.filename or "file", up.content_type or "", data))
+        if not data:  # the letter would go without it
+            raise ValidationFailed({"attachments": "error.upload.empty"})
+        out.append(Upload(up.filename or "file", up.content_type or "", data))
     if len(out) > MAX_UPLOADS:
         raise ValidationFailed({"attachments": "mail.error.too_many_files"})
     return out

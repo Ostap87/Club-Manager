@@ -20,6 +20,7 @@ from app.core.errors import ValidationFailed
 from app.core.money import fmt_money
 from app.core.storage import StorageDep, file_response
 from app.core.storage.held import held, hold, release
+from app.core.storage.names import document_name
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.expenses.models import Expense, ExpenseCategory
 from app.modules.expenses.schemas import (
@@ -379,7 +380,14 @@ def receipt(
 ) -> Response:
     e = ExpenseService(db, ctx, perms).get(expense_id)
     ext = (e.receipt_key or "").rsplit(".", 1)[-1]
-    response = file_response(storage, e.receipt_key, download_name=f"receipt-{e.spent_on}.{ext}")
+    response = file_response(
+        storage,
+        e.receipt_key,
+        download_name=document_name(
+            e.receipt_key, "expenses.file.receipt", e.spent_on.strftime("%d.%m.%Y")
+        ),
+        plain_name=f"receipt-{e.spent_on}.{ext}",
+    )
     return record_download(db, request, response, "expense", e.id)
 
 

@@ -13,13 +13,16 @@ from sqlalchemy import select
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
-from app.core.web.paging import paginate
-from app.core.web.templating import PageDep, redirect
+from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.disciplines import expand_ids
+from app.modules.athletes.filters import club_field, people_bar
 from app.modules.athletes.models import Athlete
-from app.modules.attendance.marking import DAY, tabs
+from app.modules.attendance.extensions import SourceName
+from app.modules.attendance.marking import DAY, JOURNAL, tabs
 from app.modules.attendance.models import MARK_SOURCE_QR, AttendanceSession, MarkStatus
 from app.modules.attendance.picture_routes import api as picture_api
 from app.modules.attendance.picture_routes import web as picture_web
@@ -104,33 +107,85 @@ async def mark_save(
 # ---- web: history ---------------------------------------------------------------------
 
 
+def _journal_fields(
+    svc: AttendanceService, page: Page, params: dict[str, list[str]]
+) -> tuple[list[Field], dict[str, SourceName]]:
+    """What the journal is filtered by, and the names of the viewer's groups in it."""
+    text = page.t.gettext
+    coaches, groups = svc.journal_choices()
+    me = svc.ctx.actor.user_id
+    fields = club_field(svc.clubs(), page.t, params)
+    if groups:
+        options = tuple(Option(k, g.label) for k, g in groups.items())
+        label = text("attendance.field.source")
+        fields.append(Field("group", label, "choice", options, place=QUICK))
+    dates = text("attendance.filter.dates")
+    fields.append(
+        Field("dates", dates, "dates", place="training", ends=("from", "to"), chip="{value}")
+    )
+    if disciplines := tuple(Option(d.id, d.name, d.color) for d in svc.disciplines()):
+        label = text("attendance.field.discipline_id")
+        fields.append(Field("discipline", label, "multi", disciplines, place="training"))
+    if coaches:
+        options = tuple(Option(u.id, u.display_name) for u in coaches)
+        label = text("attendance.field.coach_user_id")
+        fields.append(Field("coach", label, "multi", options, place="training"))
+    if me in {u.id for u in coaches} or any(g.own for g in groups.values()):
+        only = (Option("1", text("attendance.filter.mine_only")),)
+        label = text("attendance.filter.mine")
+        fields.append(Field("mine", label, "choice", only, place="training", chip="{value}"))
+    return fields, groups
+
+
 @web.get("/attendance/sessions")
 def sessions_page(
     request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     perms.require(f"{ATTENDANCE}.read")
     svc = _svc(db, ctx, perms)
-    f = SessionFilter.from_params(request.query_params)
-    if f.deleted and not ctx.actor.is_admin:
-        f.deleted = False
-    params = {
-        "club": f.member_club_id,
-        "discipline": f.discipline_id,
-        "from": f.date_from.isoformat() if f.date_from else None,
-        "to": f.date_to.isoformat() if f.date_to else None,
-        "deleted": "1" if f.deleted else None,
-    }
-    pager = paginate(
-        list(svc.sessions(f)), request.query_params.get("page"), "/attendance/sessions", params
+    params = multi_params(request.query_params.multi_items())
+    deleted = ctx.actor.is_admin and request.query_params.get("deleted") == "1"
+    fields, groups = _journal_fields(svc, page, params)
+    # The search line is of the athletes; the other filters are of the training.
+    people = people_bar(
+        db,
+        ctx,
+        perms,
+        page.t,
+        request,
+        "journal",
+        JOURNAL,
+        fields,
+        keep=[("deleted", "1" if deleted else "")],
+        filters_of_people=False,
     )
-    items = pager.rows
+    bar: FilterBar = people.bar
+    first, last = bar.days("dates")
+    rows = svc.journal(
+        SessionFilter(
+            member_club_id=bar.one("club"),
+            date_from=first,
+            date_to=last,
+            deleted=deleted,
+            disciplines=expand_ids(db, ctx, bar.many("discipline")),
+            coaches=bar.many("coach"),
+            source=bar.one("group"),
+            mine=[k for k, g in groups.items() if g.own] if bar.one("mine") else None,
+            athletes=people.ids,
+        )
+    )
+    pager = people.paginate(rows)
+    items = list(pager.rows)
     return page.render(
         "attendance/sessions.html",
         tabs=tabs(db, ctx),
         tab="journal",
-        f=f,
+        bar=bar,
+        total=pager.total,
+        deleted=deleted,
         items=items,
         pager=pager,
+        groups=groups,
         counts=counts_by_session(db, [s.id for s in items]),
         clubs={c.id: c for c in svc.clubs()},
         disciplines={d.id: d for d in svc.disciplines()},

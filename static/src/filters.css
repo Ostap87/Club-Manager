@@ -55,6 +55,13 @@
     .filter-panel:not(.is-open) .filter-controls { @apply flex-nowrap; }
     .filter-panel:not(.is-open) .filter-controls .pill { @apply whitespace-nowrap; }
     .filter-panel:not(.is-open) :is(.filter-label, .filter-group-long) { @apply hidden; }
+    /* Two empty dates do not say what they are of. */
+    .filter-panel:not(.is-open) .filter-group-dates .filter-label { @apply block; }
+    .filter-panel:not(.is-open) .filter-controls label { @apply whitespace-nowrap; }
+  }
+  /* Two of them side by side on a phone. */
+  @media (max-width: 639px) {
+    .filter-panel:not(.is-open) .filter-select { max-width: 12.5rem; text-overflow: ellipsis; }
   }
   /* The sheet is as large as the screen, never larger (dvh: without the browser's own
      bars), and covers the bottom bar. Its head (title, close) sticks to the top and its
@@ -140,6 +147,15 @@
     @apply relative grid size-6 shrink-0 place-items-center rounded-full hover:bg-accent-600/15
       focus-visible:outline-2 focus-visible:outline-accent-500;
   }
+
+  /* ---- «Мої фільтри» ---- */
+  .filter-saved { @apply mb-3 flex flex-wrap items-center gap-2; }
+  .filter-saved .pill { @apply max-w-60; }
+  .filter-save > summary { @apply list-none; }
+  .filter-save > summary::-webkit-details-marker { display: none; }
+  .filter-save[open] { @apply w-full; }
+  .filter-save-form { @apply mt-2 flex max-w-md flex-wrap gap-2; }
+  .filter-save-form .input { @apply min-w-0 flex-1 basis-56; }
 
   .results-head { @apply mb-3 flex flex-wrap items-center justify-between gap-x-4; }
   .results-count { @apply text-sm text-ink-500 outline-none dark:text-ink-400; scroll-margin-top: 5rem; }

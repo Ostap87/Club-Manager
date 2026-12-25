@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
@@ -15,6 +16,7 @@ from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
 from app.core.storage import current_storage, delete_after_commit
 from app.core.tenancy import NotFound
+from app.modules.athletes.handlers import found_by_id, names_of
 from app.modules.athletes.models import Athlete
 from app.modules.medical.models import MedicalCertificate
 from app.modules.medical.service import ENTITY, MedicalService, snapshot
@@ -39,10 +41,19 @@ class MedicalChangeHandler(ChangeHandler):
             return None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        c = self._cert(session, ctx, cr)
-        athlete_id = c.athlete_id if c else str(cr.payload.get("athlete_id") or "")
-        a = session.get(Athlete, athlete_id)
-        return a.full_name if a else "—"
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        repo = _service(session, ctx).repo
+        of = {r.id: r.athlete_id for r in found_by_id(repo, (cr.entity_id for cr in crs))}
+        about = {
+            cr.id: of.get(cr.entity_id or "") or str(cr.payload.get("athlete_id") or "")
+            for cr in crs
+        }
+        names = names_of(session, ctx, about.values())
+        return {cr_id: names.get(athlete_id, "—") for cr_id, athlete_id in about.items()}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         return snapshot(self._cert(session, ctx, cr))

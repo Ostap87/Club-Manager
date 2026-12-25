@@ -36,10 +36,11 @@ When free space is low:
 - **Banner.** Admins see a warning banner on every page. It is cached for about
   5 minutes, so there is no disk scan per request.
 - **Dashboard widget.** The "Місце на диску" widget turns amber or red.
-- **Notification.** The `storage_monitor.check` job (daily at 07:10) sends a "Мало місця"
-  notification to the club admins through their notification channels: in-app, and
-  Telegram or e-mail if they chose those. It is sent at most once per admin, channel and
-  day. It needs the notifications module.
+- **Notification.** The super-administrator is told once when space becomes low, once more
+  if it becomes critical, and once when it is well again: in the application, and by
+  Telegram or e-mail if he chose those (the job `attention.tell`, see "Notices about the
+  program's own failures" in [architecture.md](architecture.md)). It needs the
+  notifications module.
 - **Hard minimum.** Below `SCM_STORAGE_MIN_FREE_MB`, every upload (photos, scans,
   documents) is refused centrally in the storage layer. The user sees "На диску
   закінчується місце: файл не збережено…". Everything else keeps working.
@@ -358,7 +359,6 @@ uploads them at its next `cloud.sync` run.
 |-------------------------------------------------|-------------------------------------------------|
 | `cloud.sync` (every 3 min)                      | upload, retry, restore, mirror deletions, quota |
 | `cloud.verify` (daily 04:30)                    | re-upload copies missing in Drive               |
-| `storage_monitor.check` (daily 07:10)           | "storage low" notification                      |
 | `python -m app.cli jobs run cloud.sync`         | run a sync now                                  |
 | `python -m app.modules.cloud key-export`        | print the cloud encryption key                  |
 | `python -m app.modules.cloud fetch-backup`      | download the latest backup from Drive           |

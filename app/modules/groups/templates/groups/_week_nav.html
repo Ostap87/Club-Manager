@@ -1,23 +1,7 @@
-{# Week switcher of the schedule and the plans. Needs: base, prev, next, query, this_week, monday, sunday. #}
+{# Week switcher of the schedule and the plans; the filters stay. Needs: bar, prev, next, this_week, monday, sunday. #}
 <nav class="flex items-center gap-1" aria-label="{{ _('groups.schedule.weeks') }}">
-  <a class="btn btn-secondary btn-sm btn-icon" href="{{ base }}?week={{ prev }}{{ query }}" aria-label="{{ _('groups.schedule.prev') }}" title="{{ _('groups.schedule.prev') }}">{{ icon("chevron-left", "size-4") }}</a>
-  <a class="btn btn-secondary btn-sm btn-icon" href="{{ base }}?week={{ next }}{{ query }}" aria-label="{{ _('groups.schedule.next') }}" title="{{ _('groups.schedule.next') }}">{{ icon("chevron-right", "size-4") }}</a>
-  {% if not this_week %}<a class="btn btn-ghost btn-sm" href="{{ base }}{% if query %}?{{ query[1:] }}{% endif %}">{{ _("groups.schedule.this_week") }}</a>{% endif %}
+  <a class="btn btn-secondary btn-sm btn-icon" href="{{ bar.address(week=prev) }}" aria-label="{{ _('groups.schedule.prev') }}" title="{{ _('groups.schedule.prev') }}">{{ icon("chevron-left", "size-4") }}</a>
+  <a class="btn btn-secondary btn-sm btn-icon" href="{{ bar.address(week=next) }}" aria-label="{{ _('groups.schedule.next') }}" title="{{ _('groups.schedule.next') }}">{{ icon("chevron-right", "size-4") }}</a>
+  {% if not this_week %}<a class="btn btn-ghost btn-sm" href="{{ bar.address(week=none) }}">{{ _("groups.schedule.this_week") }}</a>{% endif %}
 </nav>
 <p class="font-medium tabular-nums" data-week>{{ fmt_date(monday) }} – {{ fmt_date(sunday) }}</p>
-{% if clubs|length > 1 or leads %}
-<form method="get" action="{{ base }}" class="ml-auto flex flex-wrap items-center gap-3" x-data @change="$el.requestSubmit()">
-  <input type="hidden" name="week" value="{{ monday.isoformat() }}">
-  {% if leads %}
-  <label class="flex items-center gap-2 text-sm"><input class="checkbox" type="checkbox" name="mine" value="1"{% if mine %} checked{% endif %}>{{ _("groups.schedule.mine") }}</label>
-  {% endif %}
-  {% if clubs|length > 1 %}
-  <label class="sr-only" for="s-club">{{ _("groups.field.member_club_id") }}</label>
-  <select class="input w-auto" id="s-club" name="club">
-    <option value="">{{ _("groups.filter.all_clubs") }}</option>
-    {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
-  </select>
-  {% endif %}
-  <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
-</form>
-{% endif %}

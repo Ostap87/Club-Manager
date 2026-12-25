@@ -1,6 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% macro breakdown(title, ic, rows) -%}
 <section class="phone-fold card p-5 max-sm:py-2">
   <div class="phone-fold-head"><h2 class="card-title sm:mb-3">{{ icon(ic, "size-5") }}{{ title }}</h2>{{ row_toggle(title) }}</div>
@@ -73,13 +75,19 @@
   {{ breakdown(_("membership.summary.by_plan"), "wallet", s.by_plan) }}
 </div>
 
+{% if s.lines or s.debtors %}{{ filter_bar(bar, lines|length) }}{% endif %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{% if bar.q %}
+{{ filter_chips(bar) }}
+<p class="mb-3 text-sm text-muted" role="status" data-summary-note>{{ _("membership.summary.searched") }}</p>
+{% endif %}
 {% if s.show_debtors %}
 <section class="card mb-6 p-0" aria-labelledby="debtors-h">
   <div class="flex flex-wrap items-center justify-between gap-3 p-5 pb-3">
     <h2 id="debtors-h" class="card-title">{{ icon("alert", "size-5") }}{{ _("membership.summary.who_owes") }}</h2>
     <a class="text-sm font-medium text-accent-700 hover:underline dark:text-accent-400" href="/membership?tab=debtors">{{ _("membership.summary.open_debtors") }}</a>
   </div>
-  {% if s.debtors %}
+  {% if debtors %}
   <div class="table-scroll">
     <table class="table row-list" data-summary-debtors>
       <thead><tr>
@@ -92,7 +100,7 @@
       </tr></thead>
       <tbody>
         {# A line per membership that is not paid: the current one, then the earlier ones. #}
-        {% for d in s.debtors %}{% for x in d.debts %}
+        {% for d in debtors %}{% for x in d.debts %}
         <tr{% if x.earlier %} data-debt-earlier{% endif %}>
           <td class="row-head"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/membership/{{ x.membership.id }}">{{ d.athlete.full_name }}</a>
             {% if d.left %}<span class="badge badge-muted ml-1" data-debtor-left>{{ _("membership.debt.left") }}</span>{% endif %}
@@ -111,15 +119,15 @@
     </table>
   </div>
   {% else %}
-  <div class="empty-state empty-state-inline mx-5 mb-5" data-summary-empty>{{ icon("check") }}<p>{{ _("membership.summary.no_debtors") }}</p></div>
+  <div class="empty-state empty-state-inline mx-5 mb-5" data-summary-empty>{{ icon("check") }}<p>{{ _("membership.summary.not_found" if s.debtors else "membership.summary.no_debtors") }}</p></div>
   {% endif %}
 </section>
 {% endif %}
 
 <section class="phone-fold card p-0" aria-labelledby="payments-h">
-  <div class="phone-fold-head max-sm:mr-4"><h2 id="payments-h" class="card-title p-5 sm:pb-3">{{ icon("wallet", "size-5") }}{{ _("membership.summary.payments_title") }}</h2>{{ row_toggle(_("membership.summary.payments_title"), open=not s.debtors) }}</div>
+  <div class="phone-fold-head max-sm:mr-4"><h2 id="payments-h" class="card-title p-5 sm:pb-3">{{ icon("wallet", "size-5") }}{{ _("membership.summary.payments_title") }}</h2>{{ row_toggle(_("membership.summary.payments_title"), open=not debtors or bar.q) }}</div>
   <div class="phone-fold-body">
-  {% if s.lines %}
+  {% if lines %}
   <div class="table-scroll">
     <table class="table row-list" data-summary-payments>
       <thead><tr>
@@ -131,7 +139,7 @@
         <th scope="col">{{ _("membership.field.note") }}</th>
       </tr></thead>
       <tbody>
-        {% for l in s.lines %}
+        {% for l in lines %}
         <tr>
           <td class="whitespace-nowrap tabular-nums" data-label="{{ _('membership.payment.paid_on') }}">{{ fmt_date(l.payment.paid_on) }}</td>
           {# Money of a card that is in the trash still counts; the name is for those who may open the trash. #}
@@ -150,8 +158,9 @@
     </table>
   </div>
   {% else %}
-  <div class="empty-state empty-state-inline mx-5 mb-5" data-summary-empty>{{ icon("wallet") }}<p>{{ _("membership.summary.no_payments") }}</p></div>
+  <div class="empty-state empty-state-inline mx-5 mb-5" data-summary-empty>{{ icon("wallet") }}<p>{{ _("membership.summary.not_found" if s.lines else "membership.summary.no_payments") }}</p></div>
   {% endif %}
   </div>
 </section>
+</div>
 {% endblock %}

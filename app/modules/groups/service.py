@@ -15,7 +15,7 @@ from datetime import date, time, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import Select, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import record
@@ -37,9 +37,9 @@ from app.modules.athletes.models import (
     MemberClub,
     member_club_coach,
 )
-from app.modules.athletes.queries import scoped
+from app.modules.athletes.queries import scoped, search
 from app.modules.athletes.service import DISCIPLINE_COLORS, DisciplineService, MemberClubService
-from app.modules.attendance.extensions import Closed, Roster, Training
+from app.modules.attendance.extensions import Closed, Roster, SourceName, Training
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.service import ATTENDANCE, counts_by_session, took_place
 from app.modules.groups import sessions, waitlist
@@ -59,6 +59,7 @@ WEEKDAYS = (1, 2, 3, 4, 5, 6, 7)
 COLORS = DISCIPLINE_COLORS
 PROFILES = "profiles"  # optional: a phone in the user's profile makes him reachable
 NAME_MAX, PLACE_MAX, NOTE_MAX = 120, 120, 2000
+CANDIDATES = 50  # offered at once in "add to the group"; the search finds the others
 FIRST_YEAR, LAST_YEAR = 2000, 2100
 # "" clears them
 OPTIONAL = (
@@ -502,6 +503,19 @@ class GroupService:
             stmt = stmt.where(self.is_mine())
         return list(self.repo.list(stmt.order_by(TrainingGroup.name)))
 
+    def labels(self, groups: Iterable[TrainingGroup]) -> dict[str, str]:
+        """The groups to choose from, by id: groups of two member clubs may have one name,
+        then the club stands beside it."""
+        groups = list(groups)
+        names = [g.name.casefold() for g in groups]
+        clubs = {c.id: c.label for c in self.clubs()}
+        return {
+            g.id: g.name
+            if names.count(name) == 1
+            else f"{g.name} ({clubs.get(g.member_club_id, '')})"
+            for g, name in zip(groups, names, strict=True)
+        }
+
     def is_mine(self) -> Any:
         """The viewer's own groups (the "only my groups" filter): those he coaches and
         those he is the responsible person of (owner's decision of 19.12.2026). Who leads
@@ -758,8 +772,37 @@ class GroupService:
         )
         return {gid: n for gid, n in self.session.execute(scoped(stmt, self.ctx))}
 
+    def offered(
+        self,
+        group: TrainingGroup,
+        q: str = "",
+        picked: Iterable[str] = (),
+        limit: int | None = CANDIDATES,
+    ) -> tuple[list[Athlete], int]:
+        """The athletes to tick in "add to the group", without those who already wait for a
+        place: the picked ones, then the first ``limit`` the search finds; and how many it
+        finds in all. A phone or a birth date is searched by whoever may read it."""
+        waiting = [w.athlete.id for w in self.waiting(group)]
+        stmt = self._candidates(group).where(Athlete.id.not_in(waiting))
+        found = stmt.where(
+            search(
+                q,
+                contacts=self.perms.can_read("athlete.contacts"),
+                births=self.perms.can_read("athlete.core"),
+            )
+        )
+        ids = found.with_only_columns(Athlete.id).order_by(None).subquery()
+        total = int(self.session.scalar(select(func.count()).select_from(ids)) or 0)
+        chosen = list(dict.fromkeys(picked))
+        first = list(self.session.scalars(stmt.where(Athlete.id.in_(chosen)))) if chosen else []
+        rest = found.where(Athlete.id.not_in([a.id for a in first]))
+        return [*first, *self.session.scalars(rest.limit(limit))], total
+
     def candidates(self, group: TrainingGroup) -> list[Athlete]:
         """Active athletes of the group's club who are not in the group yet."""
+        return list(self.session.scalars(self._candidates(group)))
+
+    def _candidates(self, group: TrainingGroup) -> Select[tuple[Athlete]]:
         stmt = (
             select(Athlete)
             .where(
@@ -769,9 +812,9 @@ class GroupService:
                 Athlete.member_club_id == group.member_club_id,
                 Athlete.id.not_in(self.member_ids(group)),
             )
-            .order_by(Athlete.sort_name)
+            .order_by(Athlete.sort_name, Athlete.id)
         )
-        return list(self.session.scalars(scoped(stmt, self.ctx)))
+        return scoped(stmt, self.ctx)
 
     def add_members(
         self,
@@ -1163,11 +1206,17 @@ class GroupService:
     def substitutes_any(self, first: date, last: date) -> bool:
         """Does the viewer take somebody's training in these days?"""
         me = self.ctx.actor.user_id
+        return bool(me) and me in self._substitute_ids(first, last)
+
+    def _substitute_ids(self, first: date, last: date) -> set[str]:
         ids = [g.id for g in self.groups()]
-        return bool(me) and any(
-            c.substitute_user_id == me
-            for c in sessions.changes_of(self.session, self.ctx.club_id, ids, first, last)
-        )
+        changes = sessions.changes_of(self.session, self.ctx.club_id, ids, first, last)
+        return {c.substitute_user_id for c in changes if c.substitute_user_id}
+
+    def substitutes_between(self, first: date, last: date) -> list[User]:
+        """Who takes somebody's training of the visible groups in these days."""
+        ids = self._substitute_ids(first, last)
+        return list(self.session.scalars(self._staff().where(User.id.in_(ids)))) if ids else []
 
     def today(self, today: date) -> list[Cell]:
         """Today's trainings: those the viewer leads (``led_by``) when the viewer has own
@@ -1310,6 +1359,14 @@ def coach_trainings(
     if not who or not svc.perms.can(f"{GROUP}.read") or not in_range(day):
         return []
     return svc.led_by(who, day)
+
+
+def source_names(session: Session, ctx: ClubContext) -> list[SourceName]:
+    """``attendance.roster_source``: the groups the viewer sees, switched off or not."""
+    svc = group_service(session, ctx)
+    groups = svc.groups(include_inactive=True)
+    labels = svc.labels(groups)
+    return [SourceName(g.id, labels[g.id], svc.owns(g)) for g in groups]
 
 
 def resolve_roster(session: Session, ctx: ClubContext, value: str, day: date) -> Roster | None:

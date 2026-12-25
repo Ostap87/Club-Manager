@@ -41,6 +41,7 @@ from app.core.context import Actor, ClubContext
 from app.core.db import savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
+from app.core.jobs import partly_failed
 from app.core.models import STAFF_ROLES, User
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.options import ClubOptions
@@ -385,6 +386,7 @@ def sweep(session: Session) -> int:
         except Exception as e:  # one person's trouble must not leave the others unswept
             session.rollback()
             log.error("Attention sweep failed for one person: %s", type(e).__name__)
+            partly_failed(e)
     return cleared
 
 

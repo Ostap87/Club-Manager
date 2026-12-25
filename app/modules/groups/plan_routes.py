@@ -11,8 +11,10 @@ from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, FilterBar, multi_params
 from app.core.tenancy import NotFound
 from app.core.web.templating import PageDep, redirect
+from app.modules.groups.filters import matching, mine_field, only, quick_fields
 from app.modules.groups.models import TrainingGroup, TrainingPlan
 from app.modules.groups.plans import PLAN, PlanService
 from app.modules.groups.schemas import TrainingPlanIn, TrainingPlanOut
@@ -26,6 +28,9 @@ from app.modules.groups.service import (
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["groups"])
+
+# What the forms of the page carry, so the filters are still there after a save.
+FILTERS = ("club", "coach", "discipline", "mine", "plan")
 
 
 def _day(raw: str | None) -> date | None:
@@ -51,40 +56,43 @@ def _page(
     page: Any,
     svc: PlanService,
     monday: date,
-    club: str,
-    mine: str,
+    params: dict[str, list[str]],
     errors: dict[str, str] | None = None,
     failed: tuple[str, dict[str, str]] | None = None,
 ) -> Response:
     today = svc.ctx.today()
-    club_id = club if club in {c.id for c in svc.groups.clubs()} else ""
-    leads = svc.groups.leads_any()
-    only_mine = leads and mine == "1"
-    groups = svc.groups.groups(member_club_id=club_id, mine=only_mine)
+    everything = svc.groups.groups()
+    plans = svc.for_week(monday, everything)
+    fields = quick_fields(svc.groups, everything, page.t, params)
+    if svc.groups.leads_any():
+        fields.append(mine_field(page.t))
+    if everything:
+        label = page.t.gettext("groups.filter.plan")
+        nothing = page.t.gettext("groups.filter.plan_none")
+        fields.append(only("plan", label, nothing, QUICK, "none"))
+    keep = [("week", monday.isoformat())]
+    bar = FilterBar("plans", "/schedule/plans", fields, params, page.t, keep=keep)
+    groups = matching(svc.groups, bar, everything)
+    if bar.one("plan"):
+        # A refused text stays on the page, whatever has been written meanwhile.
+        kept = failed[0] if failed else ""
+        groups = [g for g in groups if g.id not in plans or g.id == kept]
     slots = svc.groups.slots(groups, today)
-    query = "".join(
-        f"&{k}={v}" for k, v in (("club", club_id), ("mine", "1" if only_mine else "")) if v
-    )
     return page.render(  # type: ignore[no-any-return]
         "groups/plans.html",
         status_code=422 if errors else 200,
         groups=groups,
-        plans=svc.for_week(monday, groups),
+        plans=plans,
         earlier=svc.earlier(monday, groups) if svc.can_write() else {},
         summary={g.id: slot_summary(s for s in slots if s.group_id == g.id) for g in groups},
         coaches=svc.groups.coach_names(groups),
-        club_labels={c.id: c.label for c in svc.groups.clubs()} if not club_id else {},
+        club_labels={c.id: c.label for c in svc.groups.clubs()} if not bar.one("club") else {},
         monday=monday,
         sunday=monday + timedelta(days=6),
         prev=(monday - timedelta(days=7)).isoformat(),
         next=(monday + timedelta(days=7)).isoformat(),
         this_week=monday == monday_of(today),
-        base="/schedule/plans",
-        clubs=list(svc.groups.clubs()),
-        club_id=club_id,
-        leads=leads,
-        mine=only_mine,
-        query=query,
+        bar=bar,
         can_write=svc.can_write(),
         can_create_group=svc.groups.can_write(),
         errors=errors or {},
@@ -94,22 +102,17 @@ def _page(
 
 @web.get("/schedule/plans")
 def plans_page(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    perms: Perms,
-    week: str = "",
-    club: str = "",
-    mine: str = "",
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, week: str = ""
 ) -> Response:
     _require(perms)
     svc = PlanService(db, ctx, perms)
-    return _page(page, svc, week_or_today(_day(week), ctx.today()), club, mine)
+    params = multi_params(request.query_params.multi_items())
+    return _page(page, svc, week_or_today(_day(week), ctx.today()), params)
 
 
 def _back(group: TrainingGroup, monday: date, form: Any) -> str:
     query = {"week": monday.isoformat()}
-    query.update({k: str(form.get(k)) for k in ("club", "mine") if form.get(k)})
+    query.update({k: str(form.get(k)) for k in FILTERS if form.get(k)})
     return f"/schedule/plans?{urlencode(query)}#plan-{group.id}"
 
 
@@ -127,8 +130,8 @@ async def plan_save(
         svc.save(group, monday, raw)
     except ValidationFailed as exc:
         db.rollback()
-        club, mine = str(form.get("club") or ""), str(form.get("mine") or "")
-        return _page(page, svc, monday, club, mine, exc.errors, (group.id, raw))
+        params = {k: [str(form.get(k) or "")] for k in FILTERS}
+        return _page(page, svc, monday, params, exc.errors, (group.id, raw))
     db.commit()
     return redirect(_back(group, monday, form), flash=("success", "groups.plan.flash.saved"))
 
