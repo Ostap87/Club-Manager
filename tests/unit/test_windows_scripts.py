@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -30,6 +31,7 @@ import pytest
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="the scripts are for Windows")
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "deploy" / "windows"
+GUIDE = SCRIPTS.parents[1] / "docs" / "deployment.md"
 TASK = "ScmTestTaskThatDoesNotExist"
 OLD_STOP = "@echo off\r\nexit /b 0\r\n"  # what the stop.cmd before 1.5.1 said in the end
 
@@ -141,6 +143,7 @@ function Get-ScheduledTask($TaskName) {
 function Disable-ScheduledTask($TaskName) {
     if (Test-Path (Join-Path $env:STUB_STATE 'deny-task')) { throw 'Access is denied.' }
     Set-Content $off 1 }
+function Start-ScheduledTask($TaskName) { schtasks /Run /TN $TaskName }
 function Enable-ScheduledTask($TaskName) {
     Add-Content (Join-Path $env:STUB_STATE 'log') 'Enable-ScheduledTask'
     Remove-Item $off -ErrorAction SilentlyContinue }
@@ -585,6 +588,12 @@ def test_a_silent_new_version_comes_with_the_way_back(pc: Pc) -> None:
     code, out = pc.script("update.cmd")
     assert code == 1 and "NOT CONFIRMED" in out and "no longer in the program" in out
     assert f"git reset --keep {pc.v1}" in out and "backup1.zip" in out
+    # A second try of the same version: it is not offered as the way back to itself.
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "NOT CONFIRMED" in out and "update-last.txt" in out
+    assert "git reset" not in out
+    last = (pc.ops / "update-last.txt").read_text()
+    assert last.index(pc.v1) < last.index(pc.v2) and "SCMUP_BACKUP=backup1.zip" in last
     # It answers in the end and is used: that update is over. The next one, even with the
     # server stopped by hand before it, does not offer the backup from before the use.
     (pc.state / "silent").unlink()
@@ -595,7 +604,7 @@ def test_a_silent_new_version_comes_with_the_way_back(pc: Pc) -> None:
     assert pc.script("stop.cmd")[0] == 0
     pc.switch("fail", "db upgrade")
     code, out = pc.script("update.cmd")
-    assert code == 1 and f"git reset --keep {pc.v2}" in out and "backup2.zip" in out
+    assert code == 1 and f"git reset --keep {pc.v2}" in out and "backup3.zip" in out
     assert "backup1.zip" not in out and pc.v1 not in out
 
 
@@ -665,6 +674,102 @@ def test_a_slow_start_is_asked_once_more(pc: Pc) -> None:
     code, out = pc.script("update.cmd")
     assert code == 0 and "needed longer" in out and "Server is up" in out
     assert "restore" not in out and pc.pending == ""
+
+
+@pytest.mark.parametrize("name", ["update-pending.txt", "update-last.txt"])
+def test_a_read_only_record_does_not_keep_the_club_off(pc: Pc, name: str) -> None:
+    for file in ("update-pending.txt", "update-last.txt"):
+        (pc.ops / file).write_text(f"SCMUP_BACKUP=b.zip\nSCMUP_HELD=1\nSCMUP_OLD={pc.v1}\n")
+    (pc.ops / name).chmod(stat.S_IREAD)
+    pc.popen(pc.line("run.cmd"))
+    pc.wait_for("1")
+    assert pc.pending == ""
+    last = (pc.ops / "update-last.txt").read_text()
+    assert last.count("SCMUP_OLD") == 2 and "migrations applied" in last
+
+
+def test_a_history_that_cannot_be_written_does_not_keep_the_club_off(pc: Pc) -> None:
+    (pc.ops / "update-last.txt").mkdir()
+    (pc.ops / "update-pending.txt").write_text(f"SCMUP_OLD={pc.v1}\n")
+    pc.popen(pc.line("run.cmd"))
+    pc.wait_for("1")
+    assert pc.pending == ""
+
+
+def test_a_log_that_cannot_be_opened_is_not_a_success(pc: Pc) -> None:
+    """cmd does not run a command whose "> file" fails, and keeps the code from before."""
+    (pc.ops / "logs" / "upgrade.log").mkdir(parents=True)
+    (pc.ops / "update-pending.txt").write_text(f"SCMUP_DIRTY=1\nSCMUP_OLD={pc.v1}\n")
+    assert pc.popen(pc.line("run.cmd")).wait(60) == 1
+    assert pc.read("log") == "" and pc.v1 in pc.pending
+    assert "NOT STARTED" in (pc.ops / "logs" / "server.log").read_text()
+
+
+def test_a_server_that_was_not_run_is_a_failure(pc: Pc) -> None:
+    """With 0 the task would not try again in a minute."""
+    (pc.ops / "logs" / "server.log").mkdir(parents=True)
+    assert pc.popen(pc.line("run.cmd")).wait(60) == 1
+    assert "serve" not in pc.read("log")
+
+
+def test_a_backup_whose_answer_cannot_be_kept_is_a_failure(pc: Pc) -> None:
+    (pc.ops / "update-backup.txt").mkdir()
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "the backup failed" in out and pc.read("log") == ""
+
+
+def test_a_record_that_cannot_be_written_is_named_in_both_logs(pc: Pc) -> None:
+    (pc.ops / "update-pending.txt").mkdir()
+    assert pc.script("run.cmd")[0] == 1
+    assert "serve" not in pc.read("log")
+    for name in ("server.log", "upgrade.log"):
+        assert "cannot write or delete" in (pc.ops / "logs" / name).read_text()
+
+
+@pytest.mark.parametrize("copied", [True, False])
+def test_the_block_of_the_guide(pc: Pc, copied: bool) -> None:
+    """From old scripts to a release: docs/deployment.md, "The scripts changed"."""
+    shutil.copytree(SCRIPTS, pc.origin / "deploy" / "windows")
+    release = pc.release("3")
+    pc.release("4")  # main is further than the release
+    text = GUIDE.read_text(encoding="utf-8")
+    block = text[text.index("**The scripts changed") :].partition("```powershell\n")[2]
+    block = block.partition("```")[0]
+    for theirs, ours in (
+        ("$env:USERPROFILE\\club-manager-ops", str(pc.ops)),
+        ("$env:USERPROFILE\\club-manager", str(pc.app)),
+        ("v1.5.1", "v3.0.0"),
+        ("ClubManager", TASK),
+    ):
+        assert theirs in block
+        block = block.replace(theirs, ours)
+    (pc.state / "block.ps1").write_text(block)
+    pc.env["TEMP"] = pc.env["TMP"] = str(pc.state)
+    pc.serve()
+    # An old update.cmd, which knows no tags, on a file that is not replaced when read-only.
+    old = "@echo off\r\ncd /d %SCM_APP%\r\ngit pull --ff-only\r\n"
+    (pc.ops / "update.cmd").write_bytes(old.encode())
+    if not copied:
+        (pc.ops / "update.cmd").chmod(stat.S_IREAD)
+    command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+    with (pc.state / "block.txt").open("wb") as file:
+        done = subprocess.run(
+            [*command, str(pc.state / "block.ps1")],
+            env=pc.env,
+            cwd=pc.ops,
+            stdin=subprocess.DEVNULL,
+            stdout=file,
+            stderr=subprocess.STDOUT,
+            timeout=300,
+        )
+    print((pc.state / "block.txt").read_text(errors="replace"))
+    if copied:
+        assert done.returncode == 0
+        assert (pc.head, pc.answer()) == (release, "3")
+    else:
+        assert done.returncode != 0
+        pc.wait_for("1")
+        assert pc.head == pc.v1
 
 
 def test_an_unreadable_record_says_how_to_start(pc: Pc) -> None:

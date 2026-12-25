@@ -21,7 +21,8 @@ rem the server in the middle; after failed migrations it stays off, also after a
 rem the PC. If this window was closed half way, run update.cmd again: update-pending.txt in
 rem %SCM_OPS% is there while the code and the database may be of two versions. It keeps the
 rem commit and the backup from before the FIRST try, so that every later try goes back to them
-rem and not to a half-changed state. run.cmd puts it aside when its migrations succeeded.
+rem and not to a half-changed state. run.cmd deletes it when its migrations succeeded and adds
+rem what it said to update-last.txt.
 rem
 rem A step failed when its code is not 0. "if errorlevel 1" is not enough: the code of a
 rem program that crashed or was interrupted is negative. "set" changes the code, too.
@@ -68,6 +69,7 @@ set SCMUP_DIRTY=
 set RESUMED=
 set WASHELD=
 if not exist "%PENDING%" goto fresh
+attrib -r "%PENDING%"
 for /f "usebackq delims=" %%L in ("%PENDING%") do set "%%L"
 if not defined SCMUP_OLD goto pending_bad
 if not defined SCMUP_BACKUP goto pending_bad
@@ -105,7 +107,10 @@ if not "%ERRORLEVEL%"=="0" goto not_ahead
 
 :backup
 echo [1/6] Backup
-set "SCM_BACKUP_OUT=%TEMP%\scm-update-backup-%RANDOM%.txt"
+set "SCM_BACKUP_OUT=%SCM_OPS%\update-backup.txt"
+rem (call) sets the code to 1: when the file after ">" cannot be opened, cmd does not run the
+rem command and keeps the code from before, which could be 0.
+(call)
 uv run --no-dev python -m app.cli backup create > "%SCM_BACKUP_OUT%"
 if not "%ERRORLEVEL%"=="0" goto backup_failed
 type "%SCM_BACKUP_OUT%"
@@ -366,7 +371,18 @@ echo UPDATE NOT CONFIRMED: version %NEW% is installed and its migrations are app
 echo it was not confirmed that this version answers (the reason is above).
 echo See "%SCM_OPS%\logs\server.log" and upgrade.log beside it.
 call :server status
+rem Installed before this run already (a second try): going back to it changes nothing.
+if "%NEW%"=="%SCMUP_OLD%" goto silent_again
 call :way_back
+exit /b 1
+
+:silent_again
+echo.
+echo This version was installed before this run, too, so there is nothing to go back to here.
+echo The versions before it, each with its backup and date, the newest last, are in
+echo   "%SCM_OPS%\update-last.txt"
+echo How to go back to one of them: docs\deployment.md, "Going back to an earlier version".
+echo ATTENTION: what was entered after the backup is then no longer in the program.
 exit /b 1
 
 :old_silent

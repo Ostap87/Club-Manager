@@ -281,7 +281,7 @@ def test_the_windows_stop_says_how_it_ended() -> None:
 
 def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
     parts = _sections(_read("deploy/windows/run.cmd"))
-    main = parts[""] + "\n" + parts["upgrade"]
+    main = "\n".join(parts[name] for name in ("", "upgrade", "serve"))
     upgrade = main.index("db upgrade")
     assert main[upgrade:].splitlines()[1] == _failed("upgrade_failed")
     # Not under an old server that still holds the port.
@@ -299,9 +299,9 @@ def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
     assert (
         main.index("echo SCMUP_DIRTY=1")
         < main.index("db upgrade")
-        < main.index('move /y "%PENDING%"')
+        < main.index('del /f "%PENDING%"')
     )
-    assert main.rindex("update-last.txt") < main.index("uvicorn")
+    assert main.index('del /f "%PENDING%"') < main.index("uvicorn")
     # The guide says that the copies outside the checkout must be made again.
     guide = _read("docs/deployment.md")
     assert "The scripts changed" in guide and "upgrade.log" in guide

@@ -647,11 +647,21 @@ run `update.cmd` again as administrator: it switches the task on at the end. Whi
 code and the database may be of two versions, `update-pending.txt` in `club-manager-ops` keeps
 the commit and the backup from before the first try, so a second failed try still prints the
 right way back. As soon as `run.cmd` has applied the migrations and starts the server, that
-update is over and the file becomes `update-last.txt`, which is only there to look at. Two updates
+update is over: the file is deleted, and what it said is added to `update-last.txt`. Two updates
 cannot run at once: the second one ends with a message.
 
+**Going back to an earlier version.** `update-last.txt` lists the updates, the newest last:
+`SCMUP_OLD` is the version before that update, `SCMUP_BACKUP` the backup made then,
+`SCMUP_WHEN` its date. **What was entered after that date is no longer in the program
+afterwards.** As administrator, in `club-manager`: `stop.cmd`, `git reset --keep <SCMUP_OLD>`,
+`uv sync --no-dev`, `uv run --no-dev python scripts\tailwind.py build`,
+`uv run --no-dev python -m app.cli backup restore "<SCMUP_BACKUP>" --yes`,
+`uv run --no-dev python -m app.cli db upgrade`, `schtasks /Run /TN ClubManager`.
+
 `run.cmd` does not start the server either when the migrations fail (an older version always
-fails on the database of a newer one) or when the port is taken. The task tries again
+fails on the database of a newer one), when the port is taken, or when `update-pending.txt`
+cannot be written or deleted (`cannot write or delete` in the logs: another program holds the
+file, or the user of the task has no rights to it). The task tries again
 every minute, so each try adds one line to `logs\server.log`
 (`NOT STARTED: the migrations failed`); what the migrations said, or that the port is taken,
 is in `logs\upgrade.log`, written anew by each try.
@@ -663,17 +673,28 @@ after 1.5.0** (`stop.cmd`, `update.cmd`, `run.cmd`, and `server.ps1` is new). Th
 **before** the update, in PowerShell as administrator:
 
 ```powershell
-$tag = "v1.5.1"      # the release you install
-cd $env:USERPROFILE\club-manager
-git fetch origin "refs/tags/${tag}:refs/tags/${tag}"
-git archive --format=zip -o $env:TEMP\scm-scripts.zip $tag deploy/windows
-Expand-Archive -Force $env:TEMP\scm-scripts.zip $env:TEMP\scm-scripts
-powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\scm-scripts\deploy\windows\server.ps1 stop
-if ($LASTEXITCODE -eq 0) {
-    Copy-Item $env:TEMP\scm-scripts\deploy\windows\* $env:USERPROFILE\club-manager-ops
-    & $env:USERPROFILE\club-manager-ops\update.cmd $tag
-    if ($LASTEXITCODE -ne 0 -and -not (Test-Path $env:USERPROFILE\club-manager-ops\update-pending.txt)) {
-        Start-ScheduledTask ClubManager   # refused early, nothing changed: the server goes on
+& {
+    $ErrorActionPreference = "Stop"      # one piece: nothing goes on after a failure
+    $tag = "v1.5.1"                      # the release you install
+    $app = "$env:USERPROFILE\club-manager"
+    $ops = "$env:USERPROFILE\club-manager-ops"
+    $new = "$env:TEMP\scm-scripts-$tag"
+    Set-Location $app
+    git fetch origin "refs/tags/${tag}:refs/tags/${tag}"
+    if ($LASTEXITCODE -ne 0) { throw "The tag $tag was not fetched. Nothing changed." }
+    git archive --format=zip -o "$new.zip" $tag deploy/windows
+    if ($LASTEXITCODE -ne 0) { throw "The scripts of $tag were not taken out. Nothing changed." }
+    Expand-Archive -Force "$new.zip" $new
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$new\deploy\windows\server.ps1" stop
+    if ($LASTEXITCODE -ne 0) { throw "The server was not stopped. Nothing was installed." }
+    try { Copy-Item "$new\deploy\windows\*" $ops -ErrorAction Stop }
+    catch {
+        Start-ScheduledTask ClubManager  # the version that was running
+        throw "The scripts were not copied, the update was not started: $_"
+    }
+    & "$ops\update.cmd" $tag
+    if ($LASTEXITCODE -ne 0 -and -not (Test-Path "$ops\update-pending.txt")) {
+        Start-ScheduledTask ClubManager  # refused early, nothing changed: the server goes on
     }
 }
 ```
