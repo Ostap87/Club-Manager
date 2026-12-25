@@ -3,18 +3,31 @@ their removal for good (one record, or everything that can go)."""
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Query
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.core.auth.deps import AdminActor, DbSession, SettingsDep
 from app.core.clock import club_context
+from app.core.context import Actor
+from app.core.filters import QUICK, Field, FilterBar, Option, back_to, multi_params
 from app.core.i18n import Translator, get_translator
+from app.core.search import matches, words
 from app.core.tenancy import NotFound
-from app.core.trash import PAGE, PAGE_SIZE, TrashError, TrashItem, TrashKind, TrashService
+from app.core.trash import (
+    PAGE,
+    PAGE_ROWS,
+    Deleted,
+    TrashError,
+    TrashItem,
+    TrashKind,
+    TrashService,
+)
 from app.core.web.templating import PageDep, redirect
 
 # Mounted under the admin routers: /admin/trash and /api/v1/admin/trash.
@@ -125,7 +138,7 @@ def _purge_confirm(item: TrashItem, t: Translator) -> str:
     return " ".join(p for p in parts if p)
 
 
-def _purge_all_confirm(kinds: list[TrashKind], counts: dict[str, int], t: Translator) -> str:
+def _purge_all_confirm(kinds: list[TrashKind], counts: Mapping[str, int], t: Translator) -> str:
     """How many records of which kinds «Очистити все» removes."""
     items = ", ".join(f"{t.gettext(k.label_key)}: {counts[k.key]}" for k in kinds)
     total = sum(counts[k.key] for k in kinds)
@@ -142,21 +155,69 @@ def _purge_all_confirm(kinds: list[TrashKind], counts: dict[str, int], t: Transl
     )
 
 
+def _who(
+    svc: TrashService, found: Sequence[Deleted], actor: Actor, t: Translator
+) -> dict[str | None, tuple[str, str]]:
+    """Who deleted records: by account the value of the filter and the name shown. The
+    super-administrator is neither named nor told apart to anybody else."""
+    ids = {d.by for d in found}
+    names = svc.names({i for i in ids if i}, t)
+    neutral = "" if actor.is_superadmin else t.gettext("trash.deleted_by.admin")
+    out: dict[str | None, tuple[str, str]] = {}
+    for user_id in ids:
+        name = names.get(user_id) if user_id else None
+        if user_id is None or name is None:
+            out[user_id] = ("nobody", t.gettext("trash.nobody"))
+        else:
+            out[user_id] = ("admin" if name == neutral else user_id, name)
+    return out
+
+
 @web.get("")
-def trash_page(page: PageDep, db: DbSession, actor: AdminActor, kind: str = "") -> Response:
+def trash_page(
+    request: Request, page: PageDep, db: DbSession, actor: AdminActor, kind: str = ""
+) -> Response:
     svc = _service(db, actor)
     kinds = svc.kinds()
     current = kind if kind in {k.key for k in kinds} else ""
-    counts = svc.counts()
-    items = svc.items(current or None, t=page.t)
+    everything = svc.deleted()
+    params = multi_params(request.query_params.multi_items())
+    who = _who(svc, everything, actor, page.t)
+    options = sorted({(name, value) for value, name in who.values()})
+    fields = []
+    if len(options) > 1 or params.get("who"):
+        found = tuple(Option(value, name) for name, value in options)
+        fields.append(Field("who", page.t.gettext("trash.col.deleted_by"), "choice", found, QUICK))
+    # The kind is the tab of the list.
+    bar = FilterBar(
+        "trash",
+        PAGE,
+        fields,
+        params,
+        page.t,
+        page.t.gettext("trash.filter.search"),
+        keep=[("kind", current)],
+    )
+    rows = [d for d in everything if not bar.one("who") or who[d.by][0] == bar.one("who")]
+    if bar.q:
+        terms = words(bar.q)
+        titles = svc.titles(rows) if terms else {}
+        rows = [d for d in rows if d.key in titles and matches(terms, titles[d.key])]
+    counts = Counter(d.kind.key for d in rows)
+    there = {d.kind.key for d in everything}
+    pager = bar.paginate([d for d in rows if not current or d.kind.key == current], size=PAGE_ROWS)
+    items = svc.load(pager.rows, page.t)
     purgeable = svc.purgeable_counts()
     purge_kinds = [k for k in kinds if k.key in purgeable]
     return page.render(
         "core/admin/trash.html",
-        kinds=[k for k in kinds if counts.get(k.key)],
+        kinds=[k for k in kinds if k.key in there],
         counts=counts,
-        total=sum(counts.values()),
+        found_total=len(rows),
+        total=len(everything),
         current=current,
+        bar=bar,
+        pager=pager,
         items=items,
         left={(i.kind.key, i.id): _left(i, page.t) for i in items},
         confirms={(i.kind.key, i.id): _purge_confirm(i, page.t) for i in items if i.purgeable},
@@ -165,8 +226,7 @@ def trash_page(page: PageDep, db: DbSession, actor: AdminActor, kind: str = "") 
         purge_total=sum(purgeable.values()),
         purge_until=cutoff.isoformat() if (cutoff := svc.purge_cutoff()) else "",
         purge_all_confirm=_purge_all_confirm(purge_kinds, purgeable, page.t),
-        kept_total=sum(counts.values()) - sum(purgeable.values()),
-        page_size=PAGE_SIZE,
+        kept_total=len(everything) - sum(purgeable.values()),
         tab="trash",
     )
 
@@ -190,29 +250,33 @@ def trash_purge_all(
 
 
 @web.post("/{kind}/{item_id}/restore")
-def trash_restore(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
+def trash_restore(
+    kind: str, item_id: str, request: Request, db: DbSession, actor: AdminActor
+) -> Response:
     try:
         _service(db, actor).restore(kind, item_id)
     except NotFound as e:
         raise HTTPException(404) from e
     except TrashError as e:
         db.rollback()
-        return redirect(PAGE, flash=("error", e.key))
+        return redirect(back_to(request, PAGE), flash=("error", e.key))
     db.commit()
-    return redirect(PAGE, flash=("success", "common.restored"))
+    return redirect(back_to(request, PAGE), flash=("success", "common.restored"))
 
 
 @web.post("/{kind}/{item_id}/purge")
-def trash_purge(kind: str, item_id: str, db: DbSession, actor: AdminActor) -> Response:
+def trash_purge(
+    kind: str, item_id: str, request: Request, db: DbSession, actor: AdminActor
+) -> Response:
     try:
         _service(db, actor).purge(kind, item_id)
     except NotFound as e:
         raise HTTPException(404) from e
     except TrashError as e:
         db.rollback()
-        return redirect(PAGE, flash=("error", e.key))
+        return redirect(back_to(request, PAGE), flash=("error", e.key))
     db.commit()
-    return redirect(PAGE, flash=("success", "trash.purged"))
+    return redirect(back_to(request, PAGE), flash=("success", "trash.purged"))
 
 
 @api.get("", response_model=TrashOut)

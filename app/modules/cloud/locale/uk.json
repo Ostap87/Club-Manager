@@ -2,6 +2,8 @@
   "module.cloud": "Хмарні копії",
   "entity.cloud": "Хмарна копія",
   "module.cloud.about": "Додаткова копія файлів і резервних копій на Google Диску.",
+  "job.cloud.sync": "Копіювання файлів у хмару",
+  "job.cloud.verify": "Перевірка копій у хмарі",
   "perm.cloud": "Хмарні копії файлів",
   "cloud.level.read": "Бачити статус",
   "cloud.level.write": "Надсилати файли в хмару",

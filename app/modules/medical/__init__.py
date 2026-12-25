@@ -102,6 +102,7 @@ module = ModuleSpec(
                 {"hour": 6, "minute": 15},
                 "Publish MedicalCertExpiring for certificates valid for 30 more days",
                 min_interval_seconds=3600,
+                same_day=True,
             )
         ],
         "change.handler": [MedicalChangeHandler()],

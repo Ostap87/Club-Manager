@@ -32,6 +32,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from app.core.csvfile import refuse_not_csv
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.storage.images import square_photo
@@ -361,6 +362,7 @@ class CatalogueImporter:
     def _records(self, data: bytes) -> tuple[list[tuple[int, dict[str, str]]], list[str]]:
         if len(data) > MAX_CSV_BYTES:
             raise ValidationFailed({"file": "shop.import.error.too_large"})
+        refuse_not_csv(data)
         text, legacy = _text(data)
         if not text.strip():
             raise ValidationFailed({"file": "shop.import.error.empty"})

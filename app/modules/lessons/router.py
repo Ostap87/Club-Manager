@@ -3,6 +3,7 @@ and the API of both."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -14,9 +15,12 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, Params, back_to, multi_params
 from app.core.i18n import Translator, get_translator
 from app.core.models import Role
+from app.core.names import finder
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.models import Athlete
 from app.modules.lessons.models import Lesson, LessonSection
@@ -82,10 +86,70 @@ CABINET = [Depends(_cabinets_open)]
 
 # ---- the staff: the library -----------------------------------------------------------
 
+NO_SECTION = "none"
 
-def _library(page: Any, svc: LessonService, *, q: str = "", show_all: bool = False) -> Response:
-    rows = svc.library(page.t, q=q, include_inactive=show_all)
+
+def _bar(
+    page: Any,
+    svc: LessonService,
+    params: Params,
+    lessons: Sequence[Lesson],
+    sections: Sequence[LessonSection],
+    show_all: bool,
+) -> FilterBar:
+    """The filters of the library, each when its lessons differ by it."""
+    text = page.t.gettext
+    fields = []
+    used: set[str | None] = {x.section_id for x in lessons}
+    named = [Option(s.id, s.name) for s in sections if s.id in used]
+    if named and used - {o.value for o in named}:
+        named.append(Option(NO_SECTION, text("lessons.section.none")))
+    if len(named) > 1:
+        label = text("lessons.field.section")
+        fields.append(Field("section", label, "choice", tuple(named), place=QUICK))
+    used = {x.discipline_id for x in lessons}
+    if len(used) > 1:
+        items = svc.disciplines()
+        # A discipline is offered also when only its variants have lessons.
+        used |= {d.parent_id for d in items if d.id in used}
+        known = tuple(Option(d.id, d.name, d.color) for d in items if d.id in used)
+        if known:
+            label = text("lessons.field.discipline")
+            fields.append(Field("discipline", label, "choice", known, place=QUICK))
+    used = {x.level for x in lessons}
+    if len(used) > 1:
+        levels = tuple(Option(v, text(f"lessons.level.{v}")) for v in LEVELS if v in used)
+        label = text("lessons.field.level")
+        fields.append(Field("level", label, "multi", levels, place="training"))
+    keep = [("show", "all" if show_all else "")]
+    return FilterBar("lessons", "/lessons", fields, params, page.t, text("lessons.search"), keep)
+
+
+def _chosen(
+    svc: LessonService,
+    bar: FilterBar,
+    lessons: Sequence[Lesson],
+    sections: Sequence[LessonSection],
+) -> list[Lesson]:
+    titled, section, levels = finder(bar.q), bar.one("section"), bar.many("level")
+    known = {s.id for s in sections}
+    asked = bar.many("discipline")
+    disciplines = set(expand_ids(svc.session, svc.ctx, asked)) if asked else None
+    return [
+        x
+        for x in lessons
+        if titled(x.title)
+        and section in ("", x.section_id if x.section_id in known else NO_SECTION)
+        and (disciplines is None or x.discipline_id in disciplines)
+        and (not levels or x.level in levels)
+    ]
+
+
+def _library(page: Any, svc: LessonService, params: Params, *, show_all: bool = False) -> Response:
+    lessons = svc.library(include_inactive=show_all)
     sections = svc.section_list(include_inactive=True)
+    bar = _bar(page, svc, params, lessons, sections, show_all)
+    rows = svc.library_rows(_chosen(svc, bar, lessons, sections), page.t)
     by_section: dict[str | None, list[Any]] = {}
     for row in rows:
         by_section.setdefault(row.lesson.section_id, []).append(row)
@@ -98,7 +162,7 @@ def _library(page: Any, svc: LessonService, *, q: str = "", show_all: bool = Fal
         sections=sections,
         by_section=by_section,
         loose=loose,
-        q=q,
+        bar=bar,
         show_all=show_all,
         can_write=svc.can_write(),
         is_admin=svc.ctx.actor.is_admin,
@@ -109,11 +173,12 @@ def _library(page: Any, svc: LessonService, *, q: str = "", show_all: bool = Fal
 
 @web.get("/lessons")
 def library(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, q: str = "", show: str = ""
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, show: str = ""
 ) -> Response:
     perms.require(f"{LESSON}.read")
     svc = LessonService(db, ctx)
-    return _library(page, svc, q=q, show_all=show == "all" and svc.can_write())
+    params = multi_params(request.query_params.multi_items())
+    return _library(page, svc, params, show_all=show == "all" and svc.can_write())
 
 
 def _form(
@@ -260,7 +325,10 @@ async def lesson_active(
     svc.set_active(lesson, on)
     db.commit()
     flash = "lessons.flash.restored" if on else "lessons.flash.taken_off"
-    return redirect("/lessons?show=all" if not on else "/lessons", flash=("success", flash))
+    back = back_to(request, "/lessons")
+    if not on and "show=all" not in back:  # the lesson taken off stays in sight
+        back += "&show=all" if "?" in back else "?show=all"
+    return redirect(back, flash=("success", flash))
 
 
 @web.post("/lessons/{lesson_id}/delete")
@@ -406,7 +474,9 @@ def api_lessons(
     """The library: active lessons (with ``inactive`` also those taken off, for writers)."""
     perms.require(f"{LESSON}.read")
     svc = LessonService(db, ctx)
-    rows = svc.library(get_translator("uk"), q=q, include_inactive=inactive and svc.can_write())
+    lessons = svc.library(include_inactive=inactive and svc.can_write())
+    titled = finder(q)
+    rows = svc.library_rows([x for x in lessons if titled(x.title)], get_translator("uk"))
     return [
         StaffLessonOut(**_out(r.lesson).model_dump(), watched=r.watched, can_manage=r.can_manage)
         for r in rows

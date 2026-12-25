@@ -13,7 +13,7 @@
         <span class="block text-xs tabular-nums text-muted">{{ fmt_date(row.t.starts_on) }}{% if row.t.location %} · {{ row.t.location }}{% endif %}</span>
       </span>
       <span class="badge {% if row.days <= 7 %}badge-warning{% else %}badge-muted{% endif %} tabular-nums">{% if row.days <= 0 %}{{ _("competitions.today") }}{% else %}{{ ngettext("competitions.in_days", row.days) }}{% endif %}</span>
-      <span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}">{{ icon("users", "size-3.5") }}{{ row.n }}</span>
+      {% if row.n is not none %}<span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}">{{ icon("users", "size-3.5") }}{{ row.n }}</span>{% endif %}
     </a>
   </li>
   {% endfor %}

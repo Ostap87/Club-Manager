@@ -42,6 +42,7 @@ from app.core.config import Settings
 from app.core.db import get_db, utcnow
 from app.core.errors import ValidationFailed
 from app.core.ids import new_id
+from app.core.jobs import partly_failed
 from app.core.modules.registry import ModuleAccess
 from app.core.storage import StorageEvent, current_storage, key_area, storage_settings
 from app.modules.cloud import crypto
@@ -593,6 +594,7 @@ def run_sync(
         except Exception as e:  # one club must not stop the others
             session.rollback()
             log.error("Cloud sync of a club failed: %s", type(e).__name__)
+            partly_failed(e)
     return stats
 
 
@@ -654,6 +656,7 @@ def run_verify(
         except Exception as e:  # one club must not stop the others
             session.rollback()
             log.error("Cloud verify of a club failed: %s", type(e).__name__)
+            partly_failed(e)
         finally:
             _save_provider_state(account, provider, settings)
             session.commit()

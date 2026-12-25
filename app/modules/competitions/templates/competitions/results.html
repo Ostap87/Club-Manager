@@ -3,12 +3,18 @@
 {% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "competitions/_macros.html" import medal, record, year_chart, summary_stats with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
 
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.results") }}{% endblock %}
 {% block heading %}{{ _("nav.results") }}{% endblock %}
 {% block subheading %}{{ _("competitions.results.hint") }}{% endblock %}
 
 {% block content %}
+{{ filter_bar(bar, total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{{ filter_found(total) }}
 <div class="grid gap-2 sm:gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
   {# On a phone the figures open by a tap: the list of results comes first. #}
   <section class="phone-fold card p-5 max-sm:py-2" aria-labelledby="sum-h">
@@ -28,39 +34,6 @@
     </div>
   </section>
 </div>
-
-<form method="get" action="/results" class="phone-fold mt-2 sm:mt-6 print:hidden max-sm:card max-sm:px-5 max-sm:py-2">
-  <div class="phone-fold-head sm:hidden">
-    <span class="card-title">{{ icon("filter", "size-5") }}{{ _("competitions.results.filters") }}</span>
-    {{ row_toggle(_("competitions.results.filters"), open=f.year or f.discipline or f.place) }}
-  </div>
-  <div class="phone-fold-body flex flex-wrap items-end gap-3 max-sm:py-2">
-  <div>
-    <label class="label" for="f-year">{{ _("competitions.results.year") }}</label>
-    <select class="input" id="f-year" name="year">
-      <option value="">{{ _("competitions.results.all") }}</option>
-      {% for y in years %}<option value="{{ y }}"{% if f.year == y|string %} selected{% endif %}>{{ y }}</option>{% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="label" for="f-disc">{{ _("competitions.field.discipline_id") }}</label>
-    <select class="input" id="f-disc" name="discipline">
-      <option value="">{{ _("competitions.results.all") }}</option>
-      {% for d in disciplines %}<option value="{{ d.id }}"{% if f.discipline == d.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="label" for="f-place">{{ _("competitions.field.place") }}</label>
-    <select class="input" id="f-place" name="place">
-      <option value="">{{ _("competitions.results.all") }}</option>
-      <option value="medal"{% if f.place == "medal" %} selected{% endif %}>{{ _("competitions.filter.any_medal") }}</option>
-      {% for p in places %}<option value="{{ p }}"{% if f.place == p %} selected{% endif %}>{{ _("competitions.place." ~ p) }}</option>{% endfor %}
-    </select>
-  </div>
-  <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("competitions.results.apply") }}</button>
-  {% if f.year or f.discipline or f.place %}<a class="btn btn-ghost" href="/results">{{ icon("x", "size-4") }}{{ _("competitions.results.reset") }}</a>{% endif %}
-  </div>
-</form>
 
 {% if results %}
 <section class="card table-scroll mt-4 p-0" tabindex="0" role="region" aria-label="{{ _('nav.results') }}" data-results-table>
@@ -104,10 +77,10 @@
   </table>
 </section>
 {{ pager_nav(pager) }}
-{% elif f.year or f.discipline or f.place %}
+{% elif bar.narrowed %}
 <div class="card empty-state mt-4" data-empty="filtered">
   {{ icon("trophy") }}<p>{{ _("competitions.results.empty") }}</p>
-  <a class="btn btn-secondary" href="/results">{{ icon("x", "size-4") }}{{ _("competitions.results.reset_filters") }}</a>
+  <a class="btn btn-secondary" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
 </div>
 {% else %}
 <div class="card empty-state mt-4" data-empty="none">
@@ -115,4 +88,5 @@
   {% if perms.can_read("tournament") %}<a class="btn btn-secondary" href="/tournaments">{{ icon("calendar", "size-4") }}{{ _("nav.tournaments") }}</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

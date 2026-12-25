@@ -69,6 +69,7 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
 from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -77,11 +78,11 @@ from app.core.audit.retention import AuditKeep, ran, trusted
 from app.core.audit.service import bind_actor, record
 from app.core.config import Settings, get_settings
 from app.core.context import Actor, ClubContext, acting_as
-from app.core.db import BusinessModel, savepoint
+from app.core.db import Base, BusinessModel, savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import get_translator
-from app.core.jobs import ScheduledJob, find_job, session_job
+from app.core.jobs import ScheduledJob, find_job, partly_failed, session_job
 from app.core.mailer import mailer_for
 from app.core.models import AuditLog, Club, Role, TrashRetentionRun, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
@@ -98,8 +99,9 @@ TRASH_EXTENSION_POINT = "trash.kind"
 # reach now. The notice counts only when it reaches somebody.
 TRASH_NOTICE_EXTENSION_POINT = "trash.notice"
 
-# Rows of one kind shown on the page; the newest deletions come first.
+# Records the API gives at most, and those of one page; the newest deletions come first.
 PAGE_SIZE = 200
+PAGE_ROWS = 50
 PAGE = "/admin/trash"
 # Records asked about, or looked for, in one query.
 CHUNK = 500
@@ -169,6 +171,27 @@ class TrashKind:
     purge_note: Callable[[Session, ClubContext, Any, Any], str] | None = None
     purge_refusal: Callable[[Session, ClubContext, Any, Any], str] | None = None
     purge_kept: Callable[[Session, ClubContext, Sequence[str]], Mapping[str, str]] | None = None
+
+
+@dataclass(frozen=True)
+class Deleted:
+    """A deleted record as the list finds it: not what it is, only where and when."""
+
+    kind: TrashKind
+    id: str
+    at: datetime
+    by: str | None
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.kind.key, self.id)
+
+
+def _by_kind(found: Sequence[Deleted]) -> list[tuple[TrashKind, list[str]]]:
+    kinds: dict[str, tuple[TrashKind, list[str]]] = {}
+    for d in found:
+        kinds.setdefault(d.kind.key, (d.kind, []))[1].append(d.id)
+    return list(kinds.values())
 
 
 @dataclass(frozen=True)
@@ -552,28 +575,75 @@ class TrashService:
     ) -> list[TrashItem]:
         """Deleted records, the latest first; of one kind when ``key`` is given. With a
         translator ``t`` every purgeable record also says what goes with it."""
-        kinds = [self.kind(key)] if key else self.kinds()
-        found: list[tuple[TrashKind, Any]] = []
-        for kind in kinds:
-            rows = self.session.scalars(
-                select(kind.model)
-                .where(
-                    kind.model.club_id == self.ctx.club_id,
-                    kind.model.deleted_at.is_not(None),
+        return self.load(self.deleted(key)[:limit], t)
+
+    def deleted(self, key: str | None = None) -> list[Deleted]:
+        """Every deleted record (of one kind), the latest first, without what it is."""
+        found = [
+            Deleted(kind, id_, at, by)
+            for kind in ([self.kind(key)] if key else self.kinds())
+            for id_, at, by in self.session.execute(
+                select(kind.model.id, kind.model.deleted_at, kind.model.deleted_by).where(
+                    kind.model.club_id == self.ctx.club_id, kind.model.deleted_at.is_not(None)
                 )
-                .order_by(kind.model.deleted_at.desc())
-                .limit(limit)
             )
-            found.extend((kind, row) for row in rows)
-        found.sort(key=lambda pair: pair[1].deleted_at, reverse=True)
-        found = found[:limit]
-        for kind in kinds:  # one question for the kind, not one for every row
-            self._kept(kind, [row.id for of, row in found if of is kind])
-        names = self._names({row.deleted_by for _kind, row in found if row.deleted_by}, t)
-        return [
-            self._item(kind, row, names.get(row.deleted_by) if row.deleted_by else None, t)
-            for kind, row in found
+            if at is not None
         ]
+        return sorted(found, key=lambda d: (d.at, d.id), reverse=True)
+
+    def load(self, found: Sequence[Deleted], t: Any = None) -> list[TrashItem]:
+        """What the page says of these records, in the same order."""
+        for kind, ids in _by_kind(found):  # one question for the kind, not one for every row
+            self._kept(kind, ids)
+        names = self.names({d.by for d in found if d.by}, t)
+        rows, _held = self._rows(found)
+        return [
+            self._item(d.kind, rows[d.key], names.get(d.by) if d.by else None, t)
+            for d in found
+            if d.key in rows
+        ]
+
+    def titles(self, found: Sequence[Deleted]) -> dict[tuple[str, str], str]:
+        """What the records are called, by kind and id: to search in them."""
+        rows, _held = self._rows(found)
+        return {d.key: self._title(d.kind, rows[d.key]) for d in found if d.key in rows}
+
+    def _rows(self, found: Sequence[Deleted]) -> tuple[dict[tuple[str, str], Any], list[Any]]:
+        """The records, and the records they belong to: a title and "blocked by" take those
+        from the session without a query, as long as somebody holds them."""
+        rows: dict[tuple[str, str], Any] = {}
+        held: list[Any] = []
+        for kind, ids in _by_kind(found):
+            own = self._read(kind.model, ids)
+            # One may have been restored since it was found: it is no longer of the trash.
+            rows.update({(kind.key, r.id): r for r in own if r.deleted_at is not None})
+            relatives = self._relatives(own)
+            held += [*relatives, *self._relatives(relatives)]
+        return rows, held
+
+    def _read(self, model: Any, ids: Sequence[str]) -> list[Any]:
+        return [
+            row
+            for i in range(0, len(ids), CHUNK)
+            for row in self.session.scalars(
+                select(model).where(model.id.in_(ids[i : i + CHUNK]))
+            ).unique()
+        ]
+
+    def _relatives(self, rows: Sequence[Any]) -> list[Any]:
+        """The records the foreign keys of ``rows`` name."""
+        models = {m.local_table: m.class_ for m in Base.registry.mappers}
+        ask: dict[Any, set[str]] = {}
+        for model in {type(row) for row in rows}:
+            mapper = sa_inspect(model)
+            for column in mapper.local_table.columns:
+                target = next((models.get(fk.column.table) for fk in column.foreign_keys), None)
+                if target is None or target is Club or not hasattr(target, "id"):
+                    continue
+                name = mapper.get_property_by_column(column).key
+                values = {getattr(r, name) for r in rows if type(r) is model}
+                ask.setdefault(target, set()).update(v for v in values if v)
+        return [row for model, ids in ask.items() for row in self._read(model, sorted(ids))]
 
     def purgeable_counts(self) -> dict[str, int]:
         """How many records «Очистити все» removes, by kind (kinds with a purge only;
@@ -1030,7 +1100,7 @@ class TrashService:
                 return str(kind.label_key)
         return "trash.parent.other"
 
-    def _names(self, ids: set[str], t: Any = None) -> dict[str, str]:
+    def names(self, ids: set[str], t: Any = None) -> dict[str, str]:
         """Who deleted the records. The super-administrator is never named to anyone
         else: another reader sees the neutral word, as in the change log."""
         if not ids:
@@ -1064,6 +1134,7 @@ def run_retention(session: Session, settings: Settings | None = None) -> dict[st
         except Exception as e:
             session.rollback()
             log.error("Trash retention failed for club %s: %s", club_id, type(e).__name__)
+            partly_failed(e)
             continue
         if report is not None:
             reports[club_id] = report

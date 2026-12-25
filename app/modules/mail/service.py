@@ -19,6 +19,7 @@ Web requests never talk to a mail server: they change the local copy and queue w
 
 from __future__ import annotations
 
+import mimetypes
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ from app.core.models import Role, User, UserClub
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, current_storage, delete_after_commit, new_key, put_for_row
+from app.core.storage.names import clean_name, document_name
 from app.core.tenancy import NotFound
 from app.modules.athletes.domain import normalize_email
 from app.modules.athletes.models import Athlete
@@ -743,7 +745,7 @@ class MailService:
             put_for_row(self.session, storage, key, up.data)
             files.append(
                 {
-                    "name": up.filename[:255],
+                    "name": clean_name(up.filename),
                     "key": key,
                     "type": up.content_type[:127] or "application/octet-stream",
                     "size": len(up.data),
@@ -751,7 +753,8 @@ class MailService:
                 }
             )
         for key, name, sz in athlete_files:
-            files.append({"name": name, "key": key, "type": "", "size": int(sz), "own": False})
+            kind = mimetypes.guess_type(key)[0] or ""
+            files.append({"name": name, "key": key, "type": kind, "size": int(sz), "own": False})
         refs = None
         in_reply_to = None
         if source is not None and mode in ("reply", "reply_all"):
@@ -875,7 +878,8 @@ class MailService:
 
         def add(key: str | None, label: str) -> None:
             if key and current_size(key) is not None:
-                docs.append({"key": key, "label": label, "name": key.rsplit("/", 1)[-1]})
+                name = clean_name(document_name(key, label, athlete.full_name))
+                docs.append({"key": key, "label": label, "name": name})
 
         if self.perms.can_read("athlete.documents"):
             add(athlete.consent_doc_key, "mail.doc.consent")

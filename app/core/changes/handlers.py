@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,7 +47,15 @@ class ChangeHandler(ABC):
 
     @abstractmethod
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        """Human title of the target, e.g. the athlete's full name."""
+        """Human title of the target, e.g. the athlete's full name: only what ``ctx.actor``
+        may see, since the list is searched by it."""
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        """:meth:`title` of many requests, by the id of the request. The list searches in
+        all of them: a handler of a kind there may be hundreds of asks the database once."""
+        return {cr.id: self.title(session, ctx, cr) for cr in crs}
 
     @abstractmethod
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:

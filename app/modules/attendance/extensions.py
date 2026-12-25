@@ -87,6 +87,15 @@ class Training:
 
 
 @dataclass(frozen=True)
+class SourceName:
+    """What a source calls one of its values: a training group in the journal."""
+
+    value: str  # "<id>" in "group:<id>"
+    label: str
+    own: bool = False  # the viewer leads it
+
+
+@dataclass(frozen=True)
 class RosterSource:
     key: str  # "group" in "group:<id>"
     # (session, ctx, value, day of the training) -> the roster the viewer may use on
@@ -99,6 +108,9 @@ class RosterSource:
     # (session, ctx, value, day, start as "HH:MM" or "") -> why the training of that day
     # and hour cannot be marked, or None
     closed: Callable[[Session, ClubContext, str, date, str], Closed | None] | None = None
+    # (session, ctx) -> everything of this source the viewer may see, the switched-off too:
+    # the journal names its trainings by it and is filtered by it
+    names: Callable[[Session, ClubContext], list[SourceName]] | None = None
 
 
 @dataclass(frozen=True)

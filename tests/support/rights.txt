@@ -914,6 +914,8 @@ POST /expenses/{expense_id}/delete login no no no no
 GET /expenses/{expense_id}/edit login no no none no
 POST /expenses/{expense_id}/edit login no no none no
 GET /expenses/{expense_id}/receipt login no no none none
+POST /filters/{key} login no none none none
+POST /filters/{key}/remove login no none none none
 GET /grading login no yes yes yes
 POST /grading/rules login no no yes no
 GET /healthz yes yes yes yes yes

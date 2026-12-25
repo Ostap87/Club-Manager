@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -215,6 +215,7 @@ class GradingService:
         self.perms = perms
         self.athletes = AthleteRepository(session, ctx)
         self._belts: dict[str, list[Rank]] | None = None
+        self._people: tuple[list[Athlete], dict[str, CurrentRank]] | None = None
 
     # ---- rules ------------------------------------------------------------------------
 
@@ -345,15 +346,43 @@ class GradingService:
         whole = training_counts(self.session, self.ctx, self.perms, longer) if longer else {}
         return last, {**last, **(whole or {})}
 
-    def readiness(self, today: date, *, show: str = "all", member_club_id: str = "") -> Readiness:
-        stmt = self.athletes.query().where(Athlete.status == AthleteStatus.ACTIVE.value)
+    def _everybody(self) -> tuple[list[Athlete], dict[str, CurrentRank]]:
+        """The active athletes in view and the belts they wear, read once."""
+        if self._people is None:
+            stmt = self.athletes.query().where(Athlete.status == AthleteStatus.ACTIVE.value)
+            people = list(self.athletes.list(stmt.order_by(Athlete.sort_name, Athlete.id)))
+            awards = awards_by_athlete(self.session, self.ctx, [a.id for a in people])
+            worn = ((a.id, current_belt(awards.get(a.id, ()))) for a in people)
+            self._people = people, {k: belt for k, belt in worn if belt is not None}
+        return self._people
+
+    def worn_belts(self) -> list[Rank]:
+        """The belts somebody in view wears now, lowest first; the highest of a scale has
+        no next step and is not on the list."""
+        top = {scale: ranks[-1].sort_order for scale, ranks in self.belts().items()}
+        worn = (c.rank for c in self._everybody()[1].values())
+        ranks = {r.id: r for r in worn if r.sort_order < top.get(r.scale, r.sort_order)}
+        return sorted(ranks.values(), key=lambda r: (r.scale, r.sort_order, r.name))
+
+    def readiness(
+        self,
+        today: date,
+        *,
+        show: str = "all",
+        member_club_id: str = "",
+        rank_id: str = "",
+        narrow: Select[tuple[str]] | None = None,
+    ) -> Readiness:
+        """``rank_id``: only those who wear this belt now; ``narrow``: only these athletes."""
+        people, belts = self._everybody()
         if member_club_id:
-            stmt = stmt.where(Athlete.member_club_id == member_club_id)
-        people = list(self.athletes.list(stmt.order_by(Athlete.sort_name, Athlete.id)))
-        awards = awards_by_athlete(self.session, self.ctx, [a.id for a in people])
-        belts = {
-            a.id: belt for a in people if (belt := current_belt(awards.get(a.id, ()))) is not None
-        }
+            people = [a for a in people if a.member_club_id == member_club_id]
+        if rank_id:
+            people = [a for a in people if a.id in belts and belts[a.id].rank.id == rank_id]
+        if narrow is not None:
+            ids = set(self.session.scalars(narrow))
+            people = [a for a in people if a.id in ids]
+        belts = {a.id: belts[a.id] for a in people if a.id in belts}
         last, whole = self._trainings(belts)
         rules, scale = self.rules(), self.belts()
         rows = []

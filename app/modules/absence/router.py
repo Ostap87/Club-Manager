@@ -10,15 +10,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.core.auth.deps import ClubCtx, DbSession
+from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.clock import club_local_now
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, Option
 from app.core.i18n import Translator
 from app.core.models import Role
+from app.core.names import sort_key
 from app.core.web.templating import PageDep, redirect
 from app.modules.absence.schemas import AbsenceIn, AbsenceOut, ComingOut, StaffAbsenceOut
 from app.modules.absence.service import (
+    AHEAD_DAYS,
     MAX_DAYS,
     NOTE_MAX,
     REASONS,
@@ -29,6 +32,7 @@ from app.modules.absence.service import (
     coming,
 )
 from app.modules.athletes.extensions import PortalAction, PortalTraining
+from app.modules.athletes.filters import people_bar
 from app.modules.athletes.models import Athlete
 from app.modules.groups.service import sheet_href
 from app.modules.portal.pages import choose
@@ -203,12 +207,43 @@ def my_absence_withdraw(notice_id: str, db: DbSession, ctx: ClubCtx, a: str = ""
 
 
 @web.get("/absences")
-def staff_absences(page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
+def staff_absences(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
+) -> Response:
     svc = StaffAbsence(db, ctx)
     svc.require()
-    return page.render(
-        "absence/staff.html", rows=svc.upcoming(), today=ctx.today(), sheet_href=sheet_href
+    today, rows = ctx.today(), svc.upcoming()
+    text = page.t.gettext
+    fields = []
+    groups = {g.id: g for r in rows for g in r.groups}
+    if len(groups) > 1:
+        named = sorted(groups.values(), key=lambda g: (sort_key(g.name), g.id))
+        options = tuple(Option(g.id, g.name) for g in named)
+        fields.append(Field("group", text("absence.staff.group"), "choice", options, place=QUICK))
+    near = {today: "absence.today", today + timedelta(days=1): "absence.tomorrow"}
+    coming_days = (today + timedelta(days=n) for n in range(AHEAD_DAYS + 1))
+    if days := [d for d in coming_days if any(r.first_on <= d <= r.last_on for r in rows)]:
+        options = tuple(
+            Option(d.isoformat(), text(near[d]) if d in near else d.strftime("%d.%m.%Y"))
+            for d in days
+        )
+        fields.append(Field("day", text("absence.staff.day"), "choice", options, place=QUICK))
+    people = people_bar(
+        db, ctx, perms, page.t, request, "absences", "/absences", fields, filters_of_people=False
     )
+    bar = people.bar
+    named_ids = set(db.scalars(people.ids)) if people.ids is not None else None
+    on = date.fromisoformat(bar.one("day")) if bar.one("day") else None
+    group = bar.one("group")
+    rows = [
+        r
+        for r in rows
+        if (named_ids is None or r.athlete.id in named_ids)
+        and (on is None or r.first_on <= on <= r.last_on)
+        and (not group or group in {g.id for g in r.groups})
+    ]
+    pager = people.paginate(rows)
+    return page.render("absence/staff.html", bar=bar, pager=pager, rows=pager.rows, today=today)
 
 
 @web.get("/absences/{notice_id}")

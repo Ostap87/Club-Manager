@@ -1,16 +1,20 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
 {% block title %}{{ _("changes.title") if decides else _("changes.mine") }}{% endblock %}
 {% block heading %}{{ self.title() }}{% endblock %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block content %}
-<div class="mb-4 flex flex-wrap items-center gap-2">
-  <div class="segmented max-w-full overflow-x-auto" role="group" aria-label="{{ _('changes.status') }}">
-    {% for s in ["pending", "approved", "rejected", "withdrawn", "all"] %}
-    <a href="{{ base }}?status={{ s }}" class="segmented-item shrink-0 whitespace-nowrap{% if status == s %} segmented-active{% endif %}"{% if status == s %} aria-current="page"{% endif %}>{{ _("changes.status." ~ s) }}</a>
-    {% endfor %}
-  </div>
-  <span class="ml-auto text-sm text-muted">{{ ngettext("changes.count", total) }}</span>
+{{ filter_bar(bar, total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+<div class="segmented mb-3 max-w-full overflow-x-auto" role="group" aria-label="{{ _('changes.status') }}">
+  {% for s in statuses %}
+  <a href="{{ bar.address(status=s) }}" class="segmented-item shrink-0 whitespace-nowrap{% if status == s %} segmented-active{% endif %}"{% if status == s %} aria-current="page"{% endif %}>{{ _("changes.status." ~ s) }}</a>
+  {% endfor %}
 </div>
+{{ filter_chips(bar) }}
+{{ filter_found(total) }}
 
 <div class="grid gap-3">
   {% for v in views %}
@@ -18,9 +22,9 @@
     <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">{{ icon("inbox", "size-5") }}</span>
     <div class="min-w-0 flex-1 basis-40">
       <p class="break-words font-medium sm:truncate">{{ v.title }}</p>
-      <p class="break-words text-xs text-muted sm:truncate">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ v.caption or ngettext("changes.fields", v.rows|length) }}</p>
+      <p class="break-words text-xs text-muted sm:truncate">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ v.caption or ngettext("changes.fields", v.fields) }}</p>
     </div>
-    {% if v.cr.status == "pending" and v.has_conflict %}<span class="badge badge-warning">{{ icon("alert", "size-3.5") }}{{ _("changes.conflict") }}</span>{% endif %}
+    {% if v.has_conflict %}<span class="badge badge-warning">{{ icon("alert", "size-3.5") }}{{ _("changes.conflict") }}</span>{% endif %}
     {% if v.lapsed %}<span class="badge badge-warning" data-change-lapsed>{{ icon("alert", "size-3.5") }}{{ _("changes.lapsed") }}</span>{% endif %}
     {% if v.author_note %}<span class="badge badge-warning" data-change-author-note>{{ _(v.author_note) }}</span>{% endif %}
     <span class="badge change-{{ v.cr.status }}">{{ _("changes.status." ~ v.cr.status) }}</span>
@@ -30,15 +34,15 @@
     </div>
   </a>
   {% else %}
-  <div class="empty-state">{{ icon("inbox") }}{{ _("changes.empty") }}</div>
+  <div class="empty-state">{{ icon("inbox") }}
+    {% if bar.narrowed %}
+    <p>{{ _("changes.nothing") }}</p>
+    <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
+    {% else %}{{ _("changes.empty") }}{% endif %}
+  </div>
   {% endfor %}
 </div>
 
-{% if pages > 1 %}
-<nav class="mt-4 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
-  {% if page_no > 1 %}<a class="btn btn-ghost btn-sm" href="?status={{ status }}&p={{ page_no - 1 }}">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
-  <span class="text-sm text-ink-500">{{ _("common.page_of", page=page_no, pages=pages) }}</span>
-  {% if page_no < pages %}<a class="btn btn-ghost btn-sm" href="?status={{ status }}&p={{ page_no + 1 }}">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
-</nav>
-{% endif %}
+{{ pager_nav(pager) }}
+</div>
 {% endblock %}

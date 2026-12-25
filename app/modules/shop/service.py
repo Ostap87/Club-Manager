@@ -15,13 +15,15 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, date
 from decimal import Decimal
 from typing import Any, cast
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import club_timezone
 from app.core.context import ClubContext
 from app.core.db import after_commit, after_rollback, begin_write, utcnow
 from app.core.errors import ValidationFailed
@@ -30,12 +32,14 @@ from app.core.ids import new_id
 from app.core.models import Role, User, UserClub
 from app.core.money import CURRENCIES, parse_money
 from app.core.rbac.service import PermissionService
+from app.core.search import matches, words
 from app.core.storage import Storage, delete_after_commit, new_key
 from app.core.storage.images import ProcessedImage, square_photo
 from app.core.tenancy import NotFound, TenantRepository
+from app.modules.athletes.finding import people_and_things
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
-from app.modules.portal.minors import sent_by_minor
+from app.modules.portal.minors import MinorMarks, sent_by_minor
 from app.modules.shop.basket import (
     LINES_MAX,
     Asked,
@@ -72,7 +76,7 @@ STATUSES = ("new", "ordered", "ready", "issued", "cancelled")
 OPEN = ("new", "ordered", "ready")  # still to be handled
 NAME_MAX, DESCRIPTION_MAX, NOTE_MAX = 160, 2000, 500
 QUANTITY_MAX = 99
-PAGE = 300  # orders shown on the page and returned by the API at once
+PAGE = 300  # orders returned by the API at once
 PRICE_MAX = Decimal("9999999.99")
 CODE = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,39}")
 
@@ -155,11 +159,38 @@ class OrderRow:
     # How many of the size lie free, while the order still waits for its own; None: it has
     # them, it is over, or nobody counts.
     left: int | None = None
+    marks: MinorMarks | None = field(default=None, repr=False, compare=False)  # of the list
 
     @property
     def by_minor(self) -> bool:
         """Asked by the athlete's own account while under 18 (``portal.minors``)."""
-        return bool(self.from_cabinet) and sent_by_minor(self.order)
+        if not self.from_cabinet:
+            return False
+        return self.marks.has(self.order) if self.marks else sent_by_minor(self.order)
+
+
+def live[T](orders: Sequence[T]) -> list[T]:
+    """Without what was cancelled, unless all of it was."""
+    found: list[Any] = [o for o in cast(Any, orders) if o.status != "cancelled"]
+    return found or list(orders)
+
+
+def is_paid(orders: Sequence[Any]) -> bool:
+    return all(o.paid for o in live(orders))
+
+
+@dataclass(frozen=True)
+class FoundGroup:
+    """What was ordered together (or alone), as a list looks for it."""
+
+    key: str  # of the basket, or of the only order
+    statuses: frozenset[str]
+
+    def on_tab(self, tab: str) -> bool:
+        """``tab``: a status, ``open`` (still to be handled) or ``all``."""
+        if tab == "open":
+            return not self.statuses.isdisjoint(OPEN)
+        return tab == "all" or tab in self.statuses
 
 
 @dataclass(frozen=True)
@@ -179,7 +210,7 @@ class OrderGroup:
     @property
     def live(self) -> list[ShopOrder]:
         """Without what was cancelled, unless all of it was."""
-        return [o for o in self.orders if o.status != "cancelled"] or self.orders
+        return live(self.orders)
 
     @property
     def totals(self) -> list[tuple[Decimal, str]]:
@@ -187,7 +218,7 @@ class OrderGroup:
 
     @property
     def paid(self) -> bool:
-        return all(o.paid for o in self.live)
+        return is_paid(self.orders)
 
     @property
     def due(self) -> list[tuple[Decimal, str]]:
@@ -268,7 +299,15 @@ class ShopService:
 
     # ---- catalogue ----------------------------------------------------------------------
 
-    def items(self, *, category: str = "", include_inactive: bool = False) -> list[ShopItem]:
+    def items(
+        self,
+        *,
+        category: str = "",
+        include_inactive: bool = False,
+        q: str = "",
+        availability: str = "",
+    ) -> list[ShopItem]:
+        """``q``: every word in the name or the code."""
         stmt = self.items_repo.query()
         if not include_inactive:
             stmt = stmt.where(ShopItem.is_active.is_(True))
@@ -276,9 +315,13 @@ class ShopService:
             if category not in CATEGORIES:
                 raise ValidationFailed({"category": "shop.error.category"})
             stmt = stmt.where(ShopItem.category == category)
-        return list(
-            self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name, ShopItem.id))
-        )
+        rows = self.items_repo.list(stmt.order_by(ShopItem.sort_order, ShopItem.name, ShopItem.id))
+        if availability:  # of its sizes: what the card says
+            rows = [i for i in rows if i.state == availability]
+        if not q:
+            return list(rows)
+        terms = words(q)
+        return [i for i in rows if terms and matches(terms, i.name, i.code)]
 
     def categories(self, *, include_inactive: bool = False) -> list[str]:
         """Categories that have something, in the catalogue's order."""
@@ -480,6 +523,14 @@ class ShopService:
             or_(ShopOrder.created_by == self.ctx.actor.user_id, ShopOrder.athlete_id.in_(mine))
         )
 
+    def _named(self) -> Any:
+        """The athletes whose names the viewer reads in an order: an administrator also
+        those in the recycle bin."""
+        names = select(Athlete).where(Athlete.club_id == self.ctx.club_id)
+        if self.ctx.actor.is_admin:
+            return names
+        return scoped(names.where(Athlete.deleted_at.is_(None)), self.ctx)
+
     def _rows(self, found: Sequence[ShopOrder]) -> list[OrderRow]:
         """Orders with the athlete's name (when the viewer may see the athlete; an
         administrator also sees one who is in the recycle bin) and whether the item's
@@ -487,9 +538,7 @@ class ShopService:
         ids = {o.athlete_id for o in found if o.athlete_id}
         people: dict[str, Athlete] = {}
         if ids:
-            names = select(Athlete).where(Athlete.club_id == self.ctx.club_id, Athlete.id.in_(ids))
-            if not self.ctx.actor.is_admin:
-                names = scoped(names.where(Athlete.deleted_at.is_(None)), self.ctx)
+            names = self._named().where(Athlete.id.in_(ids))
             people = {a.id: a for a in self.session.scalars(names)}
         item_ids = {o.item_id for o in found if o.item_id}
         open_items: set[str] = set()
@@ -504,6 +553,7 @@ class ShopService:
                 i.id for i in items.values() if i.deleted_at is None and (i.is_active or manage)
             }
         cabinets = self.cabinet_accounts({o.created_by for o in found if o.created_by})
+        marks = MinorMarks(o for o in found if o.created_by in cabinets)
         return [
             OrderRow(
                 o,
@@ -511,6 +561,7 @@ class ShopService:
                 (o.item_id or "") in open_items,
                 cabinets.get(o.created_by or ""),
                 self._left(items.get(o.item_id or ""), o),
+                marks,
             )
             for o in found
         ]
@@ -550,22 +601,67 @@ class ShopService:
         stmt = stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
         return self._rows(self.orders_repo.list(stmt.limit(limit).offset(offset)))
 
-    def groups(self, *, status: str = "", limit: int = PAGE) -> list[OrderGroup]:
-        """The orders as ``orders`` finds them, each with everything ordered together with
-        it, whatever its status."""
-        found = self.orders(status=status, limit=limit)
-        have = {r.order.id for r in found}
-        baskets = {r.order.basket_id for r in found if r.order.basket_id}
-        rest = []
-        if baskets:
-            stmt = self._visible_orders().where(
-                ShopOrder.basket_id.in_(baskets), ShopOrder.id.not_in(have)
-            )
-            rest = self._rows(self.orders_repo.list(stmt))
+    def find_groups(
+        self,
+        *,
+        q: str = "",
+        paid: str = "",
+        days: tuple[date | None, date | None] = (None, None),
+    ) -> list[FoundGroup]:
+        """What was ordered together, or alone, of the visible orders, the newest first.
+        ``q``: every word in the names of the things, the customer or the athlete;
+        ``paid``: yes (all of it) or no; ``days``: from and to, by the club's calendar."""
+        stmt = self._visible_orders().with_only_columns(
+            ShopOrder.id,
+            ShopOrder.basket_id,
+            ShopOrder.status,
+            ShopOrder.paid,
+            ShopOrder.created_at,
+            ShopOrder.athlete_id,
+            ShopOrder.customer,
+            ShopOrder.item_name,
+        )
+        by_key: dict[str, list[Any]] = {}
+        for r in self.session.execute(
+            stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
+        ):
+            by_key.setdefault(r.basket_id or r.id, []).append(r)
+        found = people_and_things(self.session, self._named(), self.perms, q)
+        first, last = days
+        zone = club_timezone(self.session, self.ctx.club_id) if first or last else UTC
+
+        def inside(at: Any) -> bool:
+            day = (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(zone).date()
+            return (first is None or day >= first) and (last is None or day <= last)
+
+        out = []
+        for key, rows in by_key.items():
+            if paid and is_paid(rows) != (paid == "yes"):
+                continue
+            if (first or last) and not inside(rows[0].created_at):
+                continue
+            things = [r.item_name for r in rows]
+            if any(found(a, c, *things) for a, c in {(r.athlete_id, r.customer) for r in rows}):
+                out.append(FoundGroup(key, frozenset(r.status for r in rows)))
+        return out
+
+    def groups(self, keys: Sequence[str]) -> list[OrderGroup]:
+        """The visible orders with these keys of ``find_groups``, in the same order, each
+        with everything ordered together with it, whatever its status."""
         by_key: dict[str, list[OrderRow]] = {}
-        for r in [*found, *rest]:
-            by_key.setdefault(r.order.basket_id or r.order.id, []).append(r)
-        return [OrderGroup(sorted(rows, key=lambda r: r.order.id)) for rows in by_key.values()]
+        for i in range(0, len(keys), 500):
+            part = keys[i : i + 500]
+            stmt = self._visible_orders().where(
+                or_(
+                    ShopOrder.basket_id.in_(part),
+                    ShopOrder.basket_id.is_(None) & ShopOrder.id.in_(part),
+                )
+            )
+            for r in self._rows(self.orders_repo.list(stmt)):
+                by_key.setdefault(r.order.basket_id or r.order.id, []).append(r)
+        return [
+            OrderGroup(sorted(by_key[k], key=lambda r: r.order.id)) for k in keys if k in by_key
+        ]
 
     def counts(self) -> dict[str, int]:
         """Visible orders by status (also ``open`` and ``all``). Things ordered together

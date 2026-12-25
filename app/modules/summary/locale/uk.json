@@ -1,6 +1,7 @@
 {
   "module.summary": "Підсумок місяця",
   "module.summary.about": "Підсумок місяця для тренерів: відвідуваність, оплати та зміни.",
+  "job.summary.monthly": "Щомісячний підсумок",
   "nav.summary": "Підсумок місяця",
   "perm.summary": "Підсумок місяця",
   "summary.level.read": "Перегляд",

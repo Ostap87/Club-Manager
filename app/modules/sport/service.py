@@ -15,10 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.csvfile import BROKEN, csv_rows, refuse_not_csv
 from app.core.db import BusinessModel
 from app.core.errors import ValidationFailed
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.reports import csv_plain, csv_safe
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.disciplines import codes_with_parents
 from app.modules.athletes.models import Athlete, Attire, Discipline, Sex
@@ -467,24 +469,25 @@ class WeightCategoryService:
         require_admin(self.ctx, "import")
         if len(data) > MAX_CSV_BYTES:
             raise ValidationFailed({"file": "sport.error.csv_too_big"})
+        refuse_not_csv(data)
         try:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             raise ValidationFailed({"file": "sport.error.csv_encoding"}) from None
         try:
-            dialect = csv.Sniffer().sniff(text.splitlines()[0] if text else ",", ";,\t")
+            table = [(line, row) for line, row in enumerate(csv_rows(text), start=1) if any(row)]
         except csv.Error:
-            dialect = csv.excel  # type: ignore[assignment]
-        reader = csv.DictReader(io.StringIO(text), dialect=dialect)
-        header = [h.strip().lower() for h in reader.fieldnames or []]
+            raise ValidationFailed({"file": BROKEN}) from None
+        header = [h.strip().lower() for h in table[0][1]] if table else []
         if "name" not in header:
             raise ValidationFailed({"file": "sport.error.csv_header"})
         disciplines, federations = self._lookups()
         existing = {self._key(w): w for w in self.list()}
         created = updated = 0
         errors: list[tuple[int, str]] = []
-        for line, row in enumerate(reader, start=2):
-            norm = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if k}
+        for line, row in table[1:]:
+            cells = zip(header, row, strict=False)
+            norm = {k: csv_plain(v.strip()) for k, v in cells if k}
             if not any(norm.values()):
                 continue
             try:
@@ -528,19 +531,25 @@ class WeightCategoryService:
 
     def export_csv(self) -> str:
         buf = io.StringIO()
-        writer = csv.writer(buf, delimiter=";")
+        writer = csv.writer(buf, delimiter=";", lineterminator="\r\n")
         writer.writerow(CSV_COLUMNS)
+
+        def kg(value: Decimal | None) -> str:
+            # A decimal comma, as in the other files: Excel makes a date of 30.10.
+            return "" if value is None else str(value).replace(".", ",")
+
         for w in self.list():
             writer.writerow(
-                [
+                csv_safe(str(cell))
+                for cell in [
                     (w.discipline.code or w.discipline.name) if w.discipline else "",
                     w.federation.short_name if w.federation else "",
                     w.sex or "",
                     w.age_group or "",
                     w.attire or "",
                     w.name,
-                    "" if w.min_kg is None else w.min_kg,
-                    "" if w.max_kg is None else w.max_kg,
+                    kg(w.min_kg),
+                    kg(w.max_kg),
                     w.sort_order,
                 ]
             )

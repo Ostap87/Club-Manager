@@ -12,7 +12,7 @@ row and says so in words; the unique index of the open issue stops whatever gets
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -29,8 +29,9 @@ from app.core.models import User
 from app.core.money import CURRENCIES, parse_money
 from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.service import PermissionService
+from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
-from app.modules.athletes.domain import fold
+from app.modules.athletes.finding import people_and_things
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.records import Cleaner
@@ -55,7 +56,7 @@ ITEM_STATUSES = (FREE, ISSUED, OVERDUE, LOST)
 ISSUE_STATUSES = ("open", OVERDUE, "returned")
 NAME_MAX, SIZE_MAX, NUMBER_MAX, NOTE_MAX = 160, 40, 40, 500
 DEPOSIT_MAX = Decimal("9999999.99")
-PAGE = 300  # issues shown on the page and returned by the API at once
+PAGE = 300  # issues returned by the API at once
 
 TAKEN = "equipment.error.already_issued"
 NUMBER_TAKEN = "equipment.error.number_taken"
@@ -115,6 +116,12 @@ def conflict(
     return "equipment.error.overlap" if session.scalar(then.limit(1)) is not None else None
 
 
+def _texts(item: EquipmentItem) -> tuple[str | None, ...]:
+    """What a thing is found by; a number is typed with «№» or without it."""
+    number = item.inventory_number
+    return item.name, item.size, f"№{number}" if number else None
+
+
 def _given(raw: Mapping[str, Any]) -> dict[str, Any]:
     """What a partial change says: a field left out (or null) stays, "" clears it."""
     return {k: v for k, v in raw.items() if v is not None}
@@ -150,8 +157,8 @@ class EquipmentService:
     # ---- things -------------------------------------------------------------------------
 
     def items(self, *, q: str = "", kind: str = "", status: str = "") -> list[ItemRow]:
-        """The club's things by name. ``q``: every word in the name, the size or the
-        number."""
+        """The club's things by name. ``q``: every word in the name, the size, the number
+        or the name of who has the thing now (when the viewer may see that)."""
         self.perms.require(f"{ITEM}.read")
         if kind and kind not in KINDS:
             raise ValidationFailed({"kind": "athletes.error.choice"})
@@ -160,24 +167,30 @@ class EquipmentService:
         stmt = self.items_repo.query()
         if kind:
             stmt = stmt.where(EquipmentItem.kind == kind)
-        found = self.items_repo.list(
+        things = self.items_repo.list(
             stmt.order_by(
                 EquipmentItem.name, EquipmentItem.inventory_number.nulls_first(), EquipmentItem.id
             )
         )
-        words = fold(q).split()
-        if words:
-            found = [
-                i
-                for i in found
-                if all(
-                    w in fold(f"{i.name} {i.size or ''} {i.inventory_number or ''}") for w in words
-                )
+        rows = self._item_rows(things, self.issues_repo.query())
+        if q.strip():
+            terms = words(q)
+            rows = [
+                r
+                for r in rows
+                if terms
+                and matches(terms, *_texts(r.item), r.athlete.search_text if r.athlete else None)
             ]
-        rows = self._item_rows(found, self.issues_repo.query())
         if status == ISSUED:  # everything that is with somebody, the overdue too
             return [r for r in rows if r.issue is not None]
         return [r for r in rows if not status or r.status == status]
+
+    def kinds(self) -> list[str]:
+        """The kinds the club has things of, in their order."""
+        self.perms.require(f"{ITEM}.read")
+        stmt = self.items_repo.query().with_only_columns(EquipmentItem.kind).distinct()
+        used = set(self.session.scalars(stmt))
+        return [k for k in KINDS if k in used]
 
     def has_items(self) -> bool:
         self.perms.require(f"{ITEM}.read")
@@ -332,24 +345,95 @@ class EquipmentService:
         self._issue_right("read")
         if status and status not in ISSUE_STATUSES:
             raise ValidationFailed({"status": "athletes.error.choice"})
-        stmt = self._issues()
+        stmt = self._in_order(self._issues(), status)
         if athlete_id:
             stmt = stmt.where(EquipmentIssue.athlete_id == athlete_id)
         if item_id:
             stmt = stmt.where(EquipmentIssue.item_id == item_id)
+        return self.issue_rows(self.session.scalars(stmt.limit(limit)).all())
+
+    def _in_order(self, stmt: Select[Any], status: str) -> Select[Any]:
         if status == "returned":
             stmt = stmt.where(EquipmentIssue.returned_on.is_not(None))
         elif status:
             stmt = stmt.where(EquipmentIssue.returned_on.is_(None))
             if status == OVERDUE:
                 stmt = stmt.where(EquipmentIssue.due_on < self.ctx.today())
-        stmt = stmt.order_by(
+        return stmt.order_by(
             EquipmentIssue.returned_on.is_not(None),
             EquipmentIssue.returned_on.desc().nulls_last(),
-            EquipmentIssue.due_on,
+            EquipmentIssue.due_on.nulls_last(),
             EquipmentIssue.id,
         )
-        return self.issue_rows(self.session.scalars(stmt.limit(limit)).all())
+
+    def find_issues(
+        self,
+        *,
+        status: str = "",
+        q: str = "",
+        kind: str = "",
+        due: tuple[date | None, date | None] = (None, None),
+        club: str = "",
+        narrow: Select[tuple[str]] | None = None,
+    ) -> list[str]:
+        """The ids of the visible issues in the order of :meth:`issues`. ``q``: every word
+        in the name of the athlete or in the thing (a deleted one too); ``due``: the days
+        they are to be returned between; ``club``: the member club of the athlete;
+        ``narrow``: the ids of the athletes to keep."""
+        self._issue_right("read")
+        stmt = self._in_order(self._issues(), status)
+        first, last = due
+        if first is not None:
+            stmt = stmt.where(EquipmentIssue.due_on >= first)
+        if last is not None:
+            stmt = stmt.where(EquipmentIssue.due_on <= last)
+        if club:
+            members = select(Athlete.id).where(Athlete.member_club_id == club)
+            stmt = stmt.where(EquipmentIssue.athlete_id.in_(members))
+        if narrow is not None:
+            stmt = stmt.where(EquipmentIssue.athlete_id.in_(narrow))
+        rows = self.session.execute(
+            stmt.with_only_columns(
+                EquipmentIssue.id, EquipmentIssue.item_id, EquipmentIssue.athlete_id
+            )
+        ).all()
+        if not q.strip() and not kind:
+            return [r.id for r in rows]
+        things = {
+            i.id: i
+            for i in self.session.scalars(
+                select(EquipmentItem).where(EquipmentItem.club_id == self.ctx.club_id)
+            )
+            if not kind or i.kind == kind
+        }
+        found = people_and_things(self.session, self._visible_athletes(), self.perms, q)
+        return [
+            r.id
+            for r in rows
+            if r.item_id in things and found(r.athlete_id, *_texts(things[r.item_id]))
+        ]
+
+    def issue_kinds(self) -> list[str]:
+        """The kinds of the things in the issues the viewer sees."""
+        self._issue_right("read")
+        items = self._issues().with_only_columns(EquipmentIssue.item_id)
+        stmt = select(EquipmentItem.kind).where(
+            EquipmentItem.club_id == self.ctx.club_id, EquipmentItem.id.in_(items)
+        )
+        used = set(self.session.scalars(stmt.distinct()))
+        return [k for k in KINDS if k in used]
+
+    def issues_by_ids(self, ids: Sequence[str]) -> list[IssueRow]:
+        """Visible issues in the order of ``ids``."""
+        rows: list[IssueRow] = []
+        for i in range(0, len(ids), 500):
+            part = ids[i : i + 500]
+            by_id = {
+                x.id: x
+                for x in self.session.scalars(self._issues().where(EquipmentIssue.id.in_(part)))
+            }
+            rows += self.issue_rows(by_id[k] for k in part if k in by_id)
+        return rows
 
     def issue_rows(self, found: Iterable[EquipmentIssue]) -> list[IssueRow]:
         found = list(found)

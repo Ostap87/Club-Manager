@@ -22,6 +22,7 @@ from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, ChangeRequest, ChangeStatus, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.search import matches, words
 from app.core.tenancy import NotFound
 from app.core.ui import blocked_request
 
@@ -54,12 +55,26 @@ class ChangeView:
     # A pending request that will not be applied: why its author may not ask for it any
     # more, in words (``author_lost_right``). It can only be closed.
     lapsed: str | None = None
-    # A mark by the author for whoever decides (a message key, ``change.author_note``).
+    # A mark by the author for whoever decides (a message key, ``change.author_notes``).
     author_note: str | None = None
 
     @property
     def has_conflict(self) -> bool:
         return any(r.conflict for r in self.rows)
+
+
+@dataclass(frozen=True)
+class ChangeBrief:
+    """A request as a line of the list: its values are not put into words."""
+
+    cr: ChangeRequest
+    kind: str
+    title: str
+    caption: str | None
+    fields: int
+    has_conflict: bool
+    lapsed: str | None
+    author_note: str | None
 
 
 class AlreadyDecided(NotFound):
@@ -73,9 +88,9 @@ class AlreadyDecided(NotFound):
 AUTHOR_CHECK_EXTENSION_POINT = "change.author_check"
 
 
-# ...and ``(session, ctx, change request) -> str | None`` here: a message key of a mark
-# shown by the author to whoever decides (who sent it, when that matters).
-AUTHOR_NOTE_EXTENSION_POINT = "change.author_note"
+# ...and ``(session, ctx, change requests) -> dict[id, message key]`` here: a mark shown by
+# the author to whoever decides (who sent it, when that matters). A list asks once for all.
+AUTHOR_NOTES_EXTENSION_POINT = "change.author_notes"
 
 
 class AuthorLostRight(AlreadyDecided):
@@ -188,8 +203,13 @@ class ChangeRequestService:
             or_(*scopes),
         )
 
+    @staticmethod
+    def _known() -> ColumnElement[bool]:
+        return ChangeRequest.entity_type.in_([h.entity_type for h in handlers.all()])
+
     def _base(self) -> Any:
-        stmt = select(ChangeRequest).where(ChangeRequest.club_id == self.ctx.club_id)
+        # A request about something the program no longer knows cannot be shown or decided.
+        stmt = select(ChangeRequest).where(ChangeRequest.club_id == self.ctx.club_id, self._known())
         if not self.ctx.actor.is_admin:
             stmt = stmt.where(
                 or_(ChangeRequest.requested_by == self.ctx.actor.user_id, self._decidable())
@@ -217,6 +237,7 @@ class ChangeRequestService:
         base = select(func.count(ChangeRequest.id)).where(
             ChangeRequest.club_id == self.ctx.club_id,
             ChangeRequest.status == ChangeStatus.PENDING.value,
+            self._known(),
         )
         if self.ctx.actor.is_admin:
             return int(self.session.scalar(base) or 0), 0
@@ -245,6 +266,82 @@ class ChangeRequestService:
         ).all()
         return rows, total
 
+    def kinds(self) -> dict[str, str]:
+        """Entity types of the requests the actor sees, with the message key of each."""
+        found = self._base().with_only_columns(ChangeRequest.entity_type).distinct()
+        labels = {h.entity_type: h.label_key for h in handlers.all()}
+        return {k: labels[k] for k in sorted(self.session.scalars(found)) if k in labels}
+
+    def found(self, status: str | None, kind: str = "", q: str = "") -> Sequence[str]:
+        """Ids of the requests the actor sees, the latest first. ``q``: words of what the
+        request is about, as the list names it for the actor, or of its author's name."""
+        stmt = self._base().order_by(ChangeRequest.requested_at.desc(), ChangeRequest.id.desc())
+        if status:
+            stmt = stmt.where(ChangeRequest.status == status)
+        if kind:
+            stmt = stmt.where(ChangeRequest.entity_type == kind)
+        if not q:
+            return self.session.scalars(stmt.with_only_columns(ChangeRequest.id)).all()
+        terms = words(q)
+        rows = self.session.scalars(stmt).all() if terms else []
+        titles = self._titles(rows)
+        return [cr.id for cr in rows if matches(terms, titles[cr.id], cr.requested_by_name)]
+
+    def _titles(self, rows: Sequence[ChangeRequest]) -> dict[str, str]:
+        """What the requests are about, asked once for every kind of them."""
+        kinds: dict[str, list[ChangeRequest]] = {}
+        for cr in rows:
+            kinds.setdefault(cr.entity_type, []).append(cr)
+        out: dict[str, str] = {}
+        for of_kind in kinds.values():
+            out.update(self._handler(of_kind[0]).titles(self.session, self.ctx, of_kind))
+        return out
+
+    def briefs(self, ids: Sequence[str], t: Translator) -> Sequence[ChangeBrief]:
+        """The lines of the list for these requests of the actor, in this order."""
+        rows = [
+            cr
+            for i in range(0, len(ids), 500)
+            for cr in self.session.scalars(
+                self._base().where(ChangeRequest.id.in_(ids[i : i + 500]))
+            )
+        ]
+        place = {change_id: n for n, change_id in enumerate(ids)}
+        rows.sort(key=lambda cr: place[cr.id])
+        titles, notes = self._titles(rows), self.author_notes(rows)
+        return [
+            ChangeBrief(
+                cr=cr,
+                kind=t.gettext(self._handler(cr).label_key),
+                title=titles[cr.id],
+                caption=self._handler(cr).caption(cr, t),
+                fields=len(cr.payload),
+                has_conflict=self._conflict(cr, t),
+                lapsed=self.lapsed(cr),
+                author_note=notes.get(cr.id),
+            )
+            for cr in rows
+        ]
+
+    def _conflict(self, cr: ChangeRequest, t: Translator) -> bool:
+        """What :attr:`ChangeView.has_conflict` says of the request: only one that waits is
+        compared with the values of now, and only values that differ are put into words."""
+        if cr.status != ChangeStatus.PENDING.value:
+            return False
+        h = self._handler(cr)
+        own = h.rows(self.session, self.ctx, cr, t)
+        if own is not None:
+            return any(row.conflict for row in own)
+        if cr.action != "update":
+            return False
+        now = h.current(self.session, self.ctx, cr)
+        return any(
+            h.format_value(self.session, self.ctx, f, cr.before.get(f), t)
+            != h.format_value(self.session, self.ctx, f, now.get(f), t)
+            for f in cr.payload
+            if cr.before.get(f) != now.get(f)
+        )
+
     def get(self, change_id: str) -> ChangeRequest:
         cr = self.session.scalar(self._base().where(ChangeRequest.id == change_id))
         if cr is None:
@@ -258,6 +355,13 @@ class ChangeRequestService:
         return h
 
     def view(self, cr: ChangeRequest, t: Translator) -> ChangeView:
+        return self.views([cr], t)[0]
+
+    def views(self, rows: Sequence[ChangeRequest], t: Translator) -> Sequence[ChangeView]:
+        notes = self.author_notes(rows)
+        return [self._view(cr, t, notes.get(cr.id)) for cr in rows]
+
+    def _view(self, cr: ChangeRequest, t: Translator, note: str | None) -> ChangeView:
         h = self._handler(cr)
         own: Sequence[DiffRow] | None = h.rows(self.session, self.ctx, cr, t)
         if own is None:
@@ -271,7 +375,7 @@ class ChangeRequestService:
             row_head_key=h.row_head_key,
             caption=h.caption(cr, t),
             lapsed=self.lapsed(cr),
-            author_note=self.author_note(cr),
+            author_note=note,
         )
 
     def lapsed(self, cr: ChangeRequest) -> str | None:
@@ -280,12 +384,13 @@ class ChangeRequestService:
             return None
         return self.author_lost_right(cr)
 
-    def author_note(self, cr: ChangeRequest) -> str | None:
-        for _module, note in registry.extensions(AUTHOR_NOTE_EXTENSION_POINT):
-            key = note(self.session, self.ctx, cr)
-            if key:
-                return str(key)
-        return None
+    def author_notes(self, rows: Sequence[ChangeRequest]) -> dict[str, str]:
+        """The marks by the authors of these requests, by the id of the request: asked
+        once for all of them."""
+        found: dict[str, str] = {}
+        for _module, notes in registry.extensions(AUTHOR_NOTES_EXTENSION_POINT):
+            found = {**notes(self.session, self.ctx, rows), **found}
+        return found
 
     def close_lapsed(self, change_id: str) -> ChangeRequest | None:
         """Close a pending request whose author lost the right to ask, with the reason as

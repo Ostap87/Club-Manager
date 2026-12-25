@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 
 # Everything typed as an apostrophe, and marks that are not seen at all: left out.
 _DROP = dict.fromkeys(
@@ -42,6 +43,21 @@ def fold_name(text: str) -> str:
     """The form names are compared in: no case, no apostrophes, a hyphen is a space, «ґ» is
     «г»."""
     return _plain(text).replace("ґ", "г")
+
+
+def finder(q: str) -> Callable[..., bool]:
+    """``found(*texts)`` for the search of a list: every word of ``q`` is part of one of the
+    texts, in any case and with any apostrophe. An empty search finds everything; one of
+    signs only, nothing."""
+    terms = fold_name(q).split()
+
+    def found(*texts: str | None) -> bool:
+        if not terms:
+            return not q.strip()
+        hay = fold_name(" ".join(t for t in texts if t))
+        return all(term in hay for term in terms)
+
+    return found
 
 
 def sort_key(text: str) -> str:

@@ -9,20 +9,22 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from app.core.auth.account_lock import hold_own_account, let_go
 from app.core.auth.service import AuthService
 from app.core.auth.sign_in_changes import note
 from app.core.config import Settings
-from app.core.context import ClubContext
+from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
+from app.core.filters import FilterBar
 from app.core.models import STAFF_ROLES, User, UserClub, UserSession
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.domain import normalize_email
 from app.modules.athletes.models import Discipline, MemberClub
@@ -48,7 +50,7 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
-from app.modules.notifications.rules import KIND_RESOURCES, KINDS
+from app.modules.notifications.rules import KIND_RESOURCES, KINDS, PROGRAM_TROUBLE
 
 NOTIFICATION = "notification"
 CHANNELS = tuple(c.value for c in Channel)
@@ -549,6 +551,12 @@ class InboxService:
 # ---- delivery log (admin) -----------------------------------------------------------------
 
 
+def not_the_owners(actor: Actor) -> ColumnElement[bool]:
+    """The notices about the program's own failures are the super-administrator's alone: the
+    club's administrators see neither them nor the address they go to."""
+    return true() if actor.is_superadmin else Delivery.kind != PROGRAM_TROUBLE
+
+
 class DeliveryLog:
     STATUSES = tuple(s.value for s in DeliveryStatus)
 
@@ -558,24 +566,90 @@ class DeliveryLog:
         self.session = session
         self.ctx = ctx
 
+    def _seen(self) -> ColumnElement[bool]:
+        return and_(Delivery.club_id == self.ctx.club_id, not_the_owners(self.ctx.actor))
+
     def list(self, status: str = "", limit: int = 200) -> Sequence[Delivery]:
-        stmt = select(Delivery).where(Delivery.club_id == self.ctx.club_id)
+        stmt = select(Delivery).where(self._seen())
         if status in self.STATUSES:
             stmt = stmt.where(Delivery.status == status)
         return self.session.scalars(stmt.order_by(Delivery.created_at.desc()).limit(limit)).all()
 
-    def counts(self) -> dict[str, int]:
-        rows = self.session.execute(
-            select(Delivery.status, func.count(Delivery.id))
-            .where(Delivery.club_id == self.ctx.club_id)
-            .group_by(Delivery.status)
+    def found(self, bar: FilterBar) -> Select[tuple[Delivery]]:
+        """The deliveries of the club that answer the filters, whatever their state."""
+        stmt = select(Delivery).where(self._seen())
+        if kind := bar.one("kind"):
+            stmt = stmt.where(Delivery.kind == kind)
+        if channel := bar.one("channel"):
+            stmt = stmt.where(Delivery.channel == channel)
+        return stmt.where(self._recipient(bar.q)) if bar.q else stmt
+
+    def _recipient(self, q: str) -> ColumnElement[bool]:
+        """The address or the chat, the person whose account it is, or the club's own
+        recipient by its name. An account the viewer is not shown is not found by name."""
+        terms = words(q)
+        if not terms:
+            return false()
+        users = self.session.execute(
+            select(User.id, User.display_name)
+            .join(UserClub, UserClub.user_id == User.id)
+            .where(UserClub.club_id == self.ctx.club_id, visible_users(self.ctx.actor))
         )
+        places = self.session.execute(
+            select(NotificationDestination.id, NotificationDestination.name).where(
+                NotificationDestination.club_id == self.ctx.club_id
+            )
+        )
+        return or_(
+            and_(
+                Delivery.channel != Channel.IN_APP.value,
+                func.lower(Delivery.recipient).contains(q.lower(), autoescape=True),
+            ),
+            Delivery.recipient_user_id.in_([i for i, name in users if matches(terms, name)]),
+            Delivery.destination_id.in_([i for i, name in places if matches(terms, name)]),
+        )
+
+    def page(
+        self, stmt: Select[tuple[Delivery]], status: str, places: Sequence[int]
+    ) -> Sequence[Delivery]:
+        """The deliveries at these places of what was found, the latest first."""
+        if not places:
+            return []
+        if status:
+            stmt = stmt.where(Delivery.status == status)
+        stmt = stmt.order_by(Delivery.created_at.desc(), Delivery.id.desc())
+        return self.session.scalars(stmt.offset(places[0]).limit(len(places))).all()
+
+    def names(self, rows: Sequence[Delivery]) -> dict[str, str]:
+        """Whose accounts the deliveries go to, by the id of the delivery."""
+        ids = {d.recipient_user_id for d in rows if d.recipient_user_id}
+        if not ids:
+            return {}
+        names = {
+            user_id: name
+            for user_id, name in self.session.execute(
+                select(User.id, User.display_name).where(
+                    User.id.in_(ids), visible_users(self.ctx.actor)
+                )
+            )
+        }
+        return {d.id: names[d.recipient_user_id] for d in rows if d.recipient_user_id in names}
+
+    def used(self, column: Any) -> Sequence[str]:
+        """The values of a column the club's deliveries have: what there is to choose."""
+        stmt = select(column).where(self._seen()).distinct()
+        return sorted(self.session.scalars(stmt))
+
+    def counts(self, stmt: Select[tuple[Delivery]] | None = None) -> dict[str, int]:
+        """How many deliveries of every state: of the club, or of what was found."""
+        if stmt is None:
+            stmt = select(Delivery).where(self._seen())
+        of_state = stmt.with_only_columns(Delivery.status, func.count(Delivery.id))
+        rows = self.session.execute(of_state.group_by(Delivery.status))
         return {str(s): int(n) for s, n in rows}
 
     def get(self, id_: str) -> Delivery:
-        d = self.session.scalar(
-            select(Delivery).where(Delivery.id == id_, Delivery.club_id == self.ctx.club_id)
-        )
+        d = self.session.scalar(select(Delivery).where(Delivery.id == id_, self._seen()))
         if d is None:
             raise NotFound(id_)
         return d

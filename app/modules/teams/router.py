@@ -13,10 +13,12 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession, Perms, SettingsDe
 from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, Params, multi_params
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import to_cell
 from app.core.web.templating import Page, PageDep, redirect
+from app.modules.athletes.filters import club_field
 from app.modules.athletes.flags import athlete_flags
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import form_values
@@ -50,7 +52,7 @@ from app.modules.teams.schemas import (
     TeamOut,
     TeamProposalOut,
 )
-from app.modules.teams.service import TEAM, TEAM_FIELDS, Saved, TeamService
+from app.modules.teams.service import PICKER_ROWS, TEAM, TEAM_FIELDS, Saved, TeamService
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["teams"])
@@ -75,6 +77,7 @@ def _common(svc: TeamService) -> dict[str, Any]:
         "transports": [x.value for x in Transport],
         "member_clubs": svc.owner_clubs(),
         "disciplines": svc.disciplines(),
+        "picker_rows": PICKER_ROWS,
         "age_groups": AgeGroupService(svc.session, svc.ctx).groups(),
         "can_write": svc.can_write(),
         "can_edit": svc.can_edit(),
@@ -114,27 +117,41 @@ def tournament_context(session: Session, ctx: ClubContext, tournament: Any) -> d
 # ---- list and forms -------------------------------------------------------------------
 
 
+def _list_fields(svc: TeamService, t: Translator, params: Params) -> list[Field]:
+    when = tuple(Option(w, t.gettext(f"teams.filter.{w}")) for w in ("upcoming", "past"))
+    status = tuple(Option(s.value, t.gettext(f"teams.status.{s.value}")) for s in TeamStatus)
+    disciplines = tuple(Option(d.id, d.name) for d in svc.disciplines())
+    out = [
+        Field("when", t.gettext("teams.filter.when"), "choice", when, place=QUICK),
+        *club_field(svc.owner_clubs(), t, params),
+        Field("status", t.gettext("teams.filter.status"), "choice", status),
+    ]
+    if disciplines:
+        label = t.gettext("teams.filter.discipline")
+        out.append(Field("discipline", label, "choice", disciplines))
+    return out
+
+
 @web.get("/teams")
-def teams_page(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    perms: Perms,
-    status: str = "",
-    when: str = "",
-    club: str = "",
-    discipline: str = "",
-    q: str = "",
-) -> Response:
+def teams_page(page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms) -> Response:
     perms.require(f"{TEAM}.read")
     svc = _svc(db, ctx, perms, page.t)
-    teams = svc.find(status=status, when=when, club=club, discipline=discipline, q=q)
-    filters = {"status": status, "when": when, "club": club, "discipline": discipline, "q": q}
+    params = multi_params(page.request.query_params.multi_items())
+    fields = _list_fields(svc, page.t, params)
+    bar = FilterBar(
+        "teams", "/teams", fields, params, page.t, page.t.gettext("teams.filter.search")
+    )
+    teams = svc.find(
+        status=bar.one("status"),
+        when=bar.one("when"),
+        club=bar.one("club"),
+        discipline=bar.one("discipline"),
+        q=bar.q,
+    )
     return page.render(
         "teams/list.html",
+        bar=bar,
         cards=svc.cards(teams),
-        filters=filters,
-        filtered=any(filters.values()),
         today=svc.today,
         **_common(svc),
     )
@@ -334,6 +351,7 @@ def team_page(
         return page.render(
             "teams/_picker_list.html",
             team=team,
+            picker_rows=PICKER_ROWS,
             candidates=[
                 (a, svc.display_name(a, access[a.id])) for a in found if a.id not in roster_ids
             ],

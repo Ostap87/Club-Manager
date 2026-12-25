@@ -50,6 +50,11 @@ FAILURES_SHOWN = timedelta(days=30)
 DEFAULT_ACTION = "attention.action.open"
 
 
+class AttentionUnknown(Exception):
+    """Raised by ``AttentionSource.troubles``: it cannot be said now whether there is a
+    problem (the disk did not answer), so nothing is told and nothing is over."""
+
+
 @dataclass(frozen=True)
 class AttentionItem:
     """One thing to do.
@@ -85,6 +90,12 @@ class AttentionItem:
     # The id of the athlete it is about, when it is about one: the page then says what
     # else waits about the same person. The viewer already sees each of those items.
     athlete_id: str = ""
+    # For ``AttentionSource.troubles``. The problem is the whole installation's, not one
+    # club's: it is told once and not in every club.
+    installation: bool = False
+    # The channel of notices that does not work ("email", "telegram"): the notice about it
+    # goes by the others.
+    channel: str = ""
 
 
 @dataclass
@@ -145,3 +156,8 @@ class AttentionSource:
     admin_right: str | None = None
     # The installation's own matters: the super-administrator's alone.
     superadmin_only: bool = False
+    # What of the program itself does not work now: the owner is told by the channels he has
+    # set up, once when it begins and once when it is over (``app/modules/attention/
+    # troubles.py``). Same items or fewer than ``items``; their words leave the program, so
+    # no names, addresses, paths or answers of a server.
+    troubles: Callable[[AttentionQuery], Iterable[AttentionItem]] | None = None

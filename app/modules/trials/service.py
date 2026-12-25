@@ -18,7 +18,7 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import ColumnElement, Select, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit.service import bind_actor, record
@@ -28,8 +28,10 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import Translator
+from app.core.jobs import partly_failed
 from app.core.models import Club
 from app.core.modules.registry import ModuleAccess
+from app.core.names import sort_key
 from app.core.options import ClubOptions
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import current_storage
@@ -37,7 +39,7 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.domain import normalize_email, normalize_phone
 from app.modules.athletes.extensions import AthleteFlag, HeaderBadge, TrainingRef
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
-from app.modules.athletes.queries import coach_scope
+from app.modules.athletes.queries import coach_scope, search
 from app.modules.athletes.service import AthleteService, MemberClubService
 from app.modules.groups.models import TrainingGroup
 from app.modules.groups.service import GROUP, GroupService, parse_hhmm
@@ -127,6 +129,10 @@ class TrialFilter:
     status: str = ""
     # Only the first trials of the period's newcomers (the "newcomers" of ``stats``).
     newcomers: bool = False
+    # The filters of the page only.
+    group_id: str = ""
+    source: str = ""
+    q: str = ""  # a name, and by right a phone or a birth date
 
     @classmethod
     def parse(cls, params: Mapping[str, str], today: date) -> TrialFilter:
@@ -311,9 +317,10 @@ def hourly_sync(session: Session) -> None:
             if ModuleAccess(session, club_id).is_enabled(MODULE):
                 sync_conversions(session, club_id)
             session.commit()
-        except Exception:
+        except Exception as e:
             session.rollback()
             log.exception("trials: conversions of club %s failed", club_id)
+            partly_failed(e)
 
 
 # ---- the staff ----------------------------------------------------------------------------
@@ -386,7 +393,40 @@ class TrialService:
             )
         return out
 
+    def filter_groups(self) -> list[tuple[str, str]]:
+        """The groups of the trials the viewer sees, id and name: a choice of the filter."""
+        used = self._query().with_only_columns(Trial.group_id)
+        stmt = select(TrainingGroup.id, TrainingGroup.name).where(
+            TrainingGroup.club_id == self.ctx.club_id, TrainingGroup.id.in_(used)
+        )
+        found = [(i, name) for i, name in self.session.execute(stmt)]
+        return sorted(found, key=lambda g: (sort_key(g[1]), g[0]))
+
+    def _found(self, q: str) -> ColumnElement[bool]:
+        """Whose name matches. By a phone, an e-mail or a birth date only the athletes the
+        viewer may open are found, and only with the right to read those."""
+        names = search(q)
+        contacts = self.perms.can_read("athlete.contacts")
+        births = self.perms.can_read("athlete.core")
+        if not contacts and not births:
+            return names
+        more = search(q, contacts=contacts, births=births)
+        own = coach_scope(self.ctx)
+        return or_(names, more if own is None else and_(own, more))
+
     def rows(self, f: TrialFilter) -> list[TrialRow]:
+        """The trials of the filter, the latest first."""
+        return self.of_ids(self.ids(f))
+
+    def of_ids(self, ids: Sequence[str]) -> list[TrialRow]:
+        """The rows of these trials, in this order."""
+        found: dict[str, tuple[Trial, Athlete]] = {}
+        for i in range(0, len(ids), 500):
+            stmt = self._query().where(Trial.id.in_(ids[i : i + 500]))
+            found.update((t.id, (t, a)) for t, a in self.session.execute(stmt))
+        return self._rows([found[i] for i in ids if i in found])
+
+    def ids(self, f: TrialFilter) -> list[str]:
         self.perms.require(f"{TRIAL}.read")
         stmt = self._query().where(
             or_(
@@ -398,22 +438,30 @@ class TrialService:
             stmt = stmt.where(Trial.member_club_id == f.member_club_id)
         if f.status:
             stmt = stmt.where(Trial.status == f.status)
+        if f.group_id:
+            stmt = stmt.where(Trial.group_id == f.group_id)
+        if f.source:
+            stmt = stmt.where(Trial.source == f.source)
         stmt = stmt.order_by(
             func.coalesce(Trial.trial_date, Trial.first_contact_on).desc(),
             Trial.trial_time.desc().nulls_last(),
             Trial.created_at.desc(),
+            Trial.id,
         )
-        pairs = [(t, a) for t, a in self.session.execute(stmt)]
+        if f.q:
+            stmt = stmt.where(self._found(f.q))
+        light = stmt.with_only_columns(Trial.id, Trial.athlete_id, Trial.first_contact_on)
+        rows = self.session.execute(light).all()
         if f.newcomers:
-            fresh, _starts = self._period_newcomers({a.id for _t, a in pairs}, f)
+            fresh, _starts = self._period_newcomers({a for _t, a, _d in rows}, f)
             # One row a newcomer: the trial of the first contact; of two on that day, the
             # one entered first (the list runs newest first).
             kept: dict[str, str] = {}
-            for t, a in reversed(pairs):
-                if fresh.get(a.id) == t.first_contact_on and a.id not in kept:
-                    kept[a.id] = t.id
-            pairs = [(t, a) for t, a in pairs if kept.get(a.id) == t.id]
-        return self._rows(pairs)
+            for trial_id, athlete_id, day in reversed(rows):
+                if fresh.get(athlete_id) == day and athlete_id not in kept:
+                    kept[athlete_id] = trial_id
+            rows = [r for r in rows if kept.get(r[1]) == r[0]]
+        return [r[0] for r in rows]
 
     def _period_newcomers(
         self, athlete_ids: Iterable[str], f: TrialFilter

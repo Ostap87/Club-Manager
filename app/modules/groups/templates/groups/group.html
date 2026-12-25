@@ -4,6 +4,7 @@
 {% from "core/partials/_phone.html" import phone_value with context %}
 {% from "core/partials/_form.html" import csrf, field_error, field_label, invalid_attrs, error_summary with context %}
 {% from "groups/_change.html" import change_badge, change_details, short_day, training_url with context %}
+{% block head %}<script src="{{ static('js/keep-ticks.js') }}" defer></script>{% endblock %}
 {% block title %}{{ group.name }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/schedule/groups">{{ icon("chevron-left", "size-4") }}{{ _("groups.title") }}</a>{% endblock %}
 {% block heading %}<span class="[overflow-wrap:anywhere]">{{ group.name }}</span>{% endblock %}
@@ -113,21 +114,12 @@
     <details class="border-t border-tint" id="add-members" tabindex="-1"{% if not members or errors.athlete_ids %} open{% endif %} data-add-members>
       <summary class="cursor-pointer px-5 py-3 text-sm font-medium text-accent-700 dark:text-accent-400">{{ _("groups.members.add") }}</summary>
       {% if candidates %}
-      <form method="post" action="/schedule/groups/{{ group.id }}/members" class="grid gap-3 px-5 pb-5" x-data="{ q: '' }">
+      <form method="post" action="/schedule/groups/{{ group.id }}/members" class="grid gap-3 px-5 pb-5">
         {{ csrf() }}
         {% if places.full and group.is_active %}<p class="alert alert-info text-sm" data-full-hint>{{ _("groups.places.full_hint") }}</p>{% elif places.full %}<p class="alert alert-info text-sm" data-inactive-hint>{{ _("groups.places.inactive_hint") }}</p>{% endif %}
-        <div class="input-icon">{{ icon("search") }}<input class="input" type="search" x-model="q" aria-label="{{ _('groups.members.search') }}" placeholder="{{ _('groups.members.search') }}"></div>
-        <ul class="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2" role="list">
-          {% for a in candidates %}
-          <li data-name="{{ a.full_name|lower }}" x-show="!q || $el.dataset.name.includes(q.toLowerCase())">
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-tint/75">
-              <input class="checkbox" type="checkbox" name="athlete_id" value="{{ a.id }}"{% if a.id in picked %} checked{% endif %}>
-              <span class="min-w-0 flex-1 break-words sm:truncate">{{ a.full_name }}</span>
-              <span class="text-xs tabular-nums text-ink-400">{{ a.birth_date.year }}</span>
-            </label>
-          </li>
-          {% endfor %}
-        </ul>
+        {# static/js/keep-ticks.js keeps the ticked ones through the search. #}
+        <div class="input-icon">{{ icon("search") }}<input class="input" type="search" id="candidates-q" name="q" maxlength="100" autocomplete="off" aria-label="{{ _('groups.members.search') }}" placeholder="{{ _('groups.members.search') }}" aria-controls="candidates" hx-get="/schedule/groups/{{ group.id }}" hx-target="#candidates" hx-swap="outerHTML" hx-trigger="input changed delay:300ms" hx-sync="this:replace"></div>
+        {% include "groups/_candidates.html" %}
         {% if places.full and group.is_active %}
         <div>
           {{ field_label("w-note", _("groups.waitlist.note")) }}

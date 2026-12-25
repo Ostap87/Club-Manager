@@ -23,6 +23,7 @@ from app.core.admin import (
     personal_data,
     trash,
 )
+from app.core.admin.accounts import accounts_page
 from app.core.admin.common import _cell_error, _unprocessable
 from app.core.admin.service import (
     AdminRightsService,
@@ -34,10 +35,11 @@ from app.core.auth.deps import AdminActor, AdminArea, DbSession, SettingsDep
 from app.core.auth.reset import EMAIL_CHANNEL, ResetLimitReached
 from app.core.config import Settings
 from app.core.context import Actor
+from app.core.filters import multi_params
 from app.core.invitations.links import stashed_link
-from app.core.invitations.service import InvitationService, state_of
+from app.core.invitations.service import InvitationService
 from app.core.models import ClubRole, Role
-from app.core.modules.registry import actor_role_label
+from app.core.modules.registry import actor_role_labels
 from app.core.rbac.account_scope import is_protected, may_change_account
 from app.core.rbac.admin_rights import ADMIN_RIGHTS, BY_KEY
 from app.core.rbac.permissions import Level
@@ -77,10 +79,22 @@ def render_users(
     **extra: Any,
 ) -> Response:
     """The users page: accounts, waiting invitations and the two dialogs."""
-    svc = UserAdminService(db, actor, settings)
     invites = InvitationService(db, settings)
-    rows = svc.list(include_deleted=show_deleted)
-    roles = svc.roles()
+    params = multi_params(page.request.query_params.multi_items())
+    found = accounts_page(db, actor, settings, page.t, params, deleted=show_deleted)
+    rows = found.rows
+    roles = UserAdminService(db, actor, settings).roles()
+    people = [
+        Actor(
+            row.user.id,
+            row.user.display_name,
+            actor.club_id,
+            row.role,
+            is_superadmin=row.user.is_superadmin,
+            club_role=row.club_role,
+        )
+        for row in rows
+    ]
     staff_options = [
         option
         for option in invites.options(actor.club_id)
@@ -88,30 +102,21 @@ def render_users(
     ]
     context: dict[str, Any] = {
         "rows": rows,
+        "bar": found.bar,
+        "pager": found.pager,
+        "total": found.total,
+        "only_invitations": found.only_invitations,
         "locked_accounts": {r.user.id for r in rows if not may_change_account(actor, r.user)},
-        # How each person's role is named, as in their own user menu (``actor_role_label``).
-        "role_keys": {
-            row.user.id: actor_role_label(
-                db,
-                Actor(
-                    row.user.id,
-                    row.user.display_name,
-                    actor.club_id,
-                    row.role,
-                    is_superadmin=row.user.is_superadmin,
-                    club_role=row.club_role,
-                ),
-            )
-            for row in rows
-        },
+        # How each person's role is named, as in their own user menu (``actor_role_labels``).
+        "role_keys": dict(
+            zip([p.user_id for p in people], actor_role_labels(db, people), strict=True)
+        ),
         "show_deleted": show_deleted,
         "roles": roles,
         "errors": {},
         "form": {},
         "tab": "users",
-        "invitations": [
-            (inv, state_of(inv), invites.describe(inv)) for inv in invites.waiting(actor)
-        ],
+        "invitations": found.invitations,
         # The dialog invites staff; an option shows for the roles of its tiers.
         "invite_options": [(option, option.choices(db, actor.club_id)) for option in staff_options],
         "option_roles": {

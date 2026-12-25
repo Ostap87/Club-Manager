@@ -1,11 +1,18 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "broadcast/_macros.html" import status_badge with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.broadcasts") }}{% endblock %}
 {% block heading %}{{ _("nav.broadcasts") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("broadcast.lead") }}</p>{% endblock %}
-{% block actions %}{% if can_send and rows %}<a class="btn btn-primary" href="/broadcasts/new" data-new-broadcast>{{ icon("plus", "size-4") }}{{ _("broadcast.new") }}</a>{% endif %}{% endblock %}
+{% block actions %}{% if can_send and (rows or bar.narrowed) %}<a class="btn btn-primary" href="/broadcasts/new" data-new-broadcast>{{ icon("plus", "size-4") }}{{ _("broadcast.new") }}</a>{% endif %}{% endblock %}
 {% block content %}
+{% if rows or bar.narrowed %}{{ filter_bar(bar, pager.total) }}{% endif %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{% if bar.narrowed %}{{ filter_found(pager.total) }}{% endif %}
 {% if rows %}
 <section class="card p-0" aria-label="{{ _('nav.broadcasts') }}">
   <div class="table-scroll">
@@ -37,16 +44,15 @@
     </table>
   </div>
 </section>
-{% if pages > 1 %}
-<nav class="mt-5 flex items-center justify-between" aria-label="{{ _('common.pagination') }}">
-  {% if p > 1 %}<a class="btn btn-ghost btn-sm" href="/broadcasts?p={{ p - 1 }}">{{ icon("chevron-left", "size-4") }}{{ _("common.prev") }}</a>{% else %}<span></span>{% endif %}
-  <span class="text-sm text-muted">{{ _("common.page_of", page=p, pages=pages) }}</span>
-  {% if p < pages %}<a class="btn btn-ghost btn-sm" href="/broadcasts?p={{ p + 1 }}">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
-</nav>
-{% endif %}
+{{ pager_nav(pager) }}
+{% elif bar.narrowed %}
+<div class="card empty-state">{{ icon("megaphone") }}<p>{{ _("broadcast.nothing") }}</p>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
+</div>
 {% else %}
 <div class="card empty-state">{{ icon("megaphone") }}<p class="font-medium">{{ _("broadcast.empty") }}</p><p class="text-sm">{{ _("broadcast.empty_hint") if can_send else _("broadcast.empty_no_right") }}</p>
   {% if can_send %}<a class="btn btn-primary mt-2" href="/broadcasts/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("broadcast.new") }}</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

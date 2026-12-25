@@ -68,6 +68,27 @@ def test_the_payment_dialog_is_modal_and_gives_the_focus_back(page: Page) -> Non
     expect(opener).to_be_focused()
 
 
+def test_the_whole_debt_is_filled_in_by_its_button(page: Page) -> None:
+    login(page)
+    _membership(page)
+    dialog = page.locator("[data-pay-dialog]")
+    dialog.locator("xpath=preceding-sibling::button").click()
+    amount = page.locator("#pay-amount-" + page.url.rsplit("/", 1)[1])
+    expect(amount).to_have_value("")
+    dialog.locator("[data-pay-whole]").click()
+    page.keyboard.press("Escape")  # given up: the next time the field is empty again
+    dialog.locator("xpath=preceding-sibling::button").click()
+    expect(amount).to_have_value("")
+    dialog.locator("[data-pay-whole]").click()
+    expect(amount).to_have_value("800.00")
+    expect(amount).to_be_focused()
+    page.set_viewport_size({"width": 360, "height": 740})
+    assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+    dialog.locator("button[type=submit]").click()
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("[data-pay-whole]")).to_have_count(0)
+
+
 def test_a_refused_payment_reopens_the_dialog_with_the_values(page: Page) -> None:
     login(page)
     _membership(page)

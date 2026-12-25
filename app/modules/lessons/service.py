@@ -287,7 +287,7 @@ class LessonService:
             )
         )
 
-    def library(self, t: Any, *, q: str = "", include_inactive: bool = False) -> list[LibraryRow]:
+    def library(self, *, include_inactive: bool = False) -> list[Lesson]:
         """Lessons of the club by section order, then their own order and title."""
         stmt = (
             self.lessons.query()
@@ -302,10 +302,10 @@ class LessonService:
         )
         if not include_inactive:
             stmt = stmt.where(Lesson.is_active.is_(True))
-        rows = list(self.lessons.list(stmt))
-        needle = q.strip().casefold()
-        if needle:  # SQLite's lower() knows no Cyrillic: the title is matched here
-            rows = [r for r in rows if needle in r.title.casefold()]
+        return list(self.lessons.list(stmt))
+
+    def library_rows(self, rows: Sequence[Lesson], t: Any) -> list[LibraryRow]:
+        """The lines of the library: for whom a lesson is and how many watched it."""
         counts = self.watched_counts([r.id for r in rows])
         return [
             LibraryRow(r, self.audience_name(r, t), counts.get(r.id, 0), self.may_manage(r))

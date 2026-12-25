@@ -104,6 +104,7 @@ class Sources:
         self.perms = perms
         self._usable: dict[str, bool] = {}
         self._group_names: dict[str, str] | None = None
+        self._tournament_names: dict[str, str] | None = None
 
     # ---- rights -------------------------------------------------------------------------
 
@@ -283,12 +284,14 @@ class Sources:
             elif key in SEGMENT_KEYS:
                 parts.append(t.gettext(f"broadcast.segment.{key}"))
         if selection.get(TOURNAMENTS):
-            svc = self._tournaments() if self.usable(TOURNAMENTS) else None
+            if self._tournament_names is None:
+                seen = self._tournaments().list() if self.usable(TOURNAMENTS) else []
+                self._tournament_names = {one.id: one.name for one in seen}
             for i in selection[TOURNAMENTS]:
-                one = self._tournament(svc, i) if svc is not None else None
+                name = self._tournament_names.get(i)
                 parts.append(
-                    t.gettext("broadcast.to.tournament", name=one.name)
-                    if one is not None
+                    t.gettext("broadcast.to.tournament", name=name)
+                    if name is not None
                     else t.gettext("broadcast.to.tournament_gone")
                 )
         if selection.get(ATHLETES):

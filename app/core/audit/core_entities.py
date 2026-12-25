@@ -86,7 +86,7 @@ PREFERENCES = {
 
 
 def _pref_key(t: Translator, value: Any) -> str | None:
-    key = PREFERENCES.get(str(value))
+    key = "filter.saved.title" if str(value).startswith("filters.") else PREFERENCES.get(str(value))
     return t.gettext(key) if key else None
 
 

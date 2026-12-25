@@ -1,6 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}{% if bar %}<script src="{{ static('js/filters.js') }}" defer></script>{% endif %}{% endblock %}
 {% block title %}{{ _("polls.results.title") }}{% endblock %}
 {% block heading %}{{ _("polls.results.title") }}{% endblock %}
 {% block breadcrumbs %}<a class="breadcrumb" href="/broadcasts/{{ broadcast.id }}">{{ icon("chevron-left", "size-4") }}{{ _("polls.results.to_broadcast") }}</a>{% endblock %}
@@ -60,13 +62,20 @@
   {% if r.voted_cabinet is none %}<p class="mt-2 text-xs text-muted">{{ _("polls.results.no_split") }}</p>{% endif %}
   {% endif %}
 </section>
-{% if not poll.anonymous and not r.hidden %}
-<div class="grid items-start gap-6 lg:grid-cols-2">
+{% if bar %}
+{% set only = bar.one("answer") %}
+{% set found = (answers|length if only != "no" else 0) + (waiting|length if only != "yes" else 0) %}
+{{ filter_bar(bar, found) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{% if bar.narrowed %}{{ filter_found(found) }}{% endif %}
+<div class="grid items-start gap-6{% if not only %} lg:grid-cols-2{% endif %}">
+  {% if only != "no" %}
   <section class="card p-5" aria-labelledby="answers-h" data-poll-answers>
     <h2 id="answers-h" class="card-title mb-4">{{ icon("check", "size-5") }}{{ _("polls.results.answers") }}</h2>
-    {% if r.answers %}
+    {% if answers %}
     <ul class="divide-y divide-line-soft/75 text-sm">
-      {% for a in r.answers %}
+      {% for a in answers %}
       <li class="py-2.5">
         <p class="font-medium">{{ a.athlete }}</p>
         <p class="break-words">{{ a.choices|join(", ") }}</p>
@@ -74,14 +83,19 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}<p class="text-sm text-muted">{{ _("polls.results.answers_empty") }}</p>{% endif %}
+    {% else %}<p class="text-sm text-muted">{{ _("polls.filter.nobody") if bar.q else _("polls.results.answers_empty") }}</p>{% endif %}
   </section>
+  {% endif %}
+  {% if only != "yes" %}
   <section class="card p-5" aria-labelledby="waiting-h" data-poll-waiting>
-    <h2 id="waiting-h" class="card-title mb-4">{{ icon("clock", "size-5") }}{{ _("polls.results.no_answer") }}{% if r.waiting %} <span class="badge badge-muted">{{ r.waiting|length }}</span>{% endif %}</h2>
-    {% if r.waiting %}
-    <ul class="grid gap-1.5 text-sm">{% for _id, name in r.waiting %}<li>{{ name }}</li>{% endfor %}</ul>
-    {% else %}<p class="text-sm text-muted">{{ _("polls.results.waiting_empty") }}</p>{% endif %}
+    <h2 id="waiting-h" class="card-title mb-4">{{ icon("clock", "size-5") }}{{ _("polls.results.no_answer") }}{% if waiting %} <span class="badge badge-muted">{{ waiting|length }}</span>{% endif %}</h2>
+    {% if waiting %}
+    <ul class="grid gap-1.5 text-sm">{% for _id, name in waiting %}<li>{{ name }}</li>{% endfor %}</ul>
+    {% else %}<p class="text-sm text-muted">{{ _("polls.filter.nobody") if bar.q else _("polls.results.waiting_empty") }}</p>{% endif %}
   </section>
+  {% endif %}
+</div>
+{% if bar.narrowed and not found %}<p class="mt-4"><a class="btn btn-secondary" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a></p>{% endif %}
 </div>
 {% if r.unseen %}<p class="mt-4 text-sm text-muted" data-poll-unseen>{{ _("polls.results.unseen", count=r.unseen) }}</p>{% endif %}
 {% endif %}

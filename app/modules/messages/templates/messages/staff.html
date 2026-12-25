@@ -2,21 +2,20 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
 {% from "messages/_macros.html" import tabs, bubble, composer with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.messages") }}{% endblock %}
 {% block heading %}{{ _("nav.messages") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-3xl text-sm text-fg-faint">{{ _("messages.lead") }}</p>{% endblock %}
 {% block content %}
 {{ tabs() }}
+{{ filter_bar(bar, pager.total) }}
 <div class="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
   <div class="grid gap-4">
-    <form method="get" action="/messages" class="card flex items-end gap-2" role="search" data-message-search>
-      <div class="min-w-0 flex-1">
-        <label class="label" for="m-q">{{ _("messages.find") }}</label>
-        <input class="input" id="m-q" name="q" type="search" value="{{ q }}" placeholder="{{ _('messages.find_hint') }}">
-      </div>
-      <button class="btn btn-secondary" type="submit">{{ icon("search", "size-4") }}<span class="sr-only">{{ _("messages.find") }}</span></button>
-    </form>
-    {% if q %}
+    <div id="results" class="results grid gap-4 transition-opacity [&.htmx-request]:opacity-50">
+    {% if bar.narrowed %}<div>{{ filter_chips(bar) }}{{ filter_found(pager.total) }}</div>{% endif %}
+    {% if bar.q and (found or not threads) %}
     <section class="card p-0" aria-labelledby="found-h" data-message-found>
       <div class="card-header"><h2 id="found-h" class="card-title">{{ icon("search", "size-5") }}{{ _("messages.found") }}</h2></div>
       {% if found %}
@@ -34,7 +33,7 @@
       <ul class="divide-y divide-tint">
         {% for r in threads %}
         <li>
-          <a class="flex items-start gap-3 px-5 py-3 hover:bg-tint/55{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
+          <a class="flex items-start gap-3 px-5 py-3 hover:bg-tint/55{% if current and current.id == r.athlete.id %} bg-accent-50/70 dark:bg-accent-500/10{% endif %}" href="/messages/{{ r.athlete.id }}{{ "?" ~ bar.query if bar.query }}"{% if current and current.id == r.athlete.id %} aria-current="page"{% endif %}>
             <span class="avatar">{{ r.athlete.initials }}</span>
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-2"><span class="min-w-0 flex-1 break-words text-sm font-medium sm:truncate">{{ r.athlete.short_name }}</span>{% if r.unread %}<span class="badge badge-accent" data-thread-unread><span aria-hidden="true">{{ r.unread }}</span><span class="sr-only">{{ ngettext("messages.unread_sr", r.unread) }}</span></span>{% endif %}</span>
@@ -46,9 +45,11 @@
         {% endfor %}
       </ul>
       {% else %}
-      <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("message") }}<p class="font-medium">{{ _("messages.threads_empty") }}</p><p class="text-sm">{{ _("messages.threads_empty_hint") }}</p></div>
+      <div class="empty-state empty-state-inline mx-5 mb-5">{{ icon("message") }}{% if bar.narrowed %}<p>{{ _("messages.threads_nothing") }}</p><a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>{% else %}<p class="font-medium">{{ _("messages.threads_empty") }}</p><p class="text-sm">{{ _("messages.threads_empty_hint") }}</p>{% endif %}</div>
       {% endif %}
     </section>
+    {{ pager_nav(pager) }}
+    </div>
   </div>
 
   <section class="card p-5{% if not current %} max-lg:hidden{% endif %}" aria-labelledby="thread-h" data-message-thread>
@@ -69,7 +70,7 @@
     {% else %}
     <div class="empty-state empty-state-inline mb-5">{{ icon("message") }}<p>{{ _("messages.thread_empty") }}</p></div>
     {% endif %}
-    {% if can_write %}{{ composer("/messages/" ~ current.id, draft, errors, body_max, _("messages.write_hint")) }}{% endif %}
+    {% if can_write %}{{ composer("/messages/" ~ current.id ~ ("?" ~ bar.query if bar.query else ""), draft, errors, body_max, _("messages.write_hint")) }}{% endif %}
     {% else %}
     <div class="empty-state">{{ icon("message") }}<p id="thread-h" class="font-medium">{{ _("messages.pick") }}</p><p class="text-sm">{{ _("messages.pick_hint") }}</p></div>
     {% endif %}

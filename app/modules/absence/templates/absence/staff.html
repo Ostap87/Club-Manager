@@ -2,10 +2,17 @@
 {% from "core/partials/_icons.html" import icon %}
 {% from "absence/_macros.html" import reason, when with context %}
 {% from "portal/_minor.html" import by_minor with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("absence.staff.title") }}{% endblock %}
 {% block heading %}{{ _("absence.staff.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 max-w-2xl text-sm text-fg-faint">{{ _("absence.staff.lead") }}</p>{% endblock %}
 {% block content %}
+{% if pager.total or bar.narrowed %}{{ filter_bar(bar, pager.total) }}{% endif %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{% if pager.total or bar.narrowed %}{{ filter_found(pager.total) }}{% endif %}
 {% if rows %}
 <ul class="card max-w-3xl divide-y divide-tint" data-absence-staff>
   {% for r in rows %}
@@ -18,7 +25,11 @@
     </span>{{ icon("chevron-right", "size-4") }}</a></li>
   {% endfor %}
 </ul>
+{{ pager_nav(pager) }}
+{% elif bar.narrowed %}
+<div class="card empty-state">{{ icon("search") }}<p class="font-medium">{{ _("absence.staff.none_found") }}</p><a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a></div>
 {% else %}
 <div class="card empty-state">{{ icon("check") }}<p class="font-medium">{{ _("absence.staff.empty") }}</p><p class="text-sm">{{ _("absence.staff.empty_hint") }}</p></div>
 {% endif %}
+</div>
 {% endblock %}

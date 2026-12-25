@@ -176,11 +176,12 @@ def test_results_empty_states_and_place_in_words(admin_client: TestClient) -> No
     # The table scrolls in a named, focusable box; "Участь" is read, not only the dot.
     assert 'role="region"' in page and 'class="sr-only">Участь</span>' in page
     # On a phone the row opens by a tap, and every column is in it under its name.
-    assert "hidden sm:table-cell" not in page and page.count('class="row-toggle"') == 4
+    assert "hidden sm:table-cell" not in page and page.count('class="row-toggle"') == 3
     for label in ("Дисципліна", "Вагова категорія", "Вік"):
         assert f'data-label="{label}"' in page
     page = admin_client.get("/results?place=1").text
-    assert 'data-empty="filtered"' in page and "Скинути фільтри" in page
+    assert 'data-empty="filtered"' in page
+    assert 'href="/results" data-filter-reset data-empty-actions' in page
 
 
 def test_web_bulk_register_and_status(admin_client: TestClient) -> None:

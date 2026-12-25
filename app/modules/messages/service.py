@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
@@ -32,7 +32,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import blocked_request
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.queries import scoped, search
+from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import MemberClubService
 from app.modules.messages.events import AnnouncementPublished, MessageSent
 from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
@@ -42,7 +42,8 @@ MESSAGE = "message"  # the permission resource
 BODY_MAX = 2000
 TITLE_MAX = 160
 THREAD_PAGE = 200  # messages of a thread shown at once (the latest)
-THREADS_PAGE = 100
+THREADS_PAGE = 100  # threads the API gives
+CHUNK = 500  # athletes asked about in one query
 NEWS_PAGE = 30
 HOURLY_LIMIT = 30  # messages one cabinet account may send in an hour
 UNREAD_DAYS = 90  # older incoming messages do not count as unread
@@ -273,48 +274,82 @@ class MessageService:
         """Messages from the cabinets the staff member has not opened yet."""
         return sum(self._unread_by_athlete().values())
 
-    def threads(self) -> list[ThreadRow]:
-        """Threads of the actor's athletes, the one written in last first."""
-        latest = (
-            select(
-                CabinetMessage.athlete_id.label("athlete_id"),
-                func.max(CabinetMessage.created_at).label("last"),
-            )
-            .where(CabinetMessage.club_id == self.ctx.club_id, CabinetMessage.deleted_at.is_(None))
-            .group_by(CabinetMessage.athlete_id)
-            .subquery()
-        )
+    def found(self, who: Select[tuple[str]] | None = None, *, unread: bool = False) -> list[str]:
+        """The athletes the actor has threads of, the one written in last first. ``who``:
+        only these athletes; ``unread``: only what the actor has not opened yet."""
+        last = func.max(CabinetMessage.created_at)
         stmt = (
-            select(CabinetMessage, Athlete)
-            .join(
-                latest,
-                and_(
-                    CabinetMessage.athlete_id == latest.c.athlete_id,
-                    CabinetMessage.created_at == latest.c.last,
-                ),
-            )
+            select(CabinetMessage.athlete_id)
             .join(Athlete, Athlete.id == CabinetMessage.athlete_id)
             .where(
                 CabinetMessage.club_id == self.ctx.club_id,
                 CabinetMessage.deleted_at.is_(None),
                 Athlete.deleted_at.is_(None),
             )
-            .order_by(CabinetMessage.created_at.desc(), CabinetMessage.id.desc())
-            .limit(THREADS_PAGE)
+            .group_by(CabinetMessage.athlete_id)
+            .order_by(last.desc(), CabinetMessage.athlete_id)
         )
+        if who is not None:
+            stmt = stmt.where(CabinetMessage.athlete_id.in_(who))
+        ids = self.session.scalars(scoped(stmt, self.ctx)).all()
+        waiting = self._unread_by_athlete() if unread else {}
+        return [i for i in ids if not unread or waiting.get(i)]
+
+    def threads(self, ids: Sequence[str] | None = None) -> list[ThreadRow]:
+        """The threads of these athletes of ``found``, in the same order (without ``ids``:
+        the latest)."""
+        if ids is None:
+            ids = self.found()[:THREADS_PAGE]
         unread = self._unread_by_athlete()
         rows: dict[str, ThreadRow] = {}
-        for message, athlete in self.session.execute(scoped(stmt, self.ctx)):
-            rows.setdefault(athlete.id, ThreadRow(athlete, message, unread.get(athlete.id, 0)))
-        return list(rows.values())
+        for i in range(0, len(ids), CHUNK):
+            chunk = ids[i : i + CHUNK]
+            latest = (
+                select(
+                    CabinetMessage.athlete_id.label("athlete_id"),
+                    func.max(CabinetMessage.created_at).label("last"),
+                )
+                .where(
+                    CabinetMessage.club_id == self.ctx.club_id,
+                    CabinetMessage.deleted_at.is_(None),
+                    CabinetMessage.athlete_id.in_(chunk),
+                )
+                .group_by(CabinetMessage.athlete_id)
+                .subquery()
+            )
+            stmt = (
+                select(CabinetMessage, Athlete)
+                .join(
+                    latest,
+                    and_(
+                        CabinetMessage.athlete_id == latest.c.athlete_id,
+                        CabinetMessage.created_at == latest.c.last,
+                    ),
+                )
+                .join(Athlete, Athlete.id == CabinetMessage.athlete_id)
+                .where(
+                    CabinetMessage.club_id == self.ctx.club_id,
+                    CabinetMessage.deleted_at.is_(None),
+                )
+                .order_by(CabinetMessage.id.desc())
+            )
+            for message, athlete in self.session.execute(scoped(stmt, self.ctx)):
+                rows.setdefault(athlete.id, ThreadRow(athlete, message, unread.get(athlete.id, 0)))
+        return [rows[i] for i in ids if i in rows]
 
-    def find_athletes(self, q: str, limit: int = 8) -> list[Athlete]:
-        """Athletes of the actor by name, to start a thread with."""
-        if not q.strip():
-            return []
+    def without_thread(self, who: Select[tuple[str]], limit: int = 8) -> list[Athlete]:
+        """Those of the athletes ``who`` nobody has written with yet: to start a thread."""
+        written = select(CabinetMessage.athlete_id).where(
+            CabinetMessage.club_id == self.ctx.club_id, CabinetMessage.deleted_at.is_(None)
+        )
         stmt = (
             select(Athlete)
-            .where(Athlete.club_id == self.ctx.club_id, Athlete.deleted_at.is_(None), search(q))
+            .where(
+                Athlete.club_id == self.ctx.club_id,
+                Athlete.deleted_at.is_(None),
+                Athlete.id.in_(who),
+                Athlete.id.not_in(written),
+            )
             .order_by(Athlete.sort_name)
             .limit(limit)
         )

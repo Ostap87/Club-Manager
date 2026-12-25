@@ -17,6 +17,7 @@ from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.config import get_settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.i18n import get_translator
 from app.core.tenancy import NotFound
 from app.core.vcard import Contact
@@ -83,27 +84,41 @@ def header_badges(session: Session, ctx: ClubContext, athlete: Athlete) -> list[
 
 @web.get("/helpers")
 def helpers_page(
-    page: PageDep,
-    db: DbSession,
-    ctx: ClubCtx,
-    settings: SettingsDep,
-    q: Annotated[str, Query()] = "",
-    area: Annotated[str, Query()] = "",
-    archived: Annotated[bool, Query()] = False,
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, settings)
-    area = area if area in AREAS else ""
-    mine = svc.entries(q=q, area=area, archived=archived)
+    t = page.t
+    areas = tuple(Option(a, t.gettext(f"helpers.area.{a}")) for a in AREAS)
+    archive = (Option("1", t.gettext("helpers.show_archived")),)
+    bar = FilterBar(
+        "helpers",
+        "/helpers",
+        [
+            Field("area", t.gettext("helpers.field.areas"), "choice", areas, QUICK),
+            Field(
+                "archived",
+                t.gettext("helpers.filter.which"),
+                "choice",
+                archive,
+                QUICK,
+                chip="{value}",
+                everything=t.gettext("helpers.filter.current"),
+            ),
+        ],
+        multi_params(request.query_params.multi_items()),
+        t,
+        t.gettext("helpers.search"),
+    )
+    archived = bar.one("archived") == "1"
+    mine = svc.entries(q=bar.q, area=bar.one("area"), archived=archived)
     shared = svc.shared_with_me()
     return page.render(
         "helpers/list.html",
         helpers=mine,
         groups=svc.grouped(mine),
         shared=shared,
-        q=q,
-        area=area,
+        bar=bar,
         archived=archived,
-        areas=AREAS,
         share_count=len(svc.my_shares()),
         fmt_phone=format_phone,
     )

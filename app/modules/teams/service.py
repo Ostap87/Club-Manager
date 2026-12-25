@@ -30,12 +30,15 @@ from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
 from app.core.models import LEADING_CLUB_ROLES, ChangeRequest, User, UserClub
+from app.core.names import sort_key
 from app.core.rbac.admin_rights import visible_users
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.reports import ReportColumn, RunContext
+from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
 from app.core.watch import count_export
+from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete, Discipline, MemberClub
 from app.modules.athletes.queries import has_disciplines, in_clubs, scoped, search
@@ -60,6 +63,9 @@ from app.modules.teams.models import (
 
 TEAM = "team"
 NAME_KEYS = ("full_name", "name", "last_name", "first_name")
+# Shared columns any of which tells the age group.
+AGE_KEYS = frozenset({"birth_date", "age", "age_group"})
+PICKER_ROWS = 500
 TEAM_FIELDS = (
     "name",
     "tournament_id",
@@ -162,6 +168,13 @@ class TeamCard:
     next_leg: TeamLeg | None
 
 
+def _shared_names(a: Athlete, columns: frozenset[str]) -> list[str | None]:
+    """The parts of the name another club shared."""
+    parts = [a.full_name] if columns & {"full_name", "name"} else []
+    keys = ("last_name", "first_name", "patronymic", "nickname")
+    return [*parts, *(getattr(a, k) for k in keys if k in columns)]
+
+
 def wall_clock(ctx: ClubContext) -> datetime:
     """The club's wall clock without its zone: what ``TeamLeg.starts_at`` holds (a
     departure is written the way people say it, "on the 5th at 07:30", in the club's own
@@ -249,13 +262,16 @@ class TeamService:
         if club:
             stmt = stmt.where(Team.member_club_id == club)
         if discipline:
-            stmt = stmt.where(Team.discipline_id == discipline)
-        if q:
-            stmt = stmt.where(Team.name.ilike(f"%{q.strip()}%"))
+            ids = expand_ids(self.session, self.ctx, [discipline])
+            stmt = stmt.where(Team.discipline_id.in_(ids))
         stmt = stmt.order_by(
-            Team.starts_on.is_(None), Team.starts_on.desc().nulls_last(), Team.name
+            Team.starts_on.is_(None), Team.starts_on.desc().nulls_last(), Team.name, Team.id
         )
-        return list(self.teams.list(stmt))
+        found = list(self.teams.list(stmt))
+        if not q.strip():
+            return found
+        terms = words(q)
+        return [t for t in found if terms and matches(terms, t.name, t.destination)]
 
     def get(self, team_id: str, *, include_deleted: bool = False) -> Team:
         team = self.teams.get(team_id, include_deleted=include_deleted)
@@ -496,34 +512,59 @@ class TeamService:
         age_group: str = "",
     ) -> list[Athlete]:
         """Athletes the viewer may add: visible ones plus shared ones with a name, not on
-        the team yet."""
+        the team yet. A shared athlete is asked only about the columns that are shared: a
+        condition on another one leaves them out."""
         from app.modules.athletes.queries import in_age_groups
         from app.modules.athletes.service import AgeGroupService
 
-        on_team = select(TeamMember.athlete_id).where(
-            TeamMember.team_id == team.id, TeamMember.deleted_at.is_(None)
-        )
-        shared = {k for k, v in self.shared_columns().items() if v & set(NAME_KEYS)}
-        base = select(Athlete).where(
-            Athlete.club_id == self.ctx.club_id, Athlete.deleted_at.is_(None)
-        )
-        visible_ids = self.athlete_scope().with_only_columns(Athlete.id)
-        cond: ColumnElement[bool] = Athlete.id.in_(visible_ids)
-        if shared:
-            cond = cond | Athlete.id.in_(shared)
-        stmt = base.where(cond, Athlete.id.not_in(on_team))
-        if q:
-            stmt = stmt.where(search(q))
+        conds: list[ColumnElement[bool]] = []
+        needed: list[frozenset[str]] = [frozenset(NAME_KEYS)]
         if club:
-            stmt = stmt.where(in_clubs([club]))
+            conds.append(in_clubs([club]))
+            needed.append(frozenset({"club"}))
         if discipline:
-            stmt = stmt.where(has_disciplines([discipline]))
-        if weight:
-            stmt = stmt.where(Athlete.weight_class_target.ilike(f"%{weight.strip()}%"))
+            conds.append(has_disciplines(expand_ids(self.session, self.ctx, [discipline])))
+            needed.append(frozenset({"disciplines"}))
         if age_group:
             groups = AgeGroupService(self.session, self.ctx).groups()
-            stmt = stmt.where(in_age_groups([age_group], self.today, groups))
-        return list(self.session.scalars(stmt.order_by(Athlete.sort_name).limit(500)).unique())
+            conds.append(in_age_groups([age_group], self.today, groups))
+            needed.append(AGE_KEYS)
+        q, wanted = q.strip(), weight.strip().casefold()
+        if wanted:
+            needed.append(frozenset({"weight_class"}))
+
+        def load(*where: ColumnElement[bool], limit: int | None = None) -> list[Athlete]:
+            on_team = select(TeamMember.athlete_id).where(
+                TeamMember.team_id == team.id, TeamMember.deleted_at.is_(None)
+            )
+            stmt = select(Athlete).where(
+                Athlete.club_id == self.ctx.club_id,
+                Athlete.deleted_at.is_(None),
+                Athlete.id.not_in(on_team),
+                *conds,
+                *where,
+            )
+            # The weight is compared here: SQLite does not fold the case of «кг».
+            stmt = stmt.order_by(Athlete.sort_name, Athlete.id)
+            stmt = stmt.limit(None if wanted else limit)
+            return [
+                a
+                for a in self.session.scalars(stmt).unique()
+                if wanted in (a.weight_class_target or "").casefold()
+            ]
+
+        visible = Athlete.id.in_(self.athlete_scope().with_only_columns(Athlete.id))
+        own = load(visible, search(q), limit=PICKER_ROWS)  # an empty search is everybody
+        found = [(a.sort_name, a) for a in own]
+        shared = {k: v for k, v in self.shared_columns().items() if all(v & n for n in needed)}
+        if shared:
+            terms = words(q)
+            for a in load(~visible, Athlete.id.in_(shared)):
+                if not q or (terms and matches(terms, *_shared_names(a, shared[a.id]))):
+                    name = self.display_name(a, Access(shared=shared[a.id]))
+                    found.append((sort_key(name), a))
+        found.sort(key=lambda row: (row[0], row[1].id))
+        return [a for _name, a in found[:PICKER_ROWS]]
 
     # ---- members --------------------------------------------------------------------
 

@@ -6,28 +6,31 @@ and those other modules add by ``report.extension``), so a filter is written onc
 works in the report builder, in every list and in the CSV. The address has them as
 ``f.<key>``.
 
-    people = athlete_filters(db, ctx, perms, t, params, own=PERSON)
-    bar = FilterBar(..., fields=[..., *people.fields], ...)
-    if (ids := people.ids(people.read(params))) is not None:
-        stmt = stmt.where(Membership.athlete_id.in_(ids))
+    found = people_bar(db, ctx, perms, page.t, request, "medical", "/medical",
+                       club_field(svc.clubs(), page.t, params), keep=[("tab", tab)])
+    if (ids := found.ids) is not None:
+        stmt = stmt.where(MedicalCertificate.athlete_id.in_(ids))
+    page.render(..., bar=found.bar, pager=found.paginate(rows))
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from sqlalchemy import Select, select
+from starlette.requests import Request
 
 from app.core import filters
 from app.core.context import ClubContext
-from app.core.filters import Field, Option, Params
+from app.core.filters import Field, FilterBar, Option, Params
 from app.core.i18n import Translator
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
 from app.core.reports import EXTENSION_POINT, DatasetExtension, ReportFilter, RunContext
 from app.core.ui import hidden_ui, module_hidden
+from app.core.web.paging import Pager, paginate
 from app.modules.athletes import queries
 from app.modules.athletes.models import Athlete
 
@@ -162,6 +165,62 @@ def athlete_filters(
             out.specs.append(spec)
             out.fields.append(made)
     return out
+
+
+def club_field(clubs: Sequence[Any], t: Translator, params: Params, label: str = "") -> list[Field]:
+    """The member club as a quick filter (``club``). A single club is no choice, but an
+    address that names it keeps its filter."""
+    if len(clubs) < 2 and not params.get("club"):
+        return []
+    options = tuple(Option(c.id, c.label, c.color) for c in clubs)
+    everything = t.gettext("filter.all_clubs")
+    label = label or t.gettext("filter.club")
+    return [Field("club", label, "choice", options, place=filters.QUICK, everything=everything)]
+
+
+@dataclass
+class PeopleBar:
+    """The bar of a list whose rows are of athletes: a certificate, a result, an order."""
+
+    bar: FilterBar
+    people: AthleteFilters
+    params: Params
+
+    @property
+    def ids(self) -> Select[tuple[str]] | None:
+        """The athletes the search and the filters of people leave; None: everybody."""
+        return self.people.ids(self.people.read(self.params), self.bar.q)
+
+    def paginate[T](self, rows: Sequence[T]) -> Pager[T]:
+        kept = [*self.bar.keep, *self.bar.filter_params()]
+        page = (self.params.get("page") or [""])[0]
+        return paginate(rows, str(page), self.bar.base, kept)
+
+
+def people_bar(
+    db: Any,
+    ctx: ClubContext,
+    perms: PermissionService,
+    t: Translator,
+    request: Request,
+    key: str,
+    base: str,
+    fields: Sequence[Field] = (),
+    *,
+    keep: Sequence[tuple[str, str]] = (),
+    skip: Collection[str] = (),
+    filters_of_people: bool = True,
+) -> PeopleBar:
+    """``fields``: what the list itself is filtered by. ``skip``: filters of people the list
+    has in a form of its own. ``filters_of_people=False``: a short list needs only the
+    search line."""
+    params = filters.multi_params(request.query_params.multi_items())
+    people = AthleteFilters(RunContext(db, ctx, t, ctx.today(), perms=perms))
+    if filters_of_people and perms.can_read("athlete.core"):
+        people = athlete_filters(db, ctx, perms, t, params, own=PERSON, skip=skip)
+    text = t.gettext(search_placeholder(perms))
+    every = [*fields, *people.fields]
+    return PeopleBar(FilterBar(key, base, every, params, t, text, keep), people, params)
 
 
 def search_placeholder(perms: PermissionService) -> str:

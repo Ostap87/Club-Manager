@@ -1,7 +1,7 @@
 {# Private trainings on the athlete profile. ctx.rows: TrainingRow list, the newest first;
    only this athlete's write-off is shown, the others of a training are counted. #}
 {% from "athletes/_status.html" import status_badge %}
-{% from "private_training/_macros.html" import when, charge with context %}
+{% from "private_training/_macros.html" import when, charge, coach_name with context %}
 {% if ctx.rows %}
 <ul class="divide-y divide-line-soft" data-profile-private>
   {% for r in ctx.rows %}{% set t = r.training %}
@@ -10,7 +10,7 @@
       <a class="text-accent-700 hover:underline dark:text-accent-400" href="/private-trainings/{{ t.id }}">{{ when(r) }}</a>
       {{ status_badge(ctx.tones.get(t.status, "muted"), _("private_training.status." ~ t.status)) }}
     </p>
-    <p class="text-sm [overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">{{ r.coach.display_name if r.coach else _("private_training.no_coach") }}{% if r.discipline %} · {{ r.discipline }}{% endif %}{% if t.place %} · {{ t.place }}{% endif %}</p>
+    <p class="text-sm [overflow-wrap:anywhere] text-ink-500 dark:text-ink-400">{{ coach_name(r) }}{% if r.discipline %} · {{ r.discipline }}{% endif %}{% if t.place %} · {{ t.place }}{% endif %}</p>
     {% for p in r.participants if p.athlete.id == ctx.athlete.id %}{{ charge(p, r) }}{% endfor %}
   </li>
   {% endfor %}

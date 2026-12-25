@@ -32,6 +32,7 @@ from app.core.config import get_settings
 from app.core.context import Actor, ClubContext
 from app.core.db import utcnow
 from app.core.i18n import Translator, get_translator
+from app.core.jobs import partly_failed
 from app.core.models import STAFF_ROLES, Role, User
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
@@ -783,3 +784,4 @@ def _one(session: Session, broadcast_id: str, step: Any, now: datetime) -> None:
     except Exception as e:
         session.rollback()
         log.error("Broadcast %s: %s failed: %s", broadcast_id, step.__name__, type(e).__name__)
+        partly_failed(e)

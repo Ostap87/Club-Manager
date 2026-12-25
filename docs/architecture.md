@@ -230,7 +230,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
 | `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`). `proposes=True`: also for those at the level "propose" («Продовжити абонементи», membership) |
-| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings` and `closed`) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
+| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`, `closed` and `names`: the filter of the journal) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
 | `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
 | `attendance.absence_notice` | attendance | `AbsenceNotice` (`reasons(session, club id, source, day, time, athlete ids)`) | who said beforehand that they will not come to this training: «Повідомив(ла): хвороба» by the name on the marking sheet, and «Решта присутні» leaves them alone. Nobody is marked by it |
 | `attendance.tab` | attendance | `AttendanceTab` (key, label, href, order, `when`, `sheet`) | «Сьогодні» of the module today is the first tab of «Відвідуваність». `sheet(session, ctx, source, day, time)` names the tab's own address of a training, so one training has one marking page. Its menu entry says `NavItem(tab_of="/attendance")` and is shown only to whoever has «Відвідуваність» hidden |
@@ -356,6 +356,15 @@ and a contributor does not depend on the attention module.
 - **Requests without an answer** (cabinet messages, Telegram, trial requests) wait for the
   hours of the club option `attention.request_hours` (72 unless the club says otherwise),
   counted from the first message after the last answer: `query.unanswered_before`.
+- **Notices about the program's own failures** (`app/modules/attention/troubles.py`, the
+  job `attention.tell`, every 15 minutes). A source whose cause is the program itself also
+  names it in `AttentionSource.troubles`: backups and their second copy, the regular jobs,
+  a channel of notices by which nothing arrives, the Telegram bot, the cloud, the disk
+  space. The super-administrator gets one notice when a problem begins and lasts ten
+  minutes (one more if it becomes urgent) and one an hour after it is gone, in the application and by his own
+  channels; the same problem begins at most once in 12 hours. `attention_trouble` keeps
+  what was told. Words that leave the program carry no names, addresses, paths or answers
+  of a server.
 - **What failed for good** (a letter, a notice, a post) is an item for
   `FAILURES_SHOWN` = 30 days. Trouble of the club's settings (cloud, bot, delivery log) is
   for holders of `admin.options`; backups and disk space are the super-administrator's; a
@@ -718,7 +727,7 @@ access rules.
   and application-level dependencies to its own path operations only. They do the checks
   themselves: the token, the module switch of the device's club (404 while attendance is
   off), JSON-only scans (no CSRF token: there is no session to ride on, and another site
-  cannot send JSON without a preflight), a limit of 30 scans a minute per device (per
+  cannot send JSON without a preflight), a limit of 120 scans a minute per device (per
   process), their own `Permissions-Policy` (the camera for the page itself) and a filter
   that masks the token in the access log. The page shows no person until a scan, and after
   it only a first name with the first letter of the surname, the training and the result.
@@ -777,6 +786,24 @@ access rules.
   it until an administrator has left one (`attendance_0005`). The rate limit of the
   scans is counted in each process.
 
+## Many requests at once
+
+* **Connections.** A request keeps its database connection from the first query to the end
+  of the answer, but goes back for a thread at every step (each dependency, the page).
+  With fewer connections than requests all the threads can wait for a connection while
+  those who have one wait for a thread. So on SQLite a connection is never waited for
+  (`app.core.db._pool`); writers queue for the lock of the database, five seconds at most.
+* **Threads.** `SCM_REQUEST_THREADS` (16) requests are worked on at the same moment. The
+  work is Python's, one thread at a time, so more threads make everybody slower; fewer
+  leave no reserve when some of them wait for a mail server.
+* **Read once a request.** `app.core.db.read_once(session, key, read)` keeps what a page,
+  its menu and its cards all ask for (the switches of the functions, the athletes of the
+  account, a preference) until the session writes, commits or rolls back. It works only in
+  the session of a request (`get_session`, `one_request`). A decision that must see what
+  another request has just written reads under its lock instead.
+* `tests/api/test_at_once.py` asks a real server side by side; `scripts/load_test.py`
+  measures it on a full club (`docs/release-checklist.md`).
+
 ## Scheduled jobs
 
 `app/core/jobs.py` runs core's own jobs (`core_jobs()`: `core.trash_retention`, the
@@ -793,10 +820,22 @@ warning in the log. Errors are logged and do not stop
 the scheduler. The scheduler is not started when `SCM_ENV=test`. Jobs can also be run
 by hand: `python -m app.cli jobs list` and `python -m app.cli jobs run <id>`.
 
+A nightly job (a fixed hour and minute) whose hour passed while the computer was off or
+asleep is **made up**: `jobs.catch_up` looks every 10 minutes, first two minutes after
+the start. One run however many nights were missed, the backup before the others, not
+later than `ScheduledJob.catch_up` (20 hours) after the hour. A job about "today"
+(`same_day`: the membership and medical checks) is made up on the same day only. The start
+marker and the lock keep it single across restarts and processes; a run that was cut off
+is repeated once its lock is half an hour old (a running job freshens its own), one that failed waits for its next hour. A
+job that ends with an error, or catches the error of one club and calls
+`jobs.partly_failed(error)`, leaves `data/jobs/<id>.failed` (the type of the error only)
+until it works; `jobs.failing` reads it. Every job has a name for people: the locale key
+`job.<id>`.
+
 Registered today: `membership.daily_check` (06:10), `medical.daily_check` (06:15),
 `notifications.daily_scan` (every 15 min), `notifications.dispatch` (every 2 min),
 `notifications.telegram_poll` (every minute), `polls.tick` (every minute) and `shop.import_cleanup` (every 30 min: photo
-archives of an import nobody applied). Backups keep their own scheduler (see
+archives of an import nobody applied). Backups keep their own scheduler but are made up with the other jobs (see
 [backup-restore.md](backup-restore.md)).
 
 ## Time: the club's today

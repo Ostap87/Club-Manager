@@ -3,6 +3,9 @@
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_form.html" import csrf, field_error with context %}
 {% from "core/partials/_rows.html" import row_toggle with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% macro delivery_badge(d) %}<span class="badge {{ {'sent': 'badge-success', 'failed': 'badge-danger', 'queued': 'badge-warning', 'sending': 'badge-accent'}.get(d.status, 'badge-muted') }}">{{ _("notifications.status." ~ d.status) }}</span>{% endmacro %}
 {% block settings_content %}
 {% with right="admin.options" %}{% include "core/admin/_read_only.html" %}{% endwith %}
@@ -108,17 +111,20 @@
   {% endif %}
 </div>
 
-<section class="card mt-6 overflow-hidden" aria-labelledby="log-h">
-  <div class="flex flex-wrap items-center justify-between gap-3 px-5 pt-5">
-    <h2 id="log-h" class="card-title">{{ icon("history", "size-5") }}{{ _("notifications.admin.log") }}</h2>
-    <nav class="tabs" aria-label="{{ _('notifications.field.status') }}">
-      <a href="/admin/notifications" class="tab{% if not status_filter %} tab-active{% endif %}">{{ _("common.all") }}</a>
-      {% for s in statuses %}<a href="/admin/notifications?status={{ s }}" class="tab{% if status_filter == s %} tab-active{% endif %}">{{ _("notifications.status." ~ s) }}{% if counts.get(s) %} <span class="text-xs tabular-nums opacity-70">{{ counts[s] }}</span>{% endif %}</a>{% endfor %}
-    </nav>
-  </div>
+<section class="mt-8" id="log" aria-labelledby="log-h">
+  <h2 id="log-h" class="card-title mb-3">{{ icon("history", "size-5") }}{{ _("notifications.admin.log") }}</h2>
+  {{ filter_bar(bar, pager.total) }}
+  <div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+  <nav class="tabs mb-3" aria-label="{{ _('notifications.field.status') }}">
+    <a href="{{ bar.address(status=none) }}#log" class="tab{% if not status_filter %} tab-active{% endif %}"{% if not status_filter %} aria-current="page"{% endif %}>{{ _("common.all") }}</a>
+    {% for s in statuses %}<a href="{{ bar.address(status=s) }}#log" class="tab{% if status_filter == s %} tab-active{% endif %}"{% if status_filter == s %} aria-current="page"{% endif %}>{{ _("notifications.status." ~ s) }}{% if counts.get(s) %} <span class="text-xs tabular-nums opacity-70">{{ counts[s] }}</span>{% endif %}</a>{% endfor %}
+  </nav>
+  {{ filter_chips(bar) }}
+  {{ filter_found(pager.total) }}
+  <div class="card overflow-hidden p-0">
   {% if deliveries %}
   <div class="overflow-x-auto">
-    <table class="table row-list mt-3" data-deliveries>
+    <table class="table row-list" data-deliveries>
       <thead><tr>
         <th>{{ _("notifications.field.created") }}</th>
         <th>{{ _("notifications.field.kind") }}</th>
@@ -132,7 +138,7 @@
       <tr>
         <td class="max-sm:hidden whitespace-nowrap text-xs tabular-nums">{{ fmt_dt(d.created_at) }}</td>
         <td class="row-head text-sm">{% set own = "notifications.my.kind." ~ d.kind[3:] if d.kind.startswith("my.") else "" %}<p>{{ _(own if own and has_t(own) else "notifications.kind." ~ d.kind) }}</p><p class="max-w-xs truncate text-xs text-muted" title="{{ d.title }}">{{ d.title }}</p><p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted sm:hidden">{{ delivery_badge(d) }}<span class="tabular-nums">{{ fmt_dt(d.created_at) }}</span></p>{{ row_toggle(d.title or d.kind) }}</td>
-        <td class="row-wide text-sm" data-label="{{ _('notifications.field.recipient') }}"><span class="flex items-center gap-1.5">{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}.get(d.channel, "info"), "size-4") }}<span class="max-w-[14rem] truncate font-mono max-sm:max-w-none max-sm:break-all max-sm:whitespace-normal text-xs">{{ "—" if d.channel == "in_app" else d.recipient }}</span></span></td>
+        <td class="row-wide text-sm" data-label="{{ _('notifications.field.recipient') }}"><span class="flex items-center gap-1.5">{{ icon({"in_app": "bell", "telegram": "send", "email": "mail"}.get(d.channel, "info"), "size-4") }}<span class="min-w-0">{% if recipients.get(d.id) %}<span class="block" data-delivery-person>{{ recipients[d.id] }}</span>{% endif %}{% if d.channel != "in_app" or not recipients.get(d.id) %}<span class="block max-w-[14rem] truncate font-mono max-sm:max-w-none max-sm:break-all max-sm:whitespace-normal text-xs">{{ "—" if d.channel == "in_app" else d.recipient }}</span>{% endif %}</span></span></td>
         <td class="row-wide whitespace-nowrap" data-label="{{ _('notifications.field.status') }}">
           {{ delivery_badge(d) }}
           <p class="mt-1 text-xs tabular-nums text-muted">{{ _("notifications.field.attempts") }}: {{ d.attempts }}{% if d.sent_at %} · {{ fmt_dt(d.sent_at) }}{% endif %}</p>
@@ -152,7 +158,15 @@
     </table>
   </div>
   {% else %}
-  <div class="empty-state">{{ icon("history") }}<p>{{ _("notifications.admin.log_empty") }}</p></div>
+  <div class="empty-state">{{ icon("history") }}
+    {% if bar.narrowed %}
+    <p>{{ _("notifications.admin.log_nothing") }}</p>
+    <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}#log" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
+    {% else %}<p>{{ _("notifications.admin.log_empty") }}</p>{% endif %}
+  </div>
   {% endif %}
+  </div>
+  {{ pager_nav(pager, anchor="log") }}
+  </div>
 </section>
 {% endblock %}

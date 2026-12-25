@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, extract, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.context import ClubContext
@@ -78,28 +78,37 @@ class ResultAdded(DomainEvent):
 
 # ---- extension point: registration checks ---------------------------------------------
 
+type Entry = tuple[Athlete, Tournament]
+type Warnings = dict[tuple[str, str], list[str]]
+
 
 @dataclass(frozen=True)
 class RegistrationCheck:
     """Contributed by other modules (e.g. insurance) to warn about a registration.
 
-    ``check(session, ctx, athlete, tournament)`` returns i18n keys of warnings; it must
-    not block the registration, only inform the coach.
+    ``check(session, ctx, entries)`` gets every (athlete, tournament) of the page at once
+    and returns the i18n keys of the warnings by ``(athlete id, tournament id)``: the number
+    of its queries must not depend on the number of entries. It must not block the
+    registration, only inform the coach.
     """
 
     resource: str  # read permission needed for the warning to be shown
-    check: Callable[[Session, ClubContext, Athlete, Tournament], list[str]]
+    check: Callable[[Session, ClubContext, Sequence[Entry]], Warnings]
 
 
 def registration_warnings(
-    session: Session, ctx: ClubContext, perms: PermissionService, athlete: Athlete, t: Tournament
-) -> list[str]:
+    session: Session, ctx: ClubContext, perms: PermissionService, entries: Sequence[Entry]
+) -> Warnings:
+    """The warnings of every module, by ``(athlete id, tournament id)``."""
+    out: Warnings = {}
+    if not entries:
+        return out
     access = ModuleAccess(session, ctx.club_id)
-    out: list[str] = []
     for module, item in registry.extensions(REGISTRATION_CHECK):
         if not access.is_enabled(module, ctx.actor.role) or not perms.can_read(item.resource):
             continue
-        out.extend(item.check(session, ctx, athlete, t))
+        for key, found in item.check(session, ctx, entries).items():
+            out.setdefault(key, []).extend(found)
     return out
 
 
@@ -145,11 +154,13 @@ class TournamentService:
         stmt = self.repo.query()
         last_day = func.coalesce(Tournament.ends_on, Tournament.starts_on)
         if upcoming is True:
-            stmt = stmt.where(last_day >= today).order_by(Tournament.starts_on, Tournament.name)
+            stmt = stmt.where(last_day >= today).order_by(
+                Tournament.starts_on, Tournament.name, Tournament.id
+            )
         elif upcoming is False:
-            stmt = stmt.where(last_day < today).order_by(Tournament.starts_on.desc())
+            stmt = stmt.where(last_day < today).order_by(Tournament.starts_on.desc(), Tournament.id)
         else:
-            stmt = stmt.order_by(Tournament.starts_on.desc())
+            stmt = stmt.order_by(Tournament.starts_on.desc(), Tournament.id)
         return list(self.repo.list(stmt))
 
     def get(self, tournament_id: str) -> Tournament:
@@ -201,11 +212,16 @@ class TournamentService:
                 Result.tournament_id == t.id,
                 Result.athlete_id.in_(self._visible_ids()),
             )
+            .options(selectinload(Result.athlete))
             .order_by(Result.place == 0, Result.place, Athlete.sort_name)
         )
         return list(self.session.scalars(stmt))
 
-    def registration_counts(self, ids: Iterable[str]) -> dict[str, int]:
+    def registration_counts(self, ids: Iterable[str]) -> dict[str, int] | None:
+        """How many of the athletes the viewer sees are entered; None: the viewer may not
+        read who takes part, so the number is not theirs either."""
+        if not self.perms.can_read(RESULTS):
+            return None
         ids = list(ids)
         if not ids:
             return {}
@@ -284,6 +300,27 @@ class TournamentService:
         return {f: getattr(obj, f) for f in self.fields}
 
 
+def kept_tournament(
+    session: Session, model: Any, athlete: Athlete, raw: Mapping[str, Any]
+) -> Tournament | None:
+    """The deleted tournament ``raw`` names, when a live record (``model``) of this athlete
+    has it already. Such a record is still corrected while its tournament is in the trash
+    and keeps the link, so that a restored tournament has everything it had."""
+    found: Tournament | None = session.scalar(
+        select(Tournament)
+        .join(model, model.tournament_id == Tournament.id)
+        .where(
+            Tournament.id == str(raw.get("tournament_id") or ""),
+            Tournament.club_id == athlete.club_id,
+            Tournament.deleted_at.is_not(None),
+            model.athlete_id == athlete.id,
+            model.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    return found
+
+
 # ---- registrations --------------------------------------------------------------------
 
 
@@ -312,6 +349,9 @@ class RegistrationService(RecordService[Registration]):
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "competitions")
         tournaments = {t.id for t in TournamentService(self.session, self.ctx, self.perms).list()}
+        kept = kept_tournament(self.session, Registration, athlete, raw)
+        if kept is not None:
+            tournaments.add(kept.id)
         disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
         values = {
             "tournament_id": c.choice("tournament_id", tournaments, required=True),
@@ -430,6 +470,9 @@ class ResultService(RecordService[Result]):
         }
         disciplines = {d.id for d in DisciplineService(self.session, self.ctx).list()}
         ranks = set(RankService(self.session, self.ctx).by_id())
+        kept = kept_tournament(self.session, Result, athlete, raw)
+        if kept is not None:
+            tournaments[kept.id] = kept
         tid = c.choice("tournament_id", set(tournaments))
         t = tournaments.get(tid) if tid else None
         name = c.text("event_name", 200) or (t.name if t else None)
@@ -486,6 +529,54 @@ class ResultService(RecordService[Result]):
         ids = self.athletes.query().with_only_columns(Athlete.id)
         return self.repo.query().where(Result.athlete_id.in_(ids))
 
+    def years(self) -> list[int]:
+        """The years the actor sees results of, the latest first."""
+        year = extract("year", Result.event_date)
+        rows = self.session.scalars(self.visible().with_only_columns(year).distinct())
+        return sorted((int(y) for y in rows), reverse=True)
+
+    def tournaments(self) -> list[Tournament]:
+        """The tournaments the actor sees results of, the latest first."""
+        held = self.visible().with_only_columns(Result.tournament_id)
+        repo = TournamentRepository(self.session, self.ctx)
+        stmt = repo.query().where(Tournament.id.in_(held.where(Result.tournament_id.is_not(None))))
+        return list(repo.list(stmt.order_by(Tournament.starts_on.desc(), Tournament.name)))
+
+    def summary(self, stmt: Select[Any]) -> MedalSummary:
+        """``summarize`` of what ``stmt`` selects, counted by the database."""
+        sums = (Result.fights, Result.wins, Result.losses)
+        methods = (Result.wins_submission, Result.wins_points, Result.wins_ko)
+        rows = self.session.execute(
+            stmt.with_only_columns(
+                Result.place, func.count(), *(func.sum(c) for c in (*sums, *methods))
+            )
+            .order_by(None)
+            .group_by(Result.place)
+        )
+        out = MedalSummary()
+        for place, n, *figures in rows:
+            out.add(int(place), int(n), *(int(x or 0) for x in figures))
+        return out
+
+    def medals(self, stmt: Select[Any]) -> list[YearBar]:
+        """``medals_by_year`` of what ``stmt`` selects."""
+        year = extract("year", Result.event_date)
+        rows = self.session.execute(
+            stmt.with_only_columns(year, Result.place, func.count())
+            .order_by(None)
+            .group_by(year, Result.place)
+        )
+        return year_bars((int(y), int(place), int(n)) for y, place, n in rows)
+
+    def load(self, ids: Sequence[str]) -> list[Result]:
+        """These results with their athletes, in this order."""
+        found: dict[str, Result] = {}
+        for i in range(0, len(ids), 500):
+            stmt = self.visible().where(Result.id.in_(ids[i : i + 500]))
+            for r in self.session.scalars(stmt.options(selectinload(Result.athlete))):
+                found[r.id] = r
+        return [found[i] for i in ids if i in found]
+
 
 def registration_service(session: Session, ctx: ClubContext) -> RegistrationService:
     return RegistrationService(session, ctx, PermissionService(session, ctx.actor))
@@ -509,6 +600,31 @@ class MedalSummary:
     losses: int = 0
     by_method: Counter[str] = field(default_factory=Counter)
 
+    def add(
+        self,
+        place: int,
+        n: int,
+        fights: int,
+        wins: int,
+        losses: int,
+        submission: int,
+        points: int,
+        ko: int,
+    ) -> None:
+        """``n`` results of one place and the sums of their fights."""
+        if place == 1:
+            self.gold += n
+        elif place == 2:
+            self.silver += n
+        elif place == 3:
+            self.bronze += n
+        else:
+            self.participated += n
+        self.fights += fights
+        self.wins += wins
+        self.losses += losses
+        self.by_method.update({"submission": submission, "points": points, "ko": ko})
+
     @property
     def medals(self) -> int:
         return self.gold + self.silver + self.bronze
@@ -526,20 +642,8 @@ class MedalSummary:
 def summarize(results: Iterable[Result]) -> MedalSummary:
     s = MedalSummary()
     for r in results:
-        if r.place == 1:
-            s.gold += 1
-        elif r.place == 2:
-            s.silver += 1
-        elif r.place == 3:
-            s.bronze += 1
-        else:
-            s.participated += 1
-        s.fights += r.fights
-        s.wins += r.wins
-        s.losses += r.losses
-        s.by_method.update(
-            {"submission": r.wins_submission, "points": r.wins_points, "ko": r.wins_ko}
-        )
+        methods = (r.wins_submission, r.wins_points, r.wins_ko)
+        s.add(r.place, 1, r.fights, r.wins, r.losses, *methods)
     return s
 
 
@@ -556,13 +660,18 @@ class YearBar:
         return self.gold + self.silver + self.bronze + self.other
 
 
-def medals_by_year(results: Sequence[Result]) -> list[YearBar]:
-    """Per-year stacked counts for the medals chart, without gaps between years."""
-    if not results:
-        return []
+def medals_by_year(results: Iterable[Result]) -> list[YearBar]:
+    return year_bars((r.event_date.year, r.place, 1) for r in results)
+
+
+def year_bars(counts: Iterable[tuple[int, int, int]]) -> list[YearBar]:
+    """Per-year stacked counts for the medals chart, without gaps between years, from
+    (year, place, how many)."""
     years: dict[int, Counter[int]] = {}
-    for r in results:
-        years.setdefault(r.event_date.year, Counter())[r.place if r.place in (1, 2, 3) else 0] += 1
+    for year, place, n in counts:
+        years.setdefault(year, Counter())[place if place in (1, 2, 3) else 0] += n
+    if not years:
+        return []
     lo, hi = min(years), max(years)
     lo = max(lo, hi - 9)  # at most ten bars
     return [

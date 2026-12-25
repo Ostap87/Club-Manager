@@ -1,5 +1,7 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% from "helpers/_card.html" import helper_card with context %}
 {% block title %}{{ _("helpers.title") }}{% endblock %}
 {% block heading %}{{ _("helpers.title") }}{% endblock %}
@@ -11,28 +13,11 @@
 {% endblock %}
 {% block content %}
 <section aria-labelledby="mine-h" class="space-y-4">
-  <div class="flex flex-wrap items-end justify-between gap-3">
-    <h2 id="mine-h" class="card-title">{{ icon("user-plus", "size-5") }}{{ _("helpers.mine") }}</h2>
-    <form method="get" action="/helpers" class="flex flex-wrap items-end gap-2" role="search">
-      <div>
-        <label class="sr-only" for="f-q">{{ _("helpers.search") }}</label>
-        <input class="input" id="f-q" name="q" type="search" value="{{ q }}" placeholder="{{ _('helpers.search') }}">
-      </div>
-      <div>
-        <label class="sr-only" for="f-area">{{ _("helpers.field.areas") }}</label>
-        <select class="input" id="f-area" name="area">
-          <option value="">{{ _("helpers.filter.all_areas") }}</option>
-          {% for a in areas %}<option value="{{ a }}"{% if a == area %} selected{% endif %}>{{ _("helpers.area." ~ a) }}</option>{% endfor %}
-        </select>
-      </div>
-      <label class="flex items-center gap-2 text-sm">
-        <input class="checkbox" type="checkbox" name="archived" value="1"{% if archived %} checked{% endif %}>
-        {{ _("helpers.show_archived") }}
-      </label>
-      <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.filter") }}</button>
-      {% if helpers and (q or area or archived) %}<a class="btn btn-ghost" href="/helpers">{{ _("common.reset") }}</a>{% endif %}
-    </form>
-  </div>
+  <h2 id="mine-h" class="card-title">{{ icon("user-plus", "size-5") }}{{ _("helpers.mine") }}</h2>
+  {{ filter_bar(bar, helpers|length) }}
+  <div id="results" class="results space-y-4 transition-opacity [&.htmx-request]:opacity-50">
+  {{ filter_chips(bar) }}
+  {% if helpers or bar.narrowed %}{{ filter_found(helpers|length) }}{% endif %}
   {% if helpers %}
   {% for org, people in groups %}
   <div class="space-y-3" data-org-group>
@@ -44,15 +29,16 @@
   {% endfor %}
   {% else %}
   <div class="card empty-state">{{ icon("user-plus") }}
-    <p>{{ _("helpers.empty_archived" if archived else ("helpers.empty_filtered" if q or area else "helpers.empty")) }}</p>
-    {% if q or area or archived %}
+    <p>{{ _("helpers.empty_archived" if archived and not (bar.q or bar.one("area")) else ("helpers.empty_filtered" if bar.narrowed else "helpers.empty")) }}</p>
+    {% if bar.narrowed %}
     <div class="mt-2 flex flex-wrap justify-center gap-2">
-      <a class="btn btn-secondary" href="/helpers" data-empty-reset>{{ icon("x", "size-4") }}{{ _("helpers.reset_filters") }}</a>
+      <a class="btn btn-secondary" href="{{ bar.reset_url }}" data-filter-reset data-empty-reset>{{ icon("x", "size-4") }}{{ _("helpers.reset_filters") }}</a>
       {% if not archived %}<a class="btn btn-primary" href="/helpers/new">{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>{% endif %}
     </div>
     {% else %}<a class="btn btn-primary mt-2" href="/helpers/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("helpers.add") }}</a>{% endif %}
   </div>
   {% endif %}
+  </div>
 </section>
 
 <section aria-labelledby="shared-h" class="mt-10 space-y-4">

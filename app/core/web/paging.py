@@ -4,7 +4,8 @@
     page.render(..., rows=pager.rows, pager=pager)
 
 The template ends the list with ``core/partials/_pager.html``. ``page=all`` shows every row
-at once: to print the list or to search in it with the browser.
+at once: to print the list or to search in it with the browser. A list longer than
+``ALL_ROWS`` has only its pages.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from urllib.parse import urlencode
 
 PAGE_ROWS = 20  # rows of one page: about two screens of a phone
 ALL = "all"
+ALL_ROWS = 1000  # so many at most are shown at once: every athlete of a big club
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,10 @@ class Pager[T]:
     everything: bool = False  # all the rows are shown on request
     base: str = ""
     params: Sequence[tuple[str, str]] = field(default_factory=tuple)
+
+    @property
+    def can_all(self) -> bool:
+        return self.total <= ALL_ROWS
 
     def url(self, page: int | str) -> str:
         """The address of another page (or ``"all"``): the same filters."""
@@ -54,7 +60,7 @@ def paginate[T](
     kept = tuple((k, str(v)) for k, v in items if v not in (None, "", False))
     total = len(rows)
     pages = max(1, -(-total // size))
-    if page == ALL:
+    if page == ALL and total <= ALL_ROWS:
         return Pager(rows, total, 1, pages, pages > 1, base, kept)
     text = page or ""
     number = int(text) if text.isascii() and text.isdigit() and len(text) < 10 else 1

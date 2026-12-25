@@ -76,6 +76,7 @@ class TrainingFilter:
     date_to: date
     status: str = ""
     coach_user_id: str = ""
+    athletes: Select[tuple[str]] | None = None  # with one of them taking part
 
     @classmethod
     def parse(cls, params: Mapping[str, str], today: date) -> TrainingFilter:
@@ -116,11 +117,12 @@ class TrainingRow:
     """A private training as a page, the API and «Сьогодні» show it."""
 
     training: PrivateTraining
-    coach: User | None
+    coach: User | None  # None also when the viewer may not see that account
     discipline: str
     participants: list[Participant] = field(default_factory=list)
     hidden: int = 0  # athletes the viewer may not see
     deleted: int = 0  # athletes whose record is deleted; they come back when it is restored
+    coach_hidden: bool = False  # there is a coach the viewer may not see
     late: bool = False  # still planned, and its day has passed
     # The plan and the trainings left are membership data: for those who may read it.
     charge_details: bool = False
@@ -293,19 +295,45 @@ class PrivateTrainingService:
     def live_ids(training: PrivateTraining) -> list[str]:
         return [p.athlete_id for p in training.participants if p.takes_part and not p.deleted_at]
 
+    def filter_coaches(self) -> list[User]:
+        """Whose trainings an administrator can choose: the coaches of the club's private
+        trainings, without the accounts the viewer may not see."""
+        if not self.ctx.actor.is_admin:
+            return []
+        used = self.repo.query().with_only_columns(PrivateTraining.coach_user_id)
+        stmt = select(User).where(User.id.in_(used), visible_users(self.ctx.actor))
+        return list(self.session.scalars(stmt.order_by(User.display_name, User.id)))
+
     def rows(self, f: TrainingFilter) -> list[TrainingRow]:
+        """The trainings of the filter in the order of ``ids``."""
+        return self.of_ids(self.ids(f))
+
+    def of_ids(self, ids: Sequence[str]) -> list[TrainingRow]:
+        """The rows of these trainings, in this order."""
+        found: dict[str, PrivateTraining] = {}
+        for i in range(0, len(ids), 500):
+            stmt = self.repo.query().where(PrivateTraining.id.in_(ids[i : i + 500]))
+            found.update((t.id, t) for t in self.repo.list(stmt))
+        return self.view(found[i] for i in ids if i in found)
+
+    def ids(self, f: TrainingFilter) -> list[str]:
         """The trainings of the period: the planned ones first, the nearest on top (the
         ones nobody has closed yet before them), then the others from the newest."""
         self.perms.require(f"{PRIVATE}.read")
+        if kept_hidden(self.session, self.ctx.actor, [f.coach_user_id]):
+            return []  # as for an id nobody has: the answer would tell whose they are
         stmt = self.repo.query().where(PrivateTraining.held_on.between(f.date_from, f.date_to))
         if f.status:
             stmt = stmt.where(PrivateTraining.status == f.status)
         if f.coach_user_id:
             stmt = stmt.where(PrivateTraining.coach_user_id == f.coach_user_id)
+        if f.athletes is not None:
+            stmt = stmt.where(PrivateTraining.id.in_(self._taking_part(f.athletes)))
         order = (PrivateTraining.held_on, PrivateTraining.starts_at, PrivateTraining.id)
-        rows = self.view(self.repo.list(stmt.order_by(*order)))
-        planned = [r for r in rows if r.training.status == TrainingStatus.PLANNED.value]
-        closed = [r for r in rows if r.training.status != TrainingStatus.PLANNED.value]
+        light = stmt.with_only_columns(PrivateTraining.id, PrivateTraining.status)
+        rows = self.session.execute(light.order_by(*order)).all()
+        planned = [i for i, status in rows if status == TrainingStatus.PLANNED.value]
+        closed = [i for i, status in rows if status != TrainingStatus.PLANNED.value]
         return [*planned, *reversed(closed)]
 
     def row(self, training_id: str) -> TrainingRow:
@@ -322,14 +350,17 @@ class PrivateTrainingService:
         stmt = stmt.order_by(PrivateTraining.starts_at, PrivateTraining.id)
         return self.view(self.repo.list(stmt))
 
-    def _with(self, athlete: Athlete) -> Select[tuple[PrivateTraining]]:
-        taking_part = select(PrivateTrainingAthlete.training_id).where(
+    def _taking_part(self, athletes: Any) -> Select[tuple[str]]:
+        """The trainings one of ``athletes`` (ids or their query) takes part in."""
+        return select(PrivateTrainingAthlete.training_id).where(
             PrivateTrainingAthlete.club_id == self.ctx.club_id,
-            PrivateTrainingAthlete.athlete_id == athlete.id,
+            PrivateTrainingAthlete.athlete_id.in_(athletes),
             PrivateTrainingAthlete.deleted_at.is_(None),
             PrivateTrainingAthlete.takes_part.is_(True),
         )
-        return self.repo.query().where(PrivateTraining.id.in_(taking_part))
+
+    def _with(self, athlete: Athlete) -> Select[tuple[PrivateTraining]]:
+        return self.repo.query().where(PrivateTraining.id.in_(self._taking_part([athlete.id])))
 
     def counts_of(self, athlete: Athlete) -> dict[str, int]:
         """How many of the athlete's private trainings the viewer sees, by status."""
@@ -353,8 +384,10 @@ class PrivateTrainingService:
         athlete_ids = {a for t in items for a in self.live_ids(t)}
         athletes, deleted = self._people(athlete_ids)
         coach_ids = {t.coach_user_id for t in items if t.coach_user_id}
+        hidden = set(kept_hidden(self.session, self.ctx.actor, coach_ids))
         coaches = {
-            u.id: u for u in self.session.scalars(select(User).where(User.id.in_(coach_ids)))
+            u.id: u
+            for u in self.session.scalars(select(User).where(User.id.in_(coach_ids - hidden)))
         }
         names = {
             d.id: d.name
@@ -381,6 +414,7 @@ class PrivateTrainingService:
                     participants=[Participant(a, charges.get((t.id, a.id))) for a in seen],
                     hidden=len(ids) - len(seen) - gone,
                     deleted=gone,
+                    coach_hidden=t.coach_user_id in hidden,
                     late=t.status == TrainingStatus.PLANNED.value and t.held_on < today,
                     charge_details=details,
                 )

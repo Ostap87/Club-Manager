@@ -32,7 +32,9 @@
    `back` is where to return after saving. A refused payment comes back in `pay_state`
    (router._pay_state): that membership's dialog is open from the start (`open`, so it
    shows without JavaScript too; with it, it turns modal) with the values and errors. #}
-{% macro pay_dialog(m, methods, today, back, label) -%}
+{# ``debt``: what is left to pay for ``m``, 0 when it may not be shown. The field stays empty
+   until the button is pressed: nobody records a debt as paid by habit. #}
+{% macro pay_dialog(m, methods, today, back, label, debt=0, money=None) -%}
 {% set ps = pay_state|default(none) %}
 {% set ps = ps if ps and ps["id"] == m.id else none %}
 {% set pv = ps["values"] if ps else {} %}
@@ -42,9 +44,9 @@
   <button type="button" class="btn btn-secondary btn-sm" x-ref="opener" aria-haspopup="dialog" @click="typeof $refs.dialog.showModal === 'function' ? $refs.dialog.showModal() : $refs.dialog.setAttribute('open', ''); $refs.amount.focus()">{{ icon("plus", "size-4") }}{{ label }}</button>
   <dialog x-ref="dialog" class="dialog p-0 text-left whitespace-normal" aria-labelledby="pay-h-{{ m.id }}" data-pay-dialog
           @mousedown="$el._downOnBackdrop = $event.target === $el"
-          @click.self="$el._downOnBackdrop && $el.close()" @close="$refs.opener.focus()"{% if ps %} open data-pay-refused
+          @click.self="$el._downOnBackdrop && $el.close()" @close="$refs.form.reset(); $refs.opener.focus()"{% if ps %} open data-pay-refused
           x-init="if (typeof $el.showModal === 'function') { $el.removeAttribute('open'); $el.showModal() } $nextTick(() => { const s = $el.querySelector('[data-error-summary]'); if (s) s.focus() })"{% endif %}>
-    <form method="post" action="/membership/{{ m.id }}/payments" class="grid gap-4 p-5">
+    <form x-ref="form" method="post" action="/membership/{{ m.id }}/payments" class="grid gap-4 p-5">
       {{ csrf() }}
       <input type="hidden" name="next" value="{{ back }}">
       {# A question the dialog asked (a sum above the debt, a payment already there):
@@ -57,6 +59,12 @@
           {{ field_label("pay-amount-" ~ m.id, _("membership.payment.amount"), required=True) }}
           <input class="input tabular-nums{% if pe.amount %} input-invalid{% endif %}" id="pay-amount-{{ m.id }}" name="amount" inputmode="decimal" required x-ref="amount" value="{{ pv.amount or '' }}"{{ pay_invalid(pe, "amount", pid) }}>
           {{ pay_error(pe, "amount", pid) }}
+          {% if debt > 0 %}
+          <div class="mt-2 flex flex-wrap items-center gap-2 text-sm" data-pay-debt>
+            <span class="tabular-nums">{{ _("membership.payment.debt", sum=money(debt, m.currency)) }}</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-sum="{{ '%.2f'|format(debt) }}" @click="$refs.amount.value = $el.dataset.sum; $refs.amount.focus()" data-pay-whole>{{ _("membership.payment.whole_debt") }}</button>
+          </div>
+          {% endif %}
         </div>
         <div>
           <label class="label" for="pay-date-{{ m.id }}">{{ _("membership.payment.paid_on") }}</label>

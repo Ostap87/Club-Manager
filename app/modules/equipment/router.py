@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -10,8 +11,12 @@ from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, Params, multi_params
+from app.core.i18n import Translator
 from app.core.money import CURRENCIES, fmt_money
 from app.core.web.templating import PageDep, redirect
+from app.modules.athletes.filters import club_field, people_bar
+from app.modules.athletes.service import MemberClubService
 from app.modules.equipment.models import EquipmentIssue, EquipmentItem
 from app.modules.equipment.schemas import (
     IssueIn,
@@ -28,7 +33,6 @@ from app.modules.equipment.service import (
     ITEM,
     ITEM_STATUSES,
     KINDS,
-    PAGE,
     EquipmentService,
     IssueRow,
     ItemRow,
@@ -96,23 +100,36 @@ def _cancel(back: str, item_id: str, athlete_id: str) -> str:
 # ---- the things -----------------------------------------------------------------------
 
 
+def _kind_field(used: Iterable[str], t: Translator, params: Params) -> list[Field]:
+    """The kinds there are; one the address names stays, so its chip says why the list is
+    empty."""
+    asked = {k for k in params.get("kind", ()) if k in KINDS}
+    offered = {*used, *asked}
+    if len(offered) < 2 and not asked:
+        return []
+    options = tuple(Option(k, t.gettext(f"equipment.kind.{k}")) for k in KINDS if k in offered)
+    return [Field("kind", t.gettext("equipment.field.kind"), "choice", options, QUICK)]
+
+
 @web.get("/equipment")
-def items_page(
-    page: PageDep, db: DbSession, ctx: ClubCtx, q: str = "", kind: str = "", status: str = ""
-) -> Response:
+def items_page(request: Request, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     svc = EquipmentService(db, ctx)
-    kind = kind if kind in KINDS else ""  # the page forgives a bad link
-    status = status if status in ITEM_STATUSES else ""
-    q = q.strip()[:100]
-    rows = svc.items(q=q, kind=kind, status=status)
+    params = multi_params(request.query_params.multi_items())
+    t = page.t
+    statuses = tuple(Option(s, t.gettext(f"equipment.status.{s}")) for s in ITEM_STATUSES)
+    fields = [
+        Field("status", t.gettext("equipment.filter.status"), "choice", statuses, QUICK),
+        *_kind_field(svc.kinds(), t, params),
+    ]
+    search = "equipment.search.holder" if svc.can_see_issues() else "equipment.search"
+    bar = FilterBar("equipment", "/equipment", fields, params, t, t.gettext(search))
+    pager = bar.paginate(svc.items(q=bar.q, kind=bar.one("kind"), status=bar.one("status")))
     return page.render(
         "equipment/items.html",
-        rows=rows,
-        any_items=bool(rows) or svc.has_items(),
-        q=q,
-        kind=kind,
-        status=status,
-        statuses=ITEM_STATUSES,
+        rows=pager.rows,
+        pager=pager,
+        bar=bar,
+        any_items=bool(pager.rows) or svc.has_items(),
         **_common(svc),
     )
 
@@ -206,15 +223,51 @@ def item_delete(item_id: str, db: DbSession, ctx: ClubCtx) -> Response:
 
 
 @web.get("/equipment/issues")
-def issues_page(page: PageDep, db: DbSession, ctx: ClubCtx, status: str = "open") -> Response:
+def issues_page(
+    request: Request, page: PageDep, db: DbSession, ctx: ClubCtx, status: str = "open"
+) -> Response:
     svc = EquipmentService(db, ctx)
     status = status if status in ISSUE_TABS else "open"
-    rows = svc.issues(status="" if status == "all" else status, limit=PAGE + 1)
+    params = multi_params(request.query_params.multi_items())
+    clubs: list[Field] = []
+    if svc.perms.can_read("athlete.core"):
+        clubs = [
+            replace(f, place="person")
+            for f in club_field(MemberClubService(db, ctx).visible(), page.t, params)
+        ]
+    # The state of an issue is the tab.
+    people = people_bar(
+        db,
+        ctx,
+        svc.perms,
+        page.t,
+        request,
+        "issues",
+        "/equipment/issues",
+        [
+            *_kind_field(svc.issue_kinds(), page.t, params),
+            Field("due", page.t.gettext("equipment.field.due_on"), "dates", place=QUICK),
+            *clubs,
+        ],
+        keep=[("status", status)],
+    )
+    bar = people.bar
+    bar.placeholder = page.t.gettext("equipment.issues.search")
+    chosen = people.people.read(params)
+    found = svc.find_issues(
+        status="" if status == "all" else status,
+        q=bar.q,
+        kind=bar.one("kind"),
+        due=bar.days("due"),
+        club=bar.one("club"),
+        narrow=people.people.ids(chosen),
+    )
+    pager = bar.paginate(found)
     return page.render(
         "equipment/issues.html",
-        rows=rows[:PAGE],
-        more=len(rows) > PAGE,
-        page_size=PAGE,
+        rows=svc.issues_by_ids(pager.rows),
+        pager=pager,
+        bar=bar,
         status=status,
         tabs=ISSUE_TABS,
         **_common(svc),

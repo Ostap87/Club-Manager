@@ -6,7 +6,7 @@ list; entering with the organiser stays the club's work outside the application.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, cast
 
@@ -41,7 +41,7 @@ from app.modules.competitions.service import (
     TournamentRequested,
     settle_request,
 )
-from app.modules.portal.minors import sent_by_minor
+from app.modules.portal.minors import MinorMarks, sent_by_minor
 from app.modules.portal.models import ACCEPTED, DECLINED, PENDING, WITHDRAWN
 
 MODULE = "competitions"
@@ -175,11 +175,12 @@ class Asked:
     tournament: Tournament
     # Why it cannot be approved now (a locale key); it can still be declined.
     problem: str | None
+    marks: MinorMarks | None = field(default=None, repr=False, compare=False)  # of the list
 
     @property
     def by_minor(self) -> bool:
         """Sent by the athlete's own account while under 18 (``portal.minors``)."""
-        return sent_by_minor(self.request)
+        return self.marks.has(self.request) if self.marks else sent_by_minor(self.request)
 
 
 class StaffRequests:
@@ -218,9 +219,9 @@ class StaffRequests:
         )
         return scoped(stmt, self.ctx)
 
-    def _asked(self, row: Any) -> Asked:
+    def _asked(self, row: Any, marks: MinorMarks | None = None) -> Asked:
         r, a, t = row
-        return Asked(r, a, t, problem(t, a, self.ctx.today()))
+        return Asked(r, a, t, problem(t, a, self.ctx.today()), marks)
 
     def waiting(
         self, *, tournament_id: str | None = None, request_id: str | None = None
@@ -252,8 +253,9 @@ class StaffRequests:
             stmt = stmt.where(TournamentRequest.id == request_id)
         rows = self.session.execute(
             stmt.order_by(Tournament.starts_on, TournamentRequest.created_at, TournamentRequest.id)
-        )
-        return [self._asked(row) for row in rows]
+        ).all()
+        marks = MinorMarks(row[0] for row in rows)
+        return [self._asked(row, marks) for row in rows]
 
     def _hold(self, request_id: str) -> Asked:
         """The request as it is now, kept from being answered or taken back by somebody

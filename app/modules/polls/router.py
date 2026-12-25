@@ -14,8 +14,10 @@ from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.i18n import Translator
 from app.core.models import Role
+from app.core.search import matches, words
 from app.core.watch import count_export
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import PortalBrief
@@ -58,17 +60,45 @@ def polls_page() -> Response:
     return redirect("/broadcasts")
 
 
+def _people_bar(page: Page, poll_id: str) -> FilterBar:
+    t = page.t
+    answered = (
+        Option("yes", t.gettext("polls.filter.answered")),
+        Option("no", t.gettext("polls.filter.waiting")),
+    )
+    return FilterBar(
+        "poll-results",
+        f"/polls/{poll_id}",
+        [Field("answer", t.gettext("polls.filter.answer"), "choice", answered, QUICK)],
+        multi_params(page.request.query_params.multi_items()),
+        t,
+        t.gettext("polls.filter.person"),
+    )
+
+
 @web.get("/polls/{poll_id}")
 def results_page(
     poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms
 ) -> Response:
     svc = PollService(db, ctx, perms)
     poll, b = svc.get(poll_id)
+    r = svc.results(poll, b)
+    # An anonymous poll has no filters at all: in a small group even the number of those
+    # found would tell who has answered.
+    bar = None if poll.anonymous or r.hidden else _people_bar(page, poll.id)
+    answers, waiting = r.answers, r.waiting
+    if bar is not None and bar.q:
+        terms = words(bar.q)
+        answers = [a for a in answers if terms and matches(terms, a.athlete)]
+        waiting = [w for w in waiting if terms and matches(terms, w[1])]
     return page.render(
         "polls/results.html",
         poll=poll,
         broadcast=b,
-        r=svc.results(poll, b),
+        r=r,
+        bar=bar,
+        answers=answers,
+        waiting=waiting,
         open=is_open(poll),
         can_close=svc.can_close(poll),
     )

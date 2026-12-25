@@ -3,6 +3,7 @@
 {% from "core/partials/_rows.html" import row_toggle with context %}
 {% from "core/partials/_pager.html" import pager_nav with context %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
 {% from "athletes/_belt.html" import belt %}
 {% from "regalia/_duration.html" import duration with context %}
 
@@ -19,29 +20,21 @@
 {%- if errors.get(name) %}<span class="field-error mt-1 block text-xs" id="g-{{ name }}-error" data-field-error>{{ _(errors[name]) }}</span>{% endif %}
 {%- endmacro %}
 
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("regalia.grading.title") }}{% endblock %}
 {% block heading %}{{ _("regalia.grading.title") }}{% endblock %}
 {% block subheading %}{{ _("regalia.grading.lead") }}{% endblock %}
 
 {% block content %}
-<div class="mb-4 flex flex-wrap items-center gap-3">
-  <nav class="tabs" aria-label="{{ _('regalia.grading.tabs') }}">
-    {% for s in tabs %}
-    <a class="tab{% if s == show %} tab-active{% endif %}" href="/grading?show={{ s }}{% if club_id %}&amp;club={{ club_id }}{% endif %}"{% if s == show %} aria-current="page"{% endif %}>{{ _("regalia.grading.show." ~ s) }} <span class="tabular-nums opacity-70">{{ total if s == "all" else data.counts[s] }}</span></a>
-    {% endfor %}
-  </nav>
-  {% if clubs|length > 1 %}
-  <form method="get" action="/grading" class="ml-auto" x-data @change="$el.requestSubmit()">
-    <input type="hidden" name="show" value="{{ show }}">
-    <label class="sr-only" for="g-club">{{ _("regalia.grading.club") }}</label>
-    <select class="input w-auto" id="g-club" name="club">
-      <option value="">{{ _("regalia.grading.all_clubs") }}</option>
-      {% for c in clubs %}<option value="{{ c.id }}"{% if c.id == club_id %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
-    </select>
-    <noscript><button class="btn btn-secondary" type="submit">{{ _("common.filter") }}</button></noscript>
-  </form>
-  {% endif %}
-</div>
+{{ filter_bar(bar, pager.total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+<nav class="tabs mb-3" aria-label="{{ _('regalia.grading.tabs') }}">
+  {% for s in tabs %}
+  <a class="tab{% if s == show %} tab-active{% endif %}" href="{{ bar.address(show=s) }}"{% if s == show %} aria-current="page"{% endif %}>{{ _("regalia.grading.show." ~ s) }} <span class="tabular-nums opacity-70">{{ total if s == "all" else data.counts[s] }}</span></a>
+  {% endfor %}
+</nav>
+{{ filter_chips(bar) }}
+{{ filter_found(pager.total) }}
 
 {% if data.rows %}
 <div class="card p-0">
@@ -63,7 +56,7 @@
       <tr data-grading-state="{{ r.state }}">
         <td class="row-head">
           <span class="flex flex-wrap items-center gap-x-2"><a class="font-medium hover:text-accent-700 dark:hover:text-accent-300" href="/athletes/{{ r.athlete.id }}?tab=sport#regalia">{{ r.athlete.full_name }}</a><span class="badge {{ tones[r.state] }} sm:hidden">{{ _("regalia.grading.state." ~ r.state) }}</span></span>
-          {% if r.athlete.live_club and clubs|length > 1 %}<span class="block text-xs text-muted max-sm:hidden">{{ r.athlete.live_club.label }}</span>{% endif %}
+          {% if r.athlete.live_club and many_clubs %}<span class="block text-xs text-muted max-sm:hidden">{{ r.athlete.live_club.label }}</span>{% endif %}
           {# On a phone a row is the name, the state and one line; the belts and the progress
              open by a tap. #}
           <span class="mt-0.5 block text-xs tabular-nums text-muted sm:hidden" data-grading-phone>{{ r.current.rank.label }} → {% if s.kind == "stripe" %}{{ _("regalia.grading.next_stripe", n=s.stripes) }}{% else %}{{ s.rank.label }}{% endif %} · {{ _("regalia.grading.phone_months", done=s.months, need=s.need.months) }}{% if data.with_trainings %} · {{ _("regalia.grading.phone_trainings", done=s.trainings, need=s.need.trainings) }}{% endif %}</span>
@@ -101,10 +94,10 @@
   {{ icon("star") }}
   {% if total %}
   <p>{{ _("regalia.grading.empty." ~ show) }}</p>
-  {% if show != "all" %}<a class="btn btn-secondary mt-2" href="/grading?show=all{% if club_id %}&amp;club={{ club_id }}{% endif %}" data-empty-actions>{{ _("regalia.grading.show_all", count=total) }}</a>{% endif %}
-  {% elif club_id %}
-  <p>{{ _("regalia.grading.empty.none") }}</p>
-  <a class="btn btn-secondary mt-2" href="/grading?show={{ show }}" data-empty-actions>{{ _("athletes.filter.reset") }}</a>
+  {% if show != "all" %}<a class="btn btn-secondary mt-2" href="{{ bar.address(show='all') }}" data-empty-actions>{{ _("regalia.grading.show_all", count=total) }}</a>{% endif %}
+  {% elif bar.narrowed %}
+  <p>{{ _("athletes.list.empty_filtered") }}</p>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
   {% elif not data.people %}
   {# No athletes at all: belts come after people. #}
   <p>{{ _("regalia.grading.empty.no_athletes") }}</p>
@@ -125,6 +118,7 @@
   </ul>
 </details>
 {% endif %}
+</div>
 
 {# ---- thresholds ---- #}
 <details class="card mt-6 p-5" id="rules" data-grading-rules{% if errors %} open{% endif %}>

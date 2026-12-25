@@ -26,10 +26,14 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
+
+from fastapi import Request
 
 from app.core.i18n import Translator
 from app.core.numbers import fmt_number
+from app.core.saved_filters import LISTS, MAX_SETS, SavedSet, kept
+from app.core.web.paging import PAGE_ROWS, Pager, paginate
 
 Kind = Literal["multi", "choice", "bool", "range", "dates"]
 Params = Mapping[str, Sequence[str]]
@@ -202,6 +206,7 @@ class FilterBar:
     chosen: Mapping[str, Any] | None = None  # values already read by the page
     q: str = ""
     values: dict[str, Any] = field(default_factory=dict)
+    saved: Sequence[SavedSet] = ()  # «Мої фільтри», put in by the page that is rendered
 
     def __post_init__(self) -> None:
         if self.placeholder:
@@ -225,6 +230,12 @@ class FilterBar:
     def days(self, key: str) -> tuple[date | None, date | None]:
         lo, hi = ends_of(self.values.get(key))
         return (day(lo) if lo else None, day(hi) if hi else None)
+
+    def paginate[T](self, rows: Sequence[T], *, size: int = PAGE_ROWS) -> Pager[T]:
+        """The page of the address, with the filters in the links to the others. ``rows``
+        may be ids: read the records of ``pager.rows`` only."""
+        params = [*self.keep, *self.filter_params()]
+        return paginate(rows, _one(self.params, "page"), self.base, params, size=size)
 
     # ---- what the templates ask ------------------------------------------------------
 
@@ -306,6 +317,42 @@ class FilterBar:
     def panel_open(self) -> bool:
         return _one(self.params, "panel") == "1"
 
+    # ---- «Мої фільтри» ---------------------------------------------------------------
+
+    @property
+    def query(self) -> str:
+        return self.address().partition("?")[2]
+
+    @property
+    def current_set(self) -> str:
+        """The name of the kept set that is on the page now; also of one the page can no
+        longer open as it was kept (``set_changed``), so that it can be let go."""
+        now = kept(self.query)
+        found = next((s.name for s in self.saved if s.query == now), "")
+        return found or next((s.name for s in self.saved if s.query == self._asked), "")
+
+    @property
+    def _asked(self) -> str:
+        """What the address asked for, whether the page knows it or not."""
+        return kept(urlencode([(k, v) for k, values in self.params.items() for v in values]))
+
+    @property
+    def set_changed(self) -> bool:
+        """A kept set was opened, and something it asks for is no longer among the filters:
+        a deleted group, a right taken away."""
+        now = kept(self.query)
+        return bool(self.current_set) and all(s.query != now for s in self.saved)
+
+    @property
+    def can_save(self) -> bool:
+        chosen = any(self.values.get(f.key) is not None for f in self.fields)
+        plain = kept(self.query) != kept(self.reset_url.partition("?")[2])
+        return self.key in LISTS and chosen and plain and not self.current_set
+
+    @property
+    def sets_full(self) -> bool:
+        return len(self.saved) >= MAX_SETS
+
     # ---- chips -----------------------------------------------------------------------
 
     @property
@@ -336,6 +383,13 @@ class FilterBar:
                     )
                 )
         return out
+
+
+def back_to(request: Request, base: str) -> str:
+    """The list a button of a row was pressed on, as it was filtered: the query of the page
+    the form came from when that is ``base``, else the list itself."""
+    sent = urlsplit(request.headers.get("referer", ""))
+    return f"{base}?{sent.query}" if sent.path == base and sent.query else base
 
 
 def multi_params(items: Iterable[tuple[str, str]]) -> dict[str, list[str]]:

@@ -1,12 +1,15 @@
-{# Athletes that can be added (HTMX target "picker"). Context: candidates [(athlete, name)]. #}
+{# Athletes that can be added (HTMX target "picker"). Context: candidates [(athlete, name)],
+   picker_rows (how many are shown at most). static/js/keep-ticks.js keeps the ticked ones
+   through the search. #}
 {% from "core/partials/_icons.html" import icon %}
-<div id="picker" class="max-h-80 overflow-y-auto rounded-xl border border-tint">
+<div id="picker" class="max-h-80 overflow-y-auto rounded-xl border border-tint" data-keep-ticks>
   {% if candidates %}
   <label class="flex items-center gap-3 border-b border-tint px-3 py-2 text-sm font-medium">
     <input type="checkbox" class="size-4" @change="$root.querySelectorAll('[name=athlete_ids]').forEach(e => e.checked = $event.target.checked)">
     {{ _("teams.roster.select_all") }} ({{ candidates|length }})
   </label>
-  <ul class="divide-y divide-tint">
+  {% endif %}
+  <ul class="divide-y divide-tint" role="list" data-candidates>
     {% for a, name in candidates %}
     <li>
       <label class="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-tint/40">
@@ -17,7 +20,9 @@
     </li>
     {% endfor %}
   </ul>
-  {% else %}
+  {% if not candidates %}
   <p class="p-4 text-sm text-muted">{{ _("teams.roster.none_found") }}</p>
+  {% elif candidates|length >= picker_rows %}
+  <p class="p-4 text-sm text-muted" data-picker-cut>{{ _("teams.roster.cut", n=candidates|length) }}</p>
   {% endif %}
 </div>

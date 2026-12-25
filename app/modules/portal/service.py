@@ -24,7 +24,7 @@ from app.core.changes.service import ChangeRequestService
 from app.core.clock import club_context, club_today
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import savepoint, utcnow
+from app.core.db import read_once, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import (
@@ -67,27 +67,30 @@ def cabinets_on(session: Session, club_id: str) -> bool:
     return ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
-def role_label(session: Session, actor: Actor) -> str | None:
+def role_label(session: Session, actors: Sequence[Actor]) -> dict[str, str]:
     """``core.actor_role_label``: an athlete-role account is named by its live links: the
     athlete's own account, a parent's, or both at once (an athlete who is also a parent
     of another one). No live link: the plain role name."""
-    if actor.role != Role.ATHLETE or not actor.user_id or not actor.club_id:
-        return None
-    kinds = set(
-        session.scalars(
-            select(PortalLink.relation).where(
-                PortalLink.club_id == actor.club_id,
-                PortalLink.user_id == actor.user_id,
+    ask = {a.user_id: a.club_id for a in actors if a.role == Role.ATHLETE and a.user_id}
+    kinds: dict[str, set[str]] = {}
+    if ask:
+        rows = session.execute(
+            select(PortalLink.user_id, PortalLink.club_id, PortalLink.relation).where(
+                PortalLink.club_id.in_({c for c in ask.values() if c}),
+                PortalLink.user_id.in_(ask),
                 PortalLink.deleted_at.is_(None),
                 PortalLink.ended_at.is_(None),
             )
         )
-    )
-    if kinds == {"self", "parent"}:
-        return "portal.role.self_parent"
-    if kinds == {"parent"}:
-        return "portal.role.parent"
-    return "portal.role.self" if kinds == {"self"} else None
+        for user_id, club_id, relation in rows:
+            if ask[user_id] == club_id:
+                kinds.setdefault(user_id, set()).add(relation)
+    names = {
+        frozenset({"self", "parent"}): "portal.role.self_parent",
+        frozenset({"parent"}): "portal.role.parent",
+        frozenset({"self"}): "portal.role.self",
+    }
+    return {u: names[key] for u, k in kinds.items() if (key := frozenset(k)) in names}
 
 
 def sync_cabinet_role(session: Session, club_id: str, user_id: str) -> None:
@@ -223,6 +226,11 @@ class PortalService:
         trains opens their own cabinet and entry code, not a child's), then by name."""
         if not self.ctx.actor.user_id:
             return []
+        key = ("portal_link", self.ctx.club_id, self.ctx.actor.user_id)
+        rows = read_once(self.session, key, self._linked)
+        return [Mine(link, a) for link, a in rows if link_valid(link, a, today)]
+
+    def _linked(self) -> list[tuple[PortalLink, Athlete]]:
         rows = self.session.execute(
             select(PortalLink, Athlete)
             .join(Athlete, Athlete.id == PortalLink.athlete_id)
@@ -235,8 +243,8 @@ class PortalService:
                 Athlete.deleted_at.is_(None),
             )
             .order_by(PortalLink.relation != "self", Athlete.sort_name)
-        ).all()
-        return [Mine(link, a) for link, a in rows if link_valid(link, a, today)]
+        )
+        return [(link, a) for link, a in rows]
 
     def my_athlete(self, athlete_id: str, today: date) -> Mine:
         found = next((m for m in self.mine(today) if m.athlete.id == athlete_id), None)

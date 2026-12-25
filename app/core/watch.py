@@ -51,7 +51,7 @@ from app.core.audit.service import actor_for
 from app.core.config import Settings, get_settings
 from app.core.db import begin_write, savepoint, utcnow
 from app.core.i18n import get_translator
-from app.core.jobs import ScheduledJob, session_job
+from app.core.jobs import ScheduledJob, partly_failed, session_job
 from app.core.mailer import mailer_for
 from app.core.models import AccessTally, Club, User
 
@@ -406,6 +406,7 @@ def run(session: Session, settings: Settings | None = None) -> int:
         except Exception as e:
             session.rollback()
             log.error("Notice about opened cards failed for %s: %s", club_id, type(e).__name__)
+            partly_failed(e)
     now = utcnow()
     session.execute(
         delete(AccessTally).where(

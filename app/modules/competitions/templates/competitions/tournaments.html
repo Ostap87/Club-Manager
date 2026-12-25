@@ -3,6 +3,8 @@
 {% from "core/partials/_fold.html" import fold with context %}
 {% from "core/partials/_form.html" import csrf, error_summary with context %}
 {% from "competitions/_macros.html" import tournament_fields, level_badge with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% from "core/partials/_pager.html" import pager_nav with context %}
 {% set c = {"federations": federations, "levels": levels, "clubs": clubs} %}
 
 {% macro row(t, past) -%}
@@ -25,10 +27,11 @@
   {% else %}
     <span class="hidden w-28 text-right text-sm tabular-nums text-muted sm:inline">{{ fmt_date(t.starts_on) }}</span>
   {% endif %}
-  <span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}">{{ icon("users", "size-3.5") }}{{ counts.get(t.id, 0) }}<span class="sr-only"> {{ _("competitions.registered_count") }}</span></span>
+  {% if counts is not none %}<span class="pill tabular-nums" title="{{ _('competitions.registered_count') }}" data-registered>{{ icon("users", "size-3.5") }}{{ counts.get(t.id, 0) }}<span class="sr-only"> {{ _("competitions.registered_count") }}</span></span>{% endif %}
 </a>
 {%- endmacro %}
 
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("nav.tournaments") }}{% endblock %}
 {% block heading %}{{ _("nav.tournaments") }}{% endblock %}
 {% block subheading %}{{ _("competitions.tournaments.hint") }}{% endblock %}
@@ -36,7 +39,6 @@
 {% if can_write %}<a href="#new-t" class="btn btn-primary" data-guide="tournament-add">{{ icon("plus", "size-4") }}{{ _("competitions.tournaments.add") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
-{% set unseen = upcoming|selectattr("hidden")|list %}
 {% if unseen %}
 <section class="card mb-6 p-5" aria-labelledby="hid-h" data-hidden-tournaments>
   <h2 id="hid-h" class="card-title mb-1">{{ icon("alert", "size-5") }}{{ _("competitions.hidden.title") }}</h2>
@@ -51,7 +53,18 @@
   </ul>
 </section>
 {% endif %}
-<section aria-labelledby="up-h" data-guide="tournament-list">
+{{ filter_bar(bar, total) }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50" data-guide="tournament-list">
+{{ filter_chips(bar) }}
+{{ filter_found(total) }}
+{% if bar.narrowed and not total %}
+<div class="card empty-state">
+  {{ icon("calendar") }}<p>{{ _("competitions.tournaments.empty_filtered") }}</p>
+  <a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-actions>{{ _("filter.reset_all") }}</a>
+</div>
+{% endif %}
+{% if with_upcoming and (upcoming or not bar.narrowed) %}
+<section class="mb-8" aria-labelledby="up-h">
   <h2 id="up-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("calendar", "size-4") }}{{ _("competitions.tournaments.upcoming") }}</h2>
   <div class="card divide-y divide-tint p-0">
     {% for t in upcoming %}{{ row(t, false) }}{% else %}
@@ -62,19 +75,22 @@
     {% endfor %}
   </div>
 </section>
+{% endif %}
 
 {% if past %}
-<section class="mt-8" aria-labelledby="past-h">
+<section aria-labelledby="past-h">
   <h2 id="past-h" class="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-600 dark:text-ink-300">{{ icon("history", "size-4") }}{{ _("competitions.tournaments.past") }}</h2>
   <div class="card divide-y divide-tint p-0">
     {% for t in past %}{{ row(t, true) }}{% endfor %}
   </div>
 </section>
+{{ pager_nav(pager) }}
 {% endif %}
+</div>
 
 {% if can_write %}
 <div class="mt-8">
-{% call fold(_("competitions.tournaments.add"), id="new-t", card=True, heading=True, open=(errors or not (upcoming or past)), before=icon("plus", "size-5")) %}
+{% call fold(_("competitions.tournaments.add"), id="new-t", card=True, heading=True, open=(errors or nothing_yet), before=icon("plus", "size-5")) %}
   {% set labels, ids = {"notes": _("competitions.field.notes")}, {"starts_on": "new-start", "ends_on": "new-end", "location": "new-loc", "organizer": "new-org", "federation_id": "new-fed", "registration_deadline": "new-dl", "member_club_id": "new-club"} %}
   {% for k in ["name", "starts_on", "ends_on", "location", "organizer", "federation_id", "level", "registration_deadline", "url", "member_club_id"] %}{% set _x = labels.update({k: _("competitions.tfield." ~ k)}) %}{% endfor %}
   {% for k in ["name", "level", "url", "notes"] %}{% set _x = ids.update({k: "new-" ~ k}) %}{% endfor %}

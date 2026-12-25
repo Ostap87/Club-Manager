@@ -47,7 +47,9 @@ from app.core.db import after_commit, after_rollback
 from app.core.errors import ValidationFailed
 from app.core.ids import new_id
 from app.core.storage.images import picture_headers
+from app.core.storage.names import content_disposition
 from app.core.storage.space import free_bytes, min_free_bytes
+from app.core.tenancy import NotFound
 
 log = logging.getLogger("scm.storage")
 
@@ -278,13 +280,26 @@ _MEDIA = {
 }
 
 
+class FileGone(NotFound):
+    """The record names no file, or the file is not on the disk: the page says so (an
+    answer without a page would be an empty tab)."""
+
+    message_key = "error.file_gone"
+
+
 def file_response(
-    storage: Storage, key: str | None, *, download_name: str | None = None
+    storage: Storage,
+    key: str | None,
+    *,
+    download_name: str | None = None,
+    plain_name: str | None = None,
 ) -> Response:
-    """Serve a stored file privately (never cached by shared proxies)."""
+    """Serve a stored file privately (never cached by shared proxies). With ``download_name``
+    it is saved, under that name; ``plain_name`` is the same in Latin letters
+    (``names.content_disposition``)."""
     data = storage.get(key) if key else None
     if data is None or key is None:
-        return Response(status_code=404)
+        raise FileGone(key or "no file")
     ext = key.rsplit(".", 1)[-1]
     media_type = _MEDIA.get(ext, "application/octet-stream")
     headers = {
@@ -293,6 +308,5 @@ def file_response(
         **picture_headers(data, media_type),
     }
     if download_name:
-        safe = re.sub(r"[^\w.\-]+", "_", download_name, flags=re.ASCII) or "file"
-        headers["Content-Disposition"] = f'attachment; filename="{safe}"'
+        headers["Content-Disposition"] = content_disposition(download_name, plain_name)
     return Response(data, media_type=media_type, headers=headers)

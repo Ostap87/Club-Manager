@@ -18,7 +18,12 @@ from app.core.storage.images import document
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.records import Cleaner, RecordService
 from app.modules.competitions.models import Tournament
-from app.modules.competitions.service import TournamentService
+from app.modules.competitions.service import (
+    Entry,
+    TournamentService,
+    Warnings,
+    kept_tournament,
+)
 from app.modules.insurance.models import InsurancePolicy
 
 INSURANCE = "athlete.insurance"
@@ -116,6 +121,9 @@ class InsuranceService(RecordService[InsurancePolicy]):
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "insurance")
         tournaments = {t.id: t for t in self.tournaments()}
+        kept = kept_tournament(self.session, InsurancePolicy, athlete, raw)
+        if kept is not None:
+            tournaments[kept.id] = kept
         tid = c.choice("tournament_id", set(tournaments))
         t = tournaments.get(tid) if tid else None
         values = {
@@ -156,11 +164,13 @@ def insurance_service(session: Session, ctx: ClubContext) -> InsuranceService:
     return InsuranceService(session, ctx, PermissionService(session, ctx.actor))
 
 
-def registration_check(
-    session: Session, ctx: ClubContext, athlete: Athlete, t: Tournament
-) -> list[str]:
-    policies = policies_by_athlete(session, ctx, [athlete.id]).get(athlete.id, [])
-    return [] if covered_for(policies, t) else [WARNING_MISSING]
+def registration_check(session: Session, ctx: ClubContext, entries: Sequence[Entry]) -> Warnings:
+    policies = policies_by_athlete(session, ctx, list({a.id for a, _t in entries}))
+    return {
+        (a.id, t.id): [WARNING_MISSING]
+        for a, t in entries
+        if not covered_for(policies.get(a.id, []), t)
+    }
 
 
 def tournament_label(session: Session, ctx: ClubContext, value: Any, _t: Any) -> str:
