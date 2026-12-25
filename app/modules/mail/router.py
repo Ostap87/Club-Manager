@@ -55,6 +55,7 @@ from app.modules.mail.settings import mail_env
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["mail"])
 MAX_UPLOADS = 10
+MAX_OFFSET = 999_999  # of a list of letters
 SHOWN_NAME = 80  # characters of a file name on the page
 
 
@@ -181,7 +182,7 @@ def mail_page(
     unread: Annotated[bool, Query()] = False,
     flagged: Annotated[bool, Query()] = False,
     m: Annotated[str, Query()] = "",
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
     keep: Annotated[str, Query(max_length=26)] = "",
 ) -> Response:
     svc = _svc(db, ctx, settings)
@@ -337,12 +338,20 @@ async def message_move(
     svc.move(msg, target)
     db.commit()
     _kick(msg.mailbox_id, settings)
-    while place.offset and _rows(svc, place) == []:  # it was the only one on its page
-        place = replace(place, offset=max(0, place.offset - PAGE_SIZE))
+    if place.offset and _rows(svc, place) == []:  # it was the only one on its page
+        place = replace(place, offset=_last_page(svc, place))
     return redirect(
         place.url(beside),
         flash=("success", f"mail.flash.moved.{target}"),
     )
+
+
+def _last_page(svc: MailService, place: ListPlace) -> int:
+    """Where the last page of that list begins, by one count."""
+    mb = svc.mailbox(place.mb)
+    folder = next((f for f in svc.folders(mb) if f.id == place.folder), None)
+    total = svc.count(mb, folder, q=place.q, unread=place.unread, flagged=place.flagged)
+    return max(0, total - 1) // PAGE_SIZE * PAGE_SIZE
 
 
 def _rows(svc: MailService, place: ListPlace, keep: str = "") -> list[str] | None:
@@ -953,7 +962,7 @@ async def mailbox_delete(
     mb = svc.mailbox(mailbox_id)
     form = await request.form()
     try:
-        svc.disconnect(mb, shown={str(i) for i in form.getlist("letter")})
+        svc.disconnect(mb, shown=set(str(form.get("letters") or "").split()))
     except ValidationFailed as exc:  # letters not shown, or one on its way
         db.rollback()
         return redirect(
@@ -1470,7 +1479,7 @@ def api_messages(
     folder: Annotated[str, Query()] = "",
     q: Annotated[str, Query(max_length=200)] = "",
     unread: Annotated[bool, Query()] = False,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> Any:
     svc = _svc(db, ctx, settings)

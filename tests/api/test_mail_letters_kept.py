@@ -262,7 +262,7 @@ def test_disconnecting_says_how_many_unsent_letters_go(
     assert len(_rows(db)) == 2
     r = admin_client.post(
         f"/mail/mailboxes/{two}/delete",
-        data={"csrf_token": token, "letter": [o.id for o in _rows(db).values()]},
+        data={"csrf_token": token, "letters": " ".join(o.id for o in _rows(db).values())},
         follow_redirects=False,
     )
     assert r.headers["location"] == "/mail" and _rows(db) == {}

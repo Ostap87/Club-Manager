@@ -21,13 +21,16 @@ from __future__ import annotations
 
 import mimetypes
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import make_msgid
-from typing import Any
+from functools import wraps
+from typing import Any, Concatenate
 
 from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
 
 from app.core import mail_errors
@@ -37,7 +40,7 @@ from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.db import utcnow
 from app.core.errors import ValidationFailed
-from app.core.models import Role, User, UserClub
+from app.core.models import Role, User, UserClub, UserSession
 from app.core.rbac.admin_rights import kept_hidden, visible_users
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, current_storage, delete_after_commit, new_key, put_for_row
@@ -150,6 +153,30 @@ def _is_unsent(mailbox_id: str) -> ColumnElement[bool]:
     )
 
 
+def _gives_back[**P, R](
+    method: Callable[Concatenate[MailService, P], R],
+) -> Callable[Concatenate[MailService, P], R]:
+    """For whatever takes ``MailService._lock``: a refusal rolls back at once, and with it
+    goes the lock. The end of the request is too late: it needs a free moment of the event
+    loop, and there a form may be waiting for this very lock."""
+
+    @wraps(method)
+    def call(self: MailService, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return method(self, *args, **kwargs)
+        except BaseException:
+            who = [o for o in self.session.identity_map.values() if type(o) in (User, UserSession)]
+            self.session.rollback()
+            # The rollback forgets who asks, and the page of the refusal, drawn when the
+            # session is closed already, says it.
+            for one in who:
+                with suppress(InvalidRequestError):
+                    self.session.refresh(one)
+            raise
+
+    return call
+
+
 class LetterGone(Exception):
     """The letter opened to be written anew was sent, queued or replaced meanwhile."""
 
@@ -228,6 +255,10 @@ def _bool(raw: Any) -> bool:
     if isinstance(raw, bool):
         return raw
     return str(raw or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def _needle(q: str) -> str:
+    return " ".join(q.casefold().split())
 
 
 def _subject(raw: Mapping[str, Any]) -> str:
@@ -364,7 +395,8 @@ class MailService:
         return mb
 
     def _lock(self, mailbox_id: str) -> Mailbox:
-        """``sync.lock_mailbox``: before anything is decided about its letters."""
+        """``sync.lock_mailbox``: before anything is decided about its letters. Only in a
+        method that ``_gives_back`` the lock when it refuses."""
         mb = lock_mailbox(self.session, mailbox_id)
         if mb is None:
             raise NotFound(f"Mailbox {mailbox_id}")
@@ -453,6 +485,7 @@ class MailService:
         record(self.session, "mail_connected", "mailbox", mb.id, summary=mb.provider)
         return mb
 
+    @_gives_back
     def update_mailbox(self, mb: Mailbox, raw: Mapping[str, Any]) -> Mailbox:
         self.require_owner_write(mb.id)
         self._lock(mb.id)
@@ -558,6 +591,7 @@ class MailService:
         paused = sum(status == OutboxStatus.PAUSED.value for _id, status in rows)
         return UnsentLetters(go, len(rows) - go, paused, tuple(i for i, _status in rows))
 
+    @_gives_back
     def disconnect(self, mb: Mailbox, *, shown: Collection[str] = ()) -> None:
         """``shown``: the unsent letters (their ids) the person was told would be lost with
         the mailbox. Refused when there is another one, or when one is being sent."""
@@ -650,15 +684,9 @@ class MailService:
         """A page of messages, newest first; ``q`` searches the whole mailbox. ``keep``: a
         letter that stays in its place though it no longer fits ``unread`` / ``flagged``
         (it has just been read, or its mark taken off)."""
-        stmt = self._visible_messages().where(MailMessage.mailbox_id == mb.id)
-        if folder is not None and not q.strip():
-            stmt = stmt.where(MailMessage.folder_id == folder.id)
-        if unread:
-            stmt = stmt.where(MailMessage.seen.is_(False) | (MailMessage.id == keep))
-        if flagged:
-            stmt = stmt.where(MailMessage.flagged.is_(True) | (MailMessage.id == keep))
+        stmt = self._listed(mb, folder, q=q, unread=unread, flagged=flagged, keep=keep)
         stmt = stmt.order_by(MailMessage.sent_at.desc().nulls_last(), MailMessage.uid.desc())
-        needle = " ".join(q.casefold().split())
+        needle = _needle(q)
         if needle:
             # SQLite lower() is ASCII-only: filter casefolded text in Python, loading only
             # the search column (bodies can be megabytes each).
@@ -677,6 +705,43 @@ class MailService:
         else:
             page = list(self.session.scalars(stmt.offset(offset).limit(limit + 1)))
         return page[:limit], len(page) > limit
+
+    def _listed(
+        self,
+        mb: Mailbox,
+        folder: MailFolder | None,
+        *,
+        q: str,
+        unread: bool,
+        flagged: bool,
+        keep: str = "",
+    ) -> Select[MailMessage]:
+        """The letters of a list, but for the words of ``q``."""
+        stmt = self._visible_messages().where(MailMessage.mailbox_id == mb.id)
+        if folder is not None and not q.strip():
+            stmt = stmt.where(MailMessage.folder_id == folder.id)
+        if unread:
+            stmt = stmt.where(MailMessage.seen.is_(False) | (MailMessage.id == keep))
+        if flagged:
+            stmt = stmt.where(MailMessage.flagged.is_(True) | (MailMessage.id == keep))
+        return stmt
+
+    def count(
+        self,
+        mb: Mailbox,
+        folder: MailFolder | None,
+        *,
+        q: str = "",
+        unread: bool = False,
+        flagged: bool = False,
+    ) -> int:
+        """How many letters the whole list of ``messages`` has."""
+        stmt = self._listed(mb, folder, q=q, unread=unread, flagged=flagged)
+        needle = _needle(q)
+        if needle:
+            texts = self.session.scalars(stmt.with_only_columns(MailMessage.search_text))
+            return sum(needle in (text or "") for text in texts)
+        return self.session.scalar(stmt.with_only_columns(func.count(MailMessage.id))) or 0
 
     def message(self, message_id: str) -> MailMessage:
         msg = self.session.scalar(self._visible_messages().where(MailMessage.id == message_id))
@@ -830,6 +895,7 @@ class MailService:
         out["body"] = f"{signature}\n\n{when}, {sender}:\n{quoted}"
         return out
 
+    @_gives_back
     def queue_send(
         self,
         mb: Mailbox,
@@ -982,6 +1048,7 @@ class MailService:
             raise NotFound(f"MailOutbox {outbox_id}")
         return item
 
+    @_gives_back
     def retry(self, item: MailOutbox, *, confirm: bool = False, sender: str | None = None) -> bool:
         """Put the same row back in the queue (never a second letter). Only a failed or
         paused row is touched, in one guarded UPDATE, so a double click, a second tab or a
@@ -993,6 +1060,7 @@ class MailService:
         self.require_write(item.mailbox_id)
         seen = sender if sender is not None else self.mailbox(item.mailbox_id).address
         if self._lock(item.mailbox_id).address != seen:
+            self.session.rollback()
             return False
         unconfirmed = item.last_error == "unconfirmed"
         allowed = BY_HAND if confirm or sender is not None else (OutboxStatus.ERROR.value,)
@@ -1008,16 +1076,18 @@ class MailService:
                 updated_at=utcnow(),
             ).execution_options(synchronize_session=False)
         ).rowcount  # type: ignore[attr-defined]
+        if not changed:
+            self.session.rollback()
+            return False
         self.session.refresh(item)
-        if changed:
-            record(
-                self.session,
-                "mail_retry",
-                "mailbox",
-                item.mailbox_id,
-                changes={"unconfirmed": unconfirmed},
-            )
-        return bool(changed)
+        record(
+            self.session,
+            "mail_retry",
+            "mailbox",
+            item.mailbox_id,
+            changes={"unconfirmed": unconfirmed},
+        )
+        return True
 
     def rewritable(self, outbox_id: str) -> MailOutbox:
         """An unsent letter that waits for a person, to be opened as a new one."""

@@ -7,10 +7,14 @@ from __future__ import annotations
 import html
 import re
 import threading
+import time
+from collections import Counter
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -26,8 +30,10 @@ from app.modules.mail.models import Mailbox, MailOutbox
 from app.modules.mail.service import MailService
 from app.modules.mail.settings import MailEnv
 from app.modules.mail.transport import AuthFailed, MailError
+from tests.api.test_at_once import _headers, live  # noqa: F401 - the fixture of the server
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, run_jobs
 from tests.conftest import page_csrf
+from tests.support.other_writer import write_lock_is_free
 
 WAIT = 20.0
 
@@ -456,3 +462,141 @@ def test_two_texts_for_one_letter_the_second_is_not_lost(
     r = admin_client.post("/mail/compose", data=other, follow_redirects=False)
     assert r.status_code == 409 and "Другий текст" in r.text
     assert _status(db) == {"new@example.org": "queued"}
+
+
+# ---- a refusal keeps nobody waiting -------------------------------------------------------
+
+
+REFUSED = {
+    "update_mailbox": "port",
+    "disconnect": "unsent",
+    "queue_send": "address",
+    "retry": "address",
+}
+
+
+@pytest.mark.parametrize("method", REFUSED)
+def test_a_refusal_gives_the_lock_back_at_once(
+    admin_client: TestClient,
+    db: Session,
+    mb: str,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+) -> None:
+    """Not when the request ends: that needs a free moment of the program, which may be
+    waiting for this very lock."""
+    item = _letter(db, mb, "shown@example.org", "error", last_error="smtp_recipients")
+    csrf = {"csrf_token": page_csrf(admin_client, "/mail")}
+    free: list[bool] = []
+    original = getattr(MailService, method)
+
+    def watched(self: MailService, *args: object, **kw: object) -> object:
+        done: object = None
+        try:
+            done = original(self, *args, **kw)
+        finally:
+            if not done:
+                free.append(write_lock_is_free())
+        return done
+
+    monkeypatch.setattr(MailService, method, watched)
+    url = f"/api/v1/mail/mailboxes/{mb}"
+    if method == "update_mailbox":
+        r = admin_client.patch(url, json={"imap_port": 70000})
+    elif method == "disconnect":
+        r = admin_client.delete(url)
+    elif method == "queue_send":
+        old = {"mailbox_id": mb, "sender": f"{mb} old@example.org", "to": "new@example.org"}
+        r = admin_client.post("/mail/compose", data={**csrf, **old})
+    else:
+        data = {**csrf, "sender": "old@example.org"}
+        r = admin_client.post(f"/mail/outbox/{item}/retry", data=data, follow_redirects=False)
+    assert r.status_code in (303, 409, 422)
+    assert free == [True]
+
+
+@pytest.mark.parametrize("web", [True, False])
+def test_a_letter_for_a_mailbox_that_is_just_gone_gives_the_lock_back(
+    admin_client: TestClient, db: Session, mb: str, monkeypatch: pytest.MonkeyPatch, web: bool
+) -> None:
+    csrf = page_csrf(admin_client, "/mail")
+    free: list[bool] = []
+    original = MailService.queue_send
+
+    def late(self: MailService, *args: object, **kw: object) -> object:
+        with get_db().session() as other:
+            box = other.get(Mailbox, mb)
+            assert box is not None
+            box.deleted_at = utcnow()
+            other.commit()
+        try:
+            return original(self, *args, **kw)  # type: ignore[arg-type]
+        finally:
+            free.append(write_lock_is_free())
+
+    monkeypatch.setattr(MailService, "queue_send", late)
+    if web:
+        data = {"csrf_token": csrf, "mailbox_id": mb, "to": "new@example.org"}
+        r = admin_client.post("/mail/compose", data=data)
+        assert "<html" in r.text  # the page of the refusal, with the menu of who asked
+    else:
+        url = f"/api/v1/mail/mailboxes/{mb}/send"
+        r = admin_client.post(url, json={"to": ["new@example.org"], "body": "x"})
+    assert r.status_code == 404 and free == [True]
+
+
+def test_refused_saves_and_letters_at_once(
+    admin_client: TestClient,
+    db: Session,
+    mb: str,
+    live: str,  # noqa: F811
+) -> None:
+    """Against a real server: settings refused by the API beside letters written in the
+    form, which waits for the lock where every other request is answered too."""
+    headers = _headers(admin_client)
+    letter = {"mailbox_id": mb, "subject": "Збори", "body": "Текст"}
+    gate = threading.Barrier(24)
+
+    def ask(n: int) -> int:
+        with httpx.Client(base_url=live, headers=headers, timeout=60) as http:
+            gate.wait(WAIT)
+            if n % 2:
+                port = {"imap_port": 70000}
+                return http.patch(f"/api/v1/mail/mailboxes/{mb}", json=port).status_code
+            data = {**letter, "to": f"to{n}@example.org"}
+            return http.post("/mail/compose", data=data).status_code
+
+    began = time.monotonic()
+    with ThreadPoolExecutor(24) as pool:
+        answers = Counter(pool.map(ask, range(24)))
+    took = time.monotonic() - began
+    assert answers == {422: 12, 303: 12}
+    assert len(_status(db)) == 12
+    assert took < 20, took
+
+
+def test_a_mailbox_with_very_many_unsent_letters_can_be_disconnected(
+    admin_client: TestClient, db: Session, mb: str
+) -> None:
+    box = _box(db, mb)
+    db.add_all(
+        MailOutbox(
+            club_id=box.club_id,
+            mailbox_id=mb,
+            created_by=box.owner_user_id,
+            to_addrs=[f"to{n}@example.org"],
+            subject="Збори",
+            body="Текст",
+            status="paused",
+        )
+        for n in range(1100)
+    )
+    db.commit()
+    url = f"/mail/mailboxes/{mb}"
+    page = admin_client.get(url).text
+    assert 'data-disconnect-unsent="1100"' in page
+    form = _hidden(page, 'action="[^"]*/delete"')
+    assert sum(len(v) for v in form.values()) < 10
+    r = admin_client.post(f"{url}/delete", data=form, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/mail"
+    assert _status(db) == {}

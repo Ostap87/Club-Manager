@@ -161,6 +161,35 @@ def test_moving_a_letter_that_is_on_another_page_by_now_keeps_the_page(
     assert len(_links(admin_client.get(r.headers["location"]).text)) == TOTAL - 51
 
 
+@pytest.mark.parametrize("q", ["", "Лист"])
+def test_a_page_far_behind_the_list_leads_to_its_last_one_at_once(
+    admin_client: TestClient, box: dict[str, str], monkeypatch: pytest.MonkeyPatch, q: str
+) -> None:
+    letter = _state(_links(admin_client.get("/mail", params=box).text)[3])["m"]
+    reads: list[int] = []
+    original = mail_service.MailService.messages
+
+    def counted(self: mail_service.MailService, *args: object, **kw: object) -> object:
+        reads.append(1)
+        return original(self, *args, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(mail_service.MailService, "messages", counted)
+    place = {**box, "offset": "5000", **({"q": q} if q else {})}
+    r = admin_client.post(
+        f"/mail/messages/{letter}/move",
+        data={
+            "csrf_token": page_csrf(admin_client, "/mail/compose"),
+            "target": "archive",
+            "list": urlencode(place),
+        },
+        follow_redirects=False,
+    )
+    assert _state(r.headers["location"]) == {**place, "offset": "50"}
+    assert len(reads) <= 2
+    for url, refused in (("/mail", 400), (f"/api/v1/mail/mailboxes/{box['mb']}/messages", 422)):
+        assert admin_client.get(url, params={"offset": "9" * 30}).status_code == refused
+
+
 def test_a_folder_that_is_gone_leads_to_the_inbox(
     admin_client: TestClient, box: dict[str, str]
 ) -> None:
