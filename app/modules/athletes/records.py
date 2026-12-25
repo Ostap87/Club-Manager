@@ -366,13 +366,17 @@ class RecordChangeHandler(ChangeHandler):
         return {cr_id: names.get(athlete_id, "—") for cr_id, athlete_id in about.items()}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        if cr.action == "create":
-            return {}
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
         svc = self._service(session, ctx)
-        try:
-            return svc.snapshot(svc.repo.get(str(cr.entity_id), include_deleted=True))
-        except NotFound:
-            return {}
+        edited = [cr.entity_id for cr in crs if cr.action != "create"]
+        found = {r.id: svc.snapshot(r) for r in found_by_id(svc.repo, edited)}
+        return {
+            cr.id: found.get(cr.entity_id or "", {}) if cr.action != "create" else {} for cr in crs
+        }
 
     def field_label_key(self, field: str) -> str:
         return f"{self.field_prefix}.{field}"

@@ -16,6 +16,7 @@ from app.core.modules.registry import (
     HomePage,
     ModuleSpec,
     NavItem,
+    PagesInTurn,
     TopbarPanel,
 )
 from app.core.rbac.permissions import Resource
@@ -98,6 +99,8 @@ module = ModuleSpec(
     models="app.modules.portal.models",
     depends_on=["athletes"],
     athlete_paths=("/my", "/api/v1/my"),
+    # Not the question of an open entry code (somebody stands at the door), nor a photo.
+    in_turn=(PagesInTurn("/my", besides=("/my/entry-code", "/my/photo")),),
     extensions={
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         "report.extension": [EXTENSION],

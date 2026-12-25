@@ -8,6 +8,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.conftest import fits_width
 from tests.e2e.test_smoke import login
 
 pytestmark = pytest.mark.e2e
@@ -52,4 +53,4 @@ def test_from_a_page_to_its_chapter_and_around(page: Page, base_url: str) -> Non
     page.goto("/help/print")
     expect(page.locator("article.manual-chapter")).to_have_count(listed)
     expect(page.locator("[data-manual-book] nav a")).to_have_count(listed)
-    assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 1
+    fits_width(page, spare=1)

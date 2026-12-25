@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ def _between(html: str, start: str, end: str) -> str:
     return html[i : html.index(end, i)]
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_backups_follow_the_skeleton(
     app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:

@@ -378,6 +378,8 @@ class DestinationService:
             recipient=Recipient(channel, d.address, destination_id=d.id, broadcast=True),
             rendered=rendered,
             key=dedup_key("test", d.id, utcnow().isoformat()),
+            # The person waits for it now; tomorrow only so that midnight does not stop it.
+            last_day=self.ctx.today() + timedelta(days=1),
         )
 
 

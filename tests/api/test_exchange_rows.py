@@ -42,6 +42,7 @@ from tests.api.test_exchange import PASS, _export, _preview, _rich_athlete, othe
 from tests.api.test_member_clubs import _club
 from tests.api.test_shop_import import _png
 from tests.conftest import Seed
+from tests.support.other_writer import OtherWriter, write_lock_is_free
 
 COMMIT = "/api/v1/exchange/import/commit"
 LASTS = ("Перший", "Другий", "Третій")
@@ -259,19 +260,6 @@ def test_the_notices_of_proposed_rows_do_not_depend_on_a_row_that_fails(
 # ---- row by row -------------------------------------------------------------------------------
 
 
-def _write_lock_is_free() -> bool:
-    """Could another request write right now? Asked without waiting."""
-    other = sqlite3.connect(str(get_db().engine.url.database), timeout=0)
-    try:
-        other.execute("BEGIN IMMEDIATE")
-        other.execute("ROLLBACK")
-        return True
-    except sqlite3.OperationalError:
-        return False
-    finally:
-        other.close()
-
-
 def test_the_write_lock_is_free_between_the_rows(
     admin_client: TestClient, tmp_path: Path, template_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -286,11 +274,11 @@ def test_the_write_lock_is_free_between_the_rows(
         apply_row, link = ExchangeService._apply_row, ExchangeService._link
 
         def before_a_row(self: ExchangeService, *args: Any) -> str:
-            between.append(_write_lock_is_free())
+            between.append(write_lock_is_free())
             return apply_row(self, *args)
 
         def at_the_end_of_a_row(self: ExchangeService, *args: Any) -> None:
-            inside.append(_write_lock_is_free())
+            inside.append(write_lock_is_free())
             link(self, *args)
 
         monkeypatch.setattr(ExchangeService, "_apply_row", before_a_row)
@@ -325,9 +313,8 @@ def test_somebody_else_gets_to_write_during_a_long_import(
     db.execute(Athlete.__table__.update().values(deleted_at=core_db.utcnow()))  # gone locally
     db.commit()
     prev = _preview(admin_client, data, "")
-    path = str(get_db().engine.url.database)
-    with sqlite3.connect(path) as setup:
-        setup.execute("CREATE TABLE somebody_else (n INTEGER)")
+    with OtherWriter() as setup:
+        setup.run("CREATE TABLE somebody_else (n INTEGER)")
     started, finished = threading.Event(), threading.Event()
     wrote: list[bool] = []  # one per write: did it get through while the import ran?
     failed: list[str] = []
@@ -339,17 +326,15 @@ def test_somebody_else_gets_to_write_during_a_long_import(
     trouble.at = dict.fromkeys(range(1, 7), slow_row)
 
     def somebody_else() -> None:
-        other = sqlite3.connect(path, timeout=5, isolation_level=None)
-        try:
+        with OtherWriter(wait=5) as other:
             while not finished.is_set():
-                try:
-                    other.execute("INSERT INTO somebody_else (n) VALUES (1)")
+                if other.take():
+                    other.run("INSERT INTO somebody_else (n) VALUES (1)")
+                    other.run("COMMIT")
                     wrote.append(not finished.is_set())
-                except sqlite3.OperationalError as e:
-                    failed.append(str(e))
+                else:
+                    failed.append("no lock in five seconds")
                 time.sleep(0.02)
-        finally:
-            other.close()
 
     writer = threading.Thread(target=somebody_else)
     answers: list[Any] = []
@@ -692,24 +677,20 @@ def test_a_database_that_is_really_locked_stops_the_import_with_the_message(
         cur.close()
 
     monkeypatch.setattr(core_db, "_sqlite_pragmas", impatient)
+    monkeypatch.setattr(core_db, "LOCK_WAIT", 50)  # the same on PostgreSQL
     data = _export(admin_client, [_rich_athlete(admin_client, last) for last in LASTS])
     with other_installation(tmp_path, template_db) as (b, session, _club_id):
         target = _club(b, "Branch")
         prev = _preview(b, data)
         first, second, third = (row["source_id"] for row in prev["rows"])
-        other = sqlite3.connect(
-            str(get_db().engine.url.database),
-            timeout=0,
-            isolation_level=None,
-            check_same_thread=False,  # the request runs in a thread of its own
-        )
+        other = OtherWriter()
         apply_row = ExchangeService._apply_row
         tried: list[str] = []
 
         def locked_from_the_second_row(self: ExchangeService, *args: Any) -> str:
             tried.append(args[1]["source_id"])
             if len(tried) == 2:
-                other.execute("BEGIN IMMEDIATE")
+                assert other.take()
             return apply_row(self, *args)
 
         monkeypatch.setattr(ExchangeService, "_apply_row", locked_from_the_second_row)
@@ -720,7 +701,8 @@ def test_a_database_that_is_really_locked_stops_the_import_with_the_message(
             assert r.json()["code"] == "exchange.import.stopped"
             assert r.json()["counts"] == STOPPED_AT_2 and r.json()["done"] == {first: "created"}
             assert tried == [first, second]  # the third row was not tried
-            assert "database is locked" in caplog.text
+            locked = "database is locked" if other.sqlite else "due to lock timeout"
+            assert locked in caplog.text
             assert "the stopped import could not be recorded" in caplog.text
             assert _count(Athlete) == 1 and _count(ExchangeLink) == 1
             assert _count(ImportRecord) == 0 and _count(PendingUpload) == 1
@@ -728,7 +710,8 @@ def test_a_database_that_is_really_locked_stops_the_import_with_the_message(
                 _values(MedicalCertificate.file_key)
             )
         finally:
-            other.close()  # the lock is free again
+            other.leave()
+            other.__exit__(None, None, None)
 
         # The same session of the application goes on, and the same request goes through.
         r = b.post(COMMIT, json=_body(prev, target))
@@ -1005,9 +988,8 @@ def test_a_package_that_is_gone_in_the_middle_ends_the_import(
         def cleared_before_the_second_row(self: ExchangeService, *args: Any) -> str:
             tried.append(args[1]["source_id"])
             if len(tried) == 2:
-                other = sqlite3.connect(str(get_db().engine.url.database), isolation_level=None)
-                other.execute("DELETE FROM exchange_upload")
-                other.close()
+                with OtherWriter() as other:
+                    other.run("DELETE FROM exchange_upload")
             return apply_row(self, *args)
 
         monkeypatch.setattr(ExchangeService, "_apply_row", cleared_before_the_second_row)

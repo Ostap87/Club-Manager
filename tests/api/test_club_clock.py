@@ -342,6 +342,9 @@ def test_the_jobs_ask_each_club_and_no_installation_zone(
     installation is in Pago Pago (UTC-11) and the club on Kiritimati (UTC+14): the 2nd
     of July on the island while the server still has the 1st."""
     at(_utc(2024, 7, 1, 22, 30))
+    # The queue reads the moment itself, not the day of a club: the same moment here, or
+    # the birthday would be long over when it is sent.
+    monkeypatch.setattr(delivery, "utcnow", lambda: _utc(2024, 7, 1, 22, 30))
     installation("Pacific/Pago_Pago")
     server = SimpleNamespace(timezone="Pacific/Pago_Pago", env="test", default_locale="uk")
     monkeypatch.setattr(jobs, "get_settings", lambda: server)

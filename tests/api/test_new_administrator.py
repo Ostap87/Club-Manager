@@ -44,6 +44,7 @@ from tests.conftest import (
     make_settings,
     web_login,
 )
+from tests.support.other_writer import write_lock_is_free
 
 ADDRESS = "coach@example.com"
 WAYS = ["role", "powers"]
@@ -363,8 +364,7 @@ def test_a_refusal_lets_the_account_go_at_once(
     for number, refused in enumerate(refusals):
         with contextlib.suppress(ValidationFailed, TwoFactorError):
             refused()
-        raw = late.connection().connection.dbapi_connection
-        assert raw is not None and not raw.in_transaction, number
+        assert write_lock_is_free(), number
         _set_email(db, seed.coach, f"n{number}@example.com")
 
 

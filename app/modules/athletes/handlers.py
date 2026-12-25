@@ -93,6 +93,7 @@ def parent_text(p: dict[str, Any], t: Translator) -> str:
 
 class AthleteChangeHandler(ChangeHandler):
     entity_type = "athlete"
+    links = frozenset({"disciplines"})
     label_key = "athletes.entity"
     section = "/athletes"
 
@@ -118,7 +119,14 @@ class AthleteChangeHandler(ChangeHandler):
         return {cr.id: names.get(cr.entity_id or "") or proposed(cr.payload) for cr in crs}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        return snapshot(self._athlete(session, ctx, cr))
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        repo = AthleteRepository(session, ctx)
+        found = {a.id: a for a in found_by_id(repo, (cr.entity_id for cr in crs))}
+        return {cr.id: snapshot(found.get(cr.entity_id or "")) for cr in crs}
 
     def field_label_key(self, field: str) -> str:
         return f"athletes.field.{field}"

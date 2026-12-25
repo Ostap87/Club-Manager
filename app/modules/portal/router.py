@@ -172,7 +172,13 @@ def _history(
 
 @web.get("/my/history")
 def cabinet_history(
-    page: PageDep, db: DbSession, ctx: ClubCtx, a: str = "", kind: str = "", n: str = ""
+    request: Request,
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    a: str = "",
+    kind: str = "",
+    n: str = "",
 ) -> Response:
     """What happened and when: the block alone for HTMX, or the page."""
     if not _is_athlete(ctx):
@@ -180,14 +186,15 @@ def cabinet_history(
     mine, current = _current(page, db, ctx, a)
     if current is None:
         return redirect(pages.HOME)
+    events = _history(db, ctx, current, page.t, kind, n)
     response: Response = page.render(
         "athletes/_events.html" if page.is_htmx else "portal/history.html",
         mine=mine,
         athlete=current.athlete,
-        events=_history(db, ctx, current, page.t, kind, n),
+        events=events,
         base=f"/my/history?a={current.athlete.id}",
     )
-    return history.unkept(response)
+    return history.unkept(request, response, events, "/my/history")
 
 
 @web.get("/my/profile")
@@ -547,6 +554,8 @@ def api_my_history(
     athlete_id: str, db: DbSession, ctx: ClubCtx, kind: str = "", n: int = history.PAGE
 ) -> HistoryOut:
     """What happened and when, newest first; `n` lines, by twenty; `kind` is one of `kinds`."""
+    if not _is_athlete(ctx):  # the staff read it in the profile
+        raise NotFound(f"Athlete {athlete_id}")
     current = PortalService(db, ctx).my_athlete(athlete_id, ctx.today())
     return HistoryOut.of(_history(db, ctx, current, get_translator("uk"), kind, str(n)))
 

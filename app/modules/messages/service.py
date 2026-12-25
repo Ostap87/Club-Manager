@@ -22,7 +22,7 @@ from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
-from app.core.db import lately, utcnow
+from app.core.db import lately, read_once, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import bus
 from app.core.models import STAFF_ROLES, Role, User, UserClub
@@ -539,28 +539,6 @@ def cabinets_on(session: Session, club_id: str) -> bool:
     return PORTAL in registry and ModuleAccess(session, club_id).is_enabled(PORTAL, Role.ATHLETE)
 
 
-def _groups_of(session: Session, club_id: str, athlete: Athlete, today: date) -> set[str]:
-    """Training groups the athlete is in today (the groups module is on)."""
-    from sqlalchemy import or_
-
-    from app.modules.groups.models import TrainingGroup, TrainingGroupMember
-
-    return set(
-        session.scalars(
-            select(TrainingGroup.id)
-            .join(TrainingGroupMember, TrainingGroupMember.group_id == TrainingGroup.id)
-            .where(
-                TrainingGroup.club_id == club_id,
-                TrainingGroup.deleted_at.is_(None),
-                TrainingGroupMember.athlete_id == athlete.id,
-                TrainingGroupMember.deleted_at.is_(None),
-                TrainingGroupMember.joined_on <= today,
-                or_(TrainingGroupMember.left_on.is_(None), TrainingGroupMember.left_on >= today),
-            )
-        )
-    )
-
-
 def _addressed_to(
     session: Session, club_id: str, athlete: Athlete, today: date
 ) -> list[ColumnElement[bool]]:
@@ -574,7 +552,9 @@ def _addressed_to(
             )
         )
     if groups_on(session, club_id):
-        groups = _groups_of(session, club_id, athlete, today)
+        from app.modules.groups.today import group_ids
+
+        groups = group_ids(session, club_id, athlete.id, today)
         if groups:
             audience.append(
                 and_(
@@ -604,7 +584,13 @@ def news_for(
 
 def cabinet_unread(svc: MessageService, athlete: Athlete, today: date) -> tuple[int, int]:
     """(messages from the club, announcements) the account has not seen for the athlete:
-    two counts in the database."""
+    two counts in the database, for the first page and the menu alike."""
+    ctx = svc.ctx
+    key = ("messages.unread", ctx.club_id, ctx.actor.user_id, athlete.id, today)
+    return read_once(svc.session, key, lambda: _unread(svc, athlete, today))
+
+
+def _unread(svc: MessageService, athlete: Athlete, today: date) -> tuple[int, int]:
     since = utcnow() - timedelta(days=UNREAD_DAYS)
     after_thread = max(since, svc.seen_at("t", athlete.id) or since)
     after_news = max(since, svc.seen_at("n", athlete.id) or since)

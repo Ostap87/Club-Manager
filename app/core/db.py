@@ -107,6 +107,18 @@ def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cur.close()
 
 
+# How long a statement waits for a lock of another transaction, in milliseconds.
+LOCK_WAIT = 5000
+# The number of the advisory lock of ``begin_write``: any, but always the same.
+WRITE_LOCK = 1_500_017
+
+
+def _postgres_settings(dbapi_conn: Any, _record: Any) -> None:
+    with dbapi_conn.cursor() as cur:
+        cur.execute(f"SET lock_timeout = {int(LOCK_WAIT)}")
+    dbapi_conn.commit()  # a rollback would take the setting back
+
+
 # How many connections stay open between requests, for the next busy moment. A new one reads
 # the whole schema first.
 KEPT_CONNECTIONS = 40
@@ -147,6 +159,8 @@ class Database:
         self.engine: Engine = create_engine(url, **kwargs)
         if url.startswith("sqlite"):
             event.listen(self.engine, "connect", _sqlite_pragmas)
+        elif url.startswith("postgresql"):
+            event.listen(self.engine, "connect", _postgres_settings)
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False)
 
     def session(self) -> Session:
@@ -181,10 +195,19 @@ def _begin(dialect: str) -> str | None:
 
 
 def begin_write(session: Session) -> None:
-    """Begin the transaction that is going to write, before anything is read for it: on
-    SQLite with the write lock, unless one is open already (see ``savepoint``). Elsewhere
-    a transaction is open from the first statement, and rows are locked one by one."""
+    """Begin the transaction that is going to write, before anything is read for it: with
+    the write lock, unless this transaction has it already (see ``savepoint``). What is read
+    after it stays true until the commit: a limit, a stock, "nobody answered yet".
+
+    SQLite has one write lock for the whole database. PostgreSQL locks rows one by one, so
+    two requests would both read "not there yet" and both write: there the callers of this
+    function wait for one another by an advisory lock of the database, which goes with the
+    transaction. Whoever writes without asking for it does not wait. It is waited for as
+    long as on SQLite (``LOCK_WAIT``)."""
     connection = session.connection()
+    if connection.dialect.name == "postgresql":
+        connection.exec_driver_sql(f"SELECT pg_advisory_xact_lock({WRITE_LOCK})")
+        return
     begin = _begin(connection.dialect.name)
     if begin is not None:
         raw = connection.connection.dbapi_connection

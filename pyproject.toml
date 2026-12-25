@@ -1,6 +1,6 @@
 [project]
 name = "sport-club-manager"
-version = "1.4.1"
+version = "1.5.0"
 description = "Internal athlete database for combat sports clubs"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
@@ -37,6 +37,8 @@ dev = [
     "playwright>=1.49",
     "pytest-playwright>=0.6",
 ]
+# The driver for the tests on PostgreSQL (tests/support/postgres.py); not in the image.
+postgres = ["psycopg[binary]>=3.2"]
 
 [tool.uv]
 package = false
@@ -75,7 +77,10 @@ disallow_untyped_decorators = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -m 'not e2e'"
-markers = ["e2e: Playwright end-to-end tests (run with -m e2e)"]
+markers = [
+    "e2e: Playwright end-to-end tests (run with -m e2e)",
+    "sqlite_only(reason): about SQLite alone; left out on PostgreSQL",
+]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient`",
     # The pixel limit is checked by app.core.storage.images itself.

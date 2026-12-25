@@ -36,6 +36,16 @@ def server_day() -> date:
     return datetime.now(ZoneInfo(SERVER_ZONE)).date()
 
 
+def fits_width(page: Page, spare: int = 0) -> None:
+    """The page does not scroll sideways. Compared with the width it is laid out for and
+    not with ``innerWidth``: on a phone that grows together with a page that is too wide,
+    so the comparison would never fail."""
+    wide = page.evaluate(
+        "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert wide <= spare, f"{page.url}: {wide}px too wide"
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

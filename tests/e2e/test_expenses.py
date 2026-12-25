@@ -68,6 +68,22 @@ def test_record_change_and_delete_an_expense(browser: Browser, base_url: str) ->
         "data-expenses-total", "1300.00"
     )
 
+    # The filters answer at once, and with them the total, the file and the months' arrows.
+    page.locator("[data-filter-panel] label.pill", has_text="Аптечка").click()
+    expect(page.locator("[data-expense]")).to_have_count(1)
+    expect(page.locator("[data-expenses-total]")).to_have_attribute("data-expenses-total", "99.50")
+    expect(page.locator("[data-expenses-csv]")).to_have_attribute(
+        "href", re.compile(rf"month={month}&category=\w+")
+    )
+    page.locator("#expenses-month a").first.click()  # the month before
+    expect(page).to_have_url(re.compile(r"/expenses\?month=[\d-]+&category=\w+"))
+    expect(page.locator("[data-expenses-empty]")).to_be_visible()
+    page.locator("#expenses-month a.btn-ghost").click()  # this month
+    expect(page.locator("[data-expense]")).to_have_count(1)
+    page.locator(".filter-chips-row [data-filter-reset]").click()
+    expect(page.locator("[data-expense]")).to_have_count(2)
+    expect(page).to_have_url(re.compile(rf"/expenses\?month={month}$"))
+
     # The summary of the month says the same sum.
     page.goto(f"/summary?month={month}")
     card = page.locator("[data-summary-expenses] [data-summary-figure=expenses]")

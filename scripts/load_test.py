@@ -32,7 +32,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import chdir, contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from datetime import time as clock_time
@@ -77,7 +77,7 @@ class Step:
     p95_ms: int
     slowest_ms: int
     errors: dict[str, int]
-    standstill_ms: int  # the longest wait for /healthz meanwhile
+    standstill_ms: int | None = None  # the longest wait for /healthz meanwhile
 
 
 @dataclass
@@ -91,6 +91,9 @@ class Answer:
 
 
 def _env(data: Path) -> dict[str, str]:
+    """The settings of the measurement and nothing else: neither ``SCM_*`` of the computer
+    nor the ``.env`` of an installation (its database, the token of its bot). That file is
+    read from the working folder, so everything here works in ``data``, where there is none."""
     kept = {k: v for k, v in os.environ.items() if not k.startswith("SCM_")}
     return {
         **kept,
@@ -100,13 +103,14 @@ def _env(data: Path) -> dict[str, str]:
         "SCM_BACKUP_ENABLED": "false",
         "SCM_STORAGE_MIN_FREE_MB": "0",  # the temporary disk may be a small one
         "PYTHONIOENCODING": "utf-8",
+        "PYTHONPATH": str(ROOT),
     }
 
 
 def _cli(env: dict[str, str], *args: str, stdin: bytes | None = None) -> None:
     done = subprocess.run(  # noqa: S603
         [sys.executable, "-m", "app.cli", *args],
-        cwd=ROOT,
+        cwd=env["SCM_DATA_DIR"],
         env=env,
         input=stdin,
         capture_output=True,
@@ -362,7 +366,7 @@ def server(env: dict[str, str], log: Path, workers: int = 1) -> Iterator[str]:
         command += ["--workers", str(workers)]
     with log.open("wb") as out:
         proc = subprocess.Popen(  # noqa: S603
-            command, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT
+            command, cwd=env["SCM_DATA_DIR"], env=env, stdout=out, stderr=subprocess.STDOUT
         )
         try:
             deadline = time.monotonic() + 120
@@ -516,7 +520,7 @@ async def measure(url: str, world: World, family_rounds: list[int]) -> tuple[lis
                 url,
                 f"{count} scans at once, two entrances",
                 asks,
-                lambda a: a.status == 200 and a.body["result"] in ("marked", "already"),
+                _marked_or_already,
             )
         )
         used += half
@@ -540,24 +544,15 @@ async def measure(url: str, world: World, family_rounds: list[int]) -> tuple[lis
     asks = [scan(people[n], 0, len(DOOR_ROUNDS), v) for n, v in enumerate(fresh)]
     steps.append(await step(url, "10 scans while the coach marks: the door", asks, _marked))
     await marking
-    took = [a.seconds * 1000 for a in spoken]
-    steps.append(
-        Step(
-            "10 scans while the coach marks: the coach",
-            len(spoken),
-            round(percentile(took, 0.5)),
-            round(percentile(took, 0.95)),
-            round(max(took)),
-            dict(Counter(e for a in spoken if (e := _said(a, _ok)))),
-            steps[-1].standstill_ms,
-        )
-    )
+    steps.append(_told("10 scans while the coach marks: the coach", spoken, _ok))
 
     begin = 0
     for count in family_rounds:
         group = [Person(url, s) for s in world.families[begin : begin + count]]
         asks = [p.ask("GET", "/my") for p in group]
+        door = asyncio.create_task(_one_by_one(scan, people))
         steps.append(await step(url, f"{count} families open the cabinet at once", asks, _ok))
+        steps.append(_told(f"{SCANS} scans meanwhile, one by one", await door, _marked_or_already))
         asks = [p.ask("GET", "/my/training") for p in group]
         steps.append(await step(url, f"{count} families open the next page", asks, _ok))
         begin += count
@@ -572,6 +567,35 @@ async def measure(url: str, world: World, family_rounds: list[int]) -> tuple[lis
     for p in (*people, coach, admin):
         await p.http.aclose()
     return steps, once
+
+
+SCANS = 8
+
+
+async def _one_by_one(scan: Callable[..., Awaitable[Answer]], people: list[Person]) -> list[Answer]:
+    """Somebody comes in every third of a second."""
+    found = []
+    for n in range(SCANS):
+        await asyncio.sleep(0.3)
+        found.append(await scan(people[n], 1, len(DOOR_ROUNDS), n))
+    return found
+
+
+def _marked_or_already(a: Answer) -> bool:
+    return a.status == 200 and a.body["result"] in ("marked", "already")
+
+
+def _told(name: str, answers: list[Answer], good: Callable[[Answer], bool]) -> Step:
+    """What was asked one after another, beside a step that measures the standstill."""
+    took = [a.seconds * 1000 for a in answers]
+    return Step(
+        name,
+        len(answers),
+        round(percentile(took, 0.5)),
+        round(percentile(took, 0.95)),
+        round(max(took)),
+        dict(Counter(e for a in answers if (e := _said(a, good)))),
+    )
 
 
 # ---- what may happen once -----------------------------------------------------------------
@@ -640,7 +664,7 @@ def table(steps: list[Step]) -> str:
         errors = ", ".join(f"{k}: {v}" for k, v in sorted(s.errors.items())) or "0"
         lines.append(
             f"| {s.name} | {s.requests} | {s.median_ms} | {s.p95_ms} | {s.slowest_ms} "
-            f"| {errors} | {s.standstill_ms} |"
+            f"| {errors} | {'' if s.standstill_ms is None else s.standstill_ms} |"
         )
     return "\n".join(lines)
 
@@ -657,7 +681,8 @@ def main() -> int:
         data, log = Path(tmp) / "data", Path(tmp) / "server.log"
         data.mkdir()
         env = _env(data)
-        world = make_world(env, args.athletes, sum(args.families))
+        with chdir(data):
+            world = make_world(env, args.athletes, sum(args.families))
         print(f"database ready in {time.monotonic() - began:.0f} s; {_load()}", flush=True)
         with server(env, log, args.workers) as url:
             steps, once = asyncio.run(measure(url, world, args.families))

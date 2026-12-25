@@ -218,6 +218,7 @@ def athlete_progress(
 @web.get("/athletes/{athlete_id}/history")
 def athlete_history(
     athlete_id: str,
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
@@ -233,7 +234,8 @@ def athlete_history(
     events = history.staff(db, ctx, perms, a, page.t, kind, n)
     template = "athletes/_events.html" if page.is_htmx else "athletes/events.html"
     response: Response = page.render(template, a=a, events=events, base=f"/athletes/{a.id}/history")
-    return history.unkept(response)
+    own = f"/athletes/{a.id}"
+    return history.unkept(request, response, events, own, f"{own}/history")
 
 
 # Tabs of the athlete profile: key, label, icon. Modules place their sections with
@@ -344,6 +346,8 @@ def athlete_profile(
     storage: StorageDep,
     settings: SettingsDep,
     tab: Annotated[str, Query(max_length=16)] = "",
+    kind: str = "",
+    n: str = "",
 ) -> Response:
     perms.require(f"{CORE}.read")
     svc = _service(db, ctx, perms, storage, settings.max_upload_mb)
@@ -381,7 +385,7 @@ def athlete_profile(
     seen_weights = weights if view.can_weight else None
     progress = _progress(db, ctx, perms, a, page.t, seen_weights, with_timeline=False)
     has_progress = progress["weight"] is not None or progress["blocks"]
-    events = history.staff(db, ctx, perms, a, page.t)
+    events = history.staff(db, ctx, perms, a, page.t, kind, n)
     shown = {
         "overview": True,
         "training": bool(by_tab.get("training")),

@@ -29,7 +29,9 @@ def _rows(q: AttentionQuery) -> list[Row]:
     debts only."""
     return q.once(
         "membership.rows",
-        lambda: MembershipService(q.session, q.ctx, q.perms).rows(q.today, with_left=True),
+        lambda: MembershipService(q.session, q.ctx, q.perms).rows(
+            q.today, with_left=True, names_only=True
+        ),
     )
 
 

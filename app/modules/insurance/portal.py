@@ -39,7 +39,7 @@ def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[
         "badge": STATUS_BADGE[status],
         # Bought for one competition: they do not count for the state above, but a family
         # that sent one looks for it here.
-        "for_events": [p for p in policies if p.tournament_id and p.valid_until >= today],
+        "for_events": [p for p in policies if not p.general and p.valid_until >= today],
         "upload": latest(session, PolicyUpload, club_id, athlete.id, since=current),
         "today": today,
     }

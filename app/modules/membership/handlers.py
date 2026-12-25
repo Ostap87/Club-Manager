@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.changes.handlers import ChangeHandler
@@ -59,7 +60,14 @@ class MembershipChangeHandler(ChangeHandler):
         return {cr_id: names.get(athlete_id, "—") for cr_id, athlete_id in about.items()}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        return snapshot(self._membership(session, ctx, cr))
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        repo = _service(session, ctx).repo
+        found = {m.id: m for m in found_by_id(repo, (cr.entity_id for cr in crs))}
+        return {cr.id: snapshot(found.get(cr.entity_id or "")) for cr in crs}
 
     def field_label_key(self, field: str) -> str:
         return f"membership.field.{field}"
@@ -176,7 +184,17 @@ class MembershipFreezeChangeHandler(ChangeHandler):
         return {cr.id: names.get(of.get(self._membership_id(cr), ""), "—") for cr in crs}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        return freezes.snapshot(self._freeze(session, cr))
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        ids = {cr.entity_id for cr in crs if cr.entity_id}
+        stmt = select(MembershipFreeze).where(
+            MembershipFreeze.club_id == ctx.club_id, MembershipFreeze.id.in_(ids)
+        )
+        found = {f.id: f for f in session.scalars(stmt)} if ids else {}
+        return {cr.id: freezes.snapshot(found.get(cr.entity_id or "")) for cr in crs}
 
     def field_label_key(self, field: str) -> str:
         return self.LABELS.get(field, f"membership.freeze.field.{field}")

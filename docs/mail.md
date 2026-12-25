@@ -166,7 +166,9 @@ Errors: network timeouts (`SCM_MAIL_TIMEOUT_SECONDS`, 30) and server errors are 
 with backoff (2, 5, 15, 30, 60, 120, 240 minutes). A failing mailbox never blocks the
 others. A rejected login stops the mailbox until the owner enters the password again.
 The mailbox list and the settings page show the status; only an error code is stored,
-never the server's reply.
+never the server's reply. When no letters come to a mailbox that the super-administrator may
+open (their own or shared with them, receiving on), the program tells them so (one notice for all such
+mailboxes, without an address); a mailbox of somebody else is only its owner's matter.
 
 One folder or one change that the server refuses permanently (a folder deleted in
 another mail program, a refused move) is skipped and the rest of the mailbox keeps

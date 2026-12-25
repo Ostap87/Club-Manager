@@ -1629,9 +1629,10 @@ Designed for, not built yet (details in [architecture.md](docs/architecture.md#p
   NAME`, then `create-admin --club SLUG`); there is no page for it, and an onboarding UI
   only has to create the club and its first admin.
 - **PostgreSQL:** the models and migrations are written to be portable and
-  `SCM_DATABASE_URL` chooses the database, but only SQLite is shipped and tested: the
-  PostgreSQL driver is not among the dependencies, and the built-in backups work for
-  SQLite only (with PostgreSQL use `pg_dump`).
+  `SCM_DATABASE_URL` chooses the database, and the tests also run on PostgreSQL 17 (see
+  [Tests on PostgreSQL](docs/architecture.md#tests-on-postgresql)). Only SQLite is shipped:
+  the PostgreSQL driver is not in the image, nothing moves the data of an installation
+  over, and the built-in backups work for SQLite only (with PostgreSQL use `pg_dump`).
 - **S3-compatible storage:** files go through the `Storage` interface
   (`app/core/storage`); only the local disk implements it.
 

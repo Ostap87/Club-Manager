@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
-from tests.e2e.conftest import server_day
+from tests.e2e.conftest import fits_width, server_day
 from tests.e2e.test_smoke import create_athlete, login
 
 pytestmark = pytest.mark.e2e
@@ -22,11 +22,6 @@ def _post(page: Page, url: str, body: dict[str, Any]) -> dict[str, Any]:
     r = page.request.post(url, data=body, headers={"X-CSRF-Token": csrf})
     assert r.status == 201, r.text()
     return dict(r.json())
-
-
-def _fits(page: Page) -> None:
-    wider = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    assert wider <= 0, f"{page.url} is {wider}px wider than the screen"
 
 
 @pytest.mark.parametrize("width", [390, 360])
@@ -60,10 +55,10 @@ def test_a_private_training_from_the_form_to_the_write_off(
         )
 
         page.goto("/private-trainings")
-        _fits(page)
+        fits_width(page)
         page.locator("[data-private-add]").click()
         expect(page).to_have_url(re.compile(r"/private-trainings/new$"))
-        _fits(page)
+        fits_width(page)
         page.fill("#f-athletes-q", name.lower())
         rows = page.locator("[data-private-picker] li:visible")
         expect(rows).to_have_count(1)
@@ -77,7 +72,7 @@ def test_a_private_training_from_the_form_to_the_write_off(
         page.locator("[data-private-form] button[type=submit]").click()
 
         expect(page.locator('[data-charge="not_counted"]')).to_be_visible()
-        _fits(page)
+        fits_width(page)
         training = page.url
         page.goto("/admin/membership-plans")
         page.locator(f'details[data-fold="plan-{plan["id"]}"] > summary').click()
@@ -93,7 +88,7 @@ def test_a_private_training_from_the_form_to_the_write_off(
         page.goto("/private-trainings")
         row = page.locator("[data-private-row]").filter(has_text=name)
         expect(row).to_have_attribute("data-private-status", "held")
-        _fits(page)
+        fits_width(page)
         # The new menu entry does not push the schedule out of the bar at the bottom.
         expect(page.locator('.bottom-nav a[href="/schedule"]')).to_be_visible()
         row.locator('button[value="planned"]').click()
@@ -103,6 +98,6 @@ def test_a_private_training_from_the_form_to_the_write_off(
         page.goto(url)
         page.click("[data-tabs] [data-tab=history]")
         expect(page.locator("[data-profile-private] li").first).to_be_visible()
-        _fits(page)
+        fits_width(page)
     finally:
         context.close()

@@ -20,11 +20,17 @@ def _row(db: Session, user_id: str, club_id: str, key: str) -> UserPref | None:
     )
 
 
-def get_pref(db: Session, user_id: str, club_id: str, key: str, default: Any = None) -> Any:
-    row = read_once(
-        db, ("user_pref", user_id, club_id, key), lambda: _row(db, user_id, club_id, key)
+def _values(db: Session, user_id: str, club_id: str) -> dict[str, Any]:
+    rows = db.scalars(
+        select(UserPref).where(UserPref.user_id == user_id, UserPref.club_id == club_id)
     )
-    return default if row is None else row.value
+    return {row.key: row.value for row in rows}
+
+
+def get_pref(db: Session, user_id: str, club_id: str, key: str, default: Any = None) -> Any:
+    # All of them at once: a page asks for several, one after another.
+    kept = read_once(db, ("user_prefs", user_id, club_id), lambda: _values(db, user_id, club_id))
+    return kept.get(key, default)
 
 
 def set_pref(

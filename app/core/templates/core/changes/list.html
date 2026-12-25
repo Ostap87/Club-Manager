@@ -18,13 +18,13 @@
 
 <div class="grid gap-3">
   {% for v in views %}
-  <a href="/changes/{{ v.cr.id }}" class="card card-hover flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+  <a href="/changes/{{ v.cr.id }}{% if from_list %}?{{ from_list }}{% endif %}" class="card card-hover flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
     <span class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">{{ icon("inbox", "size-5") }}</span>
     <div class="min-w-0 flex-1 basis-40">
       <p class="break-words font-medium sm:truncate">{{ v.title }}</p>
       <p class="break-words text-xs text-muted sm:truncate">{{ v.kind }} · {{ _("changes.action." ~ v.cr.action) }} · {{ v.caption or ngettext("changes.fields", v.fields) }}</p>
     </div>
-    {% if v.has_conflict %}<span class="badge badge-warning">{{ icon("alert", "size-3.5") }}{{ _("changes.conflict") }}</span>{% endif %}
+    {% if v.has_conflict %}<span class="badge badge-warning" data-change-conflict>{{ icon("alert", "size-3.5") }}{{ _("changes.conflict") }}</span>{% endif %}
     {% if v.lapsed %}<span class="badge badge-warning" data-change-lapsed>{{ icon("alert", "size-3.5") }}{{ _("changes.lapsed") }}</span>{% endif %}
     {% if v.author_note %}<span class="badge badge-warning" data-change-author-note>{{ _(v.author_note) }}</span>{% endif %}
     <span class="badge change-{{ v.cr.status }}">{{ _("changes.status." ~ v.cr.status) }}</span>

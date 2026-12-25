@@ -13,7 +13,7 @@ ALL = 10_000  # the page counts and splits the items itself
 def overdue(q: AttentionQuery) -> Iterator[AttentionItem]:
     svc = EquipmentService(q.session, q.ctx)
     can_return = svc.can_update_issues()
-    for r in svc.issues(status=OVERDUE, limit=ALL):
+    for r in svc.issues(status=OVERDUE, limit=ALL, names_only=True):
         name = f"{r.athlete.last_name} {r.athlete.first_name}"
         if r.athlete.deleted_at is not None:  # an administrator still has to get the thing back
             name = f"{name} {q.t.gettext('equipment.athlete_deleted')}"

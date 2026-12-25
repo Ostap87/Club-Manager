@@ -178,7 +178,7 @@ class TitleService(SavedRecordService[Title]):
     resource = REGALIA
     entity_type = "athlete_title"
     fields = ("kind", "name", "discipline_id", "awarded_on", "issuer", "notes")
-    order_by = (Title.awarded_on.desc(), Title.created_at.desc())
+    order_by = (Title.awarded_on.desc().nulls_last(), Title.created_at.desc())
 
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "regalia")

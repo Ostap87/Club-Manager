@@ -107,7 +107,7 @@
             {% if x.earlier %}<span class="block text-xs text-muted">{{ _("membership.debt." ~ x.other ~ "_one") }}</span>{% endif %}
             <span class="text-xs tabular-nums text-muted sm:hidden">{{ _("membership.field.debt") }}: <span class="font-semibold text-rose-600 dark:text-rose-400">{{ money(x.debt, d.currency) }}</span></span>
             {{ row_toggle(d.athlete.full_name) }}</td>
-          <td data-label="{{ _('membership.field.plan_id') }}">{{ x.membership.plan.name }}</td>
+          <td class="[overflow-wrap:anywhere]" data-label="{{ _('membership.field.plan_id') }}"><span class="sm:inline-block sm:min-w-28">{{ x.membership.plan.name }}</span></td>
           <td class="whitespace-nowrap tabular-nums" data-label="{{ _('membership.field.valid') }}">{{ fmt_date(x.membership.start_date) }} – {{ fmt_date(x.ends) }}</td>
           <td class="text-right tabular-nums" data-label="{{ _('membership.field.price') }}">{{ money(x.membership.price, d.currency) }}</td>
           <td class="text-right tabular-nums" data-label="{{ _('membership.field.paid') }}">{{ money(x.paid, d.currency) }}</td>
@@ -147,7 +147,7 @@
             {% if l.in_trash %}<span class="badge badge-muted" data-payment-trash>{{ _("membership.summary.in_trash") }}</span>{% elif l.membership.deleted_at %}<span class="badge badge-muted" data-payment-deleted>{{ _("membership.summary.membership_deleted") }}</span>{% endif %}
             <span class="text-xs tabular-nums text-muted sm:hidden">{{ fmt_date(l.payment.paid_on) }} · <span class="font-semibold text-fg">{{ money(l.payment.amount, l.membership.currency) }}</span></span>
             {{ row_toggle(l.name or _("membership.summary.in_trash")) }}</td>
-          <td data-label="{{ _('membership.field.plan_id') }}">{{ l.membership.plan.name }}</td>
+          <td class="[overflow-wrap:anywhere]" data-label="{{ _('membership.field.plan_id') }}"><span class="sm:inline-block sm:min-w-28">{{ l.membership.plan.name }}</span></td>
           <td data-label="{{ _('membership.payment.method') }}">{{ _("membership.method." ~ l.payment.method) }}</td>
           <td class="text-right font-medium tabular-nums" data-label="{{ _('membership.payment.amount') }}">{{ money(l.payment.amount, l.membership.currency) }}</td>
           <td class="text-ink-500 dark:text-ink-400{% if not l.payment.note %} cell-empty{% endif %}" data-label="{{ _('membership.field.note') }}">{{ l.payment.note or "" }}</td>

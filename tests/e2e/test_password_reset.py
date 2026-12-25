@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER
+from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER, fits_width
 
 pytestmark = pytest.mark.e2e
 
@@ -126,7 +126,7 @@ def test_administrator_sends_a_link_from_a_phone(page: Page) -> None:
 
     page.goto(user)
     expect(card).to_contain_text(address)
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    fits_width(page)
     card.locator("button[type=submit]").click()
     expect(page).to_have_url(re.compile(re.escape(user) + "$"))
     expect(page.get_by_text("Посилання для скидання пароля надіслано.")).to_be_visible()
@@ -135,7 +135,7 @@ def test_administrator_sends_a_link_from_a_phone(page: Page) -> None:
     page.goto("/admin/audit")
     row = page.locator("[data-action=password_reset_link]").first
     expect(row).to_be_visible()
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    fits_width(page)
     page.set_viewport_size({"width": 1280, "height": 900})
     badge = row.locator("[data-audit-badge]").bounding_box()
     what = row.locator("[data-audit-what]").bounding_box()
@@ -175,7 +175,7 @@ def test_a_new_administrator_gets_a_link_after_the_address_is_confirmed(page: Pa
     save.click()  # not confirmed: nothing is saved, the choice stays
     expect(page.locator("#confirmed_email-error")).to_be_visible()
     expect(page.locator("#f-role")).to_have_value("admin")
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    fits_width(page)
     block.locator("input[type=checkbox]").check()
     save.click()
     expect(page.get_by_text("людині надіслано посилання")).to_be_visible()

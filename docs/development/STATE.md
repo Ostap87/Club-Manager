@@ -14,12 +14,12 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | 1.4.0 is released (tag and image, 24.12.2026). 1.4.1 brings the fixes of an independent review of it, see "Release 1.4.1" below. Next: 1.5.0 (the owner's list of 24.12.2026). The owner's GEEKOM is updated by another AI, straight to 1.4.1; live checks there (club mail, Telegram, Google Drive, QR on a real phone) are still open |
+| Task in progress | 1.5.0 (the owner's list of 24.12.2026) is developed, see "Release 1.5.0" below. The owner's GEEKOM is updated by another AI; live checks there (club mail, Telegram, Google Drive, QR on a real phone, load) are still open |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
-| Last release | `v1.3.0` (23.12.2026); previously `v1.2.1` (22.12.2026) |
+| Last release | `v1.5.0` (25.12.2026); previously `v1.4.1` (24.12.2026) |
 | Branch protection | on for `main`: the checks `check` and `e2e` must pass before a merge |
-| CI | GitHub Actions on every pull request and on pushes to `main`: `lint`, `tests (1..8)` side by side, `check` (needs both) and `e2e`; about 10 minutes without a queue (#194, #199) |
+| CI | GitHub Actions on every pull request and on pushes to `main`: `lint`, `tests (1..10)` side by side, `check` (needs both) and `e2e`; about 10 minutes without a queue (#194, #199) |
 
 ## Process (sections 1.2–1.5 of the requirements)
 
@@ -285,6 +285,57 @@ associations (11.x, 12.4) · 8 finance (8.x; plus N3 monthly summary) · 9 partn
 entries, CSV (13.x, 14.3) · 10 backups, storage, trash and mail retention of 90 days
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
 the stage starts.
+
+## Release 1.5.0
+
+| Task | What | Pull requests |
+|---|---|---|
+| Family | «Моя родина»: links by a QR code, confirmed by the club; who confirms; a discount for one family | #238, #241, #247 |
+| Memberships | Renewal for many at once, «Почнеться», history of payments, the whole debt in one tap | #234, #244 |
+| Profile | Attendance as a graph, calendar and numbers; history of the athlete | #237, #240 |
+| Shop | Sizes with a number in stock, to order, basket, day and way of payment, photos, «Замовлення готове» | #235, #239 |
+| Lists | One filter bar, «Мої фільтри», all rows by pages | #236, #246 |
+| Reliability | Notices of failures to the super-administrator, missed night jobs after a start | #242 |
+| Load | A thousand athletes at once: `scripts/load_test.py`, pages of the cabinet in turn | #243, #249 |
+| Files and trash | Whole files under clear names; a record comes back with all that belongs to it | #245 |
+| PostgreSQL | The tests run on a real server, at night and by hand (`postgres.yml`) | #248 |
+| Last fixes | Fewer queries, filters of expenses and the change log, leftovers of the streams | #250 |
+
+Decisions worth keeping in mind:
+
+- An ordinary coach confirms brothers, sisters and other relatives of his own athletes;
+  parents and guardians are confirmed by the head coach or an administrator. The
+  super-administrator can limit that to the club administrator who has seen the documents.
+  Only the tick, who and when are stored.
+- An attendance rate counts days, not sheets; reports and write-offs count sheets as before.
+- An order takes from the stock when it becomes "ready", not when it is asked for.
+- A policy for one tournament covers that tournament only, also after it is removed for good.
+- 16 requests are worked on at once (`SCM_REQUEST_THREADS`), three cabinet pages at a time.
+
+Nine migrations: `athletes_0011`, `attention_0002`, `family_0001`, `family_0002`,
+`insurance_0003`, `membership_0007`, `notifications_0007`, `shop_0003`, `shop_0004`.
+
+Not checked for this release: real mail, Telegram and cloud, real phones and their cameras,
+a screen reader, `linux/arm64`, the load on the owner's GEEKOM.
+
+Before a real club moves to PostgreSQL: a tool that carries the data over, backups for it,
+its driver in the image. SQLite stays the supported database.
+
+Left for later: sign-in with passkeys (needs the final address of the club), an update of
+Pillow when a corrected version is out (the faulty function is not used here).
+
+Found by the review before the release and left for the next version:
+
+- Several clubs in one installation: a trouble of the whole installation that ends while
+  the club holding its record cannot tell (`attention/troubles.py`, the "gone" loop) stays
+  open, and its next occurrence is not told. One club is not affected.
+- Renewal of some hundreds of memberships at once reads each athlete by a query of its own
+  while it holds the write lock (`renewals.py`, `MembershipService.clean`): measure it with
+  500 rows and read the athletes once.
+- The renewal form with 500 ticked rows and many opened ones may pass the limit of 1000
+  form fields.
+- An invitation of a parent to a child's cabinet from the cabinet page needs no documents,
+  also where family links are confirmed by the club administrator only (owner, 25.12.2026).
 
 ## Release 1.4.1
 

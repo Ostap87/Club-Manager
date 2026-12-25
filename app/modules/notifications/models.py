@@ -196,6 +196,9 @@ class Delivery(IdMixin, TimestampMixin, Base):
     link: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # SHA-256 of rule/entity/occasion/channel/recipient: the same reminder is sent once.
     dedup_key: Mapped[str] = mapped_column(String(64), unique=True)
+    # The last day (the club's) it still says something: the day of the tournament it reminds
+    # of. Empty: it matters whenever it comes.
+    last_day: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default=DeliveryStatus.QUEUED.value)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)

@@ -24,7 +24,7 @@ from app.core.config import DEFAULT_MODULES, Settings
 from app.core.context import Actor
 from app.core.db import get_db, utcnow
 from app.core.models import Club, Role, User, UserClub
-from tests.support import shard
+from tests.support import postgres, shard
 
 TEST_MODULES = [*DEFAULT_MODULES, "tests.support.sample_module"]
 ADMIN_PASSWORD = "Admin-Pass-2026!"
@@ -65,6 +65,34 @@ def _session_moment() -> datetime:
 
 
 SESSION_MOMENT = _session_moment()
+
+
+# ---- SQLite, or PostgreSQL when it is asked for (tests/support/postgres.py) ------------------
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        postgres.OPTION,
+        default=os.environ.get(postgres.VARIABLE, "").strip(),
+        help="a PostgreSQL server for the tests: postgresql+psycopg://user:password@host/db",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    postgres.use(config.getoption(postgres.OPTION))
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    if postgres.server is not None:
+        postgres.server.close()
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    for mark in item.iter_markers("sqlite_only"):
+        if not mark.args:
+            raise pytest.UsageError(f"{item.nodeid}: sqlite_only needs a reason")
+        if postgres.server is not None:
+            pytest.skip(f"about SQLite only: {mark.args[0]}")
 
 
 @pytest.hookimpl(trylast=True)
@@ -135,6 +163,14 @@ def session_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT)
 
 
+@pytest.fixture(autouse=True)
+def databases_of_the_test() -> Iterator[None]:
+    """On PostgreSQL: the copies a test asked for go when everything else of it is over."""
+    yield
+    if postgres.server is not None:
+        postgres.server.drop_copies()
+
+
 def make_settings(data_dir: Path, **overrides: object) -> Settings:
     values: dict[str, object] = {
         "env": "test",
@@ -144,6 +180,8 @@ def make_settings(data_dir: Path, **overrides: object) -> Settings:
         "backup_enabled": False,
         "_env_file": None,
     }
+    if postgres.server is not None and postgres.server.wanted(data_dir):
+        values["database_url"] = postgres.server.of(data_dir)
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]
 
@@ -151,13 +189,17 @@ def make_settings(data_dir: Path, **overrides: object) -> Settings:
 @pytest.fixture(scope="session")
 def template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     data_dir = tmp_path_factory.mktemp("template")
-    settings = make_settings(data_dir)
+    server = postgres.server
+    overrides = {} if server is None else {"database_url": server.make_template()}
+    settings = make_settings(data_dir, **overrides)
     cfg = migrate.alembic_config(settings)
     cfg.attributes["no_logging"] = True
     from alembic import command
 
     settings.ensure_dirs()
     command.upgrade(cfg, "heads")
+    if server is not None:
+        (data_dir / "scm.db").write_bytes(postgres.MARK)
     return data_dir / "scm.db"
 
 

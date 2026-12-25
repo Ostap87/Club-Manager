@@ -211,7 +211,7 @@ def _queue_for(
         kind=kind,
         recipient=delivery.Recipient("telegram", CHAT, user_id=user_id, role=role),
         rendered=Rendered(title="Підсумок", body="Разом: 1"),
-        key=f"{kind}-{user_id}-{link}",
+        key=delivery.dedup_key(kind, user_id, link),
         path=link,
     )
     db.commit()

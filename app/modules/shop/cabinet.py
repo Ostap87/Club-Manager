@@ -168,10 +168,27 @@ class CabinetShop:
         stmt = self._shown().order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
         return list(self.orders_repo.list(stmt.limit(ORDERS_SHOWN)))
 
+    def of_athlete(self, athlete: Athlete) -> list[ShopOrder]:
+        """What the account reads of the orders for one of its athletes, the newest first."""
+        stmt = self._shown().where(ShopOrder.athlete_id == athlete.id)
+        return list(
+            self.session.scalars(stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc()))
+        )
+
     def groups(self) -> list[list[ShopOrder]]:
         """The same, with what was asked for together side by side."""
         by_key: dict[str, list[ShopOrder]] = {}
-        for o in self.orders():
+        rows = self.orders()
+        last = rows[-1].basket_id if len(rows) == ORDERS_SHOWN else None
+        if last:  # the oldest basket may be cut by the limit: whole or not at all
+            whole = self.session.scalar(
+                select(func.count()).select_from(
+                    self._shown().where(ShopOrder.basket_id == last).subquery()
+                )
+            )
+            if whole != sum(o.basket_id == last for o in rows):
+                rows = [o for o in rows if o.basket_id != last]
+        for o in rows:
             by_key.setdefault(o.basket_id or o.id, []).append(o)
         return [sorted(rows, key=lambda o: o.id) for rows in by_key.values()]
 

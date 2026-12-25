@@ -52,6 +52,8 @@ class Option:
     value: str
     text: str
     dot: str | None = None  # a colour token
+    group: str = ""  # the heading it stands under in a long list of a single choice
+    chosen: str = ""  # what the chip says when ``text`` is clear only under the heading
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,8 @@ class Field:
     hint: str = ""  # a message key, shown under the control
     about: str = ""  # the key of a hint() by the label
     everything: str = ""  # the text of "no choice" (``filter.any``)
+    clears: str = ""  # the name of a control that a choice here empties
+    limits: tuple[str, str] = ("1900-01-01", "")  # the first and the last day of ``dates``
 
     @property
     def name(self) -> str:
@@ -80,6 +84,14 @@ class Field:
     @property
     def names(self) -> tuple[str, str]:
         return self.ends if self.ends[0] else (f"{self.name}.min", f"{self.name}.max")
+
+    @property
+    def groups(self) -> list[tuple[str, list[Option]]]:
+        """The choices by their headings, in the order the headings come."""
+        found: dict[str, list[Option]] = {}
+        for o in self.options:
+            found.setdefault(o.group, []).append(o)
+        return list(found.items())
 
     @property
     def is_range(self) -> bool:
@@ -92,6 +104,8 @@ class Field:
     @property
     def segmented(self) -> bool:
         """A choice short enough to be seen whole."""
+        if any(o.group for o in self.options):
+            return False
         return len(self.options) <= 2 and sum(len(o.text) for o in self.options) <= 24
 
 
@@ -183,7 +197,11 @@ def _shown_day(iso: str) -> str:
 
 
 def range_text(t: Translator, f: Field, value: Any) -> str:
-    show = _shown_day if f.kind == "dates" else fmt_number
+    places = max(1, len(f.step.partition(".")[2]))
+
+    def show(end: Any) -> str:
+        return _shown_day(end) if f.kind == "dates" else fmt_number(end, places)
+
     lo, hi = ends_of(value)
     if lo is not None and hi is not None:
         text = show(lo) if lo == hi else f"{show(lo)}\u2013{show(hi)}"
@@ -281,7 +299,7 @@ class FilterBar:
     def text(self, f: Field, value: str) -> str:
         if f.kind == "bool" and not f.options:
             return self.t.gettext("common.yes" if value == "yes" else "common.no")
-        return next((o.text for o in f.options if o.value == value), value)
+        return next((o.chosen or o.text for o in f.options if o.value == value), value)
 
     # ---- addresses -------------------------------------------------------------------
 

@@ -617,7 +617,7 @@ Rules:
 - The line about private fields (above).
 - Actions: `btn btn-secondary btn-sm` «Відкрити запис» (while it exists) and «Уся історія цього запису» (sets the object filter).
 
-**Filters** — one form in the unified filter style: `form.card.p-4`, grid `sm:grid-cols-2 lg:grid-cols-5`, `btn btn-secondary` «Застосувати», link `btn btn-ghost` «Скинути» (W-17).
+**Filters** — the shared bar of every list (`core/partials/_filter_bar.html`, docs/interface.md), with the quick periods as pills in it; the history of one record is a filter of its own, `record=<kind>:<id>` (the old `entity_type` + `entity_id` opens it too).
 
 | Filter | Control | Parameter |
 |---|---|---|
@@ -930,8 +930,6 @@ Plural keys follow `.one / .few / .many`. Keys keep the existing prefixes (`admi
 | `admin.audit.f.section.all` | Усе з розділу | |
 | `admin.audit.f.section.core` | Користувачі й доступ | |
 | `admin.audit.f.record` | Запис: {title} | chip |
-| `admin.audit.f.remove` | Прибрати фільтр: {name} | `aria-label` |
-| `admin.audit.f.dates` | Дата «по» не може бути раніше дати «з». | |
 | `common.apply` | Застосувати | (V: add if missing; W-17) |
 | `common.reset_filters` | Скинути фільтри | (V: add if missing) |
 | `admin.audit.export` | Експортувати список (CSV) | |

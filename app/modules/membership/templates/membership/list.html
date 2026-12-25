@@ -60,7 +60,7 @@
           </span>
           {{ row_toggle(r.athlete.full_name, open=pay_state is defined and pay_state and pay_state["id"] == r.membership.id) }}
         </td>
-        <td class="max-sm:col-span-2" data-label="{{ _('membership.field.plan_id') }}"><a class="hover:underline max-sm:text-link" href="/membership/{{ r.membership.id }}" data-open>{{ r.membership.plan.name }}</a><span class="block max-sm:hidden xl:hidden" data-ends-compact><span class="block text-xs tabular-nums text-muted">{{ fmt_date(r.ends) }}{% if r.frozen_days %} · {{ ngettext("membership.freeze.extended", r.frozen_days) }}{% endif %}</span>{{ usage_compact(r.usage) }}</span></td>
+        <td class="max-sm:col-span-2" data-label="{{ _('membership.field.plan_id') }}"><a class="[overflow-wrap:anywhere] hover:underline max-sm:text-link sm:inline-block sm:min-w-28" href="/membership/{{ r.membership.id }}" data-open>{{ r.membership.plan.name }}</a><span class="block max-sm:hidden xl:hidden" data-ends-compact><span class="block text-xs tabular-nums text-muted">{{ fmt_date(r.ends) }}{% if r.frozen_days %} · {{ ngettext("membership.freeze.extended", r.frozen_days) }}{% endif %}</span>{{ usage_compact(r.usage) }}</span></td>
         <td class="tabular-nums max-xl:hidden" data-ends>{{ fmt_date(r.ends) }}{% if r.frozen_days %}<span class="block text-xs text-muted">{{ ngettext("membership.freeze.extended", r.frozen_days) }}</span>{% endif %}</td>
         {% if has_sessions %}
         <td class="tabular-nums max-xl:hidden" data-sessions-cell>

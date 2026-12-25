@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -14,9 +15,10 @@ from app.core.auth.deps import AdminActor, ClubCtx, DbSession
 from app.core.changes.service import AlreadyDecided, AuthorLostRight, ChangeRequestService
 from app.core.context import ClubContext
 from app.core.errors import NeedsConfirmation, ValidationFailed
-from app.core.filters import QUICK, FilterBar, Option, multi_params
+from app.core.filters import MAX_QUERY, QUICK, FilterBar, Option, multi_params
 from app.core.filters import Field as FilterField
 from app.core.models import ChangeRequest, ChangeStatus
+from app.core.web.paging import ALL
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)
@@ -80,8 +82,14 @@ def _list_page(
         keep=[("status", (status or "all") if status != default else "")],
     )
     pager = bar.paginate(svc.found(status, bar.one("kind"), bar.q), size=svc.PAGE_SIZE)
+    # The state is said even when it is the usual one: for a coach that changes with the
+    # last request that waited.
+    here = [("status", status or "all"), *bar.filter_params()]
+    if pager.everything or pager.page > 1:
+        here.append(("page", ALL if pager.everything else str(pager.page)))
     return page.render(
         "core/changes/list.html",
+        from_list=urlencode(here),
         views=svc.briefs(pager.rows, page.t),
         bar=bar,
         pager=pager,
@@ -97,31 +105,50 @@ def _list_page(
 def change_detail(change_id: str, page: PageDep, db: DbSession, ctx: ClubCtx) -> Response:
     svc = ChangeRequestService(db, ctx)
     cr = svc.get(change_id)
-    return page.render("core/changes/detail.html", **_detail(svc, cr, page.t), errors={})
+    return page.render("core/changes/detail.html", **_detail(svc, cr, page), errors={})
 
 
-def _detail(svc: ChangeRequestService, cr: ChangeRequest, t: Any) -> dict[str, Any]:
+def _detail(svc: ChangeRequestService, cr: ChangeRequest, page: Page) -> dict[str, Any]:
     return {
-        "v": svc.view(cr, t),
+        "from_list": _from_list(page.request),
+        "v": svc.view(cr, page.t),
         "can_decide": svc.can_decide(cr),
         "needs": svc.confirmation(cr),
         "can_withdraw": cr.requested_by == svc.ctx.actor.user_id,
     }
 
 
-def _back(ctx: Any) -> str:
-    return "/admin/changes" if ctx.actor.is_admin else "/changes"
+# What the address of the list may carry; the page of a request and its buttons pass it on.
+LIST_PARAMS = ("status", "kind", "q", "page")
 
 
-def _decided(change_id: str) -> Response:
+def _from_list(request: Request) -> str:
+    """The filters of the list the request was opened from, as the end of an address."""
+    kept = [
+        (k, v[:MAX_QUERY]) for k, v in request.query_params.multi_items() if k in LIST_PARAMS and v
+    ]
+    return f"?{urlencode(kept)}" if kept else ""
+
+
+def _back(ctx: Any, request: Request) -> str:
+    """The list, as it was filtered when the request was opened."""
+    return ("/admin/changes" if ctx.actor.is_admin else "/changes") + _from_list(request)
+
+
+def _page_of(change_id: str, request: Request) -> str:
+    return f"/changes/{change_id}{_from_list(request)}"
+
+
+def _decided(change_id: str, request: Request) -> Response:
     """Somebody was first (another tab, another administrator): the page of the request
     shows what was decided."""
-    return redirect(f"/changes/{change_id}", flash=("error", "changes.already_decided"))
+    return redirect(_page_of(change_id, request), flash=("error", "changes.already_decided"))
 
 
 @web.post("/changes/{change_id}/approve")
 def change_approve(
     change_id: str,
+    request: Request,
     page: PageDep,
     db: DbSession,
     ctx: ClubCtx,
@@ -134,25 +161,26 @@ def change_approve(
     except NeedsConfirmation:
         # It came up after the page was opened: the page again, with the warning.
         db.rollback()
-        detail = _detail(svc, svc.get(change_id), page.t)
+        detail = _detail(svc, svc.get(change_id), page)
         return page.render(
             "core/changes/detail.html", status_code=409, **detail, errors={}, note=note
         )
     except AuthorLostRight:
         # Closed instead of applied: the page of the request says why.
-        return redirect(f"/changes/{change_id}", flash=("error", "changes.author_lost_access"))
+        return redirect(_page_of(change_id, request), flash=("error", "changes.author_lost_access"))
     except AlreadyDecided:
-        return _decided(change_id)
+        return _decided(change_id, request)
     except ValidationFailed as e:
         db.rollback()
-        detail = _detail(svc, svc.get(change_id), page.t)
+        detail = _detail(svc, svc.get(change_id), page)
         return page.render("core/changes/detail.html", status_code=400, **detail, errors=e.errors)
-    return redirect(_back(ctx), flash=("success", "changes.approved"))
+    return redirect(_back(ctx, request), flash=("success", "changes.approved"))
 
 
 @web.post("/changes/{change_id}/reject")
 def change_reject(
     change_id: str,
+    request: Request,
     db: DbSession,
     ctx: ClubCtx,
     note: Annotated[str, Form(max_length=2000)] = "",
@@ -160,30 +188,30 @@ def change_reject(
     try:
         ChangeRequestService(db, ctx).reject(change_id, note)
     except AlreadyDecided:
-        return _decided(change_id)
-    return redirect(_back(ctx), flash=("success", "changes.rejected"))
+        return _decided(change_id, request)
+    return redirect(_back(ctx, request), flash=("success", "changes.rejected"))
 
 
 @web.post("/changes/{change_id}/close")
-def change_close(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+def change_close(change_id: str, request: Request, db: DbSession, ctx: ClubCtx) -> Response:
     """Close a request that will not be applied: its author lost the right to ask."""
     try:
         closed = ChangeRequestService(db, ctx).close_lapsed(change_id)
     except AlreadyDecided:
-        return _decided(change_id)
+        return _decided(change_id, request)
     if closed is None:  # the author has the right again: it is decided as usual
-        return redirect(f"/changes/{change_id}")
-    return redirect(_back(ctx), flash=("success", "changes.closed"))
+        return redirect(_page_of(change_id, request))
+    return redirect(_back(ctx, request), flash=("success", "changes.closed"))
 
 
 @web.post("/changes/{change_id}/withdraw")
-def change_withdraw(change_id: str, db: DbSession, ctx: ClubCtx) -> Response:
+def change_withdraw(change_id: str, request: Request, db: DbSession, ctx: ClubCtx) -> Response:
     try:
         ChangeRequestService(db, ctx).withdraw(change_id)
     except AlreadyDecided:
-        return _decided(change_id)
+        return _decided(change_id, request)
     db.commit()
-    return redirect(_back(ctx), flash=("success", "changes.withdrawn"))
+    return redirect(_back(ctx, request), flash=("success", "changes.withdrawn"))
 
 
 # ---- API --------------------------------------------------------------------------------
@@ -224,10 +252,9 @@ class ApproveIn(DecisionIn):
     )
 
 
-def _out(cr: ChangeRequest, svc: ChangeRequestService | None = None) -> ChangeOut:
+def _out(cr: ChangeRequest, lapsed: str | None = None) -> ChangeOut:
     out = ChangeOut.model_validate(cr, from_attributes=True)
-    if svc is not None:
-        out.author_lost_access = svc.lapsed(cr)
+    out.author_lost_access = lapsed
     return out
 
 
@@ -243,13 +270,15 @@ def api_list(
     decide."""
     svc = ChangeRequestService(db, ctx)
     rows, _ = svc.list(_status_param(status, None), page=page, entity_id=entity_id)
-    return [_out(r, svc) for r in rows]
+    lapsed = svc.lapsed_among(rows)
+    return [_out(r, lapsed.get(r.id)) for r in rows]
 
 
 @api.get("/{change_id}", response_model=ChangeOut)
 def api_get(change_id: str, db: DbSession, ctx: ClubCtx) -> ChangeOut:
     svc = ChangeRequestService(db, ctx)
-    return _out(svc.get(change_id), svc)
+    cr = svc.get(change_id)
+    return _out(cr, svc.lapsed(cr))
 
 
 @api.post("/{change_id}/approve", response_model=ChangeOut, responses={409: {}})

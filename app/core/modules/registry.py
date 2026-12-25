@@ -115,6 +115,16 @@ class BodyLimit:
 
 
 @dataclass(frozen=True)
+class PagesInTurn:
+    """Pages many people open at the same moment (``app.core.web.in_turn``): ``path`` and
+    everything under it, except what is under one of ``besides``. Not for a page that may
+    wait for another server: the next ones would wait with it."""
+
+    path: str
+    besides: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class UiElement:
     """A part of the interface the administrator can hide from non-admin users.
 
@@ -407,6 +417,8 @@ class ModuleSpec:
     about_key: str = ""
     # Routes that take a larger request body than the default (see ``BodyLimit``).
     body_limits: tuple[BodyLimit, ...] = ()
+    # Pages of which only a few are worked on at once (see ``PagesInTurn``).
+    in_turn: tuple[PagesInTurn, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.about_key:

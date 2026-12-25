@@ -138,6 +138,10 @@
   "equipment.profile.summary": "{names}; найближче повернення до {date}",
   "equipment.profile.returned": "Повернені раніше: {n}",
   "equipment.portal.title": "Спорядження клубу",
+  "equipment.history.size": "{item}, розмір {size}",
+  "equipment.history.given": "Видано спорядження {item}",
+  "equipment.history.returned": "Повернено спорядження {item}",
+  "equipment.history.until": "Повернути до {date}",
   "equipment.portal.until": "Повернути до {date}",
   "equipment.retention.keep": "Має річ клубу, або записано заставу за неї: картка лишається.",
   "equipment.portal.brief": "Поверніть клубу до {date}: {name}"

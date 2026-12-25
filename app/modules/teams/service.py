@@ -264,7 +264,9 @@ class TeamService:
         if discipline:
             ids = expand_ids(self.session, self.ctx, [discipline])
             stmt = stmt.where(Team.discipline_id.in_(ids))
-        stmt = stmt.order_by(Team.starts_on.is_(None), Team.starts_on.desc(), Team.name, Team.id)
+        stmt = stmt.order_by(
+            Team.starts_on.is_(None), Team.starts_on.desc().nulls_last(), Team.name, Team.id
+        )
         found = list(self.teams.list(stmt))
         if not q.strip():
             return found
@@ -312,7 +314,7 @@ class TeamService:
         for leg in self.legs.list(
             self.legs.query()
             .where(TeamLeg.team_id.in_(ids), TeamLeg.starts_at >= now)
-            .order_by(TeamLeg.starts_at)
+            .order_by(TeamLeg.starts_at.nulls_first())
         ):
             legs.setdefault(leg.team_id, leg)
         return [
@@ -331,7 +333,7 @@ class TeamService:
                 TeamMember.deleted_at.is_(None),
                 Team.id.in_(self.query().with_only_columns(Team.id)),
             )
-            .order_by(Team.starts_on.desc())
+            .order_by(Team.starts_on.desc().nulls_last())
         )
         return [(t, m) for t, m in self.session.execute(stmt).unique().all()]
 
@@ -767,7 +769,7 @@ class TeamService:
             self.legs.list(
                 self.legs.query()
                 .where(TeamLeg.team_id == team.id)
-                .order_by(TeamLeg.sort_order, TeamLeg.starts_at, TeamLeg.created_at)
+                .order_by(TeamLeg.sort_order, TeamLeg.starts_at.nulls_first(), TeamLeg.created_at)
             )
         )
 

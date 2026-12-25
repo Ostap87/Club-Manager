@@ -67,6 +67,7 @@ def test_folder_name() -> None:
     assert mirror.folder_name("x" * 300).startswith("x" * 80 + f" {DASH}")
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_second_copy_follows_every_backup(
     admin_client: TestClient,
     settings: Settings,
@@ -138,6 +139,7 @@ def test_second_copy_follows_every_backup(
     assert "Спершу вкажіть папку" in admin_client.get(PAGE).text
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_retention_leftovers_and_a_place_that_went_away(
     admin_client: TestClient, settings: Settings, seed: Seed, tmp_path: Path
 ) -> None:
@@ -171,6 +173,7 @@ def test_retention_leftovers_and_a_place_that_went_away(
     assert state["last_error"] is None and state["copies"] == 3
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_a_night_without_the_disk_leaves_no_gap(
     admin_client: TestClient, settings: Settings, seed: Seed, tmp_path: Path
 ) -> None:
@@ -196,6 +199,7 @@ def test_a_night_without_the_disk_leaves_no_gap(
         assert (target / name).read_bytes() == (settings.backups_dir / name).read_bytes()
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_a_backup_made_with_the_clock_behind_stays_in_the_second_place(
     admin_client: TestClient,
     settings: Settings,
@@ -258,6 +262,7 @@ def test_a_slow_copy_does_not_undo_what_the_owner_did_meanwhile(
     assert club is not None and club.settings.get("onboarding_dismissed") is True
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
 def test_without_a_running_application(
     settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

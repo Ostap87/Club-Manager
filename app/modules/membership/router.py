@@ -1186,6 +1186,7 @@ def api_restore(
 def api_payments(
     membership_id: str, db: DbSession, ctx: ClubCtx, perms: Perms, settings: SettingsDep
 ) -> list[PaymentOut]:
+    perms.require(f"{MEMBERSHIP}.read")
     perms.require(f"{PAYMENT}.read")
     m = _svc(db, ctx, perms, settings.currency).get(membership_id)
     return [_payment_out(p) for p in m.payments if p.deleted_at is None]

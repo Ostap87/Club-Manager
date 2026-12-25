@@ -34,6 +34,7 @@ from app.core.audit.service import record
 from app.core.config import get_settings
 from app.core.i18n import Translator, get_translator
 from app.core.models import AuditLog
+from app.core.related import CHUNK
 from app.core.reports import csv_safe
 
 if TYPE_CHECKING:
@@ -116,7 +117,12 @@ def csv_lines(entries: list[AuditEntry], d: AuditDescriber) -> list[str]:
     """The file, line by line: the BOM and the header, then a line per entry."""
     cells = _Cells(d)
     header = BOM + _line(d.t.gettext(k) for k in HEADER_KEYS)
-    return [header] + [_line(cells.row(e)) for e in entries]
+    lines = [header]
+    for i in range(0, len(entries), CHUNK):
+        part = entries[i : i + CHUNK]
+        d.prepare(part)
+        lines += [_line(cells.row(e)) for e in part]
+    return lines
 
 
 def export_translator() -> Translator:

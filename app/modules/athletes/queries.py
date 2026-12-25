@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, extract, false, func, or_, select, true
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.core.context import ClubContext
 from app.core.filters import day, number, span
@@ -428,6 +428,15 @@ def scoped(stmt: Select[Any], ctx: ClubContext) -> Select[Any]:
     return stmt if cond is None else stmt.where(cond)
 
 
+# For ``Select.options``: the athletes without what is read next to them (clubs,
+# disciplines, parents), for a list that says nothing but their names.
+NAMES_ONLY = (
+    lazyload(Athlete.disciplines),
+    lazyload(Athlete.member_club),
+    lazyload(Athlete.parent_rows),
+)
+
+
 def somebody_has(session: Session, ctx: ClubContext, model: Any, *where: Any) -> bool:
     """An athlete the viewer sees has a live record of ``model`` (a certificate, a policy):
     a filter over it has something to find. Asked of the whole club, the answer would tell
@@ -488,9 +497,12 @@ def apply_filter(
         "-name": (Athlete.sort_name.desc(),),
         "age": (Athlete.birth_date.desc(),),
         "-age": (Athlete.birth_date,),
-        "joined": (Athlete.joined_date.desc(),),
-        "-joined": (Athlete.joined_date,),
+        "joined": (Athlete.joined_date.desc().nulls_last(),),
+        "-joined": (Athlete.joined_date.nulls_first(),),
         "weight": (Athlete.current_weight_kg.is_(None), Athlete.current_weight_kg),
-        "-weight": (Athlete.current_weight_kg.is_(None), Athlete.current_weight_kg.desc()),
+        "-weight": (
+            Athlete.current_weight_kg.is_(None),
+            Athlete.current_weight_kg.desc().nulls_last(),
+        ),
     }[f.sort]
     return stmt.order_by(*order, Athlete.id)

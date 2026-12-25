@@ -44,6 +44,9 @@ class ChangeHandler(ABC):
     # The pages the records live under ("/athletes"). A coach from whom the administrator
     # hid that section does not decide (or see) other people's requests about them.
     section: str | None = None
+    # Fields that hold identifiers of other records, besides those that end with ``_id``.
+    # The list compares them as they are: no name is read for every row.
+    links: frozenset[str] = frozenset()
 
     @abstractmethod
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
@@ -60,6 +63,13 @@ class ChangeHandler(ABC):
     @abstractmethod
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         """Current JSON-safe values of the payload fields (empty for creates)."""
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        """:meth:`current` of the requests of one page of the list, by the id of the
+        request; a handler whose requests come in numbers asks the database once."""
+        return {cr.id: self.current(session, ctx, cr) for cr in crs}
 
     @abstractmethod
     def field_label_key(self, field: str) -> str: ...

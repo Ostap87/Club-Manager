@@ -17,6 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
+from sqlalchemy import text as sql
 from sqlalchemy.orm import Session
 
 from app.core.auth import devices, page_notices, second_step, sign_in_changes, totp
@@ -251,9 +252,9 @@ def test_the_rule_does_not_touch_the_coach_until_the_club_asks(
     assert status["required"] is True and status["due_at"]
     assert 'data-second-step="due"' in coach_client.get("/account/password").text
 
-    db.connection().exec_driver_sql(
-        "UPDATE club_option SET updated_at = '2020-01-01 00:00:00' WHERE key = ?",
-        (STAFF_SECOND_STEP,),
+    db.execute(
+        sql("UPDATE club_option SET updated_at = '2020-01-01 00:00:00' WHERE key = :key"),
+        {"key": STAFF_SECOND_STEP},
     )
     db.commit()
     r = coach_client.get("/", follow_redirects=False)

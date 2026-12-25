@@ -93,6 +93,26 @@ def test_more_pages_at_once_than_threads(
     assert db.scalar(codes.where(AttendanceCode.athlete_id == child)) == 1
 
 
+def test_two_families_at_once_see_their_own(
+    app: FastAPI, admin_client: TestClient, live: str
+) -> None:
+    names = ("Перша-Родина", "Друга-Родина")
+    who = []
+    for n, name in enumerate(names):
+        child = _athlete(admin_client, name, _born(10))
+        who.append(_join(app, _invite(admin_client, child, "parent")["url"], f"at.once.{n}"))
+    paths = ("/my", "/my/profile", "/my/history")
+    asks = [("GET", path, None) for path in paths] * 5
+
+    def family(n: int) -> list[str]:
+        return [a.text for a in _together(live, asks, _headers(who[n]))]
+
+    with ThreadPoolExecutor(2) as pool:
+        for n, pages in enumerate(pool.map(family, (0, 1))):
+            assert all(names[n] in p and names[1 - n] not in p for p in pages)
+
+
+@pytest.mark.sqlite_only("a server limits connections, so there the pool does")
 def test_a_connection_is_never_waited_for(app: FastAPI) -> None:
     """More sessions open than any pool of a fixed size would give, all in use."""
     sessions = [get_db().session() for _ in range(120)]

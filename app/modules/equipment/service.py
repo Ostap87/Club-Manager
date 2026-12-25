@@ -33,7 +33,7 @@ from app.core.search import matches, words
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.finding import people_and_things
 from app.modules.athletes.models import Athlete, AthleteStatus
-from app.modules.athletes.queries import scoped
+from app.modules.athletes.queries import NAMES_ONLY, scoped
 from app.modules.athletes.records import Cleaner
 from app.modules.equipment.models import EquipmentIssue, EquipmentItem
 
@@ -168,7 +168,9 @@ class EquipmentService:
         if kind:
             stmt = stmt.where(EquipmentItem.kind == kind)
         things = self.items_repo.list(
-            stmt.order_by(EquipmentItem.name, EquipmentItem.inventory_number, EquipmentItem.id)
+            stmt.order_by(
+                EquipmentItem.name, EquipmentItem.inventory_number.nulls_first(), EquipmentItem.id
+            )
         )
         rows = self._item_rows(things, self.issues_repo.query())
         if q.strip():
@@ -313,11 +315,13 @@ class EquipmentService:
             return stmt
         return scoped(stmt.where(Athlete.deleted_at.is_(None)), self.ctx)
 
-    def _people(self, ids: Iterable[str]) -> dict[str, Athlete]:
+    def _people(self, ids: Iterable[str], names_only: bool = False) -> dict[str, Athlete]:
         wanted = set(ids)
         if not wanted:
             return {}
         stmt = self._visible_athletes().where(Athlete.id.in_(wanted))
+        if names_only:
+            stmt = stmt.options(*NAMES_ONLY)
         return {a.id: a for a in self.session.scalars(stmt)}
 
     def _receivers(self) -> Select[Any]:
@@ -336,7 +340,13 @@ class EquipmentService:
         return self.issues_repo.query().where(EquipmentIssue.athlete_id.in_(visible))
 
     def issues(
-        self, *, status: str = "", athlete_id: str = "", item_id: str = "", limit: int = PAGE
+        self,
+        *,
+        status: str = "",
+        athlete_id: str = "",
+        item_id: str = "",
+        limit: int = PAGE,
+        names_only: bool = False,
     ) -> list[IssueRow]:
         """Visible issues: the open ones by the day of return, then the returned ones,
         the latest first. ``status`` ``open`` includes the overdue."""
@@ -348,7 +358,7 @@ class EquipmentService:
             stmt = stmt.where(EquipmentIssue.athlete_id == athlete_id)
         if item_id:
             stmt = stmt.where(EquipmentIssue.item_id == item_id)
-        return self.issue_rows(self.session.scalars(stmt.limit(limit)).all())
+        return self.issue_rows(self.session.scalars(stmt.limit(limit)).all(), names_only)
 
     def _in_order(self, stmt: Select[Any], status: str) -> Select[Any]:
         if status == "returned":
@@ -359,7 +369,7 @@ class EquipmentService:
                 stmt = stmt.where(EquipmentIssue.due_on < self.ctx.today())
         return stmt.order_by(
             EquipmentIssue.returned_on.is_not(None),
-            EquipmentIssue.returned_on.desc(),
+            EquipmentIssue.returned_on.desc().nulls_last(),
             EquipmentIssue.due_on.nulls_last(),
             EquipmentIssue.id,
         )
@@ -433,9 +443,11 @@ class EquipmentService:
             rows += self.issue_rows(by_id[k] for k in part if k in by_id)
         return rows
 
-    def issue_rows(self, found: Iterable[EquipmentIssue]) -> list[IssueRow]:
+    def issue_rows(
+        self, found: Iterable[EquipmentIssue], names_only: bool = False
+    ) -> list[IssueRow]:
         found = list(found)
-        people = self._people(i.athlete_id for i in found)
+        people = self._people((i.athlete_id for i in found), names_only)
         items = {
             i.id: i
             for i in self.session.scalars(

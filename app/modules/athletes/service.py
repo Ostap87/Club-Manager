@@ -1465,12 +1465,17 @@ class AthleteService:
         """The documents other modules keep for the athlete (``athlete.files``), in the
         order of the providers: what a deletion for good takes along. Read for every
         module, on or off for the club: its rows go with the athlete either way."""
-        found: list[AthleteDocuments] = []
+        return self.documents_of([a.id])[a.id]
+
+    def documents_of(self, athlete_ids: Sequence[str]) -> dict[str, list[AthleteDocuments]]:
+        """:meth:`documents` of many athletes, each module asked once for all of them."""
+        found: dict[str, list[AthleteDocuments]] = {i: [] for i in athlete_ids}
         providers = [p for _m, p in registry.extensions(ATHLETE_FILES)]
         for provider in sorted(providers, key=lambda p: (p.order, p.key)):
-            docs = provider.documents(self.session, self.ctx.club_id, a.id)
-            if docs is not None and docs.count:
-                found.append(docs)
+            kept = provider.documents(self.session, self.ctx.club_id, list(found))
+            for athlete_id, docs in kept.items():
+                if docs.count:
+                    found[athlete_id].append(docs)
         return found
 
     def kept_reason(self, a: Athlete) -> str | None:

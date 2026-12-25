@@ -4,6 +4,9 @@ thing of the club is with them."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,28 +15,39 @@ from app.modules.athletes.extensions import AthleteDocuments, AthleteFiles
 from app.modules.equipment.models import EquipmentIssue, EquipmentItem
 
 
-def documents(session: Session, club_id: str, athlete_id: str) -> AthleteDocuments | None:
-    rows = session.scalars(
+def documents(
+    session: Session, club_id: str, athlete_ids: Sequence[str]
+) -> dict[str, AthleteDocuments]:
+    issues: dict[str, list[EquipmentIssue]] = {}
+    for issue in session.scalars(
         select(EquipmentIssue).where(
-            EquipmentIssue.club_id == club_id, EquipmentIssue.athlete_id == athlete_id
+            EquipmentIssue.club_id == club_id, EquipmentIssue.athlete_id.in_(athlete_ids)
         )
+    ):
+        issues.setdefault(issue.athlete_id, []).append(issue)
+    held = {
+        i: {issue.item_id for issue in own if issue.is_open and issue.deleted_at is None}
+        for i, own in issues.items()
+    }
+    out = {i: AthleteDocuments("equipment.files.issues", len(own)) for i, own in issues.items()}
+    if not any(held.values()):
+        return out
+    things = session.scalars(
+        select(EquipmentItem)
+        .where(EquipmentItem.club_id == club_id, EquipmentItem.id.in_(set().union(*held.values())))
+        .order_by(EquipmentItem.name, EquipmentItem.id)
     ).all()
-    held = [i.item_id for i in rows if i.is_open and i.deleted_at is None]
-    if held:
-        things = session.scalars(
-            select(EquipmentItem)
-            .where(EquipmentItem.club_id == club_id, EquipmentItem.id.in_(held))
-            .order_by(EquipmentItem.name, EquipmentItem.id)
-        )
-        names = tuple(
-            f"{i.name} ({i.inventory_number})" if i.inventory_number else i.name for i in things
-        )
-        on = ModuleAccess(session, club_id).is_enabled("equipment")
-        reason = "equipment.error.held" if on else "equipment.error.held_off"
-        return AthleteDocuments(
-            "equipment.files.issues", len(rows), refusal_key=reason, names=names
-        )
-    return AthleteDocuments("equipment.files.issues", len(rows)) if rows else None
+    on = ModuleAccess(session, club_id).is_enabled("equipment")
+    reason = "equipment.error.held" if on else "equipment.error.held_off"
+    for athlete_id, ids in held.items():
+        if ids:
+            names = tuple(
+                f"{i.name} ({i.inventory_number})" if i.inventory_number else i.name
+                for i in things
+                if i.id in ids
+            )
+            out[athlete_id] = replace(out[athlete_id], refusal_key=reason, names=names)
+    return out
 
 
 FILES = AthleteFiles("equipment", documents, order=60)

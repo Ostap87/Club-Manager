@@ -15,7 +15,7 @@
       {% for r in done.made %}
       {% set m = done.created.get(r.id) %}
       <li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-5 py-3">
-        <span class="min-w-0 break-words"><a class="font-medium hover:underline" href="{{ '/membership/' ~ m.id if m else '/athletes/' ~ r.athlete.id }}">{{ r.athlete.full_name }}</a>
+        <span class="min-w-0 [overflow-wrap:anywhere]"><a class="font-medium hover:underline" href="{{ '/membership/' ~ m.id if m else '/athletes/' ~ r.athlete.id }}">{{ r.athlete.full_name }}</a>
           <span class="block text-sm text-muted">{{ r.plan.name }}, <span class="tabular-nums">{{ fmt_date(r.start) }} – {{ fmt_date(r.end) }}</span></span></span>
         <span class="font-semibold tabular-nums">{{ money(r.price, r.currency) }}</span>
       </li>

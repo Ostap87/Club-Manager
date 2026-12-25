@@ -209,6 +209,7 @@ DIRECT_WRITES = {
     ("modules/cloud/sync.py", "run_sync"): QUEUE,
     ("modules/exchange/service.py", "_finish"): CACHE,
     ("modules/exchange/service.py", "_import_row"): CACHE,
+    ("modules/insurance/models.py", "_keep_event"): "the removal of the tournament is recorded",
     ("modules/lessons/service.py", "mark_watched"): MARK,
     ("modules/mail/retention.py", "purge_club"): RECORDED,
     ("modules/mail/service.py", "retry"): RECORDED,

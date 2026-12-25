@@ -360,6 +360,16 @@ def test_filters_follow_the_rights_and_the_interface_settings(
         assert field not in _fields(coach_client, "/athletes")
         assert _names(coach_client, f"/athletes?view=table&{query}") == ["Т-Аб"]
         assert "data-filter-chips" not in coach_client.get(f"/athletes?{query}").text
+    # A payment is a part of its membership: who owes is not told without the membership,
+    # nor to whom the administrator hid the debtors.
+    set_level(admin_client, seed, "membership.payment", "read")
+    assert "f-owes" not in _fields(coach_client, "/athletes")
+    assert _names(coach_client, "/athletes?view=table&f.owes=no") == ["Т-Аб"]
+    set_level(admin_client, seed, "membership", "read")
+    assert "f-owes" in _fields(coach_client, "/athletes")
+    ui_set(admin_client, "ui:membership.tab.debtors", False, seed.coach.id)
+    assert "f-owes" not in _fields(coach_client, "/athletes")
+    assert _names(coach_client, "/athletes?view=table&f.owes=no") == ["Т-Аб"]
     # Hidden in the settings of the interface, for coaches only.
     ui_set(admin_client, "ui:athletes.filter.birthday", False)
     assert "f-birthday" not in _fields(coach_client, "/athletes")

@@ -1,7 +1,7 @@
 {% extends "core/admin/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_hint.html" import hint with context %}
-{% from "core/partials/_fold.html" import fold with context %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips with context %}
 {# «Журнал змін» (settings.md 4.5). Every entry comes described by
    app/core/audit/describe.py: the words, the tone of the badge, the rows of the detail.
    No raw identifier in the list; the detail names the record's one. #}
@@ -45,92 +45,25 @@
 <ul class="divide-y divide-line-soft md:hidden">{{ list_rows(row, items) }}</ul>
 {%- endmacro %}
 
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block actions %}
-{% if export_href %}<a class="btn btn-secondary" href="{{ export_href }}" data-confirm-again data-audit-export>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>{% endif %}
+<span id="audit-export">{% if export_href %}<a class="btn btn-secondary" href="{{ export_href }}" data-confirm-again data-audit-export>{{ icon("download", "size-4") }}{{ _("admin.audit.export") }}</a>{% endif %}</span>
 {% endblock %}
 
 {% block settings_content %}
 {% set record_on = f.entity_id %}
-{# Closed: the entries come first. What is chosen stays seen as the chips below. #}
-<div class="mb-3">
-{% call fold(_("admin.audit.f.title"), lead=_("admin.audit.f.lead"), id="audit-filters", card=True, open=dates_error is not none) %}
-<form method="get" action="/admin/audit" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-audit-filters>
-  <fieldset class="sm:col-span-2">
-    <legend class="label">{{ _("admin.audit.f.period") }}</legend>
-    <div class="grid gap-2 min-[360px]:grid-cols-2">
-      <div>
-        <label class="sr-only" for="f-from">{{ _("common.date_from") }}</label>
-        <input class="input" id="f-from" type="date" name="date_from" value="{{ raw_from }}" min="{{ date_min }}" max="{{ date_max }}" title="{{ _('common.date_from') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
-      </div>
-      <div>
-        <label class="sr-only" for="f-to">{{ _("common.date_to") }}</label>
-        <input class="input" id="f-to" type="date" name="date_to" value="{{ raw_to }}" min="{{ date_min }}" max="{{ date_max }}" title="{{ _('common.date_to') }}"{% if dates_error %} aria-invalid="true" aria-describedby="f-dates-error"{% endif %}>
-      </div>
-    </div>
-    {% if dates_error %}<p class="field-error" id="f-dates-error" data-audit-dates-error>{{ dates_error }}</p>{% endif %}
-    <div class="mt-2 flex flex-wrap gap-2">
-      {% for q in form.quick() %}<a class="pill{% if q.active %} pill-active{% endif %}" href="{{ q.href }}"{% if q.active %} aria-current="true"{% endif %} data-audit-quick>{{ q.label }}</a>{% endfor %}
-    </div>
-  </fieldset>
-  <div>
-    <label class="label" for="f-who">{{ _("admin.audit.f.who") }}</label>
-    <select class="input" id="f-who" name="actor">
-      <option value="">{{ _("common.all") }}</option>
-      {% for o in form.who() %}<option value="{{ o.value }}"{% if f.actor == o.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="label" for="f-kind">{{ _("admin.audit.f.kind") }}</label>
-    <select class="input" id="f-kind" name="action">
-      <option value="">{{ _("common.all") }}</option>
-      {% for g in form.action_groups() %}
-      <optgroup label="{{ g.label }}">
-        {% for o in g.options %}<option value="{{ o.value }}"{% if f.action == o.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
-      </optgroup>
-      {% endfor %}
-    </select>
-  </div>
-  <div>
-    <label class="label" for="f-section">{{ _("admin.audit.f.section") }}</label>
-    {% if record_on %}
-    {# The record's filter holds the section: its chip below takes it off. #}
-    {% if f.entity_type %}<input type="hidden" name="entity_type" value="{{ f.entity_type }}">{% endif %}
-    <input type="hidden" name="entity_id" value="{{ f.entity_id }}">
-    <select class="input" id="f-section" disabled>
-      <option>{{ d.entity_label(f.entity_type) if f.entity_type else _("common.all") }}</option>
-    </select>
-    {% else %}
-    <select class="input" id="f-section" name="entity_type">
-      <option value="">{{ _("common.all") }}</option>
-      {% for g in form.sections() %}
-      <optgroup label="{{ g.label }}">
-        {% for o in g.options %}<option value="{{ o.value }}"{% if form.section_value == o.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
-      </optgroup>
-      {% endfor %}
-    </select>
-    {% endif %}
-  </div>
-  <div class="flex flex-wrap items-end justify-end gap-2 sm:col-span-2 lg:col-span-5">
-    <a class="btn btn-ghost" href="/admin/audit">{{ _("common.reset") }}</a>
-    <button class="btn btn-secondary" type="submit">{{ icon("filter", "size-4") }}{{ _("common.apply") }}</button>
-  </div>
-</form>
-{% endcall %}
+{% call filter_bar(bar, total, also="#audit-quick,#audit-export") %}
+<div class="flex flex-wrap gap-2" id="audit-quick">
+  {% for q in quick %}<a class="pill{% if q.active %} pill-active{% endif %}" href="{{ q.href }}"{% if q.active %} aria-current="true"{% endif %} data-audit-quick>{{ q.label }}</a>{% endfor %}
 </div>
-
-{% set chips = form.chips() %}
-{% if chips %}
-<ul class="mb-3 flex flex-wrap gap-2" data-audit-chips>
-  {% for c in chips %}
-  <li><a class="pill" href="{{ c.href }}" aria-label="{{ _('admin.audit.f.remove', name=c.label) }}" data-audit-chip>{{ c.label }}{{ icon("x", "size-4") }}</a></li>
-  {% endfor %}
-</ul>
-{% endif %}
-
+{% endcall %}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{% if dates_error %}<p class="field-error mb-3" role="alert" data-audit-dates-error>{{ dates_error }}</p>{% endif %}
 {% if pending %}
 <p class="mb-3 text-sm text-amber-700 dark:text-amber-300" data-audit-pending>{{ pending }}</p>
 {% endif %}
-<p class="mb-3 text-sm text-ink-600 dark:text-ink-400"><span data-audit-count>{{ ngettext("admin.audit.count", total) }}</span>{% if kept %} · <span data-audit-kept>{{ kept }}</span> <a class="py-3 text-link underline underline-offset-4" href="{{ retention_href }}">{{ _("audit.retention.change") }}</a>{% endif %}</p>
+<p id="results-count" class="mb-3 text-sm text-ink-600 outline-none dark:text-ink-400" role="status" data-results-count tabindex="-1"><span data-audit-count>{{ ngettext("admin.audit.count", total) }}</span>{% if kept %} · <span data-audit-kept>{{ kept }}</span> <a class="py-3 text-link underline underline-offset-4" href="{{ retention_href }}">{{ _("audit.retention.change") }}</a>{% endif %}</p>
 
 {% if rows %}
 <div class="hidden px-4 pb-1 text-xs font-medium text-ink-600 dark:text-ink-400 lg:grid lg:grid-cols-[9.5rem_12rem_11rem_minmax(0,1fr)] lg:gap-x-4" aria-hidden="true">
@@ -197,7 +130,7 @@
 <div class="card empty-state" data-audit-empty="filters">
   {{ icon("history") }}
   <p>{{ _("admin.audit.empty") }}</p>
-  <a class="btn btn-secondary" href="/admin/audit">{{ _("common.reset_filters") }}</a>
+  <a class="btn btn-secondary" href="{{ bar.reset_url }}" data-filter-reset>{{ _("filter.reset_all") }}</a>
 </div>
 {% else %}
 <div class="card empty-state" data-audit-empty="all">
@@ -213,4 +146,5 @@
   {% if next_href %}<a class="btn btn-secondary btn-sm" href="{{ next_href }}" rel="next">{{ _("common.next") }}{{ icon("chevron-right", "size-4") }}</a>{% else %}<span></span>{% endif %}
 </nav>
 {% endif %}
+</div>
 {% endblock %}

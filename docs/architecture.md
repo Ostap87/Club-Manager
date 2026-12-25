@@ -210,7 +210,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | Point | Owner | Contribution | Example |
 | --- | --- | --- | --- |
 | `athlete.profile_section` | athletes | `ProfileSection` (template + context; `tab`, `order`, `collapsible`, `default_open`, `summary`) | a block on one tab of the profile: «Пояси та розряди» on «Спорт», «Страхування» on «Здоров'я й документи». A collapsible block is a `<details>` whose open state each browser remembers per block key; `summary(context, t)` returns a `BlockSummary` (one line, a `BlockStatus` badge, the number of pending changes) shown while it is folded; `context` may set `block_open` to open it for this athlete (an active restriction) |
-| `athlete.timeline` | athletes | `TimelineProvider` (`resource`, `entries(session, ctx, athlete, t)`, `kind`, `money`, `progress`) | the lines of the athlete's history (`athletes/history.py`): a payment, a membership, an entry for a tournament, a belt, a group, a document. In the profile, on `/my/history` and in the API. Built from the module's own records, never from the change log, so a deleted record has no line. `money=True` keeps the lines from a minor whose parents pay; `progress=True` puts them on the development timeline too. An `href` the viewer cannot open is left out: the line is plain text |
+| `athlete.timeline` | athletes | `TimelineProvider` (`resource`, `entries(session, ctx, athlete, t)`, `kind`, `money`, `progress`) | the lines of the athlete's history (`athletes/history.py`): a payment, a membership, an entry for a tournament, a belt, a group, a document, a thing lent, an order of the shop, a private training. In the profile, on `/my/history` and in the API. Built from the module's own records, never from the change log, so a deleted record has no line. `money=True` keeps the lines from a minor whose parents pay; `progress=True` puts them on the development timeline too. An `href` the viewer cannot open is left out: the line is plain text |
 | `athlete.header_badges` | athletes | `HeaderBadgeProvider` | belt with stripes, sport rank under the name |
 | `athlete.progress` | athletes | `ProgressBlock` (template + context, `empty_key`) | rank ladder, achievements in the progress history |
 | `athlete.sheet_section` | athletes | `SheetSection` | rows on the printable A4 sheet |
@@ -227,7 +227,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.coach_contacts` | athletes | a function `(session, club id, user ids)` returning `CoachContact` by user id, only of those who agreed to be shown to families | the profiles; the cabinet asks through `family_contacts` ([contact-links.md](contact-links.md)) |
 | `athlete.family_coaches` | athletes | a function `(session, club id, today)` returning the ids of the coaches families would see | groups and private trainings: whom to remind |
 | `athlete.program_chat` | athletes | `ProgramChat` (`cabinet`, `staff`: the address of the thread of an athlete for each side) | the messages, for the way «Повідомлення в програмі» |
-| `athlete.files` | athletes | `AthleteFiles` (by club and athlete, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
+| `athlete.files` | athletes | `AthleteFiles` (by club, for many athletes at once, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
 | `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`). `proposes=True`: also for those at the level "propose" («Продовжити абонементи», membership) |
 | `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`, `closed` and `names`: the filter of the journal) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
@@ -239,7 +239,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `report.kind` | core reports | `ReportKind` | a ready report on the start page of the reports: a question, its columns and filters; offered to who may read what it `needs` |
 | `report.extension` | core reports | `DatasetExtension` | extra columns and filters on an existing dataset (also shareable fields); a `ReportFilter(..., list_filter=True)` of the `athletes` dataset (kind `choice`, `multi`, `bool`, `range` or `dates`) is also offered in the filters of every list of people (`app/modules/athletes/filters.py`: the athletes, the memberships), with a chip and the CSV export, to those who may read its resource: the membership state, the group, the certificate |
 | `summary.section` | summary | `SummarySection` (title key, template, `build(session, ctx, month)` returning the data or `None`, optional `lines(data, t)` for the monthly letter, `requires`; `app/modules/summary/extensions.py`) | a card on «Підсумок місяця»: the summary module itself gives athletes, attendance and money; `expenses` adds «Доходи й витрати»; trials will give the conversion of trial sessions. `build` scopes by `ctx` and checks the viewer's rights; a section of a module switched off for the club or the role is skipped. A queued Telegram letter is checked again right before it goes: it is cancelled when the recipient may no longer see one of its figures (`summary.delivery.still_allowed`) |
-| `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records |
+| `change.handler` | core changes | a change-request handler | apply an approved proposal for a module's records; `titles` and `currents` answer for a whole page of requests |
 | `tournament.registration_check` | competitions | `RegistrationCheck` | "no valid insurance" warning |
 | `invitation.option` | core invitations | `InviteOption` (form partial, clean, apply, describe) | the member clubs of an invited coach, applied when the account is created |
 | `invitation.first_step` | core invitations | a function `(session, club id, user)` returning the page somebody who has just joined begins with, or `""` | the own profile (staff) and «Змінити дані» (cabinets), to fill in the contacts; the page offers «Пізніше» |
@@ -359,8 +359,8 @@ and a contributor does not depend on the attention module.
 - **Notices about the program's own failures** (`app/modules/attention/troubles.py`, the
   job `attention.tell`, every 15 minutes). A source whose cause is the program itself also
   names it in `AttentionSource.troubles`: backups and their second copy, the regular jobs,
-  a channel of notices by which nothing arrives, the Telegram bot, the cloud, the disk
-  space. The super-administrator gets one notice when a problem begins and lasts ten
+  a channel of notices by which nothing arrives, the Telegram bot, receiving mail, the cloud,
+  the disk space. The super-administrator gets one notice when a problem begins and lasts ten
   minutes (one more if it becomes urgent) and one an hour after it is gone, in the application and by his own
   channels; the same problem begins at most once in 12 hours. `attention_trouble` keeps
   what was told. Words that leave the program carry no names, addresses, paths or answers
@@ -404,7 +404,7 @@ written to the audit log and, when invalid, to the server log.
   refuses a `begin_nested()` anywhere else): on SQLite a plain `begin_nested()` that is
   the first write of its transaction is committed for good when it is released, so the
   caller's rollback no longer undoes it. The helper begins the transaction itself, with
-  the write lock (`BEGIN IMMEDIATE`): a block that read and then wrote would fail at
+  the write lock (`BEGIN IMMEDIATE`; on PostgreSQL an advisory lock): a block that read and then wrote would fail at
   once with "database is locked" if somebody else committed in between, so it waits
   its turn at its start instead (for `busy_timeout` at most). The same test refuses the
   other spellings (`begin(nested=True)`, `begin(True)`, a `SAVEPOINT` statement written
@@ -578,7 +578,8 @@ also removes for good, but never by a path of its own.
   row)` is the module's own removal (rows that belong to the record, files through
   `delete_after_commit`, events); `purge_row` is the plain one for a record nothing
   hangs on; `purge_note(session, ctx, row, t)` is one sentence for the confirm dialog
-  about what goes along. A kind without `purge` is listed and restored only: not by
+  about what goes along; `purge_words(session, ctx, rows, t)` says the notes and refusals
+  of a whole page, for a kind whose words take queries. A kind without `purge` is listed and restored only: not by
   hand, not by "Очистити все", not by the job. Core calls a purge inside a savepoint,
   so one that fails leaves the record and its files whole.
 - **Three ways, one path:** `TrashService.purge` (one record), `purge_all`
@@ -780,8 +781,7 @@ access rules.
   writes a sheet (a scan, a coach's tap, a sheet sent as a whole, an approved proposal)
   and whatever cancels or moves a training takes one lock before it reads
   (`attendance.service.lock_marks` inside `savepoint`: `BEGIN IMMEDIATE` on SQLite; the
-  member club's row `FOR NO KEY UPDATE` on PostgreSQL, which holds up nothing but the
-  other writers of marks), so several server processes queue up. Behind the lock a
+  write lock of `begin_write` and the member club's row on PostgreSQL), so several server processes queue up. Behind the lock a
   partial unique index allows one live sheet per training of a group (member club,
   group, day, hour); sheets doubled before the index came keep `twin` and stay outside
   it until an administrator has left one (`attendance_0005`). The rate limit of the
@@ -797,6 +797,10 @@ access rules.
 * **Threads.** `SCM_REQUEST_THREADS` (16) requests are worked on at the same moment. The
   work is Python's, one thread at a time, so more threads make everybody slower; fewer
   leave no reserve when some of them wait for a mail server.
+* **Pages in turn.** Of the pages a module names in `ModuleSpec.in_turn` (the cabinet) three
+  are worked on at once; the others wait in `app.core.web.in_turn` without a thread and
+  without a connection. A hundred families then get their pages in half the time, and the
+  door does not wait among them. Nothing is kept between two requests.
 * **Read once a request.** `app.core.db.read_once(session, key, read)` keeps what a page,
   its menu and its cards all ask for (the switches of the functions, the athletes of the
   account, a preference) until the session writes, commits or rolls back. It works only in
@@ -1449,10 +1453,41 @@ Designed for, not built yet:
 | --- | --- |
 | Telegram surveys | reminders, conversations with the bot, posts, broadcasts the group commands `/events` and `/ask` and polls (the module `polls`: a kind of broadcast answered in Telegram or in the cabinet) already work (see [notifications.md](notifications.md) and [telegram.md](telegram.md)). A survey that fills in the card of an athlete can use the JSON API under `/api/v1`; answers become change requests or direct updates through the same services. |
 | More clubs | every table has `club_id`; module toggles, club options and the time zone are per club; a new club is data, not code: `python -m app.cli create-club`, then `create-admin --club`. An onboarding UI only needs to create the `club` row and its first admin. |
-| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. Only SQLite is shipped and tested: the driver is not among the dependencies, and the built-in backups refuse another database (use `pg_dump`). |
+| PostgreSQL | portable SQLAlchemy types, Alembic batch mode; `SCM_DATABASE_URL` chooses the database. The tests run on it too ([below](#tests-on-postgresql)), but only SQLite is shipped: the driver is not in the image, nothing copies the data of an installation, and the built-in backups refuse another database (use `pg_dump`). |
 | S3-compatible storage | implement the `Storage` interface (`app/core/storage`) and select it in `configure_storage`. |
 
 Built since this list was first written: athlete self-service is the personal cabinet
 (module `portal`, "Accounts of athletes and parents" above, with the messages, the edits
 through change requests and the reminders), and the phone UI is the same templates made
 responsive plus the PWA ("Installed on a phone" above), not a second set of templates.
+
+## Tests on PostgreSQL
+
+The suite uses SQLite, as an installation does. The same tests run on a PostgreSQL server
+when its address is given:
+
+```
+uv sync --group postgres
+url=$(bash scripts/postgres_for_tests.sh start) && SCM_TEST_DATABASE=$url uv run --group postgres pytest --ignore=tests/e2e
+bash scripts/postgres_for_tests.sh stop
+```
+
+Each process migrates one database from nothing and every test gets a copy of it
+(`tests/support/postgres.py`). The workflow `postgres.yml` does this at night when `main`
+has changed since the last run that passed, by hand for any branch, and, for a pull request that touches migrations or
+the handling of the database, as one short job. It is not a required check.
+
+What to keep in mind when writing code for both:
+
+- **The write lock.** Those who call `begin_write()` or `savepoint()` wait for one another
+  on both databases: SQLite by its own lock, PostgreSQL by an advisory lock that goes with
+  the transaction. "Read, decide, write" is safe only after one of them. A plain write
+  without them waits on SQLite only. Take this lock before any lock of a row
+  (`with_for_update`): in the other order two requests can stop each other, and PostgreSQL
+  ends one of them. After five seconds of waiting the statement fails on both.
+- **Empty values in an order.** SQLite puts them first, PostgreSQL last: say
+  `.nulls_first()` or `.nulls_last()` (`tests/unit/test_order_of_empty.py`).
+- **Lengths.** PostgreSQL refuses a text longer than its column; SQLite stores it.
+- **Plain SQL.** `true` and `false`, not `1` and `0`; a JSON column has no order.
+
+A test about SQLite alone is marked `@pytest.mark.sqlite_only("why")`.

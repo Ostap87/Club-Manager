@@ -320,8 +320,10 @@ class StockBook:
         size = self.size(item, size_id)
         errors: dict[str, str] = {}
         values: dict[str, Any] = {}
-        if raw.get("name") is not None and size.name:
-            name = " ".join(str(raw["name"]).split())
+        name = " ".join(str(raw.get("name") or "").split())
+        # The form sends the name always: one that stays is not judged again (sizes of old
+        # versions may differ in capitals only).
+        if raw.get("name") is not None and size.name and name != size.name:
             others = {s.name.casefold() for s in item.size_rows if s is not size}
             if not name or len(name) > SIZE_MAX or "," in name or ";" in name:
                 errors["name"] = "shop.error.size_name"

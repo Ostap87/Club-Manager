@@ -12,7 +12,7 @@
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
   <div class="grid content-start gap-6">
     <section class="card p-5" aria-labelledby="sum-h">
-      <h2 id="sum-h" class="card-title mb-4">{{ icon("wallet", "size-5") }}{{ m.plan.name }}
+      <h2 id="sum-h" class="card-title mb-4">{{ icon("wallet", "size-5") }}<span class="min-w-0 [overflow-wrap:anywhere]">{{ m.plan.name }}</span>
         {{ state_badge(st, m.start_date, "ml-auto") }}
       </h2>
       <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -26,11 +26,11 @@
       {% if other_debts %}
       <div class="mt-3 text-sm" data-other-debts>
         <p class="font-medium text-rose-600 dark:text-rose-400">{{ _("membership.debt.other") }}</p>
-        <ul>{% for dm, owed in other_debts %}<li><a class="underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=money(owed, dm.currency)) }}</a></li>{% endfor %}</ul>
+        <ul class="[overflow-wrap:anywhere]">{% for dm, owed in other_debts %}<li><a class="underline" href="/membership/{{ dm.id }}">{{ _("membership.debt.line", plan=dm.plan.name, start=fmt_date(dm.start_date), end=fmt_date(dm.end_date), sum=money(owed, dm.currency)) }}</a></li>{% endfor %}</ul>
       </div>
       {% endif %}
       {% if m.discount_amount > 0 %}
-      <p class="mt-3 text-sm tabular-nums break-words" data-discount-stored>{{ _("membership.field.discount_name") }} «{{ m.discount_name }}»{% if m.discount_people %} ({{ ngettext("membership.discount.people", m.discount_people) }}){% endif %}: {{ money(m.base_price, m.currency) }} − {{ money(m.discount_amount, m.currency) }}{% if m.discount_percent is not none %} ({{ percent(m.discount_percent) }}){% endif %} = {{ money(m.price, m.currency) }}</p>
+      <p class="mt-3 text-sm tabular-nums [overflow-wrap:anywhere]" data-discount-stored>{{ _("membership.field.discount_name") }} «{{ m.discount_name }}»{% if m.discount_people %} ({{ ngettext("membership.discount.people", m.discount_people) }}){% endif %}: {{ money(m.base_price, m.currency) }} − {{ money(m.discount_amount, m.currency) }}{% if m.discount_percent is not none %} ({{ percent(m.discount_percent) }}){% endif %} = {{ money(m.price, m.currency) }}</p>
       {% endif %}
       {% if fz.current %}
       <p class="mt-3 flex items-center gap-1.5 text-sm" data-frozen-now>{{ icon("clock", "size-4") }}{% if fz.current.freeze.end_date %}{{ _("membership.freeze.now_until", date=fmt_date(fz.current.freeze.end_date)) }}{% else %}{{ _("membership.freeze.now_open") }}{% endif %}</p>

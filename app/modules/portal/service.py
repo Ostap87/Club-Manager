@@ -24,7 +24,7 @@ from app.core.changes.service import ChangeRequestService
 from app.core.clock import club_context, club_today
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import read_once, savepoint, utcnow
+from app.core.db import begin_write, read_once, savepoint, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.invitations.service import (
@@ -381,6 +381,7 @@ class PortalService:
     ) -> PortalLink:
         """Give an account that exists already the cabinet of one more athlete. The
         caller has checked the actor's right, as for ``invite``."""
+        begin_write(self.session)  # before the link: the family module asks for it after
         errors: dict[str, str] = {}
         wrong = relation_error(self.session, athlete, relation, today)
         if wrong:
@@ -419,6 +420,7 @@ class PortalService:
     def end_link(self, athlete: Athlete, link_id: str) -> None:
         """Take the access away. The account stays; without another athlete linked to it
         the cabinet is empty."""
+        begin_write(self.session)  # before the link, in the order of everybody who takes both
         link = self.links.get(link_id)
         if link.athlete_id != athlete.id or link.ended_at is not None:
             raise NotFound(f"PortalLink {link_id}")
@@ -485,35 +487,62 @@ def _fit_error(held: set[str], relation: str, minor: bool) -> str | None:
     return None
 
 
-def author_lost_access(session: Session, ctx: ClubContext, cr: ChangeRequest) -> str | None:
+def author_lost_access(
+    session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+) -> dict[str, str]:
     """``change.author_check``: a cabinet account asked to change an athlete's data and
     has no valid link to that athlete any more (the child came of age, the link was
-    ended or removed). The reason in words: the request is closed with it instead of
-    being applied. None: not a cabinet's request, or the link is in force."""
-    if cr.entity_type != selfedit.ENTITY or not cr.entity_id or not cr.requested_by:
-        return None
-    membership = session.get(UserClub, (cr.requested_by, cr.club_id))
-    if membership is None or membership.role != Role.ATHLETE.value:
-        return None  # the staff's own proposal
-    athlete = session.scalar(
-        select(Athlete).where(Athlete.club_id == cr.club_id, Athlete.id == cr.entity_id)
-    )
-    if athlete is None:
-        return None  # nothing to apply it to: the handler says so
-    links = session.scalars(
-        select(PortalLink).where(
-            *_live(cr.club_id),
-            PortalLink.user_id == cr.requested_by,
-            PortalLink.athlete_id == athlete.id,
+    ended or removed). The reason in words, by the id of the request: the request is closed
+    with it instead of being applied. Not here: a request that is not a cabinet's, and one
+    whose link is in force."""
+    asked = [
+        cr for cr in crs if cr.entity_type == selfedit.ENTITY and cr.entity_id and cr.requested_by
+    ]
+    if not asked:
+        return {}
+    accounts = set(
+        session.scalars(
+            select(UserClub.user_id).where(
+                UserClub.club_id == ctx.club_id,
+                UserClub.role == Role.ATHLETE.value,
+                UserClub.user_id.in_({cr.requested_by for cr in asked}),
+            )
         )
-    ).all()
-    today = club_today(session, cr.club_id)
-    if any(link_valid(link, athlete, today) for link in links):
-        return None
+    )
+    asked = [cr for cr in asked if cr.requested_by in accounts]  # not the staff's own
+    if not asked:
+        return {}
+    ids = {cr.entity_id for cr in asked}
+    athletes = {
+        a.id: a
+        for a in session.scalars(
+            select(Athlete).where(Athlete.club_id == ctx.club_id, Athlete.id.in_(ids))
+        )
+    }
+    links: dict[tuple[str, str], list[PortalLink]] = {}
+    for link in session.scalars(
+        select(PortalLink).where(
+            *_live(ctx.club_id),
+            PortalLink.user_id.in_(accounts),
+            PortalLink.athlete_id.in_(ids),
+        )
+    ):
+        links.setdefault((link.user_id, link.athlete_id), []).append(link)
+    today = club_today(session, ctx.club_id)
     t = get_translator("uk")
-    if any(link.relation == "parent" for link in links):
-        return t.gettext("portal.requests.access_lost_age", adult_age=ADULT_AGE)
-    return t.gettext("portal.requests.access_lost")
+    lost: dict[str, str] = {}
+    for cr in asked:
+        athlete = athletes.get(str(cr.entity_id))
+        if athlete is None:
+            continue  # nothing to apply it to: the handler says so
+        own = links.get((str(cr.requested_by), athlete.id), [])
+        if any(link_valid(link, athlete, today) for link in own):
+            continue
+        if any(link.relation == "parent" for link in own):
+            lost[cr.id] = t.gettext("portal.requests.access_lost_age", adult_age=ADULT_AGE)
+        else:
+            lost[cr.id] = t.gettext("portal.requests.access_lost")
+    return lost
 
 
 def _option(inv: Invitation) -> dict[str, Any]:
@@ -562,6 +591,7 @@ def _apply(session: Session, club_id: str, user: User, value: Any) -> None:
     if relation_error(session, athlete, relation, club_today(session, club_id)):
         return
     link = PortalLink(club_id=club_id, user_id=user.id, athlete_id=athlete.id, relation=relation)
+    begin_write(session)
     session.add(link)
     try:
         session.flush()

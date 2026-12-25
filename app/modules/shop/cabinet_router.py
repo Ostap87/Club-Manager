@@ -4,6 +4,7 @@ closed when the cabinets are off."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -331,7 +332,7 @@ class MyOrderOut(BaseModel):
     price: Decimal | None
     currency: str
     status: str
-    paid: bool
+    paid: bool | None = Field(description="None: a minor's own cabinet, the parents see it")
     basket_id: str | None = Field(description="The same for the things asked for together")
     own: bool = Field(description="Asked for by this account; else by the club or the child")
     note: str | None
@@ -366,7 +367,7 @@ def _item_out(item: ShopItem, today: date) -> MyItemOut:
     )
 
 
-def _order_out(o: ShopOrder, own: bool = True) -> MyOrderOut:
+def _order_out(o: ShopOrder, own: bool = True, parents_pay: Collection[str] = ()) -> MyOrderOut:
     return MyOrderOut(
         id=o.id,
         item_id=o.item_id,
@@ -377,7 +378,7 @@ def _order_out(o: ShopOrder, own: bool = True) -> MyOrderOut:
         price=o.price,
         currency=o.currency,
         status=o.status,
-        paid=o.paid,
+        paid=None if o.athlete_id in parents_pay else o.paid,
         basket_id=o.basket_id,
         own=own,
         note=o.note if own else None,
@@ -403,7 +404,8 @@ def api_my_orders(db: DbSession, ctx: ClubCtx) -> list[MyOrderOut]:
     """The account's own requests for its athletes, what the club recorded for them and,
     for a parent, what the child's own account asked for; newest first."""
     shop = CabinetShop(db, ctx)
-    return [_order_out(o, shop.is_own(o)) for o in shop.orders()]
+    hidden = shop.parents_pay()
+    return [_order_out(o, shop.is_own(o), hidden) for o in shop.orders()]
 
 
 @api.post("/orders/together", status_code=201, dependencies=CABINET)

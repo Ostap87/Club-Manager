@@ -62,13 +62,14 @@ def test_settings_pages_are_short_and_a_fragment_opens_its_row(phone: Page, widt
 
 
 def test_reports_begin_with_questions(phone: Page) -> None:
-    create_athlete(phone, "Звітенко", "Ніна", "1992-05-06")
+    # First in the alphabet: the club of these tests has more people than one page shows.
+    create_athlete(phone, "Аазвітенко", "Ніна", "1992-05-06")
     phone.goto("/reports")
     assert phone.evaluate(SCREENS) <= 3
     phone.get_by_role("link", name=re.compile("^Контакти й батьки")).tap()
     expect(phone).to_have_url(re.compile(r"/reports\?k=contacts$"))
     expect(phone.locator("h1")).to_have_text("Контакти й батьки")
-    expect(phone.locator("table").first).to_contain_text("Звітенко")
+    expect(phone.locator("table").first).to_contain_text("Аазвітенко")
     more = phone.locator("[data-report-more]")
     expect(more).not_to_have_attribute("open", "")
     more.locator("summary").first.tap()

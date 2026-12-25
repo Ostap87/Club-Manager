@@ -23,6 +23,8 @@ from app.core.config import Settings
 from app.core.db import utcnow
 from tests.conftest import clock_was_ahead, make_settings
 
+pytestmark = pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
+
 
 @pytest.fixture
 def data(settings: Settings) -> Settings:
@@ -246,6 +248,13 @@ def test_scheduler_not_started_in_tests_or_when_disabled(data: Settings) -> None
     data.env = "prod"
     data.backup_enabled = False
     assert start_backup_scheduler(data) is None
+
+
+def test_a_backup_made_up_late_does_not_cost_the_next_night(data: Settings) -> None:
+    data.backup_enabled = True
+    job = scheduler.backup_job(data)
+    assert job is not None
+    assert job.catch_up + scheduler.MIN_INTERVAL < timedelta(hours=24)
 
 
 def test_scheduled_run_skips_when_recent_backup_exists(

@@ -66,7 +66,7 @@ def athlete_status(
     The policy that covers today and lasts longest wins; otherwise the next upcoming
     one; otherwise the most recently expired one.
     """
-    general = [p for p in policies if p.tournament_id is None]
+    general = [p for p in policies if p.general]
     if not general:
         return InsuranceStatus.NONE, None
     by_status: dict[InsuranceStatus, list[InsurancePolicy]] = {}
@@ -86,9 +86,15 @@ def athlete_status(
     return InsuranceStatus.EXPIRED, last
 
 
+def counts_at(p: InsurancePolicy, t: Tournament) -> bool:
+    """Bought for this tournament, or a general one valid on all its days. One bought for
+    another tournament insures nobody here, whatever its dates."""
+    return p.tournament_id == t.id or (p.general and p.covers(t.starts_on, t.last_day))
+
+
 def covered_for(policies: Iterable[InsurancePolicy], t: Tournament) -> bool:
-    """True when some policy covers the whole tournament (or was bought for it)."""
-    return any(p.tournament_id == t.id or p.covers(t.starts_on, t.last_day) for p in policies)
+    """True when some policy counts at this tournament."""
+    return any(counts_at(p, t) for p in policies)
 
 
 def policies_by_athlete(
@@ -141,6 +147,15 @@ class InsuranceService(RecordService[InsurancePolicy]):
             c.error("valid_until", "insurance.error.until_before_from")
         c.done()
         return values
+
+    def apply_update(
+        self, obj: InsurancePolicy, athlete: Athlete, values: Mapping[str, Any]
+    ) -> InsurancePolicy:
+        """A policy of a tournament that is gone for good stays one for that tournament until
+        another one is chosen: an empty choice does not make it a general one."""
+        if values.get("tournament_id"):
+            values = {**values, "event_name": None}
+        return super().apply_update(obj, athlete, values)
 
     def can_upload(self) -> bool:
         """Scans are files, which the propose flow does not carry: direct write only."""

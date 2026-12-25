@@ -1,5 +1,5 @@
-"""The personal cabinet: the club's things the athlete has now. The staff's note and the
-history stay with the staff."""
+"""The personal cabinet: the club's things the athlete has now. The staff's note
+stays with the staff; what was returned is told in the history (``equipment/history.py``)."""
 
 from __future__ import annotations
 

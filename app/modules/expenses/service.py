@@ -31,6 +31,7 @@ from app.core.i18n import get_translator
 from app.core.money import parse_money
 from app.core.rbac.service import PermissionService
 from app.core.reports import csv_safe
+from app.core.search import matches, words
 from app.core.storage import (
     current_storage,
     delete_after_commit,
@@ -52,6 +53,20 @@ NOTE_MAX, NAME_MAX, ORDER_MAX = 1000, 80, 9999
 FIRST_DAY = date(2000, 1, 1)
 FIELDS = ("spent_on", "category_id", "amount", "note")
 RECEIPT = "receipt"  # the form field of the scan
+
+
+@dataclass(frozen=True)
+class ExpenseFilter:
+    """Which expenses of a month: of these categories, with every word of ``q`` in the
+    category or the note, with a receipt ("yes") or without one ("no"), of an amount."""
+
+    categories: tuple[str, ...] = ()
+    q: str = ""
+    receipt: str = ""
+    amount: tuple[Decimal | None, Decimal | None] = (None, None)
+
+
+EVERYTHING = ExpenseFilter()
 
 
 class BadMonth(ValueError):
@@ -346,25 +361,37 @@ class ExpenseService:
 
     # ---- the month --------------------------------------------------------------------------
 
-    def rows(self, first: date, category_id: str = "") -> Sequence[Expense]:
-        """The month's expenses, the newest first."""
+    def rows(self, first: date, f: ExpenseFilter = EVERYTHING) -> Sequence[Expense]:
+        """The month's expenses that match, the newest first."""
         self.require("read")
         stmt = self.repo.query().where(
             Expense.spent_on >= first, Expense.spent_on < add_months(first, 1)
         )
-        if category_id:
-            stmt = stmt.where(Expense.category_id == category_id)
-        return self.repo.list(
+        if f.categories:
+            stmt = stmt.where(Expense.category_id.in_(f.categories))
+        if f.receipt:
+            has = Expense.receipt_key.is_not(None)
+            stmt = stmt.where(has if f.receipt == "yes" else ~has)
+        low, high = f.amount
+        if low is not None:
+            stmt = stmt.where(Expense.amount >= low)
+        if high is not None:
+            stmt = stmt.where(Expense.amount <= high)
+        rows = self.repo.list(
             stmt.order_by(Expense.spent_on.desc(), Expense.created_at.desc(), Expense.id.desc())
         )
+        if not f.q:
+            return rows
+        terms = words(f.q)
+        return [e for e in rows if terms and matches(terms, e.category.name, e.note)]
 
     def total(self, rows: Sequence[Expense]) -> Decimal:
         return sum((Decimal(e.amount) for e in rows if e.currency == self.currency), ZERO)
 
-    def month(self, first: date, category_id: str = "") -> Month:
-        out = Month(first, self.currency, list(self.rows(first, category_id)))
+    def month(self, first: date, f: ExpenseFilter = EVERYTHING) -> Month:
+        out = Month(first, self.currency, list(self.rows(first, f)))
         out.total = self.total(out.rows)
-        out.previous = self.total(self.rows(add_months(first, -1), category_id))
+        out.previous = self.total(self.rows(add_months(first, -1), f))
         out.foreign = sum(1 for e in out.rows if e.currency != self.currency)
         sums: dict[str, CategoryTotal] = {}
         for e in out.rows:
@@ -378,11 +405,11 @@ class ExpenseService:
 
     # ---- export ----------------------------------------------------------------------------
 
-    def export_csv(self, first: date, category_id: str, t: Any) -> bytes:
+    def export_csv(self, first: date, f: ExpenseFilter, t: Any) -> bytes:
         """The month's expenses, the oldest first (UTF-8 BOM, ``;``, CRLF); audited."""
         self.require("read")
         self.require("export")
-        rows = list(reversed(self.rows(first, category_id)))
+        rows = list(reversed(self.rows(first, f)))
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
         header = ("spent_on", "category_id", "amount", "currency", "note", "receipt_key")

@@ -3,6 +3,7 @@ trash and the deliveries of notices."""
 
 from __future__ import annotations
 
+import html as h
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -22,10 +23,10 @@ from app.core.trash import TrashService
 from app.modules.athletes.models import Athlete
 from app.modules.medical.models import MedicalCertificate
 from app.modules.notifications.models import Delivery
-from tests.api.conftest_b import athlete, club
+from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_admin_rights import _signed_in, _staff
 from tests.api.test_admin_rights_followups import _give
-from tests.conftest import Seed, club_day
+from tests.conftest import Seed, club_day, page_csrf
 
 ACCOUNTS = "/admin/users"
 
@@ -244,6 +245,47 @@ def test_requests_ask_the_database_once_for_the_names(
     with queries() as many:
         assert len(_requests(admin_client.get(address).text)) == 12
     assert len(many) == len(few)
+
+
+def test_a_decision_leads_back_to_the_list_as_it_was(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    set_level(admin_client, seed, "athlete", "propose")
+    home = club(admin_client, "Дім", [seed.coach.id])
+    one = athlete(admin_client, "Дар'євська", home)
+    for _n in range(5):
+        _request(db, seed, seed.coach, "athlete", one)
+    ids = list(db.scalars(select(ChangeRequest.id).order_by(ChangeRequest.id)))
+    asked = "status=pending&kind=athlete&q=%D0%B4%D0%B0%D1%80"
+    listed = admin_client.get(f"/admin/changes?{asked}").text
+    links = {h.unescape(x) for x in re.findall(r'href="(/changes/[^"]+)"', listed)}
+    assert len(links) == 5
+    opened = next(x for x in links if ids[0] in x)
+    page = admin_client.get(opened).text
+    end = opened.partition("?")[2]
+    assert "kind=athlete" in end and "q=%D0%B4%D0%B0%D1%80" in end
+    assert f'href="/admin/changes?{end}"' in h.unescape(page)
+
+    def post(client: TestClient, id_: str, what: str, query: str = end) -> str:
+        r = client.post(
+            f"/changes/{id_}/{what}?{query}",
+            data={"csrf_token": page_csrf(client)},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303, (what, r.text)
+        return str(r.headers["location"])
+
+    assert post(admin_client, ids[0], "approve") == f"/admin/changes?{end}"
+    assert post(admin_client, ids[1], "reject") == f"/admin/changes?{end}"
+    # Somebody was first: the page of the request, which still knows the list.
+    assert post(admin_client, ids[1], "reject") == f"/changes/{ids[1]}?{end}"
+    assert post(admin_client, ids[2], "close") == f"/changes/{ids[2]}?{end}"
+    assert post(coach_client, ids[3], "withdraw") == f"/changes?{end}"
+    # Nothing but the filters of the list is taken from the address.
+    away = "next=//evil.example&status=pending&page=2%0d%0aX:1"
+    assert post(admin_client, ids[4], "reject", away) == (
+        "/admin/changes?status=pending&page=2%0D%0AX%3A1"
+    )
 
 
 # ---- the trash -----------------------------------------------------------------------------

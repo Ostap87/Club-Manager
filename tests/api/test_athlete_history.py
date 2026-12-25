@@ -27,7 +27,14 @@ from app.modules.membership.models import (
 )
 from app.modules.regalia.models import RankAward
 from app.modules.sport.models import Rank
-from tests.api.conftest_b import athlete, club, disable_module, set_level
+from tests.api.conftest_b import (
+    athlete,
+    club,
+    disable_module,
+    read_by_people,
+    set_level,
+    without_ids,
+)
 from tests.api.test_portal import _athlete, _invite, _join
 from tests.api.test_ui_config import ui_set
 from tests.conftest import Seed
@@ -234,7 +241,7 @@ def test_a_coach_gets_what_the_rights_open(
     out = told(coach_client, a)
     assert (
         out["kinds"] == ["membership", "club"]
-        and "900" not in str(out)
+        and "900" not in without_ids(out)
         and "сплачено" not in str(out)
     )
     assert told(coach_client, a, kind="payment")["kind"] == ""  # not a way to learn of them
@@ -274,10 +281,11 @@ def test_no_line_and_no_link_beyond_the_rights(
         assert set_level(admin_client, seed, resource, "read") == 204, resource
     groups = told(coach_client, a, kind="group")
     assert groups["total"] == 2 and "Чужа група" not in str(groups)  # a group of others
-    # The sums are open, the pages of the memberships are not.
-    paid = told(coach_client, a, kind="payment")["lines"]
-    assert len(paid) == 3 and {x["href"] for x in paid} == {None}
+    # A payment is a part of its membership: no sums without the right to the membership.
+    assert told(coach_client, a, kind="payment")["kind"] == ""
+    assert "сплачено" not in str(told(coach_client, a)).lower()
     assert set_level(admin_client, seed, "membership", "read") == 204
+    assert len(told(coach_client, a, kind="payment")["lines"]) == 3
     assert set_level(admin_client, seed, "tournament", "read") == 204
     hrefs = {x["href"] for x in told(coach_client, a)["lines"]} - {None}
     assert f"/tournaments/{life.cup.id}" in hrefs and f"/membership/{life.first.id}" in hrefs
@@ -377,5 +385,5 @@ def test_a_minor_whose_parents_pay_sees_no_money(
     assert "data-parents-pay" in piece and 'data-event="group"' in piece
     assert 'data-event="payment"' not in piece
     assert "Не сплачено" not in piece
-    assert "900" not in piece
+    assert "900 ₴" not in piece and "900" not in read_by_people(piece)
     assert "payment" in told(parent, a, mine=True)["kinds"]

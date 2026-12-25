@@ -22,6 +22,7 @@ from app.core.tenancy import NotFound
 from app.core.trash import (
     PAGE,
     PAGE_ROWS,
+    PAGE_SIZE,
     Deleted,
     TrashError,
     TrashItem,
@@ -207,7 +208,7 @@ def trash_page(
     there = {d.kind.key for d in everything}
     pager = bar.paginate([d for d in rows if not current or d.kind.key == current], size=PAGE_ROWS)
     items = svc.load(pager.rows, page.t)
-    purgeable = svc.purgeable_counts()
+    purgeable = svc.purgeable_counts(everything)
     purge_kinds = [k for k in kinds if k.key in purgeable]
     return page.render(
         "core/admin/trash.html",
@@ -224,7 +225,7 @@ def trash_page(
         retention=svc.retention,
         automatic=svc.automatic,
         purge_total=sum(purgeable.values()),
-        purge_until=cutoff.isoformat() if (cutoff := svc.purge_cutoff()) else "",
+        purge_until=cutoff.isoformat() if (cutoff := svc.purge_cutoff(everything)) else "",
         purge_all_confirm=_purge_all_confirm(purge_kinds, purgeable, page.t),
         kept_total=len(everything) - sum(purgeable.values()),
         tab="trash",
@@ -288,24 +289,27 @@ def api_trash(
     automatically."""
     svc = _service(db, actor)
     try:
-        items = svc.items(kind or None, t=get_translator(settings.default_locale))
+        only = svc.kind(kind).key if kind else ""
     except NotFound as e:
         raise HTTPException(404) from e
-    counts = svc.counts()
+    everything = svc.deleted()
+    found = [d for d in everything if not only or d.kind.key == only]
+    items = svc.load(found[:PAGE_SIZE], get_translator(settings.default_locale))
+    counts = Counter(d.kind.key for d in everything)
     keep = svc.retention
     return TrashOut(
         kinds=[
             TrashKindOut(
                 key=k.key,
                 label_key=k.label_key,
-                count=counts.get(k.key, 0),
+                count=counts[k.key],
                 purgeable=k.purge is not None,
             )
             for k in svc.kinds()
         ],
         items=[_item_out(i) for i in items],
         retention=RetentionOut(enabled=keep.enabled, days=keep.days, automatic=svc.automatic),
-        purge_until=svc.purge_cutoff(),
+        purge_until=svc.purge_cutoff(everything),
     )
 
 

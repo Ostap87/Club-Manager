@@ -343,6 +343,22 @@ def test_access_follows_the_parents_card_to_the_trash_and_back(fam: Family) -> N
     assert sees(fam.dad, fam.son)
 
 
+def test_switched_off_takes_away_and_gives_nothing_new(fam: Family, db: Session) -> None:
+    fam.confirmed()
+    dad = _user_id(db, "dad")
+
+    def has() -> bool:
+        db.expire_all()
+        return any(x.user_id == dad for x in _links(db, fam.son, "parent"))
+
+    assert has()
+    disable_module(fam.admin, "family")
+    _trash(fam, fam.father)
+    assert not has()
+    _restore(fam, fam.father)
+    assert not has()  # nobody can see or end the relation now: it opens nothing
+
+
 def _born_as(fam: Family, athlete_id: str, years: int, c: TestClient | None = None) -> None:
     body = {"birth_date": str(_born(years))}
     r = (c or fam.admin).patch(f"/api/v1/athletes/{athlete_id}", json=body)

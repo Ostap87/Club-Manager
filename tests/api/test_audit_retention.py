@@ -607,10 +607,10 @@ def test_the_page_says_how_long_and_shows_a_short_list(
     assert "Звичайні записи зберігаються 90 днів, важливі — 365 днів." in page
     assert "/admin/options#option-core-audit_days" in page
     assert re.search(r"data-audit-pending>\s*\d\d\.\d\d\.\d{4} програма прибере", page)
-    # The filters are folded, except when a date in them is refused.
-    assert not re.search(r'<details id="audit-filters"[^>]* open', page)
-    wrong = admin_client.get("/admin/audit?date_from=2026-02-02&date_to=2026-02-01").text
-    assert re.search(r'<details id="audit-filters"[^>]* open', wrong)
+    # A refused date is said above the list, where it is seen with the filters closed.
+    assert "data-audit-dates-error" not in page
+    wrong = admin_client.get("/admin/audit?date_to=1999-12-31").text
+    assert "data-audit-dates-error" in wrong
     # The API gives as many as before.
     assert len(admin_client.get("/api/v1/admin/audit").json()) > WEB_PAGE_SIZE
 

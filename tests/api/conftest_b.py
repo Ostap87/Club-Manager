@@ -6,14 +6,25 @@ fixtures in ``tests/conftest.py`` stay untouched.
 
 from __future__ import annotations
 
+import re
 from datetime import date
+from html import unescape
 
 from fastapi.testclient import TestClient
 
 from tests.api.test_admin import set_level
 from tests.api.test_member_clubs import _club
 
-__all__ = ["athlete", "club", "disable_module", "discipline", "nav_hrefs", "set_level"]
+__all__ = [
+    "athlete",
+    "club",
+    "disable_module",
+    "discipline",
+    "nav_hrefs",
+    "read_by_people",
+    "set_level",
+    "without_ids",
+]
 
 
 def club(client: TestClient, name: str, coaches: list[str] | None = None) -> str:
@@ -62,3 +73,20 @@ def enable_widgets(client: TestClient, *keys: str) -> None:
     current = [w["key"] for w in client.get("/api/v1/dashboard/widgets").json() if w["enabled"]]
     r = client.put("/api/v1/dashboard/widgets", json={"enabled": [*current, *keys]})
     assert r.status_code == 200, r.text
+
+
+_ID = re.compile(r"[0-9a-f]{8}-?(?:[0-9a-f]{4}-?){3}[0-9a-f]{12}")
+
+
+def without_ids(value: object) -> str:
+    """The value as text without its random ids. A sum that must not be there is looked for
+    in this: three digits in a row turn up in an id by chance."""
+    return _ID.sub("", str(value))
+
+
+def read_by_people(html: str) -> str:
+    """What a person reads on a page (its main part) or in a piece of one. Addresses, versions
+    of files, one-time codes and drawn QR codes are left out: they hold any digits by chance."""
+    if "<main" in html:
+        html = html[html.index("<main") : html.index("</main>")]
+    return " ".join(unescape(re.sub(r"<[^>]*>", " ", html)).split())

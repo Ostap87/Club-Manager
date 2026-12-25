@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from app.core.rbac.service import PermissionService
 from app.modules.membership.service import PAYMENT
-from tests.api.conftest_b import athlete, club, set_level
+from tests.api.conftest_b import athlete, club, read_by_people, set_level, without_ids
 from tests.api.test_attendance_qr import _at
 from tests.api.test_cabinet_minor import Teen
 from tests.api.test_membership_money import API, _m, _pay, _plan
@@ -78,9 +78,11 @@ def test_a_parent_sees_what_was_paid(app: FastAPI, admin_client: TestClient) -> 
         "ends_on",
     }
     # Neither the note, nor who recorded it, nor another family's payment, on page or API.
-    everything = _text(html) + str(_cards(parent, aid))
-    for hidden in (SECRET, "Admin", "555"):
-        assert hidden not in everything, hidden
+    cards = without_ids(_cards(parent, aid))
+    for hidden in (SECRET, "Admin", "555 ₴", "555.00", "555,00"):
+        assert hidden not in _text(html) + cards, hidden
+    assert "300 ₴" in read_by_people(html)
+    assert "555" not in read_by_people(html) + cards
     assert parent.get(f"/api/v1/my/athletes/{other}/cards/payment").status_code in (403, 404)
 
 
@@ -109,7 +111,8 @@ def test_a_minor_with_a_parents_cabinet_does_not_see_the_payments(
     assert "450 ₴" in _block(teen.me.get(f"/my/payment?a={teen.id}").text)
     mum = teen.parent()
     block = _block(teen.me.get(f"/my/payment?a={teen.id}").text)
-    assert "Оплату бачать батьки" in block and "450" not in block and "data-paid" not in block
+    assert "Оплату бачать батьки" in block and "data-paid" not in block
+    assert "450 ₴" not in block and "450" not in read_by_people(block)
     assert _cards(teen.me, teen.id)["payments"] == {"parents_pay": True}
     assert "450 ₴" in _block(mum.get(f"/my/payment?a={teen.id}").text)
 
