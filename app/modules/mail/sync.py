@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 from app.core import mail_errors
 from app.core.audit.service import record
 from app.core.config import Settings, get_settings
-from app.core.db import get_db, utcnow
+from app.core.db import begin_write, get_db, utcnow
 from app.core.jobs import partly_failed
 from app.core.modules.registry import ModuleAccess
 from app.core.storage import (
@@ -158,16 +158,27 @@ def account(mb: Mailbox) -> tuple[Any, ...]:
     return tuple(getattr(mb, k) for k in ACCOUNT)
 
 
-def _is_still(session: Session, mailbox_id: str, was: tuple[Any, ...]) -> bool:
-    """Whether the saved mailbox is still that account. Its row is locked until the commit,
-    so a change of the settings comes wholly before or wholly after."""
-    session.flush()
-    row = session.execute(
-        select(*(getattr(Mailbox, k) for k in ACCOUNT))
+# What a connection is made with: a refusal says something about exactly this.
+LOGIN = (*ACCOUNT, "smtp_host", "smtp_port", "smtp_security", "password_blob")
+
+
+def login(mb: Mailbox) -> tuple[Any, ...]:
+    return tuple(getattr(mb, k) for k in LOGIN)
+
+
+def lock_mailbox(session: Session, mailbox_id: str) -> Mailbox | None:
+    """The mailbox as it is saved now, and nobody else changes it before this transaction
+    ends; None when it is disconnected. Whoever changes its letters takes it first, before
+    any row of the outbox: then a change of the settings comes wholly before or wholly
+    after, and two of them never wait for each other."""
+    begin_write(session)
+    mb = session.scalar(
+        select(Mailbox)
         .where(Mailbox.id == mailbox_id)
         .with_for_update()
-    ).one_or_none()
-    return row is not None and tuple(row) == was
+        .execution_options(populate_existing=True)
+    )
+    return mb if mb is not None and mb.deleted_at is None else None
 
 
 def server_config(mb: Mailbox, settings: Settings, proto: str) -> ServerConfig:
@@ -278,6 +289,10 @@ def process(
     now = now or utcnow()
     env = mail_env()
     storage = current_storage()
+    # Read before this worker's turn came: another one or a save may have changed it.
+    session.refresh(mb)
+    if mb.deleted_at is not None:
+        return
     # A new mailbox is synced at once, without waiting for the next ``mail.sync`` run.
     sync = sync or mb.last_sync_at is None
     if mb.test_status == "requested" and not run_test(session, mb, settings):
@@ -285,11 +300,19 @@ def process(
     if mb.status in (MailboxStatus.AUTH.value, MailboxStatus.PASSWORD.value):
         session.commit()
         return
+    used = login(mb)
+
+    def still_used() -> bool:
+        """Locks the mailbox. False: the settings were saved meanwhile, and what the old
+        ones came to is not about the new ones; the worker of that save goes on."""
+        return lock_mailbox(session, mb.id) is not None and login(mb) == used
+
     try:
         config = server_config(mb, settings, "imap")
     except PasswordMissing:
-        mb.status = MailboxStatus.PASSWORD.value
-        mb.last_error = "password"
+        if still_used():
+            mb.status = MailboxStatus.PASSWORD.value
+            mb.last_error = "password"
         session.commit()
         return
     imap: ImapSession | None = None
@@ -302,6 +325,10 @@ def process(
         fetch_requested(session, mb, imap, env, storage)
         if sync:
             prefetch(session, mb, imap, env)
+        session.commit()
+        if not still_used():
+            session.commit()
+            return
         mb.status = MailboxStatus.OK.value
         mb.last_error = None
         mb.attempts = 0
@@ -311,7 +338,9 @@ def process(
         session.commit()
     except MailError as e:
         session.rollback()
-        mb = session.get(Mailbox, mb.id) or mb
+        if not still_used():
+            session.commit()
+            return
         _fail(mb, e, now)
         session.commit()
     finally:
@@ -835,6 +864,11 @@ def send_outbox(
 ) -> int:
     now = now or utcnow()
     env = mail_env()
+    # The settings may have been saved since this worker read them: a letter goes from the
+    # account that is saved now, and stops if that changes on the way.
+    if lock_mailbox(session, mb.id) is None:
+        session.commit()
+        return 0
     # Interrupted sends (restart, crash) may or may not have gone out: never resend them
     # automatically, show them as an error the user can retry.
     session.execute(
@@ -847,12 +881,7 @@ def send_outbox(
         .values(status=OutboxStatus.ERROR.value, last_error="unconfirmed")
     )
     session.commit()
-    # The settings may have been saved since this worker read them: a letter goes from the
-    # account that is saved now, and stops if that changes on the way.
-    session.refresh(mb)
-    was = account(mb)
-    if mb.deleted_at is not None:
-        return 0
+    was, used = account(mb), login(mb)
     items = [
         i
         for i in session.scalars(
@@ -867,27 +896,26 @@ def send_outbox(
     try:
         smtp = server_config(mb, settings, "smtp")
     except PasswordMissing:
-        mb.status = MailboxStatus.PASSWORD.value
-        mb.last_error = "password"
+        if lock_mailbox(session, mb.id) is not None and login(mb) == used:
+            mb.status = MailboxStatus.PASSWORD.value
+            mb.last_error = "password"
         session.commit()
         return 0
     sent = 0
     copies: list[bytes] = []
     for item in items:
+        if lock_mailbox(session, mb.id) is None or login(mb) != used:
+            session.commit()  # the worker of that save sends what still waits
+            break
         # Claim the row atomically: another worker process may have taken it.
         claimed = session.execute(
             update(MailOutbox)
             .where(
                 MailOutbox.id == item.id,
                 MailOutbox.status == OutboxStatus.QUEUED.value,
-                select(Mailbox.id)
-                .where(
-                    Mailbox.id == mb.id,
-                    *(getattr(Mailbox, k) == v for k, v in zip(ACCOUNT, was, strict=True)),
-                )
-                .exists(),
             )
-            .values(status=OutboxStatus.SENDING.value, updated_at=now)
+            # The moment of this letter, not of the run: that may have begun long ago.
+            .values(status=OutboxStatus.SENDING.value, updated_at=max(now, utcnow()))
             .execution_options(synchronize_session=False)
         ).rowcount  # type: ignore[attr-defined]
         session.commit()
@@ -904,19 +932,21 @@ def send_outbox(
             )
             transport.sender(smtp, mb.address, rcpts, raw)
         except MailError as e:
+            if lock_mailbox(session, mb.id) is None:
+                session.commit()
+                break
             if isinstance(e, AuthFailed):
                 # Held by the mailbox, not failed: sent once the owner fixes the login.
                 item.status = OutboxStatus.QUEUED.value
-                item.last_error = e.code[:64]
                 item.next_attempt_at = None
-                if not _is_still(session, mb.id, was):
-                    # The old login was refused; the letter waits for a click (``_pause``).
-                    item.status = OutboxStatus.PAUSED.value
+                if login(mb) == used:
+                    item.last_error = e.code[:64]
+                    mb.status = MailboxStatus.AUTH.value
+                    mb.last_error = f"smtp_{e.code}"[:64]
+                else:  # the old login was refused, that is nothing about the new one
                     item.last_error = None
-                    session.commit()
-                    break
-                mb.status = MailboxStatus.AUTH.value
-                mb.last_error = f"smtp_{e.code}"[:64]
+                    if account(mb) != was:  # it waits for a click (``_pause_letters``)
+                        item.status = OutboxStatus.PAUSED.value
                 session.commit()
                 break
             item.attempts = (item.attempts or 0) + 1
@@ -925,7 +955,7 @@ def send_outbox(
                 item.status = OutboxStatus.QUEUED.value
                 minutes = BACKOFF_MINUTES[min(item.attempts - 1, len(BACKOFF_MINUTES) - 1)]
                 item.next_attempt_at = now + timedelta(minutes=minutes)
-                if not _is_still(session, mb.id, was):
+                if account(mb) != was:
                     item.status = OutboxStatus.PAUSED.value
                     item.next_attempt_at = item.last_error = None
             else:
@@ -935,10 +965,16 @@ def send_outbox(
         except Exception as e:  # never leave the row in "sending"
             session.rollback()
             log.error("Mail send failed: %s", type(e).__name__)
+            if lock_mailbox(session, mb.id) is None:
+                session.commit()
+                break
             item.status = OutboxStatus.ERROR.value
             item.last_error = "internal"
             session.commit()
             continue
+        if lock_mailbox(session, mb.id) is None:
+            session.commit()
+            break
         item.status = OutboxStatus.SENT.value
         item.sent_at = now
         item.last_error = None
@@ -955,7 +991,7 @@ def send_outbox(
         ]
         session.commit()
         copies.append(raw)
-    if copies:
+    if copies and account(mb) == was:
         _after_send(session, mb, settings, copies, now)
     return sent
 
@@ -1080,6 +1116,7 @@ def run_test(session: Session, mb: Mailbox, settings: Settings) -> bool:
     if not saved:
         session.rollback()
         return False
+    session.refresh(mb)  # its row is this transaction's now
     auth = next((s for s in ("imap", "smtp") if _is_auth(parts[s])), None)
     if parts["imap"] == "password":
         mb.status = MailboxStatus.PASSWORD.value

@@ -160,7 +160,7 @@
   {% if lost %}<div class="alert alert-warning" data-disconnect-unsent="{{ lost }}">{{ icon("alert") }}<p>{{ _("mail.disconnect.unsent", n=lost) }}</p></div>{% endif %}
   <form method="post" action="/mail/mailboxes/{{ mb.id }}/delete" data-confirm="{{ _('mail.disconnect.confirm_unsent', n=lost) if lost else _('mail.disconnect.confirm') }}">
     {{ csrf() }}
-    <input type="hidden" name="unsent" value="{{ lost }}">
+    {% if unsent %}{% for id in unsent.ids %}<input type="hidden" name="letter" value="{{ id }}">{% endfor %}{% endif %}
     <button class="btn btn-secondary text-rose-600 dark:text-rose-400" type="submit" data-disconnect>{{ _("mail.disconnect.submit") }}</button>
   </form>
 </section>

@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import mimetypes
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import make_msgid
 from typing import Any
 
-from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core import mail_errors
@@ -63,7 +63,7 @@ from app.modules.mail.models import (
 )
 from app.modules.mail.presets import PRESETS, SECURITY
 from app.modules.mail.settings import mail_env
-from app.modules.mail.sync import ACCOUNT, storage_ext
+from app.modules.mail.sync import ACCOUNT, STALE_SENDING, lock_mailbox, storage_ext
 
 RESOURCE = "mail"
 MODULE = "mail"
@@ -114,6 +114,7 @@ class UnsentLetters:
     go: int  # sent by themselves once the login works
     stay: int  # only by a click
     paused: int  # of those: paused by a change of the settings
+    ids: tuple[str, ...]
 
     @property
     def total(self) -> int:
@@ -132,6 +133,21 @@ def goes_after_login_fix(status: str) -> bool:
     queue. The page says of a failed letter that it will not be sent by itself, whatever
     stopped it (an older version put a refused login there too)."""
     return status == OutboxStatus.QUEUED.value
+
+
+def _is_unsent(mailbox_id: str) -> ColumnElement[bool]:
+    """The letters of a mailbox that exist only here and that nobody is sending now. One
+    left "being sent" by a program that stopped is among them (``sync.send_outbox``)."""
+    return and_(
+        MailOutbox.mailbox_id == mailbox_id,
+        or_(
+            MailOutbox.status.in_(UNSENT),
+            and_(
+                MailOutbox.status == OutboxStatus.SENDING.value,
+                MailOutbox.updated_at < utcnow() - STALE_SENDING,
+            ),
+        ),
+    )
 
 
 class LetterGone(Exception):
@@ -212,6 +228,10 @@ def _bool(raw: Any) -> bool:
     if isinstance(raw, bool):
         return raw
     return str(raw or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def _subject(raw: Mapping[str, Any]) -> str:
+    return " ".join(_text(raw.get("subject"), 998).split())  # no line breaks
 
 
 def split_addresses(raw: Any) -> list[str]:
@@ -343,6 +363,13 @@ class MailService:
             raise NotFound(f"Mailbox {mailbox_id}")
         return mb
 
+    def _lock(self, mailbox_id: str) -> Mailbox:
+        """``sync.lock_mailbox``: before anything is decided about its letters."""
+        mb = lock_mailbox(self.session, mailbox_id)
+        if mb is None:
+            raise NotFound(f"Mailbox {mailbox_id}")
+        return mb
+
     def owner_names(self, boxes: Iterable[Mailbox]) -> dict[str, str]:
         ids = {b.owner_user_id for b in boxes}
         if not ids:
@@ -428,6 +455,7 @@ class MailService:
 
     def update_mailbox(self, mb: Mailbox, raw: Mapping[str, Any]) -> Mailbox:
         self.require_owner_write(mb.id)
+        self._lock(mb.id)
         values = self.clean_mailbox(raw, current=mb)
         server_changed = any(
             values.get(k) != getattr(mb, k)
@@ -521,23 +549,32 @@ class MailService:
             )
 
     def unsent_letters(self, mb: Mailbox) -> UnsentLetters:
-        rows = self.session.scalars(
-            select(MailOutbox.status).where(
-                MailOutbox.mailbox_id == mb.id, MailOutbox.status.in_(UNSENT)
-            )
+        rows = self.session.execute(
+            select(MailOutbox.id, MailOutbox.status)
+            .where(_is_unsent(mb.id))
+            .order_by(MailOutbox.created_at, MailOutbox.id)
         ).all()
-        go = sum(goes_after_login_fix(status) for status in rows)
-        paused = sum(status == OutboxStatus.PAUSED.value for status in rows)
-        return UnsentLetters(go, len(rows) - go, paused)
+        go = sum(goes_after_login_fix(status) for _id, status in rows)
+        paused = sum(status == OutboxStatus.PAUSED.value for _id, status in rows)
+        return UnsentLetters(go, len(rows) - go, paused, tuple(i for i, _status in rows))
 
-    def disconnect(self, mb: Mailbox, *, unsent: int | None = 0) -> None:
-        """``unsent``: how many unsent letters the person was told would be lost with the
-        mailbox (None: whatever there is)."""
+    def disconnect(self, mb: Mailbox, *, shown: Collection[str] = ()) -> None:
+        """``shown``: the unsent letters (their ids) the person was told would be lost with
+        the mailbox. Refused when there is another one, or when one is being sent."""
         self.require_owner_write(mb.id)
-        if unsent is not None and self.unsent_letters(mb).total > unsent:
+        self._lock(mb.id)
+        letters = self.session.scalars(select(MailOutbox).where(_is_unsent(mb.id))).all()
+        going = select(MailOutbox.id).where(
+            MailOutbox.mailbox_id == mb.id,
+            MailOutbox.status == OutboxStatus.SENDING.value,
+            MailOutbox.id.not_in([o.id for o in letters]),
+        )
+        if self.session.scalar(going.limit(1)):
+            raise ValidationFailed({"mailbox": "mail.error.disconnect_sending"})
+        if any(o.id not in shown for o in letters):
             raise ValidationFailed({"mailbox": "mail.error.disconnect_unsent"})
         self._drop_cache(mb)
-        self._drop_letters(mb)
+        self._drop_letters(letters)
         for s in self.session.scalars(select(MailboxShare).where(MailboxShare.mailbox_id == mb.id)):
             s.deleted_at = s.deleted_at or utcnow()
         mb.password_blob = None
@@ -561,10 +598,8 @@ class MailService:
             for row in self.session.scalars(select(model).where(model.mailbox_id == mb.id)):
                 self.session.delete(row)
 
-    def _drop_letters(self, mb: Mailbox) -> None:
-        for row in self.session.scalars(
-            select(MailOutbox).where(MailOutbox.mailbox_id == mb.id, MailOutbox.status.in_(UNSENT))
-        ):
+    def _drop_letters(self, letters: Iterable[MailOutbox]) -> None:
+        for row in letters:
             own = [str(a["key"]) for a in row.attachments or [] if a.get("own") and a.get("key")]
             delete_after_commit(self.session, current_storage(), own)
             self.session.delete(row)
@@ -806,9 +841,11 @@ class MailService:
         athlete_files: Sequence[tuple[str, str, int]] = (),
         replaces: MailOutbox | None = None,
         kept: Sequence[int] = (),
+        sender: str | None = None,
     ) -> MailOutbox:
         """Validate and queue a message; the worker sends it. ``replaces``: the unsent
-        letter it was made from, which goes; ``kept``: which of its uploads move over."""
+        letter it was made from, which goes; ``kept``: which of its uploads move over.
+        ``sender``: the address the person saw; refused when the mailbox has another."""
         self.require_write(mb.id)
         errors: dict[str, str] = {}
         recipients: dict[str, list[str]] = {}
@@ -823,7 +860,7 @@ class MailService:
             errors["to"] = "mail.error.no_recipients"
         if total > MAX_RECIPIENTS:
             errors["to"] = "mail.error.too_many_recipients"
-        subject = " ".join(_text(raw.get("subject"), 998).split())  # no line breaks
+        subject = _subject(raw)
         body = str(raw.get("body") or "")
         limit = mail_env().max_send_mb * 1024 * 1024
         size = len(body.encode()) + sum(len(u.data) for u in uploads)
@@ -842,6 +879,12 @@ class MailService:
             # Quoting a message of another mailbox is fine, changing that mailbox is not:
             # the original is not marked as answered.
             source = None
+        sender = sender if sender is not None else mb.address
+        # Two mailboxes always in the same order: nobody waits for whoever waits for him.
+        for mailbox_id in sorted({mb.id, replaces.mailbox_id if replaces is not None else mb.id}):
+            self._lock(mailbox_id)
+        if mb.address != sender:
+            raise ValidationFailed({"mailbox_id": "mail.error.sender_changed"})
         files = self._take_over(replaces, kept) if replaces is not None else []
         for up in uploads:
             key = new_key(self.ctx.club_id, "mail", storage_ext(up.filename))
@@ -944,20 +987,18 @@ class MailService:
         paused row is touched, in one guarded UPDATE, so a double click, a second tab or a
         worker racing it cannot queue it twice. A letter the server may have taken already
         (``unconfirmed``) needs ``confirm``; a paused one too, unless ``sender`` names the
-        address it goes from. ``sender``: nothing happens if the mailbox has another
-        address by now. False: nothing changed."""
+        address it goes from. ``sender`` (without it, the address as this
+        request read it): nothing happens if the mailbox has another by now. False: nothing
+        changed."""
         self.require_write(item.mailbox_id)
+        seen = sender if sender is not None else self.mailbox(item.mailbox_id).address
+        if self._lock(item.mailbox_id).address != seen:
+            return False
         unconfirmed = item.last_error == "unconfirmed"
         allowed = BY_HAND if confirm or sender is not None else (OutboxStatus.ERROR.value,)
         q = update(MailOutbox).where(MailOutbox.id == item.id, MailOutbox.status.in_(allowed))
         if not confirm:
             q = q.where(MailOutbox.last_error.is_(None) | (MailOutbox.last_error != "unconfirmed"))
-        if sender is not None:
-            q = q.where(
-                select(Mailbox.id)
-                .where(Mailbox.id == item.mailbox_id, Mailbox.address == sender)
-                .exists()
-            )
         changed = self.session.execute(
             q.values(
                 status=OutboxStatus.QUEUED.value,
@@ -986,6 +1027,25 @@ class MailService:
             raise LetterGone
         return item
 
+    def is_written(self, mb: Mailbox, raw: Mapping[str, Any], files: int) -> bool:
+        """Whether this very letter of the same person is there already (a double click)."""
+        try:
+            to, cc, bcc = (split_addresses(raw.get(k)) for k in ("to", "cc", "bcc"))
+        except ValueError:
+            return False
+        rows = self.session.scalars(
+            select(MailOutbox).where(
+                MailOutbox.mailbox_id == mb.id,
+                MailOutbox.created_by == self.me,
+                MailOutbox.subject == _subject(raw),
+                MailOutbox.body == str(raw.get("body") or ""),
+            )
+        )
+        return any(
+            (o.to_addrs, o.cc_addrs, o.bcc_addrs, len(o.attachments or [])) == (to, cc, bcc, files)
+            for o in rows
+        )
+
     def letter_values(self, item: MailOutbox) -> dict[str, Any]:
         """The fields of the letter form. The hidden copy is shown to its author only, as
         everywhere else."""
@@ -1007,6 +1067,14 @@ class MailService:
         ).rowcount  # type: ignore[attr-defined]
         if not gone:
             raise LetterGone
+        if item.created_by != self.me:  # a shared mailbox: who did it and whose it was
+            record(
+                self.session,
+                "mail_rewritten",
+                "mailbox",
+                item.mailbox_id,
+                changes={"author": item.created_by},
+            )
         dropped = [str(a["key"]) for i, a in own.items() if i not in kept]
         delete_after_commit(self.session, current_storage(), dropped)
         return [a for i, a in own.items() if i in kept]

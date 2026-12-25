@@ -7,7 +7,7 @@ import html
 import re
 from collections.abc import Callable, Iterator
 from datetime import timedelta
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -140,6 +140,41 @@ def test_actions_in_a_letter_keep_the_list(
     db.commit()
     last = post(f"/mail/messages/{order[-1]}/move", target="trash")
     assert "offset" not in _state(last) and _links(admin_client.get(last).text)
+
+
+def test_moving_a_letter_that_is_on_another_page_by_now_keeps_the_page(
+    admin_client: TestClient, box: dict[str, str]
+) -> None:
+    """Opened from the second page; it is on the first one by the time of the click."""
+    first = _links(admin_client.get("/mail", params=box).text)
+    letter = _state(first[10])["m"]
+    r = admin_client.post(
+        f"/mail/messages/{letter}/move",
+        data={
+            "csrf_token": page_csrf(admin_client, "/mail"),
+            "target": "archive",
+            "list": urlencode({**box, "offset": "50"}),
+        },
+        follow_redirects=False,
+    )
+    assert _state(r.headers["location"]) == {**box, "offset": "50"}
+    assert len(_links(admin_client.get(r.headers["location"]).text)) == TOTAL - 51
+
+
+def test_a_folder_that_is_gone_leads_to_the_inbox(
+    admin_client: TestClient, box: dict[str, str]
+) -> None:
+    """The settings were changed or the server renamed the folder while a letter was open."""
+    letter = _state(_links(admin_client.get("/mail", params=box).text)[3])["m"]
+    gone = {**box, "folder": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "offset": "50"}
+    data = {"csrf_token": page_csrf(admin_client, "/mail"), "list": urlencode(gone)}
+    for action, more in (("flags", {"flagged": "1"}), ("move", {"target": "archive"})):
+        r = admin_client.post(f"/mail/messages/{letter}/{action}", data={**data, **more})
+        assert r.status_code == 200, action
+        assert _state(_links(r.text)[0])["folder"] == box["folder"]
+    # Folders of the API stay exact.
+    url = f"/api/v1/mail/mailboxes/{box['mb']}/messages"
+    assert admin_client.get(url, params={"folder": gone["folder"]}).status_code == 404
 
 
 @pytest.mark.parametrize(

@@ -193,6 +193,9 @@ def mail_page(
         else (svc.mailbox(message.mailbox_id) if message else (boxes[0] if boxes else None))
     )
     folders = svc.folders(current) if current else []
+    if folder and all(f.id != folder for f in folders):
+        # The list a letter was opened from is gone (other settings, a renamed folder).
+        folder, offset = "", 0
     fold = (
         svc.folder(current, folder or (message.folder_id if message else None)) if current else None
     )
@@ -334,7 +337,7 @@ async def message_move(
     svc.move(msg, target)
     db.commit()
     _kick(msg.mailbox_id, settings)
-    if not beside and place.offset:  # it was the only one on its page
+    while place.offset and _rows(svc, place) == []:  # it was the only one on its page
         place = replace(place, offset=max(0, place.offset - PAGE_SIZE))
     return redirect(
         place.url(beside),
@@ -342,13 +345,14 @@ async def message_move(
     )
 
 
-def _row_beside(svc: MailService, place: ListPlace, msg: MailMessage) -> str:
-    """The letter that takes this one's row in the list once it is gone: the next one, or
-    the one before it at the end of the page."""
+def _rows(svc: MailService, place: ListPlace, keep: str = "") -> list[str] | None:
+    """The letters of that page of the list; None when there is no such list any more."""
     if svc.access(place.mb) is None:
-        return ""
+        return None
     mb = svc.mailbox(place.mb)
     folder = next((f for f in svc.folders(mb) if f.id == place.folder), None)
+    if folder is None and place.folder:
+        return None
     rows, _more = svc.messages(
         mb,
         folder,
@@ -356,9 +360,15 @@ def _row_beside(svc: MailService, place: ListPlace, msg: MailMessage) -> str:
         unread=place.unread,
         flagged=place.flagged,
         offset=place.offset,
-        keep=msg.id,
+        keep=keep,
     )
-    ids = [r.id for r in rows]
+    return [r.id for r in rows]
+
+
+def _row_beside(svc: MailService, place: ListPlace, msg: MailMessage) -> str:
+    """The letter that takes this one's row in the list once it is gone: the next one, or
+    the one before it at the end of the page."""
+    ids = _rows(svc, place, msg.id) or []
     if msg.id not in ids:
         return ""
     at = ids.index(msg.id)
@@ -490,10 +500,12 @@ def _compose_page(
     letter: MailOutbox | None = None,
     kept: Collection[int] | None = None,
     place: ListPlace | None = None,
+    gone: bool = False,
 ) -> Response:
     """``chosen``: the documents ticked, ``lost_files``: the names of the files a browser
     does not send again, ``letter``: the unsent letter written anew, ``kept``: which of its
-    files go on (None: all), ``place``: the list to come back to."""
+    files go on (None: all), ``place``: the list to come back to, ``gone``: the letter it
+    was made from is not unsent any more."""
     documents = svc.athlete_documents(athlete.id) if athlete else []
     files = list(enumerate(letter.attachments or [])) if letter is not None else []
     offered = {d["key"] for d in documents}
@@ -515,6 +527,7 @@ def _compose_page(
         hidden_documents=sum(not a.get("own") and a.get("key") not in offered for _i, a in files),
         hidden_copy=letter is not None and bool(letter.bcc_addrs) and letter.created_by != svc.me,
         place=place or ListPlace(),
+        gone=gone,
         errors=errors or {},
         max_mb=mail_env().max_send_mb,
     )
@@ -652,11 +665,39 @@ async def compose_send(
     chosen = [str(k) for k in form.getlist("documents")]
     kept = [int(k) for k in map(str, form.getlist("kept")) if re.fullmatch(r"[0-9]{1,3}", k)]
     letter_id = str(form.get("letter") or "")
-    gone = redirect(f"/mail{_qs(mb=mailbox.id)}", flash=("info", "mail.flash.retry_noop"))
+    place = ListPlace.parse(form.get("list"))
+    # Each address the form showed, with its mailbox: the click is good for that one only.
+    shown = dict(str(s).split(" ", 1) for s in form.getlist("sender") if " " in str(s))
+
+    def gone() -> Response:
+        """The letter was sent or replaced meanwhile: by the first of two clicks, or by
+        somebody else, and then what was written here must not be lost."""
+        again = _file_names(form)
+        if svc.is_written(mailbox, values, len(kept) + len(again) + len(chosen)):
+            return redirect(f"/mail{_qs(mb=mailbox.id)}", flash=("info", "mail.flash.retry_noop"))
+        try:
+            old = enumerate(svc.outbox_item(letter_id).attachments or [])
+        except NotFound:
+            old = enumerate(())
+        names = [str(a.get("name")) for i, a in old if i in kept and a.get("own")]
+        return _compose_page(
+            page,
+            svc,
+            mailbox,
+            values,
+            source=source,
+            athlete=person,
+            status=409,
+            chosen=chosen,
+            lost_files=[*names, *again],
+            place=place,
+            gone=True,
+        )
+
     try:
         letter = svc.rewritable(letter_id) if letter_id else None
-    except (LetterGone, NotFound):  # sent or replaced meanwhile, e.g. by a double click
-        return gone
+    except (LetterGone, NotFound):
+        return gone()
     try:
         uploads = await _uploads(form)
         files = _athlete_files(svc, person.id if person else "", chosen)
@@ -672,10 +713,11 @@ async def compose_send(
             athlete_files=files,
             replaces=letter,
             kept=kept,
+            sender=shown.get(mailbox.id),
         )
     except LetterGone:
         db.rollback()
-        return gone
+        return gone()
     except ValidationFailed as exc:
         db.rollback()
         return _compose_page(
@@ -691,7 +733,7 @@ async def compose_send(
             lost_files=_file_names(form),
             letter=letter,
             kept=kept,
-            place=ListPlace.parse(form.get("list")),
+            place=place,
         )
     db.commit()
     _kick(item.mailbox_id, settings)
@@ -909,10 +951,10 @@ async def mailbox_delete(
 ) -> Response:
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
-    told = str((await request.form()).get("unsent") or "")
+    form = await request.form()
     try:
-        svc.disconnect(mb, unsent=int(told) if re.fullmatch(r"[0-9]{1,6}", told) else 0)
-    except ValidationFailed as exc:  # letters the person was not told about
+        svc.disconnect(mb, shown={str(i) for i in form.getlist("letter")})
+    except ValidationFailed as exc:  # letters not shown, or one on its way
         db.rollback()
         return redirect(
             f"/mail/mailboxes/{mailbox_id}#del-h", flash=("error", exc.errors["mailbox"])
@@ -1383,16 +1425,19 @@ def api_mailbox_delete(
     ctx: ClubCtx,
     settings: SettingsDep,
     storage: StorageDep,
-    confirm: Annotated[bool, Query()] = False,
+    letter: Annotated[list[str] | None, Query()] = None,
 ) -> Response:
-    """Unsent letters exist only in the program and go with the mailbox: while there are
-    any it takes ``?confirm=true``, otherwise 409."""
+    """Unsent letters exist only in the program and go with the mailbox: each is named by
+    ``?letter=<id>``. While there is another one the answer is 409 with all their ids
+    (``letters``), and also while a letter is being sent."""
     svc = _svc(db, ctx, settings)
+    mb = svc.mailbox(mailbox_id)
     try:
-        svc.disconnect(svc.mailbox(mailbox_id), unsent=None if confirm else 0)
+        svc.disconnect(mb, shown=letter or ())
     except ValidationFailed as exc:
         db.rollback()
-        return JSONResponse({"detail": exc.errors["mailbox"]}, status_code=409)
+        ids = list(svc.unsent_letters(mb).ids)
+        return JSONResponse({"detail": exc.errors["mailbox"], "letters": ids}, status_code=409)
     db.commit()
     return Response(status_code=204)
 

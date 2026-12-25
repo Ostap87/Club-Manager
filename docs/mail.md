@@ -134,9 +134,12 @@ A mailbox belongs to the user who connected it.
   "Потрібно ввести пароль" and syncs again after the owner enters the password.
 - Disconnecting a mailbox deletes its local copy (messages, attachments, links), clears
   the password and revokes the shares. Nothing changes on the mail server. Unsent letters
-  and their files go too, for good: the page says how many, and deletes nothing when there
-  are more by the time of the click; the API answers 409 `mail.error.disconnect_unsent`
-  without `?confirm=true`.
+  and their files go too, for good: the page says how many, and its form names each of
+  them. When there is another one by the time of the click, nothing is deleted. The API
+  wants them named too, `?letter={id}` for each; otherwise it answers 409
+  `mail.error.disconnect_unsent` with the ids of all of them in `letters`. While a letter
+  is being sent, the answer is `mail.error.disconnect_sending`; one left like that by a
+  program that stopped counts as unsent after 15 minutes.
 
 ## Sync
 
@@ -215,11 +218,19 @@ ones that wait for a person come first) shows one of four states, the recipients
 
 The button of a failed or paused letter names the address it goes from, and the click is
 good for that address only (`sender`): from a page opened before the change it sends
-nothing. The API asks for `?confirm=true` for a paused letter (409
+nothing. The letter form does the same: a letter written before the address changed is
+shown again with the new address and its text. The API asks for `?confirm=true` for a paused letter (409
 `mail.error.retry_paused`). "Відкрити як новий лист" (`/mail/compose?letter={id}`) fills
 the form with the letter and its files; the new letter replaces the old one in the same
-transaction. The hidden copy is shown to its author only, and documents of an athlete are
+transaction. If the old one was queued, sent or replaced meanwhile, the form comes back
+with what was written, and sending it makes one more letter. The hidden copy is shown to its author only, and documents of an athlete are
 offered only to those who may read them.
+
+Whoever changes the letters of a mailbox together with its settings (a save, a retry, a
+new letter, disconnecting, the worker that sends) locks the row of the mailbox first and
+reads it again, then the letters (`sync.lock_mailbox`). So a save comes wholly before or
+wholly after, and no two of them wait for each other. What the old settings came to (a
+refused login, an error, "works") is not written on the ones saved meanwhile.
 
 What a new password does is said in the mailbox form before it is saved
 (`MailService.unsent_letters`): how many letters go by themselves and how many stay. The
@@ -304,7 +315,8 @@ uploads of dropped unsent messages), once they are older than a day.
 Recorded: mailbox connected, disconnected, settings changed (names of the changed
 fields; "password" when it was changed), access shared and revoked, a message queued
 (number of recipients, size, number of attachments), a message moved to trash, a manual
-retry (`mail_retry`, whether a possibly sent letter was confirmed) and the result of a
+retry (`mail_retry`, whether a possibly sent letter was confirmed), an unsent letter of
+somebody else replaced by a new one in a shared mailbox (`mail_rewritten`: whose it was) and the result of a
 connection test (`mail_test`: the IMAP and SMTP codes only; a background test is
 recorded without a user). Never recorded: subjects, addresses, message text,
 attachments, passwords, server replies.
@@ -328,7 +340,7 @@ production.
 |---|---|---|
 | GET | `/presets` | provider presets |
 | GET, POST | `/mailboxes` | visible mailboxes; connect |
-| GET, PATCH, DELETE | `/mailboxes/{id}` | owner: settings, disconnect; `category` of a problem, and for the owner `test_imap` / `test_smtp` of the last check |
+| GET, PATCH, DELETE | `/mailboxes/{id}` | owner: settings, disconnect (`DELETE ?letter={id}` for each unsent letter); `category` of a problem, and for the owner `test_imap` / `test_smtp` of the last check |
 | POST | `/mailboxes/{id}/test` | queue a connection test (202) |
 | GET | `/mailboxes/{id}/folders` | folders with counters |
 | GET | `/mailboxes/{id}/messages?folder=&q=&unread=&offset=&limit=` | message list |

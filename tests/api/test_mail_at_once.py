@@ -1,0 +1,458 @@
+"""The mailbox changes while something else happens to its letters: another request, a page
+opened before, the worker that sends. The same tests run on PostgreSQL, where the requests
+really go side by side (``tests/support/postgres.py``)."""
+
+from __future__ import annotations
+
+import html
+import re
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.db import get_db, utcnow
+from app.core.storage import current_storage
+from app.modules.mail import service as mail_service
+from app.modules.mail import sync, transport
+from app.modules.mail.fake import FakeServer
+from app.modules.mail.models import Mailbox, MailOutbox
+from app.modules.mail.service import MailService
+from app.modules.mail.settings import MailEnv
+from app.modules.mail.transport import AuthFailed, MailError
+from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, run_jobs
+from tests.conftest import page_csrf
+
+WAIT = 20.0
+
+
+@pytest.fixture
+def jobs(monkeypatch: pytest.MonkeyPatch) -> list[Callable[[], None]]:
+    queue: list[Callable[[], None]] = []
+    monkeypatch.setattr(sync, "launcher", queue.append)
+    return queue
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
+    e = MailEnv(_env_file=None, initial_max=50, prefetch_bodies=0)  # type: ignore[call-arg]
+    monkeypatch.setattr(sync, "mail_env", lambda: e)
+    monkeypatch.setattr(mail_service, "mail_env", lambda: e)
+    s = FakeServer(password=PASSWORD)
+    s.install()
+    yield s
+    FakeServer.uninstall()
+
+
+@pytest.fixture
+def mb(
+    admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
+) -> str:
+    server.add("INBOX", inbox_raw(1))
+    mailbox = str(connect(admin_client)["id"])
+    full_sync(db, settings, mailbox)
+    jobs.clear()
+    return mailbox
+
+
+def _hidden(page: str, form: str) -> dict[str, list[str]]:
+    """The hidden fields of the form whose opening tag matches ``form``, as a browser sends
+    them."""
+    found = re.search(rf"<form[^>]*{form}.*?</form>", page, re.S)
+    assert found, form
+    out: dict[str, list[str]] = {}
+    for tag in re.findall(r'<input[^>]*type="hidden"[^>]*>', found[0]):
+        name, value = re.search(r'name="([^"]+)"', tag), re.search(r'value="([^"]*)"', tag)
+        assert name and value
+        out.setdefault(name[1], []).append(html.unescape(value[1]))
+    return out
+
+
+def _letter(db: Session, mb: str, to: str, status: str = "queued", **more: object) -> str:
+    box = db.get(Mailbox, mb)
+    assert box is not None
+    key = f"{box.club_id}/mail/{to.split('@')[0]}.txt"
+    current_storage().put(key, b"plan")
+    row = MailOutbox(
+        club_id=box.club_id,
+        mailbox_id=mb,
+        created_by=box.owner_user_id,
+        to_addrs=[to],
+        subject=f"Для {to}",
+        body=f"Текст для {to}",
+        status=status,
+        attachments=[{"name": "plan.txt", "key": key, "size": 4, "own": True}],
+        **more,
+    )
+    db.add(row)
+    db.commit()
+    return row.id
+
+
+def _status(db: Session) -> dict[str, str]:
+    db.expire_all()
+    return {o.to_addrs[0]: o.status for o in db.scalars(select(MailOutbox))}
+
+
+def _box(db: Session, mb: str) -> Mailbox:
+    db.expire_all()
+    box = db.get(Mailbox, mb)
+    assert box is not None
+    return box
+
+
+def _files(db: Session, mb: str) -> list[str]:
+    club = _box(db, mb).club_id
+    names = ("shown", "sent", "unseen", "going")
+    return [n for n in names if current_storage().exists(f"{club}/mail/{n}.txt")]
+
+
+# ---- disconnecting: only what the person was told about ----------------------------------
+
+
+def test_disconnecting_deletes_only_the_letters_that_were_shown(
+    admin_client: TestClient, db: Session, mb: str
+) -> None:
+    """One letter is shown; it goes out and another is written before the click."""
+    first = _letter(db, mb, "sent@example.org", "error")
+    url = f"/mail/mailboxes/{mb}"
+    form = _hidden(admin_client.get(url).text, 'action="[^"]*/delete"')
+    db.get(MailOutbox, first).status = "sent"  # type: ignore[union-attr]
+    db.commit()
+    _letter(db, mb, "unseen@example.org", "error")
+    r = admin_client.post(f"{url}/delete", data=form, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith(url)
+    assert _status(db)["unseen@example.org"] == "error" and "unseen" in _files(db, mb)
+    assert _box(db, mb).deleted_at is None
+    # The page says it now, and the same click with what it says is good.
+    form = _hidden(admin_client.get(url).text, 'action="[^"]*/delete"')
+    r = admin_client.post(f"{url}/delete", data=form, follow_redirects=False)
+    assert r.headers["location"] == "/mail"
+    assert "unseen@example.org" not in _status(db) and "unseen" not in _files(db, mb)
+
+
+def test_the_api_names_the_letters_that_go_with_the_mailbox(
+    admin_client: TestClient, db: Session, mb: str
+) -> None:
+    shown = _letter(db, mb, "shown@example.org", "paused")
+    url = f"/api/v1/mail/mailboxes/{mb}"
+    r = admin_client.delete(url)
+    assert r.status_code == 409
+    assert r.json() == {"detail": "mail.error.disconnect_unsent", "letters": [shown]}
+    unseen = _letter(db, mb, "unseen@example.org")
+    r = admin_client.delete(url, params={"letter": shown})
+    assert r.status_code == 409 and set(r.json()["letters"]) == {shown, unseen}
+    assert len(_status(db)) == 2
+    assert admin_client.delete(url, params={"letter": [shown, unseen]}).status_code == 204
+    assert _status(db) == {} and _files(db, mb) == []
+
+
+def test_a_mailbox_is_not_disconnected_while_a_letter_is_being_sent(
+    admin_client: TestClient, db: Session, mb: str
+) -> None:
+    going = _letter(db, mb, "going@example.org", "sending", updated_at=utcnow())
+    url = f"/mail/mailboxes/{mb}"
+    form = _hidden(admin_client.get(url).text, 'action="[^"]*/delete"')
+    r = admin_client.post(f"{url}/delete", data=form, follow_redirects=False)
+    assert r.headers["location"].startswith(url)
+    assert "disconnect_sending" in r.headers["set-cookie"]
+    r = admin_client.delete(f"/api/v1{url}", params={"letter": going})
+    assert r.status_code == 409 and r.json()["detail"] == "mail.error.disconnect_sending"
+    assert _box(db, mb).deleted_at is None and _status(db) == {"going@example.org": "sending"}
+    # A program that stopped in the middle of it does not hold the mailbox for ever: the
+    # letter is one of the unsent then, shown and deleted with its file.
+    db.get(MailOutbox, going).updated_at = utcnow() - timedelta(minutes=20)  # type: ignore[union-attr]
+    db.commit()
+    page = admin_client.get(url).text
+    assert 'data-disconnect-unsent="1"' in page
+    form = _hidden(page, 'action="[^"]*/delete"')
+    r = admin_client.post(f"{url}/delete", data=form, follow_redirects=False)
+    assert r.headers["location"] == "/mail"
+    assert _status(db) == {} and _files(db, mb) == []
+
+
+# ---- the settings are saved at the same moment ---------------------------------------------
+
+
+@contextmanager
+def _saving(
+    c: TestClient, mb: str, monkeypatch: pytest.MonkeyPatch, **values: object
+) -> Iterator[Callable[[], None]]:
+    """The settings are being saved: the letters are paused, nothing is committed yet. The
+    block calls what it gets to let the save finish."""
+    paused, go = threading.Event(), threading.Event()
+    original = MailService._pause_letters
+
+    def pause(self: MailService, box: Mailbox) -> None:
+        original(self, box)
+        paused.set()
+        go.wait(WAIT)
+
+    monkeypatch.setattr(MailService, "_pause_letters", pause)
+    answers: list[int] = []
+    saver = threading.Thread(
+        target=lambda: answers.append(
+            c.patch(f"/api/v1/mail/mailboxes/{mb}", json=values).status_code
+        )
+    )
+    saver.start()
+    assert paused.wait(WAIT)
+
+    def finish() -> None:
+        go.set()
+        saver.join(WAIT)
+
+    try:
+        yield finish
+    finally:
+        finish()
+    assert answers == [200]
+
+
+NEW = {"address": "other@example.org", "username": "other@example.org"}
+
+
+@pytest.mark.parametrize("what", ["retry", "retry_web", "send", "rewrite"])
+def test_a_letter_asked_for_during_a_save_does_not_leave_from_the_new_address(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    mb: str,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+) -> None:
+    item = _letter(db, mb, "shown@example.org", "error", last_error="smtp_recipients")
+    form = {"csrf_token": page_csrf(admin_client, "/mail"), "sender": "club@example.org"}
+    letter = {"mailbox_id": mb, "to": "new@example.org", "subject": "Тема", "body": "Текст"}
+    db.commit()
+
+    def ask() -> None:
+        if what == "retry":
+            admin_client.post(f"/api/v1/mail/outbox/{item}/retry", params={"confirm": "true"})
+        elif what == "retry_web":
+            admin_client.post(f"/mail/outbox/{item}/retry", data=form, follow_redirects=False)
+        elif what == "send":
+            admin_client.post(f"/api/v1/mail/mailboxes/{mb}/send", json={"to": ["new@example.org"]})
+        else:
+            admin_client.post(
+                "/mail/compose",
+                data={"csrf_token": form["csrf_token"], "letter": item, **letter},
+                follow_redirects=False,
+            )
+
+    with _saving(admin_client, mb, monkeypatch, **NEW) as finish:
+        asker = threading.Thread(target=ask)
+        asker.start()
+        asker.join(0.7)
+        assert asker.is_alive()  # it waits for the save
+        finish()
+        asker.join(WAIT)
+        assert not asker.is_alive()
+    assert _status(db) == {"shown@example.org": "paused"}
+    run_jobs(jobs)
+    sync.run_sync(db, settings, now=utcnow() + timedelta(days=1))
+    assert server.sent == []
+
+
+@pytest.mark.parametrize("refusal", [AuthFailed(535), MailError("network"), None])
+def test_a_save_and_the_worker_that_ends_a_letter_do_not_block_each_other(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    mb: str,
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: MailError | None,
+) -> None:
+    _letter(db, mb, "going@example.org")
+    _letter(db, mb, "shown@example.org")
+    db.commit()
+    sending, answer = threading.Event(), threading.Event()
+
+    def send(config: object, sender: str, rcpts: list[str], raw: bytes) -> None:
+        sending.set()
+        answer.wait(WAIT)
+        if refusal is not None:
+            raise refusal
+
+    monkeypatch.setattr(transport, "sender", send)
+    worker = threading.Thread(target=lambda: sync.work_now(mb, settings))
+    worker.start()
+    assert sending.wait(WAIT)
+    with _saving(admin_client, mb, monkeypatch, **NEW) as finish:
+        answer.set()
+        worker.join(0.7)
+        assert worker.is_alive()  # it waits for the save
+        finish()
+        worker.join(WAIT)
+        assert not worker.is_alive()
+    going = "paused" if refusal else "sent"
+    assert _status(db) == {"going@example.org": going, "shown@example.org": "paused"}
+    assert _box(db, mb).status == "new"
+
+
+# ---- the refusal of the password that is not there any more -------------------------------
+
+
+@pytest.mark.parametrize("where", ["smtp", "imap"])
+def test_a_refusal_of_the_old_password_is_not_put_on_the_new_one(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    mb: str,
+    monkeypatch: pytest.MonkeyPatch,
+    where: str,
+) -> None:
+    _letter(db, mb, "shown@example.org")
+    db.commit()
+
+    def refuse(*_: object) -> None:
+        server.install()
+        r = admin_client.patch(f"/api/v1/mail/mailboxes/{mb}", json={"password": PASSWORD})
+        assert r.status_code == 200
+        raise AuthFailed(535)
+
+    monkeypatch.setattr(transport, "sender" if where == "smtp" else "connector", refuse)
+    sync.work_now(mb, settings)
+    box = _box(db, mb)
+    assert (box.status, box.last_error) == ("ok", None)
+    assert _status(db) == {"shown@example.org": "queued"}
+    run_jobs(jobs)
+    assert [m.rcpts for m in server.sent] == [["shown@example.org"]]
+    assert _box(db, mb).status == "ok"
+
+
+def test_a_worker_that_waited_sees_what_the_other_one_left(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    mb: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The worker reads the mailbox, then waits its turn; meanwhile the one before it puts
+    a refusal there. The check that passes takes it off."""
+    _letter(db, mb, "shown@example.org")
+    assert admin_client.post(f"/api/v1/mail/mailboxes/{mb}/test").status_code == 202
+    jobs.clear()
+    turn = sync.mailbox_lock
+
+    @contextmanager
+    def waits(mailbox_id: str, *, wait: bool = True) -> Iterator[bool]:
+        with turn(mailbox_id, wait=wait) as got:
+            with get_db().session() as other:
+                box = other.get(Mailbox, mailbox_id)
+                assert box is not None
+                box.status, box.last_error = "auth", "smtp_auth_535"
+                other.commit()
+            yield got
+
+    monkeypatch.setattr(sync, "mailbox_lock", waits)
+    sync.work_now(mb, settings)
+    box = _box(db, mb)
+    assert (box.test_status, box.status, box.last_error) == ("ok", "ok", None)
+    assert [m.rcpts for m in server.sent] == [["shown@example.org"]]
+
+
+# ---- a form opened before the change -------------------------------------------------------
+
+
+@pytest.mark.parametrize("reply", [False, True])
+def test_a_letter_written_before_the_address_changed_is_shown_again(
+    admin_client: TestClient,
+    db: Session,
+    settings: Settings,
+    server: FakeServer,
+    jobs: list,
+    mb: str,
+    reply: bool,
+) -> None:
+    more = ""
+    if reply:
+        listed = admin_client.get(f"/api/v1/mail/mailboxes/{mb}/folders").json()
+        inbox = next(f["id"] for f in listed if f["role"] == "inbox")
+        url = f"/api/v1/mail/mailboxes/{mb}/messages?folder={inbox}"
+        [received] = admin_client.get(url).json()
+        more = f"&reply={received['id']}&mode=reply"
+    page = admin_client.get(f"/mail/compose?mb={mb}{more}").text
+    data = {
+        "mailbox_id": mb,
+        "to": "to@example.org",
+        "subject": "Збори",
+        "body": "Довгий текст листа",
+    }
+    form = {**_hidden(page, "data-compose"), **data}
+    r = admin_client.patch(
+        f"/api/v1/mail/mailboxes/{mb}",
+        json={"address": "other@example.org", "username": "club@example.org"},
+    )
+    assert r.status_code == 200
+    files = [("files", ("plan.txt", b"plan", "text/plain"))]
+    r = admin_client.post("/mail/compose", data=form, files=files, follow_redirects=False)
+    assert r.status_code == 422 and _status(db) == {}
+    assert "Довгий текст листа" in r.text and "plan.txt" in r.text
+    changed = re.search(r"data-sender-changed.*?</div>", r.text, re.S)
+    assert changed and "other@example.org" in changed[0]
+    # The form names the new address now: sent as it is, it goes from there.
+    form = {**_hidden(r.text, "data-compose"), **data}
+    r = admin_client.post("/mail/compose", data=form, follow_redirects=False)
+    assert r.status_code == 303
+    run_jobs(jobs)
+    assert [m.from_addr for m in server.sent] == ["other@example.org"]
+
+
+def _rewrite(c: TestClient, mb: str, letter: str, body: str) -> dict[str, object]:
+    page = c.get(f"/mail/compose?letter={letter}").text
+    return {
+        **_hidden(page, "data-compose"),
+        "mailbox_id": mb,
+        "to": "new@example.org",
+        "subject": "Тема",
+        "body": body,
+        "kept": "0",
+    }
+
+
+def test_a_letter_written_anew_after_the_old_one_went_keeps_its_text(
+    admin_client: TestClient, db: Session, mb: str
+) -> None:
+    item = _letter(db, mb, "shown@example.org", "error", last_error="smtp_recipients")
+    form = _rewrite(admin_client, mb, item, "Виправлений текст")
+    assert admin_client.post(f"/api/v1/mail/outbox/{item}/retry").status_code == 200
+    r = admin_client.post("/mail/compose", data=form, follow_redirects=False)
+    assert r.status_code == 409 and "Виправлений текст" in r.text
+    assert "data-letter-gone" in r.text and "plan.txt" in r.text  # its file is to be chosen again
+    assert _status(db) == {"shown@example.org": "queued"}
+    # Sent once more, knowingly: a letter of its own.
+    form = {**form, **_hidden(r.text, "data-compose")}
+    form.pop("letter")
+    form.pop("kept")
+    r = admin_client.post("/mail/compose", data=form, follow_redirects=False)
+    assert r.status_code == 303
+    assert _status(db) == {"shown@example.org": "queued", "new@example.org": "queued"}
+
+
+def test_two_texts_for_one_letter_the_second_is_not_lost(
+    admin_client: TestClient, db: Session, mb: str
+) -> None:
+    item = _letter(db, mb, "shown@example.org", "paused")
+    one = _rewrite(admin_client, mb, item, "Перший текст")
+    other = _rewrite(admin_client, mb, item, "Другий текст")
+    for _ in range(2):  # a double click is one letter and no question
+        r = admin_client.post("/mail/compose", data=one, follow_redirects=False)
+        assert r.status_code == 303
+    r = admin_client.post("/mail/compose", data=other, follow_redirects=False)
+    assert r.status_code == 409 and "Другий текст" in r.text
+    assert _status(db) == {"new@example.org": "queued"}

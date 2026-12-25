@@ -580,3 +580,13 @@ def test_a_paused_letter_opened_by_another_writer_shows_no_hidden_copy_and_no_do
     db.expire_all()
     [new] = db.query(MailOutbox).all()
     assert (new.to_addrs, new.bcc_addrs, new.attachments) == (["a@example.org"], [], [])
+    # The log says who replaced whose letter, and nothing of what was in it.
+    [entry] = db.scalars(select(AuditLog).where(AuditLog.action == "mail_rewritten"))
+    assert (entry.actor_id, entry.entity_id) == (_uid(coach2), owned["mb"])
+    assert entry.changes == {"author": seed.coach.id}
+    # One's own letter is nobody else's business.
+    new.status = "error"
+    db.commit()
+    own = {**send, "csrf_token": page_csrf(coach2, "/mail"), "letter": new.id}
+    assert coach2.post("/mail/compose", data=own, follow_redirects=False).status_code == 303
+    assert len(db.scalars(select(AuditLog).where(AuditLog.action == "mail_rewritten")).all()) == 1

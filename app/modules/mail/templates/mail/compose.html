@@ -23,6 +23,14 @@
   <input type="hidden" name="mode" value="{{ v.get('mode') or 'new' }}">
   {% if source %}<input type="hidden" name="reply" value="{{ source.id }}"><input type="hidden" name="mailbox_id" value="{{ mb.id }}">{% endif %}
   {% if place.query %}<input type="hidden" name="list" value="{{ place.query }}">{% endif %}
+  {# The address each mailbox has on this page: if it changes, the letter does not go unasked. #}
+  {% for b in writable %}<input type="hidden" name="sender" value="{{ b.id }} {{ b.address }}">{% endfor %}
+  {% if errors.mailbox_id == "mail.error.sender_changed" %}
+  <div class="alert alert-warning" role="alert" data-sender-changed>{{ icon("alert") }}<p class="min-w-0 [overflow-wrap:anywhere]">{{ _("mail.sender_changed", address=mb.address) }}</p></div>
+  {% endif %}
+  {% if gone %}
+  <div class="alert alert-warning" role="alert" data-letter-gone>{{ icon("alert") }}<p class="min-w-0">{{ _("mail.rewrite.gone") }}</p></div>
+  {% endif %}
   {% if letter %}
   <input type="hidden" name="letter" value="{{ letter.id }}">
   <div class="alert alert-info" role="status" data-rewrite>{{ icon("info") }}
@@ -45,7 +53,7 @@
       {{ field_error(errors, "mailbox_id") }}
     </div>
     {% else %}
-    <p class="text-sm"><span class="text-ink-500 dark:text-ink-400">{{ _("mail.field.from") }}:</span> {{ mb.display_name }} &lt;<span class="copy-value">{{ mb.address }}</span>&gt;{{ copy_btn(mb.address, _("mail.field.from")) }}</p>
+    <p class="text-sm" id="f-mailbox_id" tabindex="-1"><span class="text-ink-500 dark:text-ink-400">{{ _("mail.field.from") }}:</span> {{ mb.display_name }} &lt;<span class="copy-value">{{ mb.address }}</span>&gt;{{ copy_btn(mb.address, _("mail.field.from")) }}</p>
     {% endif %}
     {{ input("to", _("mail.field.to"), v.get("to"), errors=errors, required=True, maxlength=4000, autocomplete="off", hint=_("mail.hint.addresses")) }}
     <div class="grid gap-4 sm:grid-cols-2">
