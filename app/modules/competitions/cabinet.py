@@ -147,17 +147,18 @@ def elsewhere(
 
 
 def _upcoming(session: Session, club_id: str, today: date) -> list[Tournament]:
-    return list(
-        session.scalars(
-            select(Tournament)
-            .where(
-                Tournament.club_id == club_id,
-                Tournament.deleted_at.is_(None),
-                func.coalesce(Tournament.ends_on, Tournament.starts_on) >= today,
-            )
-            .order_by(Tournament.starts_on, Tournament.name, Tournament.id)
+    """The same for every child of the account: read once a request."""
+    stmt = (
+        select(Tournament)
+        .where(
+            Tournament.club_id == club_id,
+            Tournament.deleted_at.is_(None),
+            func.coalesce(Tournament.ends_on, Tournament.starts_on) >= today,
         )
+        .order_by(Tournament.starts_on, Tournament.name, Tournament.id)
     )
+    key = ("competitions.upcoming", club_id, today)
+    return [*read_once(session, key, lambda: list(session.scalars(stmt)))]
 
 
 def coming(
@@ -201,18 +202,19 @@ def coming(
 
 def other_clubs(session: Session, club_id: str, athlete: Athlete) -> list[MemberClub]:
     """The clubs of the installation besides the athlete's own: the choice to follow."""
-    return list(
-        session.scalars(
-            select(MemberClub)
-            .where(
-                MemberClub.club_id == club_id,
-                MemberClub.deleted_at.is_(None),
-                MemberClub.is_active.is_(True),
-                MemberClub.id != (athlete.member_club_id or ""),
-            )
-            .order_by(MemberClub.sort_order, MemberClub.name)
+    own = athlete.member_club_id or ""
+    stmt = (
+        select(MemberClub)
+        .where(
+            MemberClub.club_id == club_id,
+            MemberClub.deleted_at.is_(None),
+            MemberClub.is_active.is_(True),
+            MemberClub.id != own,
         )
+        .order_by(MemberClub.sort_order, MemberClub.name)
     )
+    key = ("competitions.other_clubs", club_id, own)
+    return [*read_once(session, key, lambda: list(session.scalars(stmt)))]
 
 
 def followed_clubs(session: Session, ctx: ClubContext) -> set[str]:

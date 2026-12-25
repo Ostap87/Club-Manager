@@ -23,7 +23,7 @@ from app.modules.portal.models import PENDING
 
 def certificates(q: AttentionQuery) -> Iterator[AttentionItem]:
     can_add = q.perms.decision(f"{MEDICAL}.create") != Decision.DENY
-    for r in MedicalService(q.session, q.ctx, q.perms).rows(q.today, names_only=True):
+    for r in MedicalService(q.session, q.ctx, q.perms).everybody(q.today):
         if r.cert is None or r.status not in (Status.EXPIRING, Status.EXPIRED):
             continue
         yield AttentionItem(
