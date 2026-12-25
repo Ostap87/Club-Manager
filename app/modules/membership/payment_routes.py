@@ -16,6 +16,7 @@ from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import get_translator
+from app.core.web.release import ReleasingRoute
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.membership.payment_details import (
     FIELDS,
@@ -27,8 +28,10 @@ from app.modules.membership.payment_details import (
 )
 from app.modules.membership.schemas import PaymentDetailsIn, PaymentDetailsOut
 
-web = APIRouter(include_in_schema=False)
-api = APIRouter(prefix="/membership/payment-details", tags=["membership"])
+web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
+api = APIRouter(
+    prefix="/membership/payment-details", tags=["membership"], route_class=ReleasingRoute
+)
 
 PAGE = "/admin/payment-details"
 STAFF_PAGE = "/membership/payment-details"

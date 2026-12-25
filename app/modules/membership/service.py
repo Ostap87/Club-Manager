@@ -270,9 +270,21 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
 
 def seen_as(m: Membership) -> str:
     """A mark of all that its form writes: a page made before somebody else's change is
-    told apart by it."""
-    now = snapshot(m) | {"price": f"{m.price:.2f}"}
-    return hashlib.sha256(json.dumps(now, sort_keys=True).encode()).hexdigest()[:32]
+    told apart by it. The discount has a part of its own (``discount_seen``)."""
+    return f"{_mark(_held(m), 32)}:{discount_seen(m)}"
+
+
+def discount_seen(m: Membership) -> str:
+    return _mark({k: v for k, v in discounts.stored(m).items() if k != "base_price"}, 8)
+
+
+def _held(m: Membership) -> dict[str, Any]:
+    """``snapshot`` with the sums written as ``MembershipService.clean`` writes them."""
+    return snapshot(m) | discounts.money_of(m).data()
+
+
+def _mark(values: Mapping[str, Any], length: int) -> str:
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()[:length]
 
 
 def _latest(found: Iterable[Membership]) -> Membership | None:
@@ -876,13 +888,16 @@ class MembershipService:
         """``confirm``: the answer to a ``Question`` (True, or the token a form was
         shown): a second membership for days the athlete already has one for.
         ``was``: ``seen_as`` of the membership the person corrects; when it is something
-        else by now, nothing is written. Not sent: not compared."""
+        else by now, nothing is written. Not sent: not compared. When all that is asked for
+        is there already (the answer to the first try was lost), it is as good as saved."""
         if existing is not None:
             with savepoint(self.session):
                 self._hold(existing)
                 if existing.deleted_at is not None:
                     raise ValidationFailed({"_": "membership.error.deleted"})
                 if raw.get("was") is not None and raw["was"] != seen_as(existing):
+                    if self._there_already(raw, existing):
+                        return SaveResult(membership=existing)
                     raise ValidationFailed({"_": STALE})
                 return self._save(raw, existing, confirm)
         with savepoint(self.session):
@@ -891,6 +906,14 @@ class MembershipService:
             lock_athletes(self.session, self.ctx.club_id, [str(raw.get("athlete_id") or "")])
             self.session.expire_all()
             return self._save(raw, None, confirm)
+
+    def _there_already(self, raw: Mapping[str, Any], existing: Membership) -> bool:
+        if self.perms.decision(f"{MEMBERSHIP}.update") == Decision.DENY:
+            return False
+        try:
+            return self.clean(raw, existing) == _held(existing)
+        except ValidationFailed:
+            return False
 
     def _save(
         self, raw: Mapping[str, Any], existing: Membership | None, confirm: bool | str
@@ -943,9 +966,12 @@ class MembershipService:
         """The membership and its payments as they are now, until the end of the
         transaction: whoever else writes to it waits. The write lock, then the athlete:
         the order of everybody who takes both (issuing, renewals, the family discount)."""
+        key, athlete_id = m.id, m.athlete_id
         begin_write(self.session)
-        lock_athletes(self.session, self.ctx.club_id, [m.athlete_id])
+        lock_athletes(self.session, self.ctx.club_id, [athlete_id])
         self.session.expire_all()
+        if self.session.scalar(select(Membership.id).where(Membership.id == key)) is None:
+            raise NotFound(f"Membership {key}")  # removed for good while we waited
 
     def delete(self, m: Membership) -> None:
         """Refused while the membership has payments: deleting it would take money

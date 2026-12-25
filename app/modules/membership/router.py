@@ -26,6 +26,7 @@ from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
 from app.core.ui import hidden_ui
 from app.core.web.paging import paginate
+from app.core.web.release import ReleasingRoute
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import TrainingVisit
 from app.modules.athletes.models import AthleteStatus
@@ -75,14 +76,15 @@ from app.modules.membership.service import (
     Row,
     SaveResult,
     debts_by_athlete,
+    discount_seen,
     money_text,
     seen_as,
     totals,
 )
 from app.modules.membership.trainings import Usage
 
-web = APIRouter(include_in_schema=False)
-api = APIRouter(prefix="/membership", tags=["membership"])
+web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
+api = APIRouter(prefix="/membership", tags=["membership"], route_class=ReleasingRoute)
 
 
 def _svc(db: Any, ctx: ClubContext, perms: PermissionService, currency: str) -> MembershipService:
@@ -580,9 +582,10 @@ def _now_there(
     """For a form refused because its page is old: what the membership holds now where
     something else was typed (the label and the value). ``values`` goes back into the
     form, which is a fresh one from here on: saving it again is an answer."""
-    del values["was"]
+    _all, _, shown = str(values.pop("was", "")).partition(":")
     price, other = ("base_price", "price") if m.discount_amount > 0 else ("price", "base_price")
-    if other in values:  # the discount was taken away (or is there) since: another field
+    swapped = other in values
+    if swapped:  # the discount was taken away (or is there) since: another field
         values.setdefault(price, values.pop(other))
     cost = m.base_price if price == "base_price" else m.price
     there: dict[str, tuple[Any, str]] = {
@@ -602,6 +605,13 @@ def _now_there(
         if name == price and domain.parse_money(typed) == held:
             continue
         out.append((page.t.gettext(f"membership.field.{name}"), text or "\u2014"))
+    # A page of before 1.5.1 does not say which discount it has shown.
+    moved = shown != discount_seen(m) if shown else swapped or m.discount_amount > 0
+    if moved:
+        gone = m.discount_amount <= 0
+        sums = (m.discount_name or "", domain.fmt_money(m.discount_amount, m.currency))
+        text = "\u2014" if gone else ", ".join(filter(None, sums))
+        out.append((page.t.gettext("membership.field.discount_name"), text))
     return out
 
 
@@ -784,7 +794,9 @@ async def payment_save(
         db.rollback()
         # A question: the dialog opens again with it, and saving once more answers it.
         asked = exc.token if isinstance(exc, Question) else ""
-        return _refused_payment(back, m.id, {**form, "confirm": asked}, exc.errors, settings)
+        return _refused_payment(
+            back, membership_id, {**form, "confirm": asked}, exc.errors, settings
+        )
     db.commit()
     return redirect(back, flash=("success", "membership.flash.payment"))
 

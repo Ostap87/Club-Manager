@@ -4,13 +4,22 @@ saved from a page that somebody else's change has left behind."""
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
 
+from app.core.db import LOCK_WAIT
+from app.modules.membership import service
+from app.modules.membership.models import Membership
 from tests.api.test_at_once import _headers, _together, live  # noqa: F401  (a fixture)
 from tests.api.test_membership_discounts import MOTHER, issue, person, plan_, rule_
 from tests.api.test_membership_money import API, _m, _pay, _plan
@@ -199,3 +208,116 @@ def test_corrections_at_the_same_moment(admin_client: TestClient, live: str) -> 
     assert Counter(a.status_code for a in answers) == {200: 1, 422: 5}
     won = next(a.json()["price"] for a in answers if a.status_code == 200)
     assert _get(admin_client, m)["price"] == won
+
+
+# ---- a refusal lets the lock go ---------------------------------------------------------
+
+
+def _mixed(url: str, headers: dict[str, str], asks: list[tuple[str, str, Any]]) -> list[Any]:
+    """Like ``_together``; a "FORM" is what a browser posts. No answer is an error of the
+    server, and all of them come before anybody has given up waiting for a lock."""
+    gate = threading.Barrier(len(asks))
+
+    def ask(one: tuple[str, str, Any]) -> httpx.Response:
+        method, path, body = one
+        with httpx.Client(base_url=url, headers=headers, timeout=60) as http:
+            gate.wait(60)
+            if method == "FORM":
+                return http.post(path, data=body)
+            return http.request(method, path, json=body)
+
+    began = time.monotonic()
+    with ThreadPoolExecutor(len(asks)) as pool:
+        answers = list(pool.map(ask, asks))
+    took = time.monotonic() - began
+    assert max(a.status_code for a in answers) < 500, Counter(a.status_code for a in answers)
+    assert took < LOCK_WAIT / 1000, took
+    return answers
+
+
+def test_the_same_payment_by_the_api_and_by_the_form(admin_client: TestClient, live: str) -> None:  # noqa: F811
+    m = _new(admin_client)
+    pay = {"amount": "1200"}
+    asks = [
+        ("POST", f"{API}/{m['id']}/payments", pay),
+        ("FORM", f"/membership/{m['id']}/payments", pay),
+    ] * 8
+    answers = _mixed(live, _headers(admin_client), asks)
+    assert {a.status_code for a in answers[1::2]} == {303}
+    assert {a.status_code for a in answers[::2]} <= {201, 409}
+    found = admin_client.get(f"{API}/{m['id']}/payments").json()
+    assert len(found) == 1 and _get(admin_client, m)["paid"] == "1200.00"
+
+
+@pytest.mark.parametrize("refused", ["stale", "delete", "overlap", "period"])
+def test_every_refusal_lets_the_lock_go(admin_client: TestClient, live: str, refused: str) -> None:  # noqa: F811
+    m = _new(admin_client)
+    assert _pay(admin_client, m["id"], "1200").status_code == 201
+    one = f"{API}/{m['id']}"
+    again = {k: m[k] for k in ("athlete_id", "plan_id", "start_date")}
+    ask, status = {
+        "stale": (("PATCH", one, {"price": "7", "was": "old"}), 422),
+        "delete": (("DELETE", one, None), 422),
+        "overlap": (("POST", API, again), 409),
+        "period": (("PATCH", one, {"end_date": "2001-01-01"}), 422),
+    }[refused]
+    form = ("FORM", f"/membership/{m['id']}/payments", {"amount": "1200"})
+    answers = _mixed(live, _headers(admin_client), [ask, form] * 8)
+    assert {a.status_code for a in answers[::2]} == {status}
+    assert {a.status_code for a in answers[1::2]} == {303}
+
+
+# ---- small things of the form -----------------------------------------------------------
+
+
+def test_a_save_repeated_after_a_lost_answer(admin_client: TestClient) -> None:
+    m = _new(admin_client)
+    form = _form(admin_client, m) | {"price": "900", "note": "Домовились"}
+    assert _send(admin_client, m, form).status_code == 303
+    saved = _get(admin_client, m)
+    assert _send(admin_client, m, form).status_code == 303
+    body = {"price": "900", "was": m["seen"]}
+    assert admin_client.patch(f"{API}/{m['id']}", json=body).status_code == 200
+    assert _get(admin_client, m) == saved
+    # Something else in it: refused, as before.
+    assert _send(admin_client, m, form | {"note": "Інше"}).status_code == 422
+
+
+def test_a_discount_that_is_gone_is_named(admin_client: TestClient) -> None:
+    person(admin_client, "Перша", None, MOTHER)
+    second = person(admin_client, "Друга", None, MOTHER)
+    given = rule_(admin_client, value="10")
+    m = issue(admin_client, second, plan_(admin_client), discount_rule_id=given["id"])
+
+    def now(form: dict[str, str]) -> str:
+        r = _send(admin_client, m, form)
+        assert r.status_code == 422 and STALE in r.text
+        return str(r.text.split("data-now", 1)[1].split("</ul>", 1)[0])
+
+    form = _form(admin_client, m) | {"note": "Моя примітка"}
+    admin_client.patch(f"{API}/{m['id']}", json={"end_date": m["end_date"], "note": "Чуже"})
+    assert "Знижка" not in now(form)  # it is as the page has shown it
+    admin_client.patch(f"{API}/{m['id']}", json={"discount_rule_id": None})
+    assert "<li>Знижка: —</li>" in now(form)
+
+
+def test_a_membership_purged_meanwhile_is_not_found(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = _new(admin_client)
+    lock = service.lock_athletes
+
+    def purged(session: Session, *args: Any) -> None:
+        """Whoever had the lock before us removed it for good."""
+        lock(session, *args)
+        session.execute(delete(Membership).where(Membership.id == m["id"]))
+
+    monkeypatch.setattr(service, "lock_athletes", purged)
+    one, page = f"{API}/{m['id']}", f"/membership/{m['id']}"
+    form = _form(admin_client, m)
+    assert admin_client.patch(one, json={"note": "x"}).status_code == 404
+    assert admin_client.delete(one).status_code == 404
+    assert _pay(admin_client, m["id"], "100").status_code == 404
+    assert _send(admin_client, m, form).status_code == 404
+    pay = {"csrf_token": form["csrf_token"], "amount": "100"}
+    assert admin_client.post(f"{page}/payments", data=pay).status_code == 404
