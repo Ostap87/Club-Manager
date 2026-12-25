@@ -65,6 +65,7 @@ from app.modules.notifications.rules import (
     PROGRAM_TROUBLE,
     Item,
     Memo,
+    debt_of,
     due_items,
 )
 from app.modules.notifications.settings import NotifySettings, get_notify_settings
@@ -357,14 +358,7 @@ def queue_items(
         for r in recipients:
             if not r.can_see(item):
                 continue
-            key = dedup_key(
-                item.once_per(rule),
-                item.entity_type,
-                item.entity_id,
-                item.occasion,
-                r.channel,
-                r.address,
-            )
+            key = dedup_key(*item.key_parts(rule), r.channel, r.address)
             if queue(
                 session,
                 club_id=rule.club_id,
@@ -586,6 +580,10 @@ def _message(
 
 ACCESS_REVOKED = "Access revoked"
 OUT_OF_DATE = "No longer relevant"
+DEBT_GONE = "Nothing is owed any more"
+DEBT_KINDS = frozenset(
+    {RuleKind.MEMBERSHIP_DEBT.value, f"{cabinet.PREFIX}{RuleKind.MEMBERSHIP_DEBT.value}"}
+)
 # A message that waited this long (the server was off) says of which day it is.
 LATE = timedelta(days=1)
 
@@ -660,6 +658,38 @@ def still_allowed(
             return False
     # A personal cabinet's notice: the ownership, the kind and the channel, again.
     return d.athlete_id is None or cabinet.still_allowed(session, d, now=now)
+
+
+def debt_now(session: Session, d: Delivery) -> Rendered | str:
+    """A reminder of a debt waited (a retry, the quiet hours, the queue): its words with what
+    is owed at this moment, or the reason not to send it. The membership it is about is the
+    one its dedup key was made of. When that one is paid, a debt left for another membership
+    is not named here: it has its own day and its own reminder, which the scan finds."""
+    rule = session.get(ReminderRule, d.rule_id) if d.rule_id is not None else None
+    athlete_id = d.athlete_id or _link_id(d.link, "/athletes/")
+    if rule is None or athlete_id is None:
+        return DEBT_GONE
+
+    def about(item: Item) -> bool:
+        parts = item.key_parts(rule)
+        if d.athlete_id is not None:
+            key = cabinet.notice_key(parts, d.athlete_id, d.channel, str(d.recipient_user_id))
+        else:
+            key = dedup_key(*parts, d.channel, d.recipient)
+        return key == d.dedup_key
+
+    item = debt_of(session, rule, athlete_id, about)
+    if item is None:
+        return DEBT_GONE
+    if d.athlete_id is not None:
+        return cabinet.text_again(session, d, item) or ACCESS_REVOKED
+    if d.recipient_user_id is not None:
+        role = member_role(session, d.club_id, d.recipient_user_id)
+        coached = coach_clubs(session, d.recipient_user_id) if role == Role.COACH else frozenset()
+        reader = Recipient(d.channel, d.recipient, d.recipient_user_id, role=role, clubs=coached)
+        if not reader.can_see(item):
+            return ACCESS_REVOKED
+    return render(d.kind, **item.context)
 
 
 def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
@@ -754,7 +784,8 @@ def dispatch(
     """Send due deliveries (queued, or failed with a retry due). Each delivery is claimed
     with a conditional UPDATE, so two workers never send the same one. A delivery another
     module answers for (:mod:`.guard`) is checked by that module and, once interrupted on
-    its way out, is not sent again by itself.
+    its way out, is not sent again by itself. A reminder of a debt is made again from what is
+    owed now (:func:`debt_now`), before the claim: nothing is locked while it is sent.
 
     The quiet hours of the cabinets are counted by each club's own time zone (the club
     option ``core.timezone``); ``timezone`` names one zone for every club instead (tests).
@@ -834,6 +865,7 @@ def dispatch(
         # The member club first: its reason says more than "access revoked" (a coach's
         # rule for a deleted club fails both checks).
         guard = guarded.get(d.kind)
+        text: Rendered | None = None  # the words made again, when the facts may have changed
         if guard is not None:
             try:
                 reason = guard.check(session, d)
@@ -862,6 +894,12 @@ def dispatch(
             try:
                 if reason is None and not still_allowed(session, d, rules_ok, now):
                     reason = ACCESS_REVOKED
+                if reason is None and d.kind in DEBT_KINDS:
+                    found = debt_now(session, d)
+                    if isinstance(found, Rendered):
+                        text = found
+                    else:
+                        reason = found
             except Exception as e:  # another module's bug must neither send nor stop the batch
                 session.rollback()
                 log.error(
@@ -890,6 +928,8 @@ def dispatch(
                 stats["failed"] += 1
                 continue
         if reason is not None:
+            # A debt that comes back (a payment taken back) is told: the key is free again.
+            free = {"dedup_key": dedup_key(DEBT_GONE, d.id)} if reason == DEBT_GONE else {}
             # Conditional: another worker may have sent it since it was read.
             stopped = session.execute(
                 update(Delivery)
@@ -898,7 +938,10 @@ def dispatch(
                     Delivery.status.in_([DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value]),
                 )
                 .values(
-                    status=DeliveryStatus.CANCELLED.value, last_error=reason, next_attempt_at=None
+                    status=DeliveryStatus.CANCELLED.value,
+                    last_error=reason,
+                    next_attempt_at=None,
+                    **free,
                 )
             )
             session.commit()
@@ -931,6 +974,7 @@ def dispatch(
                 status=DeliveryStatus.SENDING.value,
                 attempts=Delivery.attempts + 1,
                 updated_at=now,
+                **({"title": text.title, "body": text.body} if text is not None else {}),
             )
             .execution_options(synchronize_session=False)
         )

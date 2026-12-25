@@ -47,7 +47,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete
 from app.modules.notifications import clubs
-from app.modules.notifications.messages import render
+from app.modules.notifications.messages import Rendered, render
 from app.modules.notifications.models import (
     Channel,
     Delivery,
@@ -311,6 +311,11 @@ class Notice:
     last_day: date | None = None  # see ``Delivery.last_day``
 
 
+def _text(o: Owner, kind: str, context: dict[str, Any]) -> Rendered:
+    who = o.athlete.first_name if o.athletes_owned > 1 else ""
+    return render(f"my_{kind}", who=who, **context)
+
+
 class Queuer:
     """Queues cabinet notices with the consent, the cap and the dedup key applied."""
 
@@ -342,8 +347,7 @@ class Queuer:
             pref = self._pref(o.user_id)
             if not wants(pref, notice.kind):
                 continue
-            who = o.athlete.first_name if o.athletes_owned > 1 else ""
-            rendered = render(f"my_{notice.kind}", who=who, **notice.context)
+            rendered = _text(o, notice.kind, notice.context)
             for channel, address in channels_of(self.session, o.user_id, pref):
                 if over_cap(self.session, o.user_id, channel, self.cap, self.now, self.timezone):
                     self.over_cap += 1  # it stays in the application only
@@ -480,6 +484,21 @@ _CONTEXT_KEYS = (
 )
 
 
+def _context(item: Item) -> dict[str, Any]:
+    return {k: v for k, v in item.context.items() if k in _CONTEXT_KEYS}
+
+
+def text_again(session: Session, d: Delivery, item: Item) -> Rendered | None:
+    """The words of a waiting notice made again from what is true now; None: the account
+    does not own the athlete any more."""
+    assert d.athlete_id is not None and d.recipient_user_id is not None
+    today = club_today(session, d.club_id)
+    found = owner(session, d.club_id, d.recipient_user_id, d.athlete_id, today)
+    if found is None:
+        return None
+    return _text(found, d.kind.removeprefix(PREFIX), _context(item))
+
+
 def queue_rule(
     session: Session,
     rule: ReminderRule,
@@ -508,8 +527,8 @@ def queue_rule(
         notice = Notice(
             kind=rule.kind,
             athlete_id=item.athlete_id,
-            key=(item.once_per(rule), item.entity_type, item.entity_id, item.occasion),
-            context={k: v for k, v in item.context.items() if k in _CONTEXT_KEYS},
+            key=item.key_parts(rule),
+            context=_context(item),
             path=f"{PAGE_OF.get(rule.kind, '/my')}?a={item.athlete_id}",
             rule_id=rule.id,
             last_day=last_day(item, not_before),

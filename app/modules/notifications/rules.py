@@ -9,7 +9,7 @@ Recipient visibility is applied later, per recipient, from ``Item.member_club_id
 from __future__ import annotations
 
 import calendar
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -120,6 +120,10 @@ class Item:
     def once_per(self, rule: ReminderRule) -> str:
         """What a recipient is told once per: the rule, or the kind of rule."""
         return rule.kind if self.any_rule else rule.id
+
+    def key_parts(self, rule: ReminderRule) -> tuple[object, ...]:
+        """The occasion in a dedup key; the channel and the recipient follow."""
+        return (self.once_per(rule), self.entity_type, self.entity_id, self.occasion)
 
 
 def source_available(session: Session, club_id: str, kind: str) -> bool:
@@ -454,35 +458,70 @@ def _membership_debt(
     memberships, whose debt stays when the next one is issued, and also after the
     athlete left the club. One reminder a person: about the latest membership that is
     due."""
-    from app.modules.membership.models import Membership
-    from app.modules.membership.service import debts_by_athlete, money_text, totals
-
     # Somebody who left still owes what they owe.
     athletes = {a.id: a for a in session.scalars(_athletes(rule, left=True))}
-    live = session.scalars(
-        select(Membership).where(
-            Membership.club_id == rule.club_id,
-            Membership.deleted_at.is_(None),
-            Membership.athlete_id.in_(athletes),
-        )
-    )
     items = []
-    for aid, debts in debts_by_athlete(live).items():
+    for aid, debts in _debts(session, rule.club_id, athletes).items():
         for m, _owed in debts:
             late = (today - m.start_date).days - rule.days_before
             if 0 <= late <= DEBT_LATE_DAYS:
-                items.append(
-                    _athlete_item(
-                        athletes[aid],
-                        "membership_debt",
-                        m.id,
-                        today - timedelta(days=late),
-                        debt=money_text(totals(debts)),
-                        plan=m.plan.name,
-                    )
-                )
+                items.append(_debt_item(rule, athletes[aid], m, debts))
                 break
     return items
+
+
+def _debts(session: Session, club_id: str, athlete_ids: Iterable[str]) -> dict[str, list[Any]]:
+    """What these people owe now, by the money rules of the membership module."""
+    from app.modules.membership.models import Membership
+    from app.modules.membership.service import debts_by_athlete
+
+    return debts_by_athlete(
+        session.scalars(
+            select(Membership)
+            .where(
+                Membership.club_id == club_id,
+                Membership.deleted_at.is_(None),
+                Membership.athlete_id.in_(athlete_ids),
+            )
+            # One session sends a whole queue: a payment made meanwhile must be seen.
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def _debt_item(rule: ReminderRule, athlete: Athlete, m: Any, debts: list[Any]) -> Item:
+    from app.modules.membership.domain import shift
+    from app.modules.membership.service import money_text, totals
+
+    return _athlete_item(
+        athlete,
+        "membership_debt",
+        m.id,
+        shift(m.start_date, rule.days_before),
+        debt=money_text(totals(debts)),
+        plan=m.plan.name,
+    )
+
+
+def debt_of(
+    session: Session, rule: ReminderRule, athlete_id: str, about: Callable[[Item], bool]
+) -> Item | None:
+    """The debt a waiting reminder is ``about``, worked out again as of now: the same item
+    the scan makes, with everything the person owes at this moment. None: the membership is
+    paid in full or deleted, its reminder day was moved (that day has a reminder of its own),
+    or the rule is not about this athlete any more."""
+    if not source_available(session, rule.club_id, rule.kind):
+        return None
+    athlete = session.scalar(
+        _athletes(rule, left=True)
+        .where(Athlete.id == athlete_id)
+        .execution_options(populate_existing=True)
+    )
+    if athlete is None:
+        return None
+    debts = _debts(session, rule.club_id, [athlete_id]).get(athlete_id, [])
+    items = (_debt_item(rule, athlete, m, debts) for m, _owed in debts)
+    return next((i for i in items if about(i)), None)
 
 
 def _team_departure(session: Session, rule: ReminderRule, today: date, target: date) -> list[Item]:

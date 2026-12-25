@@ -96,6 +96,15 @@ loop does not answer it a second time.
   a rule is disabled or deleted after queueing, or a user recipient left the club or lost
   access. A rule saved by an admin is not affected; an admin who edits a coach's rule
   becomes its author.
+- **A debt is worked out again when sending.** A reminder of a debt may wait: a retry, the
+  quiet hours, a long queue. Right before each attempt its text is made again from what the
+  person owes at that moment, in every currency. The membership it is about is paid in full
+  or deleted, its first day was corrected, or the rule is not about the athlete any more:
+  the delivery gets the status "Скасовано" with the reason `Nothing is owed any more`. Such
+  a delivery gives its de-duplication key back, so a debt that returns (a payment was
+  deleted) is reminded of once more; a reminder that was sent is not repeated. A coach who
+  does not work with the athlete any more does not get the sum (`Access revoked`). The other
+  reminders are sent with the words they were queued with.
 - **A deleted or switched-off member club is silent.** A member club (a branch) that
   lies in the trash or has "Активний" unticked produces no scheduled reminders:
   - a rule limited to it queues nothing, for staff recipients and for cabinets alike;
