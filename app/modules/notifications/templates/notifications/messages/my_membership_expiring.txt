@@ -3,6 +3,6 @@
 {{ _("notifications.my.membership.used_up", plan=plan) if left == 0 else ngettext("notifications.my.membership.left", left, plan=plan) }}
 {% else %}
 {% if who %}{{ who }}: {% endif %}{{ _("notifications.my.membership.title", date=until|d) }}
-{{ _("notifications.my.membership.body", plan=plan) }} ({% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %}){% if frozen_until is defined %}. {{ _("notifications.msg.membership.frozen_until", date=frozen_until|d) }}{% endif %}
+{{ _("notifications.my.membership.body", plan=plan) }} ({{ when(days) }}){% if frozen_until is defined %}. {{ _("notifications.msg.membership.frozen_until", date=frozen_until|d) }}{% endif %}
 
 {% endif %}

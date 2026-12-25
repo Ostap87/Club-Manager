@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -68,8 +68,9 @@ from app.modules.notifications.rules import (
     Item,
     Memo,
     debt_due,
-    debts_of,
     due_items,
+    items_now,
+    result_item,
 )
 from app.modules.notifications.settings import NotifySettings, get_notify_settings
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler
@@ -197,7 +198,7 @@ def kind_readable(session: Session, club_id: str, user_id: str, role: Role, kind
 
 def user_recipients(session: Session, club_id: str, user_id: str, kind: str) -> list[Recipient]:
     role = member_role(session, club_id, user_id)
-    if role is None:
+    if role is None or role == Role.ATHLETE:  # an account of a cabinet hears by its cabinet
         return []
     pref = pref_of(session, user_id)
     if not wants(pref, kind):
@@ -628,8 +629,22 @@ ACCESS_REVOKED = "Access revoked"
 OUT_OF_DATE = "No longer relevant"
 DEBT_GONE = "Nothing is owed any more"
 DEBT_APART = "The debt has a reminder of its own"
-DEBT_KINDS = frozenset(
-    {RuleKind.MEMBERSHIP_DEBT.value, f"{cabinet.PREFIX}{RuleKind.MEMBERSHIP_DEBT.value}"}
+NOT_ASKED = "Not a recipient of this reminder any more"
+MOVED = "It has another day now and a reminder of its own"
+# Nothing is left of what the reminder of the kind was about.
+GONE: dict[str, str] = {
+    RuleKind.MEMBERSHIP_DEBT: DEBT_GONE,
+    RuleKind.MEMBERSHIP_EXPIRING: "The membership is renewed or changed",
+    RuleKind.MEDICAL_EXPIRING: "The certificate is replaced or deleted",
+    RuleKind.INSURANCE_EXPIRING: "The policy is replaced or deleted",
+    RuleKind.EQUIPMENT_RETURN: "The thing is returned",
+    RuleKind.TOURNAMENT_UPCOMING: "The tournament is cancelled or the entry withdrawn",
+    RuleKind.TEAM_DEPARTURE: "The departure is cancelled or over",
+    RuleKind.RESULT_ADDED: "The result is changed or deleted",
+}
+# Kinds where an athlete has one valid paper: a new one takes the place of the old.
+ONE_AT_A_TIME = frozenset(
+    {RuleKind.MEMBERSHIP_EXPIRING, RuleKind.MEDICAL_EXPIRING, RuleKind.INSURANCE_EXPIRING}
 )
 # A message that waited this long (the server was off) says of which day it is.
 LATE = timedelta(days=1)
@@ -707,29 +722,140 @@ def still_allowed(
     return d.athlete_id is None or cabinet.still_allowed(session, d, now=now)
 
 
-def debt_now(session: Session, d: Delivery, today: date) -> tuple[Rendered, str] | str:
-    """A reminder of a debt waited (a retry, the quiet hours, the queue): its words with what
-    is owed at this moment and its dedup key, or the reason not to send it.
+@dataclass(frozen=True)
+class Again:
+    """A reminder made again right before sending: what it says and is about now."""
+
+    text: Rendered
+    key: str
+    last_day: date | None
+
+
+def reminder_now(
+    session: Session, d: Delivery, today: date, listed: dict[str, list[Recipient]]
+) -> Again | str:
+    """A reminder of a rule waited (a retry, the quiet hours, the queue, the program was
+    off): its words from what is true at this moment, or the reason not to send it.
+
+    ``items_now`` says what there is about the athlete, the tournament or the departure
+    now, by the same queries as the scan. Which of it the reminder is about is told by its
+    dedup key (``_same_occasion``; for a debt ``_debt_to_tell``).
+
+    ``listed``: the present recipients of the rules, read once for a run of the queue, like
+    the rules. Whoever the scan would not tell now (the same channel and address) is not sent
+    what waited. A cabinet was asked for its own settings already (``still_allowed``)."""
+    rule = session.get(ReminderRule, d.rule_id) if d.rule_id is not None else None
+    if rule is None or rule.kind != d.kind.removeprefix(cabinet.PREFIX):
+        return OUT_OF_DATE
+    asked: list[Recipient] = []
+    if d.athlete_id is not None:
+        items = cabinet.items_now(session, rule, today, d.athlete_id)
+    else:
+        if rule.id not in listed:
+            listed[rule.id] = recipients_for(session, rule)
+        asked = [r for r in listed[rule.id] if (r.channel, r.address) == (d.channel, d.recipient)]
+        if not asked:
+            return NOT_ASKED
+        about = (d.link or "").split("?", 1)[0].rsplit("/", 1)[-1] or None
+        if about is None and rule.kind != RuleKind.CUSTOM:
+            return OUT_OF_DATE
+        items = items_now(session, rule, today, about)
+    if items is None:
+        return OUT_OF_DATE
+    if not items:
+        over = d.last_day is not None and d.last_day < today
+        return OUT_OF_DATE if over else GONE.get(rule.kind, OUT_OF_DATE)
+
+    def key_of(parts: tuple[object, ...]) -> str:
+        if d.athlete_id is not None:
+            return cabinet.notice_key(parts, d.athlete_id, d.channel, str(d.recipient_user_id))
+        return dedup_key(*parts, d.channel, d.recipient)
+
+    choose = _debt_to_tell if rule.kind == RuleKind.MEMBERSHIP_DEBT else _same_occasion
+    found = choose(session, d, rule, items, today, key_of)
+    if isinstance(found, str):
+        return found
+    item, key = found
+    last = d.last_day if key == d.dedup_key else item.last_day
+    if d.athlete_id is not None:
+        text = cabinet.text_again(session, d, item)
+        return Again(text, key, last) if text is not None else ACCESS_REVOKED
+    if not any(r.can_see(item) for r in asked):
+        return ACCESS_REVOKED
+    if d.recipient_user_id is not None:  # the role and the clubs of this moment
+        role = member_role(session, d.club_id, d.recipient_user_id)
+        coached = coach_clubs(session, d.recipient_user_id) if role == Role.COACH else frozenset()
+        reader = Recipient(d.channel, d.recipient, d.recipient_user_id, role=role, clubs=coached)
+        if not reader.can_see(item):
+            return ACCESS_REVOKED
+    return Again(render(d.kind, **item.context), key, last)
+
+
+KeyOf = Callable[[tuple[object, ...]], str]
+
+
+def _same_occasion(
+    session: Session,
+    d: Delivery,
+    rule: ReminderRule,
+    items: list[Item],
+    today: date,
+    key_of: KeyOf,
+) -> tuple[Item, str] | str:
+    """The occasion the reminder was queued for, or what became of it: the same thing on
+    another day, or (``ONE_AT_A_TIME``) the certificate, policy or membership that took its
+    place. When the day of that is still ahead, the scan tells it then. When it has come
+    already the scan may never tell it, so this reminder does, with the key of the new
+    occasion: whoever comes second is dropped."""
+
+    def mine(parts: tuple[object, ...]) -> bool:
+        key = key_of(parts)
+        return d.dedup_key in (key, _freed(d, key))
+
+    over = d.last_day is not None and d.last_day < today
+    item = next((i for i in items if mine(i.key_parts(rule))), None)
+    if item is not None:
+        if over:
+            return OUT_OF_DATE
+    else:
+        gone = OUT_OF_DATE if over else GONE.get(rule.kind, OUT_OF_DATE)
+        item = next((i for i in items if any(map(mine, i.other_days(rule, today)))), None)
+        moved = OUT_OF_DATE if over else MOVED if item is not None else gone
+        if item is None and rule.kind in ONE_AT_A_TIME:
+            coming = [i for i in items if i.any_rule or i.occasion >= today]
+            item = next((i for i in coming if _day_came(rule, i, today)), None) or next(
+                iter(coming), None
+            )
+        if item is None or (item.last_day is not None and item.last_day < today):
+            return gone
+        if not _day_came(rule, item, today):
+            return moved
+    key = key_of(item.key_parts(rule))
+    if key != d.dedup_key and _told(session, [key]):
+        return MOVED
+    return item, key
+
+
+def _day_came(rule: ReminderRule, item: Item, today: date) -> bool:
+    """Whether the rule's day to tell it is today or was before."""
+    return item.any_rule or item.occasion - timedelta(days=rule.days_before) <= today
+
+
+def _debt_to_tell(
+    session: Session,
+    d: Delivery,
+    rule: ReminderRule,
+    items: list[Item],
+    today: date,
+    key_of: KeyOf,
+) -> tuple[Item, str] | str:
+    """Which unpaid membership a reminder of a debt is about now, and its key.
 
     The membership it is about is the one its key was made of. That one may be paid, deleted
     or have its day ahead by now, while something else is owed whose day has come. Then the
     reminder is dropped only if the scan surely tells that debt, or it was told, or a reminder
     of it waits; otherwise it becomes the reminder of the latest such membership, with the key
     of that one: nobody tells it twice, and the first one can be told again."""
-    rule = session.get(ReminderRule, d.rule_id) if d.rule_id is not None else None
-    athlete_id = d.athlete_id or _link_id(d.link, "/athletes/")
-    if rule is None or rule.kind != RuleKind.MEMBERSHIP_DEBT or athlete_id is None:
-        return OUT_OF_DATE
-    items = debts_of(session, rule, athlete_id)
-    if items is None:
-        return OUT_OF_DATE
-    if not items:
-        return DEBT_GONE
-
-    def key_of(parts: tuple[object, ...]) -> str:
-        if d.athlete_id is not None:
-            return cabinet.notice_key(parts, d.athlete_id, d.channel, str(d.recipient_user_id))
-        return dedup_key(*parts, d.channel, d.recipient)
 
     def same(item: Item) -> Iterator[str]:
         return (key_of(parts) for parts in item.same_told(rule))
@@ -753,16 +879,7 @@ def debt_now(session: Session, d: Delivery, today: date) -> tuple[Rendered, str]
         for other in due[1:]:
             if _told(session, [key_of(other.key_parts(rule)), *same(other)], waiting=True):
                 return DEBT_APART
-    if d.athlete_id is not None:
-        text = cabinet.text_again(session, d, item)
-        return (text, key) if text is not None else ACCESS_REVOKED
-    if d.recipient_user_id is not None:
-        role = member_role(session, d.club_id, d.recipient_user_id)
-        coached = coach_clubs(session, d.recipient_user_id) if role == Role.COACH else frozenset()
-        reader = Recipient(d.channel, d.recipient, d.recipient_user_id, role=role, clubs=coached)
-        if not reader.can_see(item):
-            return ACCESS_REVOKED
-    return render(d.kind, **item.context), key
+    return item, key
 
 
 def _told(session: Session, keys: list[str], *, waiting: bool = False) -> bool:
@@ -776,9 +893,12 @@ def _told(session: Session, keys: list[str], *, waiting: bool = False) -> bool:
     return session.scalar(found.limit(1)) is not None
 
 
-def _freed(d: Delivery) -> str:
-    """The key of a reminder of a debt that was cancelled: its own is free for the scan."""
-    return dedup_key("freed", d.id)
+def _freed(d: Delivery, key: str | None = None) -> str:
+    """The key of a cancelled reminder: its own (``key``) is free for the scan again. It
+    still begins like the own one, so that trying it again by hand finds what it is about."""
+    key = key or d.dedup_key
+    mark = f"f{d.id}"  # the other keys are hexadecimal: no capital letters
+    return key if key.startswith(mark) else f"{mark}{key}"[:64]
 
 
 def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
@@ -873,8 +993,8 @@ def dispatch(
     """Send due deliveries (queued, or failed with a retry due). Each delivery is claimed
     with a conditional UPDATE, so two workers never send the same one. A delivery another
     module answers for (:mod:`.guard`) is checked by that module and, once interrupted on
-    its way out, is not sent again by itself. A reminder of a debt is made again from what is
-    owed now (:func:`debt_now`), before the claim: nothing is locked while it is sent.
+    its way out, is not sent again by itself. A reminder of a rule is made again from what is
+    true now (:func:`reminder_now`), before the claim: nothing is locked while it is sent.
 
     The quiet hours of the cabinets are counted by each club's own time zone (the club
     option ``core.timezone``); ``timezone`` names one zone for every club instead (tests).
@@ -946,6 +1066,7 @@ def dispatch(
     ).all()
     enabled: dict[str, bool] = {}
     rules_ok: dict[str, bool] = {}
+    listed: dict[str, list[Recipient]] = {}
     dead_clubs: dict[str, str | None] = {}
     for delivery_id in due:
         d = session.get(Delivery, delivery_id)
@@ -954,7 +1075,7 @@ def dispatch(
         # The member club first: its reason says more than "access revoked" (a coach's
         # rule for a deleted club fails both checks).
         guard = guarded.get(d.kind)
-        text: Rendered | None = None  # the words made again, when the facts may have changed
+        made: Again | None = None  # a reminder of a rule: the facts may have changed
         if guard is not None:
             try:
                 reason = guard.check(session, d)
@@ -976,19 +1097,19 @@ def dispatch(
                 continue
         else:
             local = now.astimezone(club_timezone(session, d.club_id))
-            if d.last_day is not None and d.last_day < local.date():
+            if d.rule_id is None and d.last_day is not None and d.last_day < local.date():
                 reason = OUT_OF_DATE
             else:
                 reason = club_block(session, d, dead_clubs)
             try:
                 if reason is None and not still_allowed(session, d, rules_ok, now):
                     reason = ACCESS_REVOKED
-                if reason is None and d.kind in DEBT_KINDS:
-                    found = debt_now(session, d, local.date())
+                if reason is None and d.rule_id is not None:
+                    found = reminder_now(session, d, local.date(), listed)
                     if isinstance(found, str):
                         reason = found
                     else:
-                        text, key = found
+                        made = found
             except Exception as e:  # another module's bug must neither send nor stop the batch
                 session.rollback()
                 log.error(
@@ -1017,10 +1138,10 @@ def dispatch(
                 stats["failed"] += 1
                 continue
         if reason is not None:
-            # A debt that comes back (a payment taken back) or a rule that is switched on
-            # again: the key is free, and the scan tells what it finds then. Not after a dead
-            # member club: what was cancelled with it is not sent when it is back.
-            told_later = d.kind in DEBT_KINDS and reason not in clubs.CANCEL_REASON.values()
+            # What comes back (a payment taken back, a tournament moved back) or a rule that
+            # is switched on again: the key is free, and the scan tells what it finds then. Not
+            # after a dead member club: what was cancelled with it is not sent when it is back.
+            told_later = d.rule_id is not None and reason not in clubs.CANCEL_REASON.values()
             free = {"dedup_key": _freed(d)} if told_later else {}
             # Conditional: another worker may have sent it since it was read.
             stopped = session.execute(
@@ -1056,9 +1177,14 @@ def dispatch(
                 session.commit()
                 stats["deferred"] = stats.get("deferred", 0) + 1
                 continue
-        again = {}
-        if text is not None:
-            again = {"title": text.title, "body": text.body, "dedup_key": key}
+        again: dict[str, Any] = {}
+        if made is not None:
+            again = {
+                "title": made.text.title,
+                "body": made.text.body,
+                "dedup_key": made.key,
+                "last_day": made.last_day,
+            }
         try:
             claimed = session.execute(
                 update(Delivery)
@@ -1076,7 +1202,7 @@ def dispatch(
             )
             session.commit()
         except IntegrityError:
-            # Another reminder of the same debt came first: the next run sees it and drops this.
+            # Another reminder of the same came first: the next run sees it and drops this.
             session.rollback()
             continue
         if claimed.rowcount != 1:  # type: ignore[attr-defined]
@@ -1086,7 +1212,7 @@ def dispatch(
         written = _aware(d.created_at)
         late = ""
         # A text made again a moment ago is of today.
-        if guard is None and text is None and written is not None and now - written >= LATE:
+        if guard is None and made is None and written is not None and now - written >= LATE:
             day = written.astimezone(club_timezone(session, d.club_id))
             late = t.gettext("notifications.msg.late", date=day.strftime("%d.%m.%Y"))
         try:
@@ -1366,20 +1492,7 @@ def on_result_added(
             continue
         if rule.discipline_id and rule.discipline_id not in {d.id for d in athlete.disciplines}:
             continue
-        item = Item(
-            entity_type="competition_result",
-            entity_id=result_id,
-            occasion=event_date,
-            context={
-                "name": athlete.short_name,
-                "place": place,
-                "event": event_name,
-                "on": event_date,
-            },
-            athlete_id=athlete.id,
-            member_club_id=athlete.member_club_id,
-            path=f"/athletes/{athlete.id}",
-        )
+        item = result_item(athlete, result_id, place, event_date, event_name)
         n += queue_items(session, rule, [item], recipients_for(session, rule))
     session.commit()
     return n

@@ -47,7 +47,7 @@ from app.core.models import ChangeRequest, Role, User, UserClub
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.domain import age_on
 from app.modules.athletes.models import Athlete
-from app.modules.notifications import clubs
+from app.modules.notifications import clubs, rules
 from app.modules.notifications.messages import Rendered, render
 from app.modules.notifications.models import (
     Channel,
@@ -57,7 +57,7 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
-from app.modules.notifications.rules import Item, _athletes, due_items, source_available
+from app.modules.notifications.rules import Item, _athletes, due_items, fresh, source_available
 
 log = logging.getLogger("scm.notifications")
 
@@ -386,25 +386,30 @@ class Queuer:
 # ---- rule-driven ----------------------------------------------------------------------------
 
 
-def _tournament_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+def _tournament_items(
+    session: Session, rule: ReminderRule, today: date, only: str | None = None
+) -> list[Item]:
     """One item per athlete entered for a tournament that starts on the rule's day. A
-    withdrawn entry does not count, as on the cabinet's own tournament card."""
+    withdrawn entry does not count, as on the cabinet's own tournament card. ``only``: the
+    tournaments of this athlete, whatever their day (see ``rules.items_now``)."""
     from app.modules.competitions.models import Registration, RegistrationStatus, Tournament
 
     target = today + timedelta(days=rule.days_before)
-    athletes = select(_athletes(rule).subquery().c.id)
-    rows = session.execute(
+    athletes = select(_athletes(rule, only=only).subquery().c.id)
+    stmt = (
         select(Registration, Tournament)
         .join(Tournament, Tournament.id == Registration.tournament_id)
         .where(
             Tournament.club_id == rule.club_id,
             Tournament.deleted_at.is_(None),
-            Tournament.starts_on == target,
             Registration.deleted_at.is_(None),
             Registration.status != RegistrationStatus.WITHDRAWN.value,
             Registration.athlete_id.in_(athletes),
         )
-    ).all()
+    )
+    if only is None:
+        stmt = stmt.where(Tournament.starts_on == target)
+    rows = session.execute(fresh(stmt)).all()
     seen: set[tuple[str, str]] = set()
     items = []
     for reg, t in rows:
@@ -429,9 +434,11 @@ def _tournament_items(session: Session, rule: ReminderRule, today: date) -> list
     return items
 
 
-def _custom_items(session: Session, rule: ReminderRule, today: date) -> list[Item]:
+def _custom_items(
+    session: Session, rule: ReminderRule, today: date, only: str | None = None
+) -> list[Item]:
     target = today + timedelta(days=rule.days_before)
-    if rule.custom_date is None or rule.custom_date != target:
+    if rule.custom_date is None or (only is None and rule.custom_date != target):
         return []
     return [
         Item(
@@ -442,7 +449,7 @@ def _custom_items(session: Session, rule: ReminderRule, today: date) -> list[Ite
             athlete_id=a.id,
             last_day=rule.custom_date,
         )
-        for a in session.scalars(_athletes(rule))
+        for a in session.scalars(_athletes(rule, only=only))
     ]
 
 
@@ -479,6 +486,19 @@ def rule_items(
     else:
         items = due if due is not None else due_items(session, rule, today)
     return _heard(session, items)
+
+
+def items_now(
+    session: Session, rule: ReminderRule, today: date, athlete_id: str
+) -> list[Item] | None:
+    """``rules.items_now`` with the cabinets' own tournaments and words of the club."""
+    if rule.kind not in (RuleKind.TOURNAMENT_UPCOMING, RuleKind.CUSTOM):
+        return rules.items_now(session, rule, today, athlete_id)
+    if not source_available(session, rule.club_id, rule.kind):
+        return None
+    own = _custom_items if rule.kind == RuleKind.CUSTOM else _tournament_items
+    items = own(session, rule, today, athlete_id)
+    return items if items or rules.about_athlete(session, rule, athlete_id) else None
 
 
 _CONTEXT_KEYS = (

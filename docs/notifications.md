@@ -67,7 +67,7 @@ loop does not answer it a second time.
   begun there). A day whose send time had not come before the move and is over after it
   is not lost: the scan remembers the latest day it did for each rule
   (`reminder_rule.scanned_on`) and, when the day before today is missing, sends that
-  day's reminders at once, worded as on their own day (the date is in the text). Only
+  day's reminders at once ("1 день тому"; the date is in the text). Only
   that one day is caught up: after the module, a rule or the server was off for longer,
   old reminders are not sent. Notices of the cabinets that already wait for the end of
   the quiet hours keep the wake-up time counted in the old zone.
@@ -79,7 +79,8 @@ loop does not answer it a second time.
   once the training is over. Everything else has no last day: a debt, a certificate, an
   insurance or a membership that ends or has ended, equipment not returned, answers and
   messages of the club, the notice before deleted records go for good. What goes out a day
-  or more after it was written says of which day it is.
+  or more after it was written says of which day it is; the reminder of a rule does not need
+  it, its words are made again (below).
 - **Retries.** A failed delivery is retried after 1, 5, 30, 120 and 720 minutes, up to
   `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or
@@ -113,8 +114,34 @@ loop does not answer it a second time.
   repeated, also when the days of the rule are changed. A membership that was told and whose
   first day is then moved later by no more than the days of the rule is not told again; moved
   further, it is told once more on its new day. The exception is a deleted or
-  switched-off member club (below). The other reminders are sent with the words they were
-  queued with.
+  switched-off member club (below).
+- **So is every other reminder of a rule.** Right before each attempt the same queries as
+  the scan's say what there is now (`rules.items_now`), for the staff, groups and addresses
+  and for the cabinets, on every channel (`delivery.reminder_now`):
+  - it is still so: the words are made again, with today's number of days, name, place;
+    "2 дні тому" when the day went by meanwhile;
+  - it is gone: cancelled with the reason, e.g. `The certificate is replaced or deleted`,
+    `The thing is returned`, `The departure is cancelled or over`; the athlete left or the
+    rule is not about them any more: `No longer relevant`;
+  - it has another day, and the rule's day to tell it is ahead: cancelled (`It has another
+    day now and a reminder of its own`), the scan tells it then;
+  - it has another day, and the rule's day to tell it has come or is over (a tournament
+    brought forward, a new certificate that ends soon too): the scan might never tell it, so
+    this reminder does, with the de-duplication key of the new day. Whoever comes second is
+    cancelled, so nothing is told twice.
+
+  Whoever is not a recipient of the rule any more does not get what waited: `Not a recipient
+  of this reminder any more`. That is an address, a user or a group taken out of the rule, a
+  destination switched off, a user who unticked the kind or the channel or has another
+  address now. It is compared as the scan does it, by the channel and the address, with the
+  list of recipients read once for a run of the queue. Added again, they are told if the scan
+  still finds it due. The cabinets are asked for their own settings instead.
+
+  A cancelled reminder gives its key back here too, with the same exception. A
+  congratulation on a medal is compared with the result: corrected, it names the present
+  place; deleted or no medal any more, it is not sent. What was sent already is not taken back
+  or corrected. Letters of a broadcast, answers and announcements are not reminders of a rule
+  and keep their words.
 - **From which day a rule about debts reminds.** A debt is told on its reminder day (N days
   after the membership begins) and up to 31 days after it, when it was found late. A rule
   that is created enabled, switched on, restored from the deleted ones or changed to this

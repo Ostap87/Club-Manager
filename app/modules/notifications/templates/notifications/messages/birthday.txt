@@ -1,2 +1,2 @@
 {{ _("notifications.msg.birthday.title", name=name) }}
-{% if age %}{{ _("notifications.msg.birthday.age", age=age) }} {% endif %}{% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %} ({{ on|d }})
+{% if age %}{{ _("notifications.msg.birthday.age", age=age) }} {% endif %}{{ when(days) }} ({{ on|d }})
