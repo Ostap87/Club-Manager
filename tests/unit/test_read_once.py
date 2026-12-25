@@ -7,7 +7,7 @@ from collections.abc import Callable
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.core.db import one_request, read_once
+from app.core.db import begin_write, one_request, read_once
 from app.core.models import Club
 from tests.conftest import Seed
 
@@ -48,3 +48,12 @@ def test_what_was_written_is_seen_at_once(db: Session, seed: Seed) -> None:
     assert name() == "In bulk"
     db.rollback()
     assert name() == "Not flushed"
+
+
+def test_under_the_write_lock_it_is_read_anew(db: Session, seed: Seed) -> None:
+    asked, name = _reader(one_request(db))
+    name()
+    begin_write(db)
+    name()
+    assert len(asked) == 2
+    db.rollback()

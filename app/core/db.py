@@ -204,6 +204,7 @@ def begin_write(session: Session) -> None:
     function wait for one another by an advisory lock of the database, which goes with the
     transaction. Whoever writes without asking for it does not wait. It is waited for as
     long as on SQLite (``LOCK_WAIT``)."""
+    _forget_read(session)  # read before the lock: somebody may have changed it since
     connection = session.connection()
     if connection.dialect.name == "postgresql":
         connection.exec_driver_sql(f"SELECT pg_advisory_xact_lock({WRITE_LOCK})")
@@ -344,7 +345,8 @@ def read_once[T](session: Session, key: tuple[object, ...], read: Callable[[], T
     athletes of an account, a preference are needed by the page, its menu and each of its
     cards. Only in the session of a request (``one_request``), which is short; elsewhere,
     and while the session holds changes that are not written yet, it is read every time.
-    Whatever is written, committed or rolled back in the session forgets all of it.
+    Whatever is written, committed or rolled back in the session forgets all of it, and so
+    does the write lock (``begin_write``).
 
     Not for a decision that must see what another request wrote meanwhile: that one is read
     under its lock."""
