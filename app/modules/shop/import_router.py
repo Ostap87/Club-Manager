@@ -26,6 +26,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, StorageFull
+from app.core.web.release import ReleasingRoute
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.importer import (
     COLUMNS,
@@ -39,8 +40,8 @@ from app.modules.shop.photos import MB, ZIP_MAX_BYTES, NoPhotos, Photos, ZipRefu
 from app.modules.shop.service import ITEM, ShopService
 from app.modules.shop.staging import drop_staged, purge_staged, stage_zip, staged_zip
 
-web = APIRouter(include_in_schema=False)
-api = APIRouter(tags=["shop"])
+web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
+api = APIRouter(tags=["shop"], route_class=ReleasingRoute)
 
 
 def require_import(perms: PermissionService) -> None:

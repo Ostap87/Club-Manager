@@ -18,6 +18,7 @@ from app.core.errors import ValidationFailed
 from app.core.models import Role
 from app.core.money import fmt_money
 from app.core.storage import StorageDep, file_response
+from app.core.web.release import ReleasingRoute
 from app.core.web.templating import PageDep, redirect
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
@@ -36,8 +37,8 @@ from app.modules.shop.models import OUT, ShopItem, ShopOrder, ShopPhoto
 from app.modules.shop.router import AVAILABILITY_BADGE, STATUS_BADGE, chart_columns
 from app.modules.shop.stock import size_views
 
-web = APIRouter(include_in_schema=False)
-api = APIRouter(prefix="/my/shop", tags=["shop: cabinet"])
+web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
+api = APIRouter(prefix="/my/shop", tags=["shop: cabinet"], route_class=ReleasingRoute)
 
 ORDER_FIELDS = ("athlete_id", "size", "quantity", "note")
 BASKET = "/my/shop/basket"
