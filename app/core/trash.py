@@ -68,8 +68,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
-from sqlalchemy import ColumnElement, func, select
-from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import ColumnElement, String, func, literal, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -78,7 +77,7 @@ from app.core.audit.retention import AuditKeep, ran, trusted
 from app.core.audit.service import bind_actor, record
 from app.core.config import Settings, get_settings
 from app.core.context import Actor, ClubContext, acting_as
-from app.core.db import Base, BusinessModel, savepoint
+from app.core.db import BusinessModel, savepoint
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.i18n import get_translator
@@ -89,6 +88,7 @@ from app.core.modules.registry import ModuleAccess, registry
 from app.core.options import TRASH_DAYS, TRASH_PURGE, ClubOptions
 from app.core.purge import PurgeKept
 from app.core.rbac.service import PermissionDenied
+from app.core.related import CHUNK, read, relatives
 from app.core.tenancy import NotFound, TenantRepository
 
 log = logging.getLogger(__name__)
@@ -103,8 +103,6 @@ TRASH_NOTICE_EXTENSION_POINT = "trash.notice"
 PAGE_SIZE = 200
 PAGE_ROWS = 50
 PAGE = "/admin/trash"
-# Records asked about, or looked for, in one query.
-CHUNK = 500
 
 # The administrators are told this many days before records go for good.
 NOTICE_DAYS = 7
@@ -158,6 +156,10 @@ class TrashKind:
     kind's ``purge`` raises ``PurgeKept``. Core needs it where it counts: such a record
     is not in the notice, not in the number of «Очистити все», has no day on the page,
     and the day it is kept no longer it is announced like a new one.
+
+    ``purge_words(session, ctx, rows, t)`` gives ``{id: (note, refusal)}``, what
+    ``purge_note`` and ``purge_refusal`` say, for a whole page of records: a kind whose
+    words take queries has it as well, so that they are asked once for the page.
     """
 
     key: str
@@ -171,6 +173,9 @@ class TrashKind:
     purge_note: Callable[[Session, ClubContext, Any, Any], str] | None = None
     purge_refusal: Callable[[Session, ClubContext, Any, Any], str] | None = None
     purge_kept: Callable[[Session, ClubContext, Sequence[str]], Mapping[str, str]] | None = None
+    purge_words: (
+        Callable[[Session, ClubContext, Sequence[Any], Any], Mapping[str, tuple[str, str]]] | None
+    ) = None
 
 
 @dataclass(frozen=True)
@@ -554,22 +559,6 @@ class TrashService:
                 return kind
         raise NotFound(f"trash kind {key}")
 
-    def counts(self) -> dict[str, int]:
-        return {
-            kind.key: int(
-                self.session.scalar(
-                    select(func.count())
-                    .select_from(kind.model)
-                    .where(
-                        kind.model.club_id == self.ctx.club_id,
-                        kind.model.deleted_at.is_not(None),
-                    )
-                )
-                or 0
-            )
-            for kind in self.kinds()
-        }
-
     def items(
         self, key: str | None = None, limit: int = PAGE_SIZE, t: Any = None
     ) -> list[TrashItem]:
@@ -578,15 +567,23 @@ class TrashService:
         return self.load(self.deleted(key)[:limit], t)
 
     def deleted(self, key: str | None = None) -> list[Deleted]:
-        """Every deleted record (of one kind), the latest first, without what it is."""
+        """Every deleted record (of one kind), the latest first, without what it is. Asked
+        in one query for all the kinds."""
+        kinds = {kind.key: kind for kind in ([self.kind(key)] if key else self.kinds())}
+        parts = [
+            select(
+                literal(kind.key, String).label("kind"),
+                kind.model.id,
+                kind.model.deleted_at,
+                kind.model.deleted_by,
+            ).where(kind.model.club_id == self.ctx.club_id, kind.model.deleted_at.is_not(None))
+            for kind in kinds.values()
+        ]
+        if not parts:
+            return []
         found = [
-            Deleted(kind, id_, at, by)
-            for kind in ([self.kind(key)] if key else self.kinds())
-            for id_, at, by in self.session.execute(
-                select(kind.model.id, kind.model.deleted_at, kind.model.deleted_by).where(
-                    kind.model.club_id == self.ctx.club_id, kind.model.deleted_at.is_not(None)
-                )
-            )
+            Deleted(kinds[name], id_, at, by)
+            for name, id_, at, by in self.session.execute(union_all(*parts))
             if at is not None
         ]
         return sorted(found, key=lambda d: (d.at, d.id), reverse=True)
@@ -597,11 +594,29 @@ class TrashService:
             self._kept(kind, ids)
         names = self.names({d.by for d in found if d.by}, t)
         rows, _held = self._rows(found)
+        words = self._page_words(found, rows, t) if t is not None else {}
         return [
-            self._item(d.kind, rows[d.key], names.get(d.by) if d.by else None, t)
+            self._item(d.kind, rows[d.key], names.get(d.by) if d.by else None, t, words.get(d.key))
             for d in found
             if d.key in rows
         ]
+
+    def _page_words(
+        self, found: Sequence[Deleted], rows: Mapping[tuple[str, str], Any], t: Any
+    ) -> dict[tuple[str, str], tuple[str, str]]:
+        """(note, refusal) of the records whose kind says them for many at once."""
+        out: dict[tuple[str, str], tuple[str, str]] = {}
+        for kind, ids in _by_kind(found):
+            if kind.purge is None or kind.purge_words is None:
+                continue
+            there = [rows[kind.key, i] for i in ids if (kind.key, i) in rows]
+            try:
+                said = kind.purge_words(self.session, self.ctx, there, t) if there else {}
+            except Exception:  # they are asked one by one then (``_words``)
+                log.exception("Trash: no purge notes for %s", kind.key)
+                continue
+            out.update({(kind.key, i): words for i, words in said.items()})
+        return out
 
     def titles(self, found: Sequence[Deleted]) -> dict[tuple[str, str], str]:
         """What the records are called, by kind and id: to search in them."""
@@ -614,48 +629,23 @@ class TrashService:
         rows: dict[tuple[str, str], Any] = {}
         held: list[Any] = []
         for kind, ids in _by_kind(found):
-            own = self._read(kind.model, ids)
+            own = read(self.session, kind.model, ids)
             # One may have been restored since it was found: it is no longer of the trash.
             rows.update({(kind.key, r.id): r for r in own if r.deleted_at is not None})
-            relatives = self._relatives(own)
-            held += [*relatives, *self._relatives(relatives)]
+            parents = relatives(self.session, own)
+            held += [*parents, *relatives(self.session, parents)]
         return rows, held
 
-    def _read(self, model: Any, ids: Sequence[str]) -> list[Any]:
-        return [
-            row
-            for i in range(0, len(ids), CHUNK)
-            for row in self.session.scalars(
-                select(model).where(model.id.in_(ids[i : i + CHUNK]))
-            ).unique()
-        ]
-
-    def _relatives(self, rows: Sequence[Any]) -> list[Any]:
-        """The records the foreign keys of ``rows`` name."""
-        models = {m.local_table: m.class_ for m in Base.registry.mappers}
-        ask: dict[Any, set[str]] = {}
-        for model in {type(row) for row in rows}:
-            mapper = sa_inspect(model)
-            for column in mapper.local_table.columns:
-                target = next((models.get(fk.column.table) for fk in column.foreign_keys), None)
-                if target is None or target is Club or not hasattr(target, "id"):
-                    continue
-                name = mapper.get_property_by_column(column).key
-                values = {getattr(r, name) for r in rows if type(r) is model}
-                ask.setdefault(target, set()).update(v for v in values if v)
-        return [row for model, ids in ask.items() for row in self._read(model, sorted(ids))]
-
-    def purgeable_counts(self) -> dict[str, int]:
-        """How many records «Очистити все» removes, by kind (kinds with a purge only;
-        without the records that are kept on purpose)."""
-        found: dict[str, int] = {}
-        for kind in self.kinds():
+    def purgeable_counts(self, everything: Sequence[Deleted]) -> dict[str, int]:
+        """How many records of ``everything`` (``deleted()``) «Очистити все» removes, by
+        kind (kinds with a purge only; without the records that are kept on purpose)."""
+        out: dict[str, int] = {}
+        for kind, ids in _by_kind(everything):
             if kind.purge is None:
                 continue
-            ids = self._deleted_ids(kind)
             if count := len(ids) - len(self._kept(kind, ids)):
-                found[kind.key] = count
-        return found
+                out[kind.key] = count
+        return out
 
     def purge(self, key: str, id_: str) -> TrashItem:
         """Remove one deleted record for good, by its kind's own purge."""
@@ -681,21 +671,11 @@ class TrashService:
             raise TrashError("trash.error.failed") from e
         return item
 
-    def purge_cutoff(self) -> datetime | None:
-        """The moment the latest purgeable record was deleted: what «Очистити все» shows
-        is everything deleted up to it. None when nothing can go."""
-        latest: datetime | None = None
-        for kind in self.kinds():
-            if kind.purge is None:
-                continue
-            found = self.session.scalar(
-                select(func.max(kind.model.deleted_at)).where(
-                    kind.model.club_id == self.ctx.club_id, kind.model.deleted_at.is_not(None)
-                )
-            )
-            if found is not None and (latest is None or _utc(found) > latest):
-                latest = _utc(found)
-        return latest
+    def purge_cutoff(self, everything: Sequence[Deleted]) -> datetime | None:
+        """The moment the latest purgeable record of ``everything`` (``deleted()``) was
+        deleted: what «Очистити все» shows is everything deleted up to it. None when
+        nothing can go."""
+        return max((_utc(d.at) for d in everything if d.kind.purge is not None), default=None)
 
     def purge_all(self, until: datetime) -> PurgeReport:
         """«Очистити все»: every deleted record whose kind has a purge and that was
@@ -974,17 +954,26 @@ class TrashService:
             raise NotFound(f"{kind.key} {id_}")
         return row
 
-    def _item(self, kind: TrashKind, row: Any, deleted_by: str | None, t: Any = None) -> TrashItem:
+    def _item(
+        self,
+        kind: TrashKind,
+        row: Any,
+        deleted_by: str | None,
+        t: Any = None,
+        words: tuple[str, str] | None = None,
+    ) -> TrashItem:
+        """``words``: the note and the refusal when they were asked for the whole page."""
         keep = self.retention
         purge_on = days_left = None
         note = refusal = ""
         kept = self._kept(kind, [row.id]).get(row.id) if kind.purge is not None else None
         if t is not None and kind.purge is not None:
             # The module's own words (which thing is not returned), else the reason.
-            refusal = self._words(kind, kind.purge_refusal, row, t)
+            refusal = words[1] if words else self._words(kind, kind.purge_refusal, row, t)
             if kept and not refusal:
                 refusal = t.gettext(kept)
-            note = "" if refusal else self._words(kind, kind.purge_note, row, t)
+            note = words[0] if words else self._words(kind, kind.purge_note, row, t)
+            note = "" if refusal else note
         if kind.purge is not None and self.automatic and not refusal and not kept:
             purge_on = max(purge_day(row.deleted_at, keep.days, self._zone()), self.hold_until())
             days_left = max(0, (purge_on - self.ctx.today()).days)

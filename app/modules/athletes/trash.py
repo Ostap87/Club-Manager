@@ -56,9 +56,11 @@ def _purge_athlete(session: Session, ctx: ClubContext, a: Athlete) -> None:
 def _athlete_note(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str:
     """What goes with the athlete: the records the database removes with the card, the
     cabinet account that stays, and the documents of other modules."""
-    takes = t.gettext("athletes.purge_takes")
-    documents = documents_note(_service(session, ctx).documents(a), t)
-    return f"{takes} {documents}".strip()
+    return _note(_service(session, ctx).documents(a), t)
+
+
+def _note(docs: list[AthleteDocuments], t: Any) -> str:
+    return f"{t.gettext('athletes.purge_takes')} {documents_note(docs, t)}".strip()
 
 
 def documents_note(docs: list[AthleteDocuments], t: Any) -> str:
@@ -81,6 +83,14 @@ def purge_refusal(docs: list[AthleteDocuments], t: Any, kept_key: str | None = N
 
 def _athlete_refusal(session: Session, ctx: ClubContext, a: Athlete, t: Any) -> str:
     return purge_refusal(_service(session, ctx).documents(a), t)
+
+
+def _athletes_words(
+    session: Session, ctx: ClubContext, rows: Sequence[Athlete], t: Any
+) -> dict[str, tuple[str, str]]:
+    """The note and the refusal of a page of athletes, by athlete."""
+    docs = _service(session, ctx).documents_of([a.id for a in rows])
+    return {i: (_note(of, t), purge_refusal(of, t)) for i, of in docs.items()}
 
 
 def _athletes_kept(session: Session, ctx: ClubContext, ids: Sequence[str]) -> dict[str, str]:
@@ -119,6 +129,7 @@ KINDS = [
         purge_note=_athlete_note,
         purge_refusal=_athlete_refusal,
         purge_kept=_athletes_kept,
+        purge_words=_athletes_words,
         order=10,
     ),
     # Refused while anything of the club is still in use (its trainings, coaches, shares).

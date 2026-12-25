@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, and_, extract, false, func, or_, select, true
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.core.context import ClubContext
 from app.core.filters import day, number, span
@@ -426,6 +426,15 @@ def coach_scope(ctx: ClubContext) -> ColumnElement[bool] | None:
 def scoped(stmt: Select[Any], ctx: ClubContext) -> Select[Any]:
     cond = coach_scope(ctx)
     return stmt if cond is None else stmt.where(cond)
+
+
+# For ``Select.options``: the athletes without what is read next to them (clubs,
+# disciplines, parents), for a list that says nothing but their names.
+NAMES_ONLY = (
+    lazyload(Athlete.disciplines),
+    lazyload(Athlete.member_club),
+    lazyload(Athlete.parent_rows),
+)
 
 
 def somebody_has(session: Session, ctx: ClubContext, model: Any, *where: Any) -> bool:

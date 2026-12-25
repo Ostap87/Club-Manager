@@ -22,7 +22,7 @@ from app.core.storage.images import document
 from app.core.tenancy import NotFound, TenantRepository
 from app.modules.athletes.extensions import AthleteFlag
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
-from app.modules.athletes.queries import scoped
+from app.modules.athletes.queries import NAMES_ONLY, scoped
 from app.modules.athletes.service import MemberClubService
 from app.modules.medical import domain
 from app.modules.medical.domain import Status
@@ -151,6 +151,7 @@ class MedicalService:
         tab: str = "all",
         member_club_id: str = "",
         narrow: Select[tuple[str]] | None = None,
+        names_only: bool = False,
     ) -> list[Row]:
         """Every visible athlete who has not left, with the certificate that counts."""
         stmt = scoped(
@@ -165,6 +166,8 @@ class MedicalService:
             stmt = stmt.where(Athlete.member_club_id == member_club_id)
         if narrow is not None:
             stmt = stmt.where(Athlete.id.in_(narrow))
+        if names_only:
+            stmt = stmt.options(*NAMES_ONLY)
         athletes = list(self.session.scalars(stmt))
         if not athletes:
             return []

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
@@ -17,6 +18,7 @@ from app.core.i18n import Translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
+from app.modules.athletes.handlers import found_by_id
 from app.modules.athletes.models import Athlete, Discipline, MemberClub
 from app.modules.attendance.models import AttendanceSession
 from app.modules.attendance.service import (
@@ -48,17 +50,35 @@ class AttendanceChangeHandler(ChangeHandler):
             return None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        s = self._session(session, ctx, cr)
-        data = snapshot(s) if s else cr.payload
-        club = session.get(MemberClub, str(data.get("member_club_id") or ""))
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        now = self.currents(session, ctx, crs)
+        ids = {str((now[cr.id] or cr.payload).get("member_club_id") or "") for cr in crs}
+        clubs = session.scalars(select(MemberClub).where(MemberClub.id.in_(ids - {""}))).all()
+        named = {club.id: club.label for club in clubs}
+        return {cr.id: self._named(now[cr.id] or cr.payload, named) for cr in crs}
+
+    @staticmethod
+    def _named(data: Mapping[str, Any], clubs: Mapping[str, str]) -> str:
+        club = clubs.get(str(data.get("member_club_id") or ""), "—")
         try:
             day = date.fromisoformat(str(data.get("held_on"))).strftime("%d.%m.%Y")
         except ValueError:
             day = "—"
-        return f"{club.label if club else '—'} · {day}"
+        return f"{club} · {day}"
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        return snapshot(self._session(session, ctx, cr))
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        repo = _service(session, ctx).repo
+        found = {s.id: s for s in found_by_id(repo, (cr.entity_id for cr in crs))}
+        return {cr.id: snapshot(found.get(cr.entity_id or "")) for cr in crs}
 
     def field_label_key(self, field: str) -> str:
         return f"attendance.field.{field}"

@@ -4,7 +4,10 @@ CSV) and the API."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
@@ -17,6 +20,7 @@ from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.filters import QUICK, Field, FilterBar, Option, ends_of, multi_params
 from app.core.money import fmt_money
 from app.core.storage import StorageDep, file_response
 from app.core.storage.held import held, hold, release
@@ -38,6 +42,7 @@ from app.modules.expenses.service import (
     NOTE_MAX,
     RECEIPT,
     BadMonth,
+    ExpenseFilter,
     ExpenseService,
     Month,
     add_months,
@@ -60,9 +65,37 @@ def receipt_url(e: Expense, base: str = "/expenses") -> str | None:
     return f"{base}/{e.id}/receipt?v={version}"
 
 
-def _known(svc: ExpenseService, category: str) -> str:
-    """The category of a link when the club has it, else "" (the page forgives)."""
-    return category if any(c.id == category for c in svc.categories()) else ""
+def _bar(page: Page, svc: ExpenseService, first: date) -> FilterBar:
+    """The filters of the month; what the address asks for and the club does not have (a
+    category of a link) is left out."""
+    _ = page.t.gettext
+    categories = tuple(Option(c.id, c.name) for c in svc.categories())
+    return FilterBar(
+        "expenses",
+        "/expenses",
+        [
+            Field("category", _("expenses.field.category_id"), "multi", categories, QUICK),
+            Field("receipt", _("expenses.receipt"), "bool", place=QUICK),
+            Field(
+                "amount",
+                _("expenses.field.amount"),
+                "range",
+                place=QUICK,
+                unit=svc.currency,
+                step="0.01",
+            ),
+        ],
+        multi_params(page.request.query_params.multi_items()),
+        page.t,
+        _("expenses.search"),
+        keep=[("month", month_key(first))],
+    )
+
+
+def _chosen(bar: FilterBar) -> ExpenseFilter:
+    ends = ends_of(bar.values.get("amount"))
+    low, high = (None if v is None else Decimal(str(v)) for v in ends)
+    return ExpenseFilter(tuple(bar.many("category")), bar.q, bar.one("receipt"), (low, high))
 
 
 def _csv(body: bytes, name: str) -> Response:
@@ -78,7 +111,7 @@ def _csv(body: bytes, name: str) -> Response:
 
 @web.get("/expenses")
 def month_page(
-    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, month: str = "", category: str = ""
+    page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, month: str = ""
 ) -> Response:
     svc = ExpenseService(db, ctx, perms)
     svc.require("read")
@@ -90,17 +123,21 @@ def month_page(
         first = parse_month(month, today)
     except BadMonth:
         first = this
-    category = _known(svc, category)
+    bar = _bar(page, svc, first)
+    m = svc.month(first, _chosen(bar))
     following = add_months(first, 1)
     return page.render(
         "expenses/list.html",
-        m=svc.month(first, category),
+        m=m,
+        bar=bar,
+        of_category={
+            c.category.id: f"{bar.address()}&{urlencode({'category': c.category.id})}"
+            for c in m.by_category
+        },
         month=month_key(first),
         prev=month_key(add_months(first, -1)) if first > FIRST_DAY else "",
         next=month_key(following) if following <= this else "",
         this_month=month_key(this),
-        category=category,
-        categories=svc.categories(),
         money=fmt_money,
         receipt_url=receipt_url,
         can_create=svc.can("create"),
@@ -118,15 +155,15 @@ def month_csv(
     perms: Perms,
     _confirmed: Confirmed,
     month: str = "",
-    category: str = "",
 ) -> Response:
+    """The month as the page shows it, with the same filters in the address."""
     svc = ExpenseService(db, ctx, perms)
     svc.require("read")
     try:
         first = parse_month(month, ctx.today())
     except BadMonth:
         first = ctx.today().replace(day=1)
-    body = svc.export_csv(first, _known(svc, category), page.t)
+    body = svc.export_csv(first, _chosen(_bar(page, svc, first)), page.t)
     db.commit()
     return _csv(body, f"expenses-{month_key(first)}.csv")
 
@@ -433,6 +470,10 @@ def _api_month(svc: ExpenseService, month: str, category_id: str) -> Any:
         raise ValidationFailed({"month": BAD_MONTH}) from None
 
 
+def _of(category_id: str) -> ExpenseFilter:
+    return ExpenseFilter((category_id,) if category_id else ())
+
+
 @api.get("/expenses", response_model=MonthOut)
 def api_month(
     db: DbSession, ctx: ClubCtx, perms: Perms, month: str = "", category_id: str = ""
@@ -440,7 +481,8 @@ def api_month(
     """The expenses of a month (``YYYY-MM``; default: the current one) with the total,
     the month before and the sums by category."""
     svc = ExpenseService(db, ctx, perms)
-    return _month_out(svc.month(_api_month(svc, month, category_id), category_id))
+    first = _api_month(svc, month, category_id)
+    return _month_out(svc.month(first, _of(category_id)))
 
 
 @api.get("/expenses/export.csv", response_class=Response)
@@ -456,7 +498,7 @@ def api_csv(
     """The month as CSV (UTF-8 with BOM, ``;``). Needs the write level."""
     svc = ExpenseService(db, ctx, perms)
     first = _api_month(svc, month, category_id)
-    body = svc.export_csv(first, category_id, page.t)
+    body = svc.export_csv(first, _of(category_id), page.t)
     db.commit()
     return _csv(body, f"expenses-{month_key(first)}.csv")
 

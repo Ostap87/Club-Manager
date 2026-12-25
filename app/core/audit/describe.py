@@ -9,14 +9,14 @@ through ``AuditDescriber``; the labels come from ``app/core/audit/labels.py``.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Numeric
+from sqlalchemy import Numeric, String
 from sqlalchemy.orm import Session
 
 from app.core.admin.audit_view import AuditView
@@ -39,6 +39,7 @@ from app.core.audit.privacy import AuditEntry
 from app.core.audit.service import BATCH_PREFIX
 from app.core.i18n import Translator
 from app.core.modules.registry import registry
+from app.core.related import read, relatives
 
 ID_LENGTH = 26  # of a record's identifier (``app.core.ids``)
 LONG_TEXT = 200  # characters of a value shown before «Показати повністю»
@@ -186,6 +187,35 @@ class AuditDescriber:
         self._entities = entities()
         self._titles: dict[tuple[str, str], str | None] = {}
         self._exists: dict[tuple[str, str], bool] = {}
+        self._held: list[Any] = []
+
+    def prepare(self, entries: Sequence[AuditEntry]) -> None:
+        """Read the records these entries name, one query for a table: each is asked for
+        several times below, by its identifier, and is there while it is held here."""
+        ask: dict[str, set[str]] = {}
+        for e in entries:
+            if e.entity_id:
+                ask.setdefault(e.entity_type, set()).add(e.entity_id)
+            for column, change in (e.changes or {}).items():
+                keyed = keyed_record(e.entity_type, column)
+                if keyed is not None:
+                    ask.setdefault(keyed[1], set()).add(keyed[2])
+                target = ref_table(e.entity_type, column)
+                if target is None:
+                    continue
+                for value in change if isinstance(change, list | tuple) else [change]:
+                    for v in value if isinstance(value, list | tuple) else [value]:
+                        if isinstance(v, str) and v:
+                            ask.setdefault(target, set()).add(v)
+        held: list[Any] = []
+        for table, ids in ask.items():
+            mapper = mapper_of(table)
+            keys = mapper.primary_key if mapper is not None else ()
+            if mapper is None or [k.name for k in keys] != ["id"]:
+                continue
+            if isinstance(keys[0].type, String):
+                held += read(self.db, mapper.class_, sorted(ids))
+        self._held = [*held, *relatives(self.db, held)]
 
     # ---- moments ------------------------------------------------------------------------
 

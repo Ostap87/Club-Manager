@@ -19,7 +19,7 @@ def policies(q: AttentionQuery) -> Iterator[AttentionItem]:
     # The policies are kept on the athlete's profile; the list of the module shows them to
     # who has no right to open it or has the section hidden.
     profile = q.perms.can_read(CORE) and not blocked_path(q.session, q.ctx.actor, "/athletes")
-    for r in _overview(q.session, q.ctx, q.today):
+    for r in _overview(q.session, q.ctx, q.today, names_only=True):
         status, policy, a = r["status"], r["policy"], r["a"]
         if policy is None or status not in (InsuranceStatus.EXPIRING, InsuranceStatus.EXPIRED):
             continue

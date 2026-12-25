@@ -4,7 +4,7 @@ by a coach who holds it, for the records the handler lets that coach decide."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -83,8 +83,9 @@ class AlreadyDecided(NotFound):
 
 
 # A module that files requests on behalf of accounts whose right to ask can end (a
-# parent's cabinet) contributes ``(session, ctx, change request) -> str | None`` here:
-# the reason, in words for the staff, why the author may not ask for this any more.
+# parent's cabinet) contributes ``(session, ctx, change requests) -> dict[id, reason]``
+# here: why, in words for the staff, the author may not ask for this any more; a request
+# whose author still may is left out. A list asks once for all.
 AUTHOR_CHECK_EXTENSION_POINT = "change.author_check"
 
 
@@ -309,6 +310,7 @@ class ChangeRequestService:
         place = {change_id: n for n, change_id in enumerate(ids)}
         rows.sort(key=lambda cr: place[cr.id])
         titles, notes = self._titles(rows), self.author_notes(rows)
+        lapsed, conflicts = self.lapsed_among(rows), self._conflicts(rows, t)
         return [
             ChangeBrief(
                 cr=cr,
@@ -316,28 +318,42 @@ class ChangeRequestService:
                 title=titles[cr.id],
                 caption=self._handler(cr).caption(cr, t),
                 fields=len(cr.payload),
-                has_conflict=self._conflict(cr, t),
-                lapsed=self.lapsed(cr),
+                has_conflict=cr.id in conflicts,
+                lapsed=lapsed.get(cr.id),
                 author_note=notes.get(cr.id),
             )
             for cr in rows
         ]
 
-    def _conflict(self, cr: ChangeRequest, t: Translator) -> bool:
-        """What :attr:`ChangeView.has_conflict` says of the request: only one that waits is
-        compared with the values of now, and only values that differ are put into words."""
-        if cr.status != ChangeStatus.PENDING.value:
-            return False
-        h = self._handler(cr)
-        own = h.rows(self.session, self.ctx, cr, t)
-        if own is not None:
-            return any(row.conflict for row in own)
-        if cr.action != "update":
-            return False
-        now = h.current(self.session, self.ctx, cr)
+    def _conflicts(self, rows: Sequence[ChangeRequest], t: Translator) -> set[str]:
+        """The requests of which :attr:`ChangeView.has_conflict` is true: only those that
+        wait are compared with the values of now, which are asked once for a kind, and only
+        values that differ are put into words."""
+        found: set[str] = set()
+        kinds: dict[str, list[ChangeRequest]] = {}
+        for cr in rows:
+            if cr.status != ChangeStatus.PENDING.value:
+                continue
+            own = self._handler(cr).rows(self.session, self.ctx, cr, t)
+            if own is not None:
+                if any(row.conflict for row in own):
+                    found.add(cr.id)
+            elif cr.action == "update":
+                kinds.setdefault(cr.entity_type, []).append(cr)
+        for of_kind in kinds.values():
+            h = self._handler(of_kind[0])
+            now = h.currents(self.session, self.ctx, of_kind)
+            found |= {cr.id for cr in of_kind if self._differs(h, cr, now[cr.id], t)}
+        return found
+
+    def _differs(
+        self, h: ChangeHandler, cr: ChangeRequest, now: Mapping[str, Any], t: Translator
+    ) -> bool:
+        def words_of(f: str, value: Any) -> str:
+            return h.format_value(self.session, self.ctx, f, value, t)
+
         return any(
-            h.format_value(self.session, self.ctx, f, cr.before.get(f), t)
-            != h.format_value(self.session, self.ctx, f, now.get(f), t)
+            words_of(f, cr.before.get(f)) != words_of(f, now.get(f))
             for f in cr.payload
             if cr.before.get(f) != now.get(f)
         )
@@ -358,10 +374,12 @@ class ChangeRequestService:
         return self.views([cr], t)[0]
 
     def views(self, rows: Sequence[ChangeRequest], t: Translator) -> Sequence[ChangeView]:
-        notes = self.author_notes(rows)
-        return [self._view(cr, t, notes.get(cr.id)) for cr in rows]
+        notes, lapsed = self.author_notes(rows), self.lapsed_among(rows)
+        return [self._view(cr, t, notes.get(cr.id), lapsed.get(cr.id)) for cr in rows]
 
-    def _view(self, cr: ChangeRequest, t: Translator, note: str | None) -> ChangeView:
+    def _view(
+        self, cr: ChangeRequest, t: Translator, note: str | None, lapsed: str | None
+    ) -> ChangeView:
         h = self._handler(cr)
         own: Sequence[DiffRow] | None = h.rows(self.session, self.ctx, cr, t)
         if own is None:
@@ -374,15 +392,17 @@ class ChangeRequestService:
             rows=list(own),
             row_head_key=h.row_head_key,
             caption=h.caption(cr, t),
-            lapsed=self.lapsed(cr),
+            lapsed=lapsed,
             author_note=note,
         )
 
     def lapsed(self, cr: ChangeRequest) -> str | None:
         """Why a pending request will be closed instead of applied, or None."""
-        if cr.status != ChangeStatus.PENDING.value:
-            return None
-        return self.author_lost_right(cr)
+        return self.lapsed_among([cr]).get(cr.id)
+
+    def lapsed_among(self, rows: Sequence[ChangeRequest]) -> dict[str, str]:
+        """:meth:`lapsed` of many requests, by the id of the request: asked once for all."""
+        return self._authors_lost([cr for cr in rows if cr.status == ChangeStatus.PENDING.value])
 
     def author_notes(self, rows: Sequence[ChangeRequest]) -> dict[str, str]:
         """The marks by the authors of these requests, by the id of the request: asked
@@ -505,11 +525,14 @@ class ChangeRequestService:
         """Why the author of a pending request may not ask for it any more (the first
         reason a module gives, in words), or None. Asked whatever is switched on now: a
         right that ended does not come back when a module is switched off."""
+        return self._authors_lost([cr]).get(cr.id)
+
+    def _authors_lost(self, rows: Sequence[ChangeRequest]) -> dict[str, str]:
+        found: dict[str, str] = {}
         for _module, check in registry.extensions(AUTHOR_CHECK_EXTENSION_POINT):
-            reason = check(self.session, self.ctx, cr)
-            if reason:
-                return str(reason)
-        return None
+            lost = check(self.session, self.ctx, rows) if rows else {}
+            found = {**{i: str(reason) for i, reason in lost.items() if reason}, **found}
+        return found
 
     def reject(self, change_id: str, note: str | None = None) -> ChangeRequest:
         cr = self._pending(change_id)

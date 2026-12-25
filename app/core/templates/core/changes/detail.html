@@ -4,7 +4,7 @@
 {% block title %}{{ _("changes.title") }}{% endblock %}
 {% block breadcrumbs %}
 <nav class="breadcrumb" aria-label="{{ _('common.breadcrumbs') }}">
-  <a href="{{ '/admin/changes' if actor.is_admin else '/changes' }}">{{ _("changes.title") }}</a>{{ icon("chevron-right") }}
+  <a href="{{ '/admin/changes' if actor.is_admin else '/changes' }}{{ from_list }}">{{ _("changes.title") }}</a>{{ icon("chevron-right") }}
 </nav>
 {% endblock %}
 {% block heading %}{{ v.title }}{% endblock %}
@@ -63,7 +63,7 @@
 </div>
 {% elif can_decide and v.lapsed %}
 {# Nothing to decide: approving would close it anyway, so closing is all that is offered. #}
-<form method="post" action="/changes/{{ v.cr.id }}/close" class="mt-4 flex justify-end" data-change-close>
+<form method="post" action="/changes/{{ v.cr.id }}/close{{ from_list }}" class="mt-4 flex justify-end" data-change-close>
   {{ csrf() }}
   <button class="btn btn-primary" type="submit">{{ icon("x") }}{{ _("common.close") }}</button>
 </form>
@@ -74,15 +74,15 @@
   <label class="label" for="decision-note">{{ _("changes.note") }}</label>
   <textarea class="input" id="decision-note" name="note" rows="2" maxlength="2000">{{ note|default("") }}</textarea>
   <div class="flex flex-wrap justify-end gap-2">
-    <button class="btn btn-secondary" type="submit" formaction="/changes/{{ v.cr.id }}/reject">{{ icon("x") }}{{ _("changes.reject") }}</button>
-    <button class="btn btn-primary" type="submit" formaction="/changes/{{ v.cr.id }}/approve">{{ icon("check") }}{{ _("changes.approve") }}</button>
+    <button class="btn btn-secondary" type="submit" formaction="/changes/{{ v.cr.id }}/reject{{ from_list }}">{{ icon("x") }}{{ _("changes.reject") }}</button>
+    <button class="btn btn-primary" type="submit" formaction="/changes/{{ v.cr.id }}/approve{{ from_list }}">{{ icon("check") }}{{ _("changes.approve") }}</button>
   </div>
 </form>
 {% else %}
 <div class="mt-4 flex flex-wrap items-center gap-3">
   <p class="text-sm text-muted">{{ _("changes.waiting") }}</p>
   {% if can_withdraw %}
-  <form method="post" action="/changes/{{ v.cr.id }}/withdraw" class="ml-auto" data-confirm="{{ _('changes.withdraw_confirm') }}" data-confirm-label="{{ _('changes.withdraw') }}">
+  <form method="post" action="/changes/{{ v.cr.id }}/withdraw{{ from_list }}" class="ml-auto" data-confirm="{{ _('changes.withdraw_confirm') }}" data-confirm-label="{{ _('changes.withdraw') }}">
     {{ csrf() }}
     <button class="btn btn-secondary btn-sm" type="submit">{{ icon("x", "size-4") }}{{ _("changes.withdraw") }}</button>
   </form>

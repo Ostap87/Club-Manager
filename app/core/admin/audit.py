@@ -28,6 +28,7 @@ from app.core.audit.visibility import visible_to
 from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, DbSession
 from app.core.context import Actor
+from app.core.filters import QUICK, Field, FilterBar, Option, Params, multi_params, span
 from app.core.i18n import Translator
 from app.core.models import AuditLog, Role, User, UserClub
 from app.core.modules.registry import registry
@@ -243,7 +244,6 @@ class AuditQueryService:
 # ---- the filters --------------------------------------------------------------------------
 
 TOO_MANY = "admin.audit.export.too_many"
-DATES_ERROR = "admin.audit.f.dates"
 DATES_RANGE_ERROR = "admin.audit.f.dates_range"
 # The days a filter may name (also the ``min``/``max`` of the date inputs); a day outside
 # them is no day of the log: it is left out, and the page says so.
@@ -281,18 +281,15 @@ def _filter(
     actor: str | None = None,
     section: str | None = None,
 ) -> tuple[AuditFilter, str | None]:
-    """The filter of a request and the key of its error: an end date before the start date
-    leaves both dates out; a day outside ``DATE_MIN``..``DATE_MAX`` is left out. The «Розділ»
+    """The filter of a request and the key of its error: a day outside
+    ``DATE_MIN``..``DATE_MAX`` is left out. Two dates the wrong way round mean the days
+    between them, as in every filter of the program (``app.core.filters.span``). The «Розділ»
     select sends a whole section as ``entity_type=section:<module>``."""
     if entity_type and entity_type.startswith(SECTION_VALUE):
         section, entity_type = entity_type.removeprefix(SECTION_VALUE), None
-    start, end = _parse_date(date_from), _parse_date(date_to)
-    error = None
-    if _out_of_range(date_from) or _out_of_range(date_to):
-        error = DATES_RANGE_ERROR
-    elif start and end and end < start:
-        start = end = None
-        error = DATES_ERROR
+    start, end = span(_parse_date(date_from), _parse_date(date_to))
+    refused = _out_of_range(date_from) or _out_of_range(date_to)
+    error = DATES_RANGE_ERROR if refused else None
     f = AuditFilter(
         entity_type=entity_type or None,
         entity_id=entity_id or None,
@@ -306,18 +303,6 @@ def _filter(
 
 
 @dataclass(frozen=True)
-class Option:
-    value: str
-    label: str
-
-
-@dataclass(frozen=True)
-class OptionGroup:
-    label: str
-    options: list[Option]
-
-
-@dataclass(frozen=True)
 class Link:
     label: str
     href: str
@@ -325,8 +310,8 @@ class Link:
 
 
 class AuditForm:
-    """What the filter form, its quick periods and the chips of the active filters
-    show."""
+    """What the filters of the page offer, its quick periods, and the active filters in
+    words (for the entry of an export)."""
 
     def __init__(
         self,
@@ -351,32 +336,104 @@ class AuditForm:
         out.append(Option(CABINET, self._("admin.audit.f.who.cabinet")))
         return out
 
-    def action_groups(self) -> list[OptionGroup]:
+    def actions(self) -> list[Option]:
         present = self.svc.actions()
-        groups: list[OptionGroup] = []
+        out: list[Option] = []
         for g in kinds.GROUPS:
             extra = sorted(a for a in present if g.has(a) and a not in g.actions)
-            options = [Option(f"{kinds.GROUP_PREFIX}{g.key}", self._("admin.audit.f.kind.all"))]
-            options += [Option(a, self.d.action_label(a)) for a in (*g.actions, *extra)]
-            groups.append(OptionGroup(self._(g.label_key), options))
-        return groups
+            name = self._(g.label_key)
+            everything = self._("admin.audit.f.kind.all")
+            out.append(Option(f"{kinds.GROUP_PREFIX}{g.key}", everything, group=name))
+            out += [Option(a, self.d.action_label(a), group=name) for a in (*g.actions, *extra)]
+        return out
 
     def _section_name(self, section: str) -> str:
         spec = registry.get(section) if section != CORE else None
         return self._(spec.label_key if spec else CORE_SECTION)
 
-    def sections(self) -> list[OptionGroup]:
+    def sections(self) -> list[Option]:
         by_section: dict[str, list[str]] = {}
         for entity_type in self.svc.entity_types():
             by_section.setdefault(module_of(entity_type) or CORE, []).append(entity_type)
-        groups: list[tuple[bool, OptionGroup]] = []
-        for section, types in by_section.items():
-            options = [Option(f"{SECTION_VALUE}{section}", self._("admin.audit.f.section.all"))]
-            options += sorted(
-                (Option(t, self.d.entity_label(t)) for t in types), key=lambda o: o.label.lower()
+        names = {section: self._section_name(section) for section in by_section}
+        out: list[Option] = []
+        for section in sorted(by_section, key=lambda s: (s != CORE, names[s].lower())):
+            name = names[section]
+            everything = self._("admin.audit.f.section.all")
+            out.append(Option(f"{SECTION_VALUE}{section}", everything, group=name))
+            out += sorted(
+                (Option(t, self.d.entity_label(t), group=name) for t in by_section[section]),
+                key=lambda o: o.text.lower(),
             )
-            groups.append((section != CORE, OptionGroup(self._section_name(section), options)))
-        return [g for _, g in sorted(groups, key=lambda p: (p[0], p[1].label.lower()))]
+        return out
+
+    def bar(self, params: Params) -> FilterBar:
+        """The filters of the page. A value the lists do not offer (a link from another
+        page, an old address) filters all the same, so it is offered under its name."""
+        f = self.f
+
+        def field(key: str, label: str, options: list[Option], value: str, name: str) -> Field:
+            if value and all(o.value != value for o in options):
+                options = [Option(value, name), *options]
+            return Field(key, self._(label), "choice", tuple(options), QUICK)
+
+        fields = [
+            Field(
+                "period",
+                self._("admin.audit.f.period"),
+                "dates",
+                place=QUICK,
+                ends=("date_from", "date_to"),
+                limits=(DATE_MIN.isoformat(), DATE_MAX.isoformat()),
+            ),
+            field(
+                "actor",
+                "admin.audit.f.who",
+                self.who(),
+                f.actor or "",
+                self._actor_name(f.actor or ""),
+            ),
+            field(
+                "action",
+                "admin.audit.f.kind",
+                self.actions(),
+                f.action or "",
+                self._action_name(f.action or ""),
+            ),
+            field(
+                "entity_type",
+                "admin.audit.f.section",
+                self.sections(),
+                self.section_value,
+                self._section_label(),
+            ),
+        ]
+        if f.entity_id:
+            fields.append(field("entity_id", "admin.audit.f.one", [], f.entity_id, self._record()))
+        days = {
+            "min": f.date_from.isoformat() if f.date_from else None,
+            "max": f.date_to.isoformat() if f.date_to else None,
+        }
+        chosen = {
+            "period": days if f.date_from or f.date_to else None,
+            "actor": f.actor,
+            "action": f.action,
+            "entity_type": self.section_value,
+            "entity_id": f.entity_id,
+        }
+        return FilterBar("audit", BASE, fields, params, self.t, chosen=chosen)
+
+    def _record(self) -> str:
+        """The record the entries are of, by its name when the log knows it."""
+        f = self.f
+        if not f.entity_type or not f.entity_id:
+            return f.entity_id or ""
+        return self.d.title(f.entity_type, f.entity_id) or f.entity_id
+
+    def _section_label(self) -> str:
+        if self.f.entity_type:
+            return self.d.entity_label(self.f.entity_type)
+        return self._section_name(self.f.section) if self.f.section else ""
 
     @property
     def section_value(self) -> str:
@@ -407,32 +464,29 @@ class AuditForm:
                 return self._(group.label_key)
         return self.d.action_label(action)
 
-    def chips(self) -> list[Link]:
-        """One per active filter: «Хто: Ковальчук Олена», with the page without it."""
+    def words(self) -> list[str]:
+        """One per active filter: «Хто: Ковальчук Олена»."""
         f = self.f
-        out: list[Link] = []
+        out: list[str] = []
 
-        def chip(name_key: str, text: str, **cleared: Any) -> None:
-            out.append(Link(f"{self._(name_key)}: {text}", replace(f, **cleared).href()))
+        def add(name_key: str, text: str) -> None:
+            out.append(f"{self._(name_key)}: {text}")
 
         if f.date_from:
-            chip("common.date_from", self.d.day(f.date_from), date_from=None)
+            add("common.date_from", self.d.day(f.date_from))
         if f.date_to:
-            chip("common.date_to", self.d.day(f.date_to), date_to=None)
+            add("common.date_to", self.d.day(f.date_to))
         if f.actor:
-            chip("admin.audit.f.who", self._actor_name(f.actor), actor=None)
+            add("admin.audit.f.who", self._actor_name(f.actor))
         if f.action:
-            chip("admin.audit.f.kind", self._action_name(f.action), action=None)
+            add("admin.audit.f.kind", self._action_name(f.action))
         if f.entity_id:
             which = (
                 self.d.record_label(f.entity_type, f.entity_id) if f.entity_type else f.entity_id
             )
-            label = self._("admin.audit.f.record", title=which)
-            out.append(Link(label, replace(f, entity_type=None, entity_id=None).href()))
-        elif f.entity_type:
-            chip("admin.audit.f.section", self.d.entity_label(f.entity_type), entity_type=None)
-        elif f.section:
-            chip("admin.audit.f.section", self._section_name(f.section), section=None)
+            out.append(self._("admin.audit.f.record", title=which))
+        elif f.entity_type or f.section:
+            add("admin.audit.f.section", self._section_label())
         return out
 
 
@@ -465,6 +519,8 @@ def audit_page(
         p = pages
         entries, total = svc.query(f, p, WEB_PAGE_SIZE)
     d = _describer(svc, page.t)
+    d.prepare(entries)
+    form = AuditForm(svc, f, d, page.today())
     extra: dict[str, Any] = {}
     # The refused export comes back here with its filters: the toast names the count
     # (the flash cookie carries a key only).
@@ -487,11 +543,8 @@ def audit_page(
         prev_href=f.href(p=p - 1) if p > 1 else None,
         next_href=f.href(p=p + 1) if p < pages else None,
         f=f,
-        form=AuditForm(svc, f, d, page.today()),
-        raw_from=date_from or "",
-        raw_to=date_to or "",
-        date_min=DATE_MIN.isoformat(),
-        date_max=DATE_MAX.isoformat(),
+        quick=form.quick(),
+        bar=form.bar(multi_params(page.request.query_params.multi_items())),
         dates_error=page.t.gettext(error) if error else None,
         kept=retention.kept_text(db, actor.club_id, page.t) if actor.club_id else "",
         pending=retention.pending_text(db, actor.club_id, page.t) if actor.club_id else "",
@@ -523,7 +576,7 @@ def audit_export_csv(
     if audit_export.count(svc, f) > audit_export.MAX_ROWS:
         return redirect(f.href(), flash=("error", TOO_MANY))
     d = _describer(svc, t)
-    used = [c.label for c in AuditForm(svc, f, d).chips()]
+    used = AuditForm(svc, f, d).words()
     return audit_export.csv_response(svc, f, d, used)
 
 
@@ -593,4 +646,5 @@ def api_audit(
     f, _ = _filter(entity_type, entity_id, action, date_from, date_to, who, section)
     entries, _total = svc.query(f, page)
     d = _describer(svc, t)
+    d.prepare(entries)
     return [_out(d.describe(e)) for e in entries]

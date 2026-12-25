@@ -52,6 +52,7 @@ class Option:
     value: str
     text: str
     dot: str | None = None  # a colour token
+    group: str = ""  # the heading it stands under in a long list of a single choice
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ class Field:
     hint: str = ""  # a message key, shown under the control
     about: str = ""  # the key of a hint() by the label
     everything: str = ""  # the text of "no choice" (``filter.any``)
+    limits: tuple[str, str] = ("1900-01-01", "")  # the first and the last day of ``dates``
 
     @property
     def name(self) -> str:
@@ -80,6 +82,14 @@ class Field:
     @property
     def names(self) -> tuple[str, str]:
         return self.ends if self.ends[0] else (f"{self.name}.min", f"{self.name}.max")
+
+    @property
+    def groups(self) -> list[tuple[str, list[Option]]]:
+        """The choices by their headings, in the order the headings come."""
+        found: dict[str, list[Option]] = {}
+        for o in self.options:
+            found.setdefault(o.group, []).append(o)
+        return list(found.items())
 
     @property
     def is_range(self) -> bool:
@@ -92,6 +102,8 @@ class Field:
     @property
     def segmented(self) -> bool:
         """A choice short enough to be seen whole."""
+        if any(o.group for o in self.options):
+            return False
         return len(self.options) <= 2 and sum(len(o.text) for o in self.options) <= 24
 
 

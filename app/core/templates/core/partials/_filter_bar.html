@@ -9,7 +9,8 @@
    A change asks for the same page and takes ``#results`` and the counts out of it, so a
    list needs nothing more on the server. ``partial=True``: the page answers with the
    results alone when HX-Target is "results" and sends the counts itself
-   (``filter_counts(bar, total)``). The body of a ``call`` stands at the end of
+   (``filter_counts(bar, total)``). ``also``: other parts of the page that carry the
+   filters and are taken anew with the results ("#export,#month"). The body of a ``call`` stands at the end of
    the toolbar (the order, the view); ``before`` is ready markup above it.
 
    Pills and segments are real checkboxes and radios, so the state is announced without
@@ -54,7 +55,7 @@
 <div class="filter-ends">
   {% for name, end, word in [(f.names[0], low, _("filter.from")), (f.names[1], high, _("filter.to"))] %}
   {% if dates %}
-  <label class="filter-day"><span class="text-xs text-muted">{{ word }}</span><input class="input filter-input" type="date" min="1900-01-01" name="{{ name }}" value="{{ end or '' }}" aria-label="{{ f.label }}: {{ word }}"></label>
+  <label class="filter-day"><span class="text-xs text-muted">{{ word }}</span><input class="input filter-input" type="date" min="{{ f.limits[0] }}"{% if f.limits[1] %} max="{{ f.limits[1] }}"{% endif %} name="{{ name }}" value="{{ end or '' }}" aria-label="{{ f.label }}: {{ word }}"></label>
   {% else %}
   <input class="input filter-input" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" step="{{ f.step }}" min="0" name="{{ name }}" value="{{ bar.typed(end) }}" placeholder="{{ word }}" aria-label="{{ f.label }}: {{ word }}">
   {% endif %}
@@ -93,7 +94,11 @@
     {% else %}
     <select class="input filter-select" name="{{ f.name }}" aria-label="{{ f.label }}">
       <option value=""{% if not value %} selected{% endif %}>{{ nothing }}</option>
-      {% for o in f.options %}<option value="{{ o.value }}"{% if value == o.value %} selected{% endif %}>{{ o.text }}</option>{% endfor %}
+      {% for heading, options in f.groups %}
+      {% if heading %}<optgroup label="{{ heading }}">{% endif %}
+      {% for o in options %}<option value="{{ o.value }}"{% if value == o.value %} selected{% endif %}>{{ o.text }}</option>{% endfor %}
+      {% if heading %}</optgroup>{% endif %}
+      {% endfor %}
     </select>
     {% endif %}
   </div>
@@ -102,13 +107,15 @@
 </div>
 {%- endmacro %}
 
-{% macro filter_bar(bar, total, id="filters", partial=False, before="", keep=True) -%}
+{% macro filter_bar(bar, total, id="filters", partial=False, before="", keep=True, also="") -%}
 {% set sections = bar.sections %}
 {% set panel = bar.quick or sections %}
+{% set counts = "#filter-count-more,#filter-count-all,#filter-apply-count" if panel else "" %}
+{% set others = [counts, also]|select|join(",") %}
 {% set remembered = request.cookies.get(bar.cookie) == "1" %}
 <form id="{{ id }}" class="filter-bar" method="get" action="{{ bar.base }}" role="search" novalidate data-filter-form data-panel-cookie="{{ bar.cookie }}"
       hx-get="{{ bar.base }}" hx-target="#results" hx-push-url="true" hx-indicator="#results" hx-sync="this:replace"
-      {% if not partial %}hx-select="#results" hx-swap="outerHTML"{% if panel %} hx-select-oob="#filter-count-more,#filter-count-all,#filter-apply-count"{% endif %}{% endif %}
+      {% if not partial %}hx-select="#results" hx-swap="outerHTML"{% if others %} hx-select-oob="{{ others }}"{% endif %}{% endif %}
       hx-trigger="change, input from:#q delay:300ms, submit">
   {% if keep %}{% for name, value in bar.keep %}{% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}" data-filter-keep>{% endif %}{% endfor %}{% endif %}
   {% if bar.panel_open %}<input type="hidden" name="panel" value="1" data-panel-param>{% endif %}

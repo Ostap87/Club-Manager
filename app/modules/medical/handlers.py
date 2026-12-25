@@ -56,7 +56,14 @@ class MedicalChangeHandler(ChangeHandler):
         return {cr_id: names.get(athlete_id, "—") for cr_id, athlete_id in about.items()}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        return snapshot(self._cert(session, ctx, cr))
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        repo = _service(session, ctx).repo
+        found = {c.id: c for c in found_by_id(repo, (cr.entity_id for cr in crs))}
+        return {cr.id: snapshot(found.get(cr.entity_id or "")) for cr in crs}
 
     def field_label_key(self, field: str) -> str:
         return f"medical.field.{field}"

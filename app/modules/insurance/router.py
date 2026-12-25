@@ -24,6 +24,7 @@ from app.core.storage.names import document_name
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
+from app.modules.athletes.queries import NAMES_ONLY
 from app.modules.athletes.record_routes import form_values, mount_record_routes
 from app.modules.athletes.records import Saved
 from app.modules.athletes.service import CORE, MemberClubService
@@ -82,7 +83,9 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
 # ---- overview page and widget ---------------------------------------------------------
 
 
-def _overview(session: Session, ctx: ClubContext, today: date) -> list[dict[str, Any]]:
+def _overview(
+    session: Session, ctx: ClubContext, today: date, names_only: bool = False
+) -> list[dict[str, Any]]:
     """One row per visible active athlete with their overall insurance status."""
     svc = _svc(session, ctx)
     athletes = list(
@@ -90,6 +93,7 @@ def _overview(session: Session, ctx: ClubContext, today: date) -> list[dict[str,
             svc.athletes.query()
             .where(Athlete.status == AthleteStatus.ACTIVE.value)
             .order_by(Athlete.sort_name, Athlete.id)
+            .options(*(NAMES_ONLY if names_only else ()))
         )
     )
     by_athlete = policies_by_athlete(session, ctx, [a.id for a in athletes])

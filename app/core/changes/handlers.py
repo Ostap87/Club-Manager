@@ -61,6 +61,13 @@ class ChangeHandler(ABC):
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
         """Current JSON-safe values of the payload fields (empty for creates)."""
 
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        """:meth:`current` of the requests of one page of the list, by the id of the
+        request; a handler whose requests come in numbers asks the database once."""
+        return {cr.id: self.current(session, ctx, cr) for cr in crs}
+
     @abstractmethod
     def field_label_key(self, field: str) -> str: ...
 

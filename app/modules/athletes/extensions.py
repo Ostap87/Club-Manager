@@ -581,13 +581,13 @@ class AthleteDocuments:
 
 @dataclass(frozen=True)
 class AthleteFiles:
-    """A module's documents of an athlete, for ``athlete.files``. ``documents`` reads by
-    club and athlete only, deleted records included, and returns None when there are
-    none."""
+    """A module's documents of athletes, for ``athlete.files``. ``documents`` reads by
+    club and athletes only, deleted records included, once for all of them; an athlete with
+    none is left out."""
 
     key: str
-    # (session, club id, athlete id) -> what the module keeps, or None
-    documents: Callable[[Session, str, str], AthleteDocuments | None]
+    # (session, club id, athlete ids) -> what the module keeps, by athlete
+    documents: Callable[[Session, str, Sequence[str]], Mapping[str, AthleteDocuments]]
     order: int = 100
 
 

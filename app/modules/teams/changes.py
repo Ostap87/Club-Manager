@@ -18,7 +18,6 @@ from app.core.context import ClubContext
 from app.core.i18n import Translator, get_translator
 from app.core.models import ChangeRequest
 from app.core.rbac.service import PermissionService
-from app.core.tenancy import NotFound
 from app.modules.athletes.handlers import found_by_id, names_of
 from app.modules.athletes.records import fmt_date
 from app.modules.teams.models import Team, TeamMember
@@ -56,19 +55,34 @@ class TeamChangeHandler(_Base):
     entity_type = "team"
     label_key = "teams.entity.team"
 
-    def _team(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> Team | None:
-        try:
-            return _service(session, ctx).teams.get(str(cr.entity_id), include_deleted=True)
-        except NotFound:
-            return None
+    def _teams(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, Team]:
+        """The teams the requests are about, by the id of the request."""
+        found = found_by_id(_service(session, ctx).teams, (cr.entity_id for cr in crs))
+        teams = {team.id: team for team in found}
+        return {cr.id: teams[cr.entity_id] for cr in crs if cr.entity_id in teams}
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
-        team = self._team(session, ctx, cr)
-        return team.name if team else "—"
+        return self.titles(session, ctx, [cr])[cr.id]
+
+    def titles(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, str]:
+        teams = self._teams(session, ctx, crs)
+        return {cr.id: team.name if (team := teams.get(cr.id)) else "—" for cr in crs}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        team = self._team(session, ctx, cr)
-        return _service(session, ctx).snapshot(team, TEAM_FIELDS) if team else {}
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        svc, teams = _service(session, ctx), self._teams(session, ctx, crs)
+        return {
+            cr.id: svc.snapshot(team, TEAM_FIELDS) if (team := teams.get(cr.id)) else {}
+            for cr in crs
+        }
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
         svc = _service(session, ctx)
@@ -85,12 +99,6 @@ class TeamMemberChangeHandler(_Base):
     entity_type = "team_member"
     label_key = "teams.entity.team_member"
     status_prefix = "member_status"
-
-    def _member(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> TeamMember | None:
-        try:
-            return _service(session, ctx).members.get(str(cr.entity_id), include_deleted=True)
-        except NotFound:
-            return None
 
     def title(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
         return self.titles(session, ctx, [cr])[cr.id]
@@ -113,8 +121,17 @@ class TeamMemberChangeHandler(_Base):
         return {cr.id: title(members.get(cr.entity_id or "")) for cr in crs}
 
     def current(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> dict[str, Any]:
-        m = self._member(session, ctx, cr)
-        return _service(session, ctx).snapshot(m, MEMBER_FIELDS) if m else {}
+        return self.currents(session, ctx, [cr])[cr.id]
+
+    def currents(
+        self, session: Session, ctx: ClubContext, crs: Sequence[ChangeRequest]
+    ) -> dict[str, dict[str, Any]]:
+        svc = _service(session, ctx)
+        found = {
+            m.id: svc.snapshot(m, MEMBER_FIELDS)
+            for m in found_by_id(svc.members, (cr.entity_id for cr in crs))
+        }
+        return {cr.id: found.get(cr.entity_id or "", {}) for cr in crs}
 
     def apply(self, session: Session, ctx: ClubContext, cr: ChangeRequest) -> str:
         svc = _service(session, ctx)

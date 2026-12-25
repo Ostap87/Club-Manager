@@ -1,35 +1,34 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
-{% macro href(m, c=category) %}/expenses?month={{ m }}{% if c %}&amp;category={{ c }}{% endif %}{% endmacro %}
+{% from "core/partials/_filter_bar.html" import filter_bar, filter_chips, filter_found with context %}
+{% block head %}<script src="{{ static('js/filters.js') }}" defer></script>{% endblock %}
 {% block title %}{{ _("expenses.title") }}{% endblock %}
 {% block heading %}{{ _("expenses.title") }}{% endblock %}
 {% block subheading %}<p class="mt-1 text-sm text-fg-faint">{{ _("expenses.lead") }}</p>{% endblock %}
 {% block actions %}
-{% if can_export and m.rows %}<a class="btn btn-secondary" href="/expenses/export.csv?month={{ month }}{% if category %}&amp;category={{ category }}{% endif %}" data-expenses-csv data-confirm-again>{{ icon("download", "size-4") }}{{ _("expenses.csv") }}</a>{% endif %}
+<span id="expenses-export">{% if can_export and m.rows %}<a class="btn btn-secondary" href="/expenses/export.csv?{{ bar.query }}" data-expenses-csv data-confirm-again>{{ icon("download", "size-4") }}{{ _("expenses.csv") }}</a>{% endif %}</span>
 {% if can_update %}<a class="btn btn-secondary" href="/expenses/categories">{{ icon("tag", "size-4") }}{{ _("expenses.categories") }}</a>{% endif %}
 {% if can_create %}<a class="btn btn-primary" href="/expenses/new" data-expense-new>{{ icon("plus", "size-4") }}{{ _("expenses.new") }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 {% macro receipt_link(e) %}{% if e.receipt_key %}<a class="inline-flex items-center gap-1 text-sm font-medium hover:underline" href="{{ receipt_url(e) }}" title="{{ _('expenses.receipt.open') }}">{{ icon("paperclip", "size-4") }}{{ _("expenses.receipt") }}</a> {% with file_key=e.receipt_key %}{% include "core/partials/_file_cloud.html" %}{% endwith %}{% endif %}{% endmacro %}
-<form method="get" action="/expenses" class="mb-5 flex flex-wrap items-end gap-2" data-expenses-month>
-  {% if prev %}<a class="btn btn-secondary" href="{{ href(prev) }}" title="{{ _('expenses.prev') }}" aria-label="{{ _('expenses.prev') }}">{{ icon("chevron-left", "size-4") }}</a>{% endif %}
+<form method="get" action="/expenses" id="expenses-month" class="mb-4 flex flex-wrap items-end gap-2" data-expenses-month>
+  {% for name, value in bar.filter_params() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  {% if prev %}<a class="btn btn-secondary" href="{{ bar.address(month=prev) }}" title="{{ _('expenses.prev') }}" aria-label="{{ _('expenses.prev') }}">{{ icon("chevron-left", "size-4") }}</a>{% endif %}
   <div>
     <label class="label" for="f-month">{{ _("expenses.month") }}</label>
     <input class="input w-auto" id="f-month" type="month" name="month" value="{{ month }}" max="{{ this_month }}">
   </div>
-  {% if next %}<a class="btn btn-secondary" href="{{ href(next) }}" title="{{ _('expenses.next') }}" aria-label="{{ _('expenses.next') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
-  <div class="min-w-0 max-sm:w-full">
-    <label class="label" for="f-category">{{ _("expenses.field.category_id") }}</label>
-    <select class="input sm:max-w-xs" id="f-category" name="category">
-      <option value="">{{ _("expenses.all_categories") }}</option>
-      {% for c in categories %}<option value="{{ c.id }}"{% if c.id == category %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
-    </select>
-  </div>
+  {% if next %}<a class="btn btn-secondary" href="{{ bar.address(month=next) }}" title="{{ _('expenses.next') }}" aria-label="{{ _('expenses.next') }}">{{ icon("chevron-right", "size-4") }}</a>{% endif %}
   <button type="submit" class="btn btn-secondary">{{ _("common.show") }}</button>
-  {% if month != this_month %}<a class="btn btn-ghost" href="{{ href(this_month) }}">{{ _("expenses.this_month") }}</a>{% endif %}
+  {% if month != this_month %}<a class="btn btn-ghost" href="{{ bar.address(month=this_month) }}">{{ _("expenses.this_month") }}</a>{% endif %}
 </form>
 
+{{ filter_bar(bar, m.rows|length, also="#expenses-month,#expenses-export") }}
+<div id="results" class="results transition-opacity [&.htmx-request]:opacity-50">
+{{ filter_chips(bar) }}
+{% if bar.narrowed %}{{ filter_found(m.rows|length) }}{% endif %}
 <div class="mb-6 grid gap-4 sm:grid-cols-2">
   <div class="card p-5" data-expenses-total="{{ m.total }}">
     <p class="stat-label">{{ _("expenses.total") }}</p>
@@ -44,13 +43,13 @@
 </div>
 {% if m.foreign %}<div class="alert alert-warning mb-6" role="status">{{ icon("alert") }}<p>{{ _("expenses.foreign", n=m.foreign, currency=m.currency) }}</p></div>{% endif %}
 
-{% if m.by_category and not category %}
+{% if m.by_category and not bar.many("category") %}
 <section class="card mb-6 p-5" aria-labelledby="by-category-h">
   <h2 id="by-category-h" class="card-title mb-3">{{ icon("chart", "size-5") }}{{ _("expenses.by_category") }}</h2>
   <ul class="space-y-2 text-sm" data-expenses-by-category>
     {% for c in m.by_category %}
     <li>
-      <div class="flex items-baseline justify-between gap-3"><a class="min-w-0 break-words hover:underline" href="{{ href(month, c.category.id) }}">{{ c.category.name }}</a><span class="shrink-0 font-medium tabular-nums">{{ money(c.amount, m.currency) }}</span></div>
+      <div class="flex items-baseline justify-between gap-3"><a class="min-w-0 break-words hover:underline" href="{{ of_category[c.category.id] }}">{{ c.category.name }}</a><span class="shrink-0 font-medium tabular-nums">{{ money(c.amount, m.currency) }}</span></div>
       <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full bg-brand w-[{{ (c.amount / m.total * 100)|percent }}%]"></div></div>
     </li>
     {% endfor %}
@@ -98,10 +97,11 @@
 {% else %}
 <div class="card empty-state" data-expenses-empty>
   {{ icon("wallet") }}
-  <p>{{ _("expenses.empty_category") if category else _("expenses.empty") }}</p>
-  {% if category %}<a class="btn btn-secondary mt-2" href="{{ href(month, '') }}" data-empty-reset>{{ _("expenses.show_all") }}</a>
+  <p>{{ _("expenses.empty_found") if bar.narrowed else _("expenses.empty") }}</p>
+  {% if bar.narrowed %}<a class="btn btn-secondary mt-2" href="{{ bar.reset_url }}" data-filter-reset data-empty-reset>{{ _("filter.reset_all") }}</a>
   {% elif can_create %}<a class="btn btn-primary mt-2" href="/expenses/new" data-empty-actions>{{ icon("plus", "size-4") }}{{ _("expenses.new") }}</a>
-  {% elif prev %}<a class="btn btn-secondary mt-2" href="{{ href(prev) }}" data-empty-actions>{{ _("expenses.prev") }}</a>{% endif %}
+  {% elif prev %}<a class="btn btn-secondary mt-2" href="{{ bar.address(month=prev) }}" data-empty-actions>{{ _("expenses.prev") }}</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

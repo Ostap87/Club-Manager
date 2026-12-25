@@ -27,7 +27,7 @@ from app.core.tenancy import NotFound, TenantRepository
 from app.core.ui import shown
 from app.modules.athletes.extensions import AthleteFlag
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
-from app.modules.athletes.queries import scoped
+from app.modules.athletes.queries import NAMES_ONLY, scoped
 from app.modules.athletes.service import MemberClubService
 from app.modules.membership import discounts, domain, trainings
 from app.modules.membership.domain import Status
@@ -550,6 +550,7 @@ class MembershipService:
         plan_id: str = "",
         with_left: bool = False,
         narrow: Select[tuple[str]] | None = None,
+        names_only: bool = False,
     ) -> list[Row]:
         """Current membership per visible athlete, with what the person still owes for
         the earlier ones (``Row.earlier``). Athletes who left are skipped, except those
@@ -567,6 +568,8 @@ class MembershipService:
             astmt = astmt.where(Athlete.member_club_id == member_club_id)
         if narrow is not None:
             astmt = astmt.where(Athlete.id.in_(narrow))
+        if names_only:
+            astmt = astmt.options(*NAMES_ONLY)
         gone = AthleteStatus.LEFT.value
         keep_left = with_left or tab == "debtors"
         athletes = [
