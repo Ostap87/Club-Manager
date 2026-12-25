@@ -209,7 +209,7 @@ The widget flags outstanding errors without exposing account identifiers or erro
   storage warnings appear.
 - **Revoked access.** The account switches to "Потрібно підключити знову"; the queue is
   kept.
-- **The `cloud.verify` job (daily at 04:30).** It checks that every uploaded copy still
+- **The `cloud.verify` job (daily at 04:31).** It checks that every uploaded copy still
   exists in Drive. A copy removed from Drive is uploaded again. It also queues files of
   "automatic" areas that have no copy yet, for example files stored while the cloud was
   disconnected.
@@ -358,7 +358,12 @@ Older copies beyond the retention are moved to the Drive trash by the **next**
 `cloud.sync` run (retention runs before the uploads of a run). Before that the job looks in
 Drive for the copies it keeps (the ten newest every time, older ones when the daily check has
 not seen them for 36 hours, at most 50 questions per run). If one is missing or Drive does
-not answer, no backup is deleted in that run.
+not answer, no backup is deleted in that run. When Drive refuses to answer about a copy, or
+has not answered for a day, the cloud tab and "Потребує уваги" say so until it does.
+
+A backup whose name has a later date than its upload was made while the clock of the server
+was wrong. It counts as made when it was uploaded, or when the wrong date was noticed. It
+takes no place among the copies to keep, and is deleted once enough newer backups are there.
 
 Backups made with `python -m app.cli backup create` are queued too; the running server
 uploads them at its next `cloud.sync` run.
@@ -368,7 +373,7 @@ uploads them at its next `cloud.sync` run.
 | Job / command                                   | What it does                                    |
 |-------------------------------------------------|-------------------------------------------------|
 | `cloud.sync` (every 3 min)                      | upload, retry, restore, mirror deletions, quota |
-| `cloud.verify` (daily 04:30)                    | re-upload copies missing in Drive               |
+| `cloud.verify` (daily 04:31)                    | re-upload copies missing in Drive               |
 | `python -m app.cli jobs run cloud.sync`         | run a sync now                                  |
 | `python -m app.modules.cloud key-export`        | print the cloud encryption key                  |
 | `python -m app.modules.cloud fetch-backup`      | download the latest backup from Drive           |

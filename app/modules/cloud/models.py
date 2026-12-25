@@ -42,6 +42,9 @@ BACKUPS_AREA = "backups"
 # file here); an upload found no file here, which says nothing about a copy in the cloud.
 REMOTE_MISSING = "remote_missing"
 LOCAL_MISSING = "local_missing"
+# On an uploaded backup: the cloud does not say whether the copy is there, so the older ones
+# are not deleted. Alone when it refuses; with " since <time>" while it may be temporary.
+UNCONFIRMED = "unconfirmed"
 
 
 class ObjectStatus(StrEnum):

@@ -32,7 +32,8 @@ error of a backup,    the job looks for the copy      uploaded when it is there,
 ====================  ==============================  =========================================
 
 The retention deletes a backup only after the copies it keeps were found in the cloud
-(``sync._apply_backup_retention``).
+(``sync._apply_backup_retention``); when the cloud does not say, ``last_error`` of the kept
+copy does (``UNCONFIRMED``), and :func:`standing_retention` tells the club.
 
 An error does not say in ``status`` what failed: ``CloudObject.delete_failed`` does.
 """
@@ -43,7 +44,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -66,6 +67,7 @@ from app.modules.cloud.areas import BACKUPS, BY_KEY, available_areas, can_read_k
 from app.modules.cloud.models import (
     LOCAL_MISSING,
     REMOTE_MISSING,
+    UNCONFIRMED,
     AccountStatus,
     AreaMode,
     BackupMode,
@@ -83,6 +85,7 @@ RESOURCE = "cloud"
 MODULE = "cloud"
 PROVIDER_GOOGLE = "google_drive"
 ROOT_FOLDER = "Sport Club Manager"
+UNCONFIRMED_AFTER = timedelta(hours=24)  # so long it may be a passing trouble of Google
 
 # Test hooks: an httpx transport for the provider and how connect workers are started.
 http_transport: httpx.BaseTransport | None = None
@@ -198,6 +201,33 @@ def quota_info(session: Session, club_id: str) -> QuotaInfo | None:
         checked_at=checked.timestamp() if checked else None,
         account=acc.account_email,
     )
+
+
+def unconfirmed_since(moment: datetime) -> str:
+    return f"{UNCONFIRMED} since {moment.astimezone(UTC):%Y-%m-%dT%H:%M}"
+
+
+def standing_retention(session: Session, club_id: str) -> CloudObject | None:
+    """The backup because of which old ones are not deleted, when somebody should know:
+    the cloud refuses to say whether it is there, or has not answered for a day."""
+    now = utcnow()
+    for obj in session.scalars(
+        select(CloudObject)
+        .where(
+            CloudObject.club_id == club_id,
+            CloudObject.area == BACKUPS,
+            CloudObject.status == ObjectStatus.UPLOADED.value,
+            CloudObject.last_error.startswith(UNCONFIRMED),
+        )
+        .order_by(CloudObject.storage_key)
+    ):
+        since = (obj.last_error or "").removeprefix(UNCONFIRMED).removeprefix(" since ")
+        if (
+            not since
+            or now - datetime.fromisoformat(since).replace(tzinfo=UTC) >= UNCONFIRMED_AFTER
+        ):
+            return obj
+    return None
 
 
 # ---- service -----------------------------------------------------------------------------

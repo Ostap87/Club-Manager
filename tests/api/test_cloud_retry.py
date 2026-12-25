@@ -3,12 +3,16 @@ never an upload of a file the club has deleted. The table is in ``cloud/service.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.core.db import get_db, utcnow
 from app.core.storage import LocalStorage, current_storage, storage_settings
 from app.modules.cloud import sync
 from app.modules.cloud.models import CloudObject
@@ -30,6 +34,8 @@ class Calls:
         self.fail: list[Exception] = []
         self.checks = 0  # how often it is asked whether a copy is there
         self.no_answer: Exception | None = None
+        self.refused = ""  # the copy Drive says nothing about
+        self.meanwhile: Callable[[str], None] = lambda remote_id: None
         original = sync.make_provider
 
         def make(env: Any, account: Any = None) -> Any:
@@ -44,6 +50,9 @@ class Calls:
         def call(*args: Any, **kwargs: Any) -> Any:
             if name == "exists":
                 self.checks += 1
+                self.meanwhile(args[0])
+                if args[0] == self.refused:
+                    raise PermanentError("http_403")
                 if self.no_answer is not None:
                     raise self.no_answer
                 return real(*args, **kwargs)
@@ -400,10 +409,11 @@ def _backup_copies(
     seed: Seed,
     fake: FakeGoogle,  # noqa: F811
     *rows: tuple[str, str | None, bool],
+    days: tuple[str, ...] = (),
 ) -> None:
     """Backups of 1, 2, ... December, not on the disk: (status, error, still in Drive)."""
     for day, (status, code, there) in enumerate(rows, 1):
-        name = f"scm-backup-2026120{day}-030000.scmenc"
+        name = f"scm-backup-{days[day - 1] if days else f'2026120{day}'}-030000.scmenc"
         fake.files[f"copy-{day}"] = {
             "name": name,
             "parent": "x",
@@ -586,3 +596,186 @@ def test_the_newest_backup_that_is_there_is_fetched(
     name = "scm-backup-20261201-030000.scmenc"
     assert sync.fetch_backup(db, storage_settings()) == name
     assert (storage_settings().backups_dir / name).read_bytes() == b"backup 1"
+
+
+def _told(client: TestClient) -> bool:
+    """The page and «Потребує уваги» say that old backups are not deleted (both or none)."""
+    page = "data-cloud-retention" in client.get("/admin/cloud").text
+    items = [i for i in _of(client, "cloud.failure") if i["key"] == "retention"]
+    assert page is bool(items)
+    return page
+
+
+def test_a_retention_that_stands_still_is_told(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("uploaded", None, True))
+    _keep(admin_client, "latest")
+    calls.no_answer = PermanentError("http_403")
+    for _ in range(2):
+        sync.run_sync(db)
+        assert calls.names == [] and _told(admin_client)
+    calls.no_answer = None
+    sync.run_sync(db)
+    assert calls.names == ["delete"] and not _told(admin_client)
+
+
+def test_a_retention_that_waits_for_a_day_is_told(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("uploaded", None, True))
+    _keep(admin_client, "latest")
+    calls.no_answer = TransientError("timeout")
+    now = utcnow()
+    with monkeypatch.context() as clock:
+        clock.setattr(sync, "utcnow", lambda: now - timedelta(hours=20))
+        sync.run_sync(db)
+    assert not _told(admin_client)
+    for obj in _objects(db):
+        obj.last_error = None
+    db.commit()
+    with monkeypatch.context() as clock:
+        clock.setattr(sync, "utcnow", lambda: now - timedelta(hours=26))
+        sync.run_sync(db)
+    sync.run_sync(db)  # the later tries do not begin the day again
+    assert calls.names == [] and _told(admin_client)
+    _keep(admin_client, "off")  # nothing is to be deleted any more
+    sync.run_sync(db)
+    assert not _told(admin_client)
+
+
+def test_one_refused_copy_does_not_stop_the_daily_check(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("uploaded", None, False))
+    calls.refused = "copy-1"
+    sync.run_verify(db)
+    assert _statuses(db) == ["uploaded", "error"]
+
+
+def test_the_daily_check_leaves_a_row_the_sync_has_finished(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, False), ("uploaded", None, False))
+
+    def finished(remote_id: str) -> None:
+        """While Drive is asked about the first copy, the sync deletes both."""
+        with get_db().session() as other:
+            other.execute(update(CloudObject).values(status="deleted"))
+            other.commit()
+
+    calls.meanwhile = finished
+    sync.run_verify(db)
+    assert calls.checks == 1 and _statuses(db) == ["deleted", "deleted"]
+
+
+def test_a_backup_dated_in_the_future_takes_no_place(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    up = ("uploaded", None, True)
+    _backup_copies(db, seed, fake, up, up, up, days=("20261201", "20261202", "20300101"))
+    _keep(admin_client, "latest")
+    sync.run_sync(db)
+    # Which of the last two is newer is not known: both stay.
+    assert calls.names == ["delete"] and _statuses(db) == ["deleted", "uploaded", "uploaded"]
+    # A backup made after the wrong date was noticed: now the other two are the older ones.
+    later = utcnow() + timedelta(seconds=2)
+    fake.files["new"] = {"name": "n", "parent": "x", "data": b"new"}
+    db.add(
+        CloudObject(
+            club_id=seed.club.id,
+            storage_key=f"backups/scm-backup-{later:%Y%m%d-%H%M%S}.scmenc",
+            area="backups",
+            remote_id="new",
+            status="uploaded",
+        )
+    )
+    db.commit()
+    sync.run_sync(db)
+    by_id = {o.remote_id: o.status for o in _objects(db)}
+    assert by_id == {
+        "copy-1": "deleted",
+        "copy-2": "deleted",
+        "copy-3": "deleted",
+        "new": "uploaded",
+    }
+    assert not fake.files["new"].get("trashed")
+
+
+def test_the_only_backup_is_kept_whatever_its_date(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    up = ("uploaded", None, True)
+    _backup_copies(db, seed, fake, up, days=("20300101",))
+    _keep(admin_client, "latest")
+    sync.run_sync(db)
+    assert calls.names == [] and _statuses(db) == ["uploaded"]
+
+
+# ---- a file that is not on the disk --------------------------------------------------------
+
+
+@pytest.mark.parametrize("mirror", [True, False])
+def test_a_lost_file_ends_when_its_record_lets_it_go(
+    admin_client: TestClient, db: Session, calls: Calls, mirror: bool
+) -> None:
+    key = _uploaded(admin_client, db, calls)
+    admin_client.put("/api/v1/cloud/settings", json={"mirror_deletions": mirror})
+    (storage_settings().uploads_dir / key).unlink()
+    _failed_row(db, last_error="remote_missing")
+    current_storage().delete(key)  # the scan was replaced, or its record deleted for good
+    sync.run_sync(db)
+    assert _objects(db)[0].status == "deleted" and _of(admin_client, "cloud.failure") == []
+
+
+def test_a_restore_asked_before_the_deletion_is_dropped(
+    admin_client: TestClient, db: Session, calls: Calls
+) -> None:
+    key = _uploaded(admin_client, db, calls)
+    (storage_settings().uploads_dir / key).unlink()
+    url = f"/api/v1/cloud/objects/{_objects(db)[0].id}/restore"
+    assert admin_client.post(url).status_code == 202
+    current_storage().delete(key)
+    sync.run_sync(db)
+    assert calls.names == ["delete"] and not current_storage().exists(key)
+
+
+def test_a_restored_file_is_not_a_deleted_one(
+    admin_client: TestClient, db: Session, calls: Calls
+) -> None:
+    key = _uploaded(admin_client, db, calls)
+    admin_client.put("/api/v1/cloud/settings", json={"mirror_deletions": False})
+    current_storage().delete(key)
+    sync.run_sync(db)
+    assert _objects(db)[0].local_deleted
+    url = f"/api/v1/cloud/objects/{_objects(db)[0].id}/restore"
+    assert admin_client.post(url).status_code == 202
+    sync.run_sync(db)
+    obj = _objects(db)[0]
+    assert current_storage().exists(key) and not obj.local_deleted

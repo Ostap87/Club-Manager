@@ -36,6 +36,7 @@ from app.core.backup.service import (
     BackupError,
     BackupKeyNeeded,
     is_valid_backup_name,
+    moment_of,
     verify_backup,
 )
 from app.core.config import Settings
@@ -50,6 +51,7 @@ from app.modules.cloud.areas import BACKUPS, BY_KEY
 from app.modules.cloud.models import (
     LOCAL_MISSING,
     REMOTE_MISSING,
+    UNCONFIRMED,
     AccountStatus,
     AreaMode,
     BackupMode,
@@ -83,6 +85,7 @@ from app.modules.cloud.service import (
     read_tokens,
     spool_dir,
     store_tokens,
+    unconfirmed_since,
 )
 from app.modules.cloud.settings import CloudEnv
 
@@ -95,6 +98,7 @@ SYNC_TIME_BUDGET_SECONDS = 150
 CONFIRM_NEWEST = 10  # asked about every time
 CONFIRM_AGE = timedelta(hours=36)  # older ones: seen by ``cloud.verify`` within this time
 CONFIRM_CALLS = 50  # per run
+CLOCK_SLACK = timedelta(hours=1)  # a date this much ahead is no wrong clock yet
 _MIME = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
@@ -196,6 +200,7 @@ def _ingest_file(session: Session, op: str, key: str, access: dict[str, bool]) -
     if obj is None:
         return 0
     obj.local_deleted = True
+    obj.restore_requested = False
     waiting = obj.status in (ObjectStatus.QUEUED, ObjectStatus.ERROR)
     copied = obj.status == ObjectStatus.UPLOADED or (waiting and obj.remote_id is not None)
     if copied and row is not None and row.mirror_deletions:
@@ -403,6 +408,7 @@ def restore_object(
     # Not ``put_for_row``: the file belongs to a record that is already saved (a photo, a
     # scan) and was only missing on this disk. A failed sync run must not remove it again.
     current_storage().put(obj.storage_key, data)
+    obj.local_deleted = False
     return None
 
 
@@ -567,24 +573,50 @@ def _copy_is_there(
     session: Session, obj: CloudObject, provider: CloudProvider, settings: Settings
 ) -> bool:
     """Look for the copy in the cloud. When it is not there the row says so: queued again
-    when the file is here, finished when the file was deleted on purpose, else an error."""
+    when the file is here, finished when the file was deleted on purpose, else an error.
+
+    The other job may finish the row while the cloud is asked: it is then left alone, and
+    the answer is no longer about it (False)."""
     session.commit()
-    if obj.remote_id and provider.exists(obj.remote_id):
-        obj.verified_at = utcnow()
-        return True
-    local = (
-        (settings.backups_dir / obj.storage_key.rsplit("/", 1)[-1]).is_file()
-        if obj.area == BACKUPS
-        else current_storage().exists(obj.storage_key)
-    )
-    obj.attempts, obj.next_attempt_at, obj.last_error = 0, None, None
-    if local:
-        obj.status, obj.remote_id = ObjectStatus.QUEUED.value, None
-    elif obj.local_deleted:
-        obj.status = ObjectStatus.DELETED.value
+    status, remote_id = obj.status, obj.remote_id
+    there = bool(remote_id) and provider.exists(str(remote_id))
+    session.refresh(obj)
+    if (obj.status, obj.remote_id) != (status, remote_id):
+        return False
+    values: dict[str, Any]
+    if there:
+        values = {"verified_at": utcnow()}
+        if _unconfirmed(obj):
+            values["last_error"] = None
     else:
-        obj.status, obj.last_error = ObjectStatus.ERROR.value, REMOTE_MISSING
-    return False
+        local = (
+            (settings.backups_dir / obj.storage_key.rsplit("/", 1)[-1]).is_file()
+            if obj.area == BACKUPS
+            else current_storage().exists(obj.storage_key)
+        )
+        values = {"attempts": 0, "next_attempt_at": None, "last_error": None}
+        if local:
+            values |= {"status": ObjectStatus.QUEUED.value, "remote_id": None}
+        elif obj.local_deleted:
+            values["status"] = ObjectStatus.DELETED.value
+        else:
+            values |= {"status": ObjectStatus.ERROR.value, "last_error": REMOTE_MISSING}
+    session.execute(
+        update(CloudObject)
+        .where(
+            CloudObject.id == obj.id,
+            CloudObject.status == status,
+            CloudObject.remote_id == remote_id,
+        )
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    session.refresh(obj)
+    return there
+
+
+def _unconfirmed(obj: CloudObject) -> bool:
+    return (obj.last_error or "").startswith(UNCONFIRMED)
 
 
 def _keep_copy(obj: CloudObject) -> None:
@@ -613,8 +645,10 @@ def _look_up_unclear_backups(
                 _keep_copy(obj)
         except AuthError:
             raise
-        except ProviderError:
+        except TransientError:
             return  # the next run asks again
+        except ProviderError:
+            continue
     session.commit()
 
 
@@ -630,21 +664,32 @@ def _apply_backup_retention(
     deleted in this run, because the copies to keep were not all found in the cloud."""
     copies = list(
         session.scalars(
-            select(CloudObject)
-            .where(
+            select(CloudObject).where(
                 CloudObject.club_id == club_id,
                 CloudObject.area == BACKUPS,
                 CloudObject.status.in_(
                     (ObjectStatus.UPLOADED.value, ObjectStatus.DELETE_PENDING.value)
                 ),
             )
-            .order_by(CloudObject.storage_key.desc())  # names sort by time
         )
     )
     keep = 1 if row.backups_mode == BackupMode.LATEST else row.backups_keep
     if row.backups_mode == BackupMode.OFF:
         keep = len(copies)
-    wanted, surplus = copies[:keep], copies[keep:]
+    wanted: list[CloudObject] = []
+    surplus: list[CloudObject] = []
+    for obj, wrong_date in _newest_first(copies, now):
+        up = aware(obj.uploaded_at)
+        if wrong_date and (up is None or up > now):
+            obj.uploaded_at = now  # noticed now: backups made from here on are newer
+        if keep <= 0:
+            surplus.append(obj)
+            continue
+        wanted.append(obj)
+        keep -= not wrong_date
+    for obj in copies:
+        if _unconfirmed(obj) and (not surplus or obj in surplus):
+            obj.last_error = None  # nothing waits for this copy any more
     for obj in wanted:
         if obj.status == ObjectStatus.DELETE_PENDING:  # the club keeps more by now
             _keep_copy(obj)
@@ -654,13 +699,7 @@ def _apply_backup_retention(
         for obj in surplus
     ):
         return True  # nothing to delete in this run
-    try:
-        if not _all_there(session, wanted, provider, settings, now):
-            return False
-    except AuthError:
-        raise
-    except ProviderError as e:
-        log.warning("Cloud retention waits: the kept copies are not confirmed (%s)", e.code)
+    if not _all_there(session, wanted, provider, settings, now):
         return False
     for obj in surplus:
         if obj.status == ObjectStatus.UPLOADED:
@@ -686,10 +725,36 @@ def _all_there(
         if calls >= CONFIRM_CALLS:
             return False
         calls += 1
-        if not _copy_is_there(session, obj, provider, settings):
+        try:
+            if not _copy_is_there(session, obj, provider, settings):
+                return False
+        except AuthError:
+            raise
+        except ProviderError as e:
+            log.warning("Cloud retention waits: a kept copy is not confirmed (%s)", e.code)
+            if not isinstance(e, TransientError):
+                obj.last_error = UNCONFIRMED
+            elif not _unconfirmed(obj):
+                obj.last_error = unconfirmed_since(now)
+            session.commit()
             return False
     session.commit()
     return True
+
+
+def _newest_first(copies: list[CloudObject], now: datetime) -> list[tuple[CloudObject, bool]]:
+    """Backups with the newest first, and whether the date in the name is wrong: later than
+    the upload, or than today. The clock of the server was ahead then; such a copy counts as
+    made when it was uploaded, at the latest now. How it compares with the others of that
+    time is not known, so it takes no place among the copies to keep."""
+    ranked = []
+    for obj in copies:
+        up = min(aware(obj.uploaded_at) or now, now)
+        made = moment_of(obj.storage_key.rsplit("/", 1)[-1]) or up
+        wrong = made > up + CLOCK_SLACK
+        ranked.append((up if wrong else made, obj.storage_key, obj, wrong))
+    ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
+    return [(obj, wrong) for _at, _key, obj, wrong in ranked]
 
 
 def run_sync(
@@ -753,15 +818,23 @@ def run_verify(
             session.commit()
             continue
         try:
-            objects = session.scalars(
-                select(CloudObject).where(
+            ids = session.scalars(
+                select(CloudObject.id).where(
                     CloudObject.club_id == account.club_id,
                     CloudObject.status == ObjectStatus.UPLOADED.value,
                 )
             ).all()
-            for obj in objects:
-                if not _copy_is_there(session, obj, provider, settings):
-                    n += obj.status == ObjectStatus.QUEUED
+            for object_id in ids:
+                # Read again: the check takes long, and cloud.sync goes on meanwhile.
+                obj = session.get(CloudObject, object_id, populate_existing=True)
+                if obj is None or obj.status != ObjectStatus.UPLOADED:
+                    continue
+                try:
+                    if not _copy_is_there(session, obj, provider, settings):
+                        n += obj.status == ObjectStatus.QUEUED
+                except PermanentError as e:  # of this copy only
+                    log.warning("Cloud verify: a copy was not checked (%s)", e.code)
+                    partly_failed(e)
             n += _reconcile_auto(session, account.club_id, settings)
         except AuthError as e:
             account.status, account.last_error = AccountStatus.REAUTH.value, e.code[:64]
@@ -1012,7 +1085,7 @@ def fetch_backup(
     if name:
         stmt = stmt.where(CloudObject.storage_key == f"backups/{name}")
     found: tuple[CloudObject, CloudAccount, CloudProvider] | None = None
-    for obj in session.scalars(stmt.order_by(CloudObject.storage_key.desc())):
+    for obj, _wrong_date in _newest_first(list(session.scalars(stmt)), utcnow()):
         if not obj.remote_id:
             continue
         account = session.scalar(select(CloudAccount).where(CloudAccount.club_id == obj.club_id))

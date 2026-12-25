@@ -23,7 +23,7 @@ from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep
 from app.core.storage.space import format_size
 from app.core.web.templating import PageDep, redirect
-from app.modules.cloud.models import AccountStatus, CloudObject
+from app.modules.cloud.models import UNCONFIRMED, AccountStatus, CloudObject
 from app.modules.cloud.service import (
     MODULE,
     RESOURCE,
@@ -33,6 +33,7 @@ from app.modules.cloud.service import (
     connected_account,
     find_settings_row,
     quota_info,
+    standing_retention,
 )
 from app.modules.cloud.sync import revoke_in_background, start_connect_worker
 
@@ -46,9 +47,13 @@ def widget_context(db: Session, ctx: ClubContext) -> dict[str, Any]:
         return {}
     problem = db.scalar(
         select(CloudObject.id)
-        .where(CloudObject.club_id == ctx.club_id, CloudObject.last_error.is_not(None))
+        .where(
+            CloudObject.club_id == ctx.club_id,
+            CloudObject.last_error.is_not(None),
+            CloudObject.last_error.not_like(f"{UNCONFIRMED}%"),
+        )
         .limit(1)
-    )
+    ) or standing_retention(db, ctx.club_id)
     return {
         "state": AccountStatus(account.status).value,
         "last_sync_at": account.last_sync_at,
@@ -79,6 +84,7 @@ def _page_context(svc: CloudService, storage: Any) -> dict[str, Any]:
         "areas": svc.area_rows(),
         "backup_counts": svc.backup_counts(),
         "errors_list": svc.recent_errors(),
+        "standing": standing_retention(svc.session, svc.ctx.club_id) if acc else None,
         "missing": svc.missing_locally(storage) if acc else [],
         "quota": quota_info(svc.session, svc.ctx.club_id),
         "is_superadmin": svc.ctx.actor.is_superadmin,

@@ -141,6 +141,9 @@
     <h2 id="c-errors" class="card-title">{{ icon("history", "size-5") }}{{ _("cloud.errors.title") }}</h2>
     {% if errors_list and ow %}<form method="post" action="/admin/cloud/retry">{{ csrf() }}<button class="btn btn-secondary py-1 text-xs" type="submit">{{ _("cloud.areas.retry_all") }}</button></form>{% endif %}
   </div>
+  {% if standing %}
+  <div class="px-5 pb-4"><div class="alert alert-warning" role="note" data-cloud-retention>{{ icon("alert") }}<div class="min-w-0 text-sm [overflow-wrap:anywhere]"><p class="font-semibold">{{ _("cloud.retention.title") }}</p><p>{{ _("cloud.retention.text", name=standing.storage_key.rsplit("/", 1)[-1]) }}</p></div></div></div>
+  {% endif %}
   {% if errors_list %}
   <div class="overflow-x-auto"><table class="table table-stacked"><tbody>
   {% for o in errors_list %}

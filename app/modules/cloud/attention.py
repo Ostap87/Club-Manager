@@ -17,7 +17,7 @@ from app.core.attention import (
 )
 from app.core.db import utcnow
 from app.modules.cloud.models import AccountStatus, CloudObject, ObjectStatus
-from app.modules.cloud.service import CloudService
+from app.modules.cloud.service import CloudService, standing_retention
 
 PAGE = "/admin/cloud"
 STUCK_AFTER = timedelta(hours=3)
@@ -65,6 +65,19 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
             detail=_reason(q, account.last_error),
             since=since,
             tone=DANGER if lost or account.last_error == "quota" else WARNING,
+            href=PAGE,
+            action_key="cloud.attention.open",
+        )
+    standing = None if lost else standing_retention(q.session, q.ctx.club_id)
+    if standing is not None:
+        yield AttentionItem(
+            key="retention",
+            occurrence="retention",
+            title=q.t.gettext("cloud.retention.title"),
+            subject=subject,
+            detail=q.t.gettext("cloud.retention.detail"),
+            since=q.day(standing.updated_at),
+            tone=WARNING,
             href=PAGE,
             action_key="cloud.attention.open",
         )
