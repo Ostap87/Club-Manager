@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
-from app.core.db import savepoint
+from app.core.db import begin_write, savepoint
 from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
@@ -50,6 +51,7 @@ OVERLAP = "membership_overlap"  # ``detail`` of the 409: the term shares days wi
 OVER_DEBT = "payment_over_debt"  # the sum is more than is owed for the membership
 DUPLICATE = "payment_duplicate"  # the same sum for the same membership on the same day
 ERR_DAY = "membership.error.day"
+STALE = "membership.error.stale"  # the membership is not what the page has shown
 
 
 def parse_date(raw: Any) -> date | None:
@@ -264,6 +266,25 @@ def snapshot(m: Membership | None) -> dict[str, Any]:
         "sessions_before": m.sessions_before,
         "note": m.note,
     }
+
+
+def seen_as(m: Membership) -> str:
+    """A mark of all that its form writes: a page made before somebody else's change is
+    told apart by it. The discount has a part of its own (``discount_seen``)."""
+    return f"{_mark(_held(m), 32)}:{discount_seen(m)}"
+
+
+def discount_seen(m: Membership) -> str:
+    return _mark({k: v for k, v in discounts.stored(m).items() if k != "base_price"}, 8)
+
+
+def _held(m: Membership) -> dict[str, Any]:
+    """``snapshot`` with the sums written as ``MembershipService.clean`` writes them."""
+    return snapshot(m) | discounts.money_of(m).data()
+
+
+def _mark(values: Mapping[str, Any], length: int) -> str:
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()[:length]
 
 
 def _latest(found: Iterable[Membership]) -> Membership | None:
@@ -865,15 +886,34 @@ class MembershipService:
         confirm: bool | str = False,
     ) -> SaveResult:
         """``confirm``: the answer to a ``Question`` (True, or the token a form was
-        shown): a second membership for days the athlete already has one for."""
+        shown): a second membership for days the athlete already has one for.
+        ``was``: ``seen_as`` of the membership the person corrects; when it is something
+        else by now, nothing is written. Not sent: not compared. When all that is asked for
+        is there already (the answer to the first try was lost), it is as good as saved."""
         if existing is not None:
-            return self._save(raw, existing, confirm)
+            with savepoint(self.session):
+                self._hold(existing)
+                if existing.deleted_at is not None:
+                    raise ValidationFailed({"_": "membership.error.deleted"})
+                if raw.get("was") is not None and raw["was"] != seen_as(existing):
+                    if self._there_already(raw, existing):
+                        return SaveResult(membership=existing)
+                    raise ValidationFailed({"_": STALE})
+                return self._save(raw, existing, confirm)
         with savepoint(self.session):
             # What the question below asks about is read after the others have written:
             # of two people who issue a membership at once the second one is asked.
             lock_athletes(self.session, self.ctx.club_id, [str(raw.get("athlete_id") or "")])
             self.session.expire_all()
             return self._save(raw, None, confirm)
+
+    def _there_already(self, raw: Mapping[str, Any], existing: Membership) -> bool:
+        if self.perms.decision(f"{MEMBERSHIP}.update") == Decision.DENY:
+            return False
+        try:
+            return self.clean(raw, existing) == _held(existing)
+        except ValidationFailed:
+            return False
 
     def _save(
         self, raw: Mapping[str, Any], existing: Membership | None, confirm: bool | str
@@ -922,10 +962,22 @@ class MembershipService:
         self.session.flush()
         return m
 
+    def _hold(self, m: Membership) -> None:
+        """The membership and its payments as they are now, until the end of the
+        transaction: whoever else writes to it waits. The write lock, then the athlete:
+        the order of everybody who takes both (issuing, renewals, the family discount)."""
+        key, athlete_id = m.id, m.athlete_id
+        begin_write(self.session)
+        lock_athletes(self.session, self.ctx.club_id, [athlete_id])
+        self.session.expire_all()
+        if self.session.scalar(select(Membership.id).where(Membership.id == key)) is None:
+            raise NotFound(f"Membership {key}")  # removed for good while we waited
+
     def delete(self, m: Membership) -> None:
         """Refused while the membership has payments: deleting it would take money
         already received out of its month. The payments are deleted first, on purpose,
-        each one by itself."""
+        each one by itself. Not between the check and the writing of a new one, either."""
+        self._hold(m)
         if any(p.deleted_at is None for p in m.payments):
             self.repo._require_admin("delete")
             raise ValidationFailed({"_": "membership.error.has_payments"})
@@ -948,7 +1000,8 @@ class MembershipService:
         shown). Asked, not refused: a sum above what is owed for the membership (a
         slip of a digit, or money taken in advance) and a payment like one already
         there (the same membership, sum and day: two people recording the same cash,
-        or two real payments)."""
+        or two real payments). Both are looked at under the lock, so of the same payment
+        recorded twice at one moment the second one is asked about."""
         self.perms.require(f"{MEMBERSHIP}.read")  # a payment is a part of its membership
         self.perms.require(f"{PAYMENT}.create")
         errors: dict[str, str] = {}
@@ -964,10 +1017,11 @@ class MembershipService:
         method = str(raw.get("method") or PaymentMethod.CASH.value)
         if method not in METHODS:
             errors["method"] = "membership.error.method"
-        if m.deleted_at is not None:
-            errors["_"] = "membership.error.deleted"
         if errors:
             raise ValidationFailed(errors)
+        self._hold(m)
+        if m.deleted_at is not None:
+            raise ValidationFailed({"_": "membership.error.deleted"})
         assert amount is not None and paid_on is not None
         reasons: dict[str, str] = {}
         live = [p for p in m.payments if p.deleted_at is None]

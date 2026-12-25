@@ -471,7 +471,7 @@ def test_the_edit_form_on_the_detail_page_has_an_error_summary(admin_client: Tes
     m = _membership(admin_client, a, _plan(admin_client))
     r = admin_client.post(
         f"/membership/{m['id']}",
-        data={"plan_id": m["plan_id"], "start_date": "", "price": "-5"},
+        data={"plan_id": m["plan_id"], "start_date": "", "price": "-5", "was": m["seen"]},
     )
     assert r.status_code == 422
     assert "data-error-summary" in r.text

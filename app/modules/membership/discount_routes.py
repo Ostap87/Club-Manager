@@ -16,6 +16,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.rbac.service import PermissionService
 from app.core.tenancy import NotFound
+from app.core.web.release import ReleasingRoute
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.membership import discounts, domain
@@ -34,8 +35,8 @@ from app.modules.membership.schemas import (
 )
 from app.modules.membership.service import MEMBERSHIP, MembershipService, PlanService, parse_date
 
-web = APIRouter(include_in_schema=False)
-api = APIRouter(prefix="/membership/discounts", tags=["membership"])
+web = APIRouter(include_in_schema=False, route_class=ReleasingRoute)
+api = APIRouter(prefix="/membership/discounts", tags=["membership"], route_class=ReleasingRoute)
 
 PAGE = "/admin/membership-discounts"
 TAB = "membership_discounts"

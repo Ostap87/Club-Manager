@@ -435,6 +435,7 @@ def test_correcting_a_discounted_membership(admin_client: TestClient) -> None:
     assert r.json()["errors"] == {"discount_rule_id": "membership.error.discount_only_new"}
     # The page corrects the base and takes the discount away.
     form = {"csrf_token": csrf(admin_client), "plan_id": plan, "start_date": m["start_date"]}
+    form["was"] = admin_client.get(url).json()["seen"]
     page = admin_client.get(f"/membership/{m['id']}").text
     assert 'name="base_price"' in page and 'name="discount_remove"' in page
     r = admin_client.post(
