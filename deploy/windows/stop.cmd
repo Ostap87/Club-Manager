@@ -14,5 +14,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%HELPER%" stop
 exit /b %ERRORLEVEL%
 
 :no_helper
-echo NOT STOPPED: server.ps1 is missing. Copy it from deploy\windows to %~dp0
+echo NOT STOPPED: server.ps1 is missing. Copy it from deploy\windows to "%~dp0"
 exit /b 1

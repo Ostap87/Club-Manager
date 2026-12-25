@@ -189,10 +189,16 @@ def _sections(script: str) -> dict[str, str]:
     return {key: "\n".join(lines) for key, lines in out.items()}
 
 
+def _failed(where: str) -> str:
+    return f'if not "%ERRORLEVEL%"=="0" goto {where}'
+
+
 def test_the_windows_update_never_calls_a_failure_fine() -> None:
-    parts = _sections(_read("deploy/windows/update.cmd"))
-    # Labels of the way that installs: everything before the first way out of a failure.
-    way = ("", "backup", "stop", "release", "pulled")
+    script = _read("deploy/windows/update.cmd")
+    parts = _sections(script)
+    # The way that installs: everything before the first way out of a failure.
+    names = list(parts)
+    way = names[: names.index("no_version")]
     main = "\n".join(parts[name] for name in way)
     # The commit that was running is remembered before anything changes.
     assert main.index("git rev-parse HEAD") < main.index("backup create") < main.index("git pull")
@@ -207,10 +213,13 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
         ("uv sync --no-dev", "back"),
         ("tailwind.py build", "back"),
         ("db upgrade", "migration_failed"),
+        ("call :start", "new_silent"),
     ):
         after = main[main.index(step) :].splitlines()[1]
-        assert after == f"if errorlevel 1 goto {where}", step
-    assert "||" not in main.partition("[1/6]")[2]
+        assert after == _failed(where), step
+    # "errorlevel 1" does not see the negative code of a program that crashed.
+    for name in ("update.cmd", "run.cmd"):
+        assert "if errorlevel" not in "\n".join(_sections(_read(f"deploy/windows/{name}")).values())
     # The task is off and the server gone before the code changes; looked at once more
     # before the database does. A release is checked before anything is touched.
     stop = main.index("call :server stop")
@@ -218,30 +227,41 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
     assert main.index(":server hold") < stop < main.index("git pull")
     again = main.index("call :server stop", stop + 1)
     assert main.index("tailwind.py build") < again < main.index("db upgrade")
-    assert main[again:].splitlines()[1] == "if errorlevel 1 goto back"
+    assert main[again:].splitlines()[1] == _failed("back")
+    # Where to go back to is on the disk before the server stops and before the database.
+    assert main.index("call :save") < stop
+    assert main[again:].index("SCMUP_DIRTY=1") < main[again:].index("call :save")
+    assert main[again:].index("call :save") < main[again:].index("db upgrade")
     # "Server is up" is said on the way that installed what was meant, and only there.
     assert main.rstrip().endswith("exit /b 0") and main.count("exit /b 0") == 1
     assert all("Server is up" not in text for name, text in parts.items() if name not in way)
-    failures = set(parts) - {*way, "start", "server"}
+    helpers = {"start", "server", "save", "way_back"}
+    failures = set(parts) - {*way, *helpers}
     assert failures >= {"pull_failed", "back", "back_failed", "migration_failed", "new_silent"}
-    assert failures >= {"stop_failed", "hold_failed", "wrong_commit", "stays_off"}
-    for name in failures:
-        assert parts[name].rstrip().endswith("exit /b 1"), name
+    assert failures >= {"stop_failed", "hold_failed", "wrong_commit", "stays_off", "dirty"}
+    for name in failures - {"not_marked"}:
+        last = parts[name].rstrip().splitlines()[-1]
+        assert last == "exit /b 1" or last.startswith("goto "), name
         assert "exit /b 0" not in parts[name], name
-    # Dependencies or CSS: the code goes back, its dependencies with it, then the start.
+    # Dependencies or CSS: the code goes back, its dependencies with it, then the start; but
+    # not when an earlier try had begun the migrations.
     back = parts["back"]
     assert (
-        back.index("git reset --keep %OLD%")
+        back.index("if defined SCMUP_DIRTY goto dirty")
+        < back.index("git reset --keep %SCMUP_OLD%")
         < back.index("uv sync --no-dev")
         < back.index("tailwind.py build")
-        < back.index("call :start")
+        < back.index("goto start_old")
     )
     # Migrations: nothing is started; the backup and the way back are only printed.
-    failed = parts["migration_failed"]
-    commands = [line for line in failed.splitlines() if not line.startswith(("echo", "exit"))]
-    assert commands == []
-    assert "%BACKUP%" in failed and 'backup restore "%BACKUP%" --yes' in failed
-    assert "git reset --keep %OLD%" in failed and "NOT started" in failed
+    for name in ("migration_failed", "dirty", "way_back"):
+        lines = [line for line in parts[name].splitlines() if line]
+        commands = [x for x in lines if not x.startswith(("echo", "exit", "if defined BACKUP"))]
+        assert commands == ([] if name == "way_back" else ["call :way_back"]), name
+    assert "NOT started" in parts["migration_failed"]
+    failed = parts["way_back"]
+    assert 'backup restore "%SCMUP_BACKUP%" --yes' in failed
+    assert "git reset --keep %SCMUP_OLD%" in failed
     # Ready means /healthz says 200 (the server runs on a database of its own version) and
     # comes from a process that began after this start.
     assert "call :server confirm -Since %SINCE%" in parts["start"]
@@ -263,7 +283,7 @@ def test_the_windows_task_does_not_serve_after_failed_migrations() -> None:
     parts = _sections(_read("deploy/windows/run.cmd"))
     main = parts[""]
     upgrade = main.index("db upgrade")
-    assert main[upgrade:].splitlines()[1] == "if errorlevel 1 goto upgrade_failed"
+    assert main[upgrade:].splitlines()[1] == _failed("upgrade_failed")
     # Not under an old server that still holds the port.
     assert main.index("goto port_taken") < upgrade
     assert upgrade < main.index("uvicorn")

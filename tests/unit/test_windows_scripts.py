@@ -46,8 +46,10 @@ class P { static int Main(string[] a) {
 """
 
 # State is files in STUB_STATE: "log" (what was called), "schema" (the version of the
-# database), "disabled" (the task), and switches the tests set: "kill" (denied, never, slow),
-# "fail" (a step of uv), "revive" (the task starts the server again once after it ended).
+# database), "disabled" (the task), "bk1", "bk2"... (the schema each backup holds), and
+# switches the tests set: "kill" (denied, never, slow), "fail" and "crash" (a step of uv ends
+# with 1, or as a program that crashed), "once" (only the first time), "slow" (a step of uv),
+# "silent" (the server ends at once), "revive" (the task starts the server again once).
 STUB = r"""
 import http.server, json, os, subprocess, sys, time
 from pathlib import Path
@@ -62,7 +64,7 @@ def log(text):
     with open(S / "log", "a") as f:
         f.write(text + "\n")
 def start_task():
-    subprocess.Popen(["cmd.exe", "/d", "/c", os.environ["SCM_OPS"] + "\\run.cmd"],
+    subprocess.Popen('cmd.exe /d /s /c ""' + os.environ["SCM_OPS"] + '\\run.cmd""',
         creationflags=0x08000000 | 0x200, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
 version = (APP / "VERSION").read_text().strip()
@@ -88,7 +90,14 @@ elif name == "taskkill":
         if not (S / "disabled").exists():
             start_task()
     sys.exit(done.returncode)
-elif "uvicorn" in args:
+elif name == "uv" and "uvicorn" in args:
+    # "uv run" starts the program of the environment, by its full path.
+    if switch("silent"):
+        sys.exit(1)
+    at = args.index("uvicorn")
+    sys.exit(subprocess.call([sys.executable, sys.argv[0], "served",
+        str(APP / ".venv" / "Scripts" / "uvicorn.exe"), *args[at + 1:]]))
+elif name == "served":
     log("serve " + version)
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -101,18 +110,28 @@ elif "uvicorn" in args:
     Srv(("127.0.0.1", int(args[args.index("--port") + 1])), H).serve_forever()
 else:
     log(line)
-    fail = switch("fail")
-    if fail and fail in line:
-        if "upgrade" in fail:
-            (S / "schema").write_text("half")
-        sys.exit(1)
+    if switch("slow") and switch("slow") in line:
+        time.sleep(15)
+    for how in ("fail", "crash"):
+        step = switch(how)
+        if step and step in line:
+            if "upgrade" in step:
+                (S / "schema").write_text("half")
+            if switch("once"):
+                (S / how).unlink()
+            if how == "crash":
+                import ctypes
+                ctypes.windll.kernel32.ExitProcess(0xC0000005)
+            sys.exit(1)
     if "upgrade" in args:
         have = switch("schema")
         if have not in ("", "half") and have > version:
             sys.exit(1)  # alembic: Can't locate revision
         (S / "schema").write_text(version)
     if "backup" in args:
-        print("Created C:\\made up\\backup.zip (1 KB, 0.1 s)")
+        n = len(list(S.glob("bk*"))) + 1
+        (S / f"bk{n}").write_text(switch("schema"))
+        print(f"Created C:\\made up\\backup{n}.zip (1 KB, 0.1 s)")
 """
 
 MODULE = r"""
@@ -216,26 +235,39 @@ class Pc:
             return None
 
     def script(self, name: str, *args: str) -> tuple[int, str]:
-        done = subprocess.run(
-            ["cmd.exe", "/d", "/c", str(self.ops / name), *args],
-            env=self.env,
-            stdin=subprocess.DEVNULL,
-            stdout=(out := self.state / "out").open("wb"),
-            stderr=subprocess.STDOUT,
-            timeout=200,
-        )
+        with (out := self.state / "out").open("wb") as file:
+            done = subprocess.run(
+                self.line(name, *args),
+                env=self.env,
+                cwd=self.ops,
+                stdin=subprocess.DEVNULL,
+                stdout=file,
+                stderr=subprocess.STDOUT,
+                timeout=300,
+            )
         text = out.read_text(errors="replace")
         print(text)
         return done.returncode, text
 
-    def popen(self, *args: str) -> subprocess.Popen[bytes]:
+    def line(self, name: str, *args: str) -> str:
+        return f'cmd.exe /d /s /c ""{self.ops / name}" {" ".join(args)}"'
+
+    @property
+    def pending(self) -> str:
+        path = self.ops / "update-pending.txt"
+        return path.read_text() if path.exists() else ""
+
+    def popen(self, *args: str, cwd: Path | None = None) -> subprocess.Popen[bytes]:
         quiet = subprocess.DEVNULL
-        process = subprocess.Popen(args, env=self.env, stdin=quiet, stdout=quiet, stderr=quiet)
+        command = args if len(args) > 1 else args[0]
+        process = subprocess.Popen(
+            command, env=self.env, cwd=cwd or self.ops, stdin=quiet, stdout=quiet, stderr=quiet
+        )
         self.others.append(process)
         return process
 
     def serve(self) -> None:
-        self.popen("cmd.exe", "/d", "/c", str(self.ops / "run.cmd"))
+        self.popen(self.line("run.cmd"))
         self.wait_for("1")
         (self.state / "log").unlink()
 
@@ -243,7 +275,7 @@ class Pc:
         # Not the launcher of a virtual environment: its child would hold the port.
         python = getattr(sys, "_base_executable", sys.executable)
         process = self.popen(python, "-m", "http.server", str(self.port), "--bind", "127.0.0.1")
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             with socket.socket() as s:
                 if s.connect_ex(("127.0.0.1", self.port)) == 0:
@@ -251,7 +283,7 @@ class Pc:
         raise AssertionError("the stranger did not start")
 
     def wait_for(self, version: str) -> None:
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 90
         while self.answer() != version:
             assert time.monotonic() < deadline, self.read("log")
             time.sleep(0.2)
@@ -297,26 +329,55 @@ def test_stop_ends_the_server_and_says_zero_when_there_is_none(pc: Pc) -> None:
     assert pc.script("stop.cmd")[0] == 0
 
 
-def test_stop_knows_a_real_uvicorn(pc: Pc) -> None:
-    """The processes as ``uv run`` makes them: uvicorn.exe, python of the environment, and
-    the python below it that holds the port."""
-    package = pc.app / "app"
-    package.mkdir()
-    (package / "__init__.py").touch()
-    (package / "main.py").write_text(
+def _real_uvicorn(pc: Pc, folder: Path) -> subprocess.Popen[bytes]:
+    """The processes as ``uv run`` makes them in an installation: uvicorn.exe of its
+    environment, python of the environment, and the python below it that holds the port."""
+    scripts = folder / ".venv" / "Scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy(Path(sys.executable).with_name("uvicorn.exe"), scripts)
+    (folder / "app").mkdir()
+    (folder / "app" / "__init__.py").touch()
+    (folder / "app" / "main.py").write_text(
         "async def serve(scope, receive, send):\n"
         "    if scope['type'] != 'http': return\n"
         "    await send({'type': 'http.response.start', 'status': 200, 'headers': []})\n"
         "    await send({'type': 'http.response.body', 'body': b'1'})\n"
         "def create_app(): return serve\n"
     )
-    uvicorn = str(Path(sys.executable).with_name("uvicorn.exe"))
-    port = ("--port", str(pc.port), "--app-dir", str(pc.app))
-    started = pc.popen(uvicorn, "app.main:create_app", "--factory", *port)
+    command = (str(scripts / "uvicorn.exe"), "app.main:create_app", "--factory")
+    # In its folder: uvicorn imports "app" from the current one, never the real program.
+    started = pc.popen(*command, "--port", str(pc.port), cwd=folder)
     pc.wait_for("1")
+    return started
+
+
+def test_stop_knows_a_real_uvicorn(pc: Pc) -> None:
+    started = _real_uvicorn(pc, pc.app)
     assert pc.script("stop.cmd")[0] == 0
     assert pc.answer() is None
     assert started.wait(10) is not None
+
+
+def test_stop_leaves_the_same_program_of_another_folder_alone(pc: Pc) -> None:
+    started = _real_uvicorn(pc, pc.app.parent / "other")
+    code, out = pc.script("stop.cmd")
+    assert code != 0 and "another program" in out
+    assert started.poll() is None and pc.answer() == "1"
+    assert pc.read("log") == ""
+
+
+def test_a_process_this_user_may_not_end_is_known_before(pc: Pc) -> None:
+    """The function alone, asked about a process of Windows: nothing is ended."""
+    ask = (
+        "$ast = [Management.Automation.Language.Parser]::ParseFile("
+        f"'{pc.ops / 'server.ps1'}', [ref]$null, [ref]$null);"
+        "$f = $ast.Find({ $args[0].Name -eq 'Test-Denied' -and $args[0].Body }, $true);"
+        "Invoke-Expression $f.Extent.Text; Test-Denied 4; Test-Denied $PID; Test-Denied 999999"
+    )
+    done = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ask], env=pc.env, capture_output=True, text=True
+    )
+    assert done.stdout.split() == ["True", "False", "False"], done.stderr
 
 
 def test_stop_waits_for_a_slow_end(pc: Pc) -> None:
@@ -359,6 +420,7 @@ def test_stop_never_cuts_migrations_short(pc: Pc) -> None:
     result, out = pc.script("stop.cmd")
     assert result != 0 and "migrations" in out
     assert running.poll() is None
+    assert pc.read("log") == ""  # the task that runs them was not ended either
 
 
 def test_stop_finds_the_helper_in_the_checkout(pc: Pc) -> None:
@@ -380,7 +442,21 @@ def test_update_installs_the_new_version(pc: Pc) -> None:
     code, out = pc.script("update.cmd")
     assert code == 0 and "Server is up" in out
     assert (pc.head, pc.read("schema"), pc.answer()) == (pc.v2, "2", "2")
-    assert not pc.disabled
+    assert not pc.disabled and pc.pending == ""
+    assert "do not close this window" in out
+
+
+def test_update_in_a_folder_with_an_ampersand(tmp_path: Path, stub_exe: Path) -> None:
+    pc = Pc(tmp_path / "Tom & Co", stub_exe)
+    try:
+        pc.serve()
+        assert pc.script("update.cmd", "v2.0.0", pc.v2)[0] == 0
+        assert pc.answer() == "2"
+        pc.switch("fail", "db upgrade")
+        code, out = pc.script("update.cmd")
+        assert code == 1 and f'del "{pc.ops}' in out and "not recognized" not in out
+    finally:
+        pc.close()
 
 
 @pytest.mark.parametrize("kill", ["denied", "never"])
@@ -425,15 +501,108 @@ def test_failed_migrations_leave_the_server_and_the_task_off(pc: Pc) -> None:
     assert code == 1 and "migrations did not finish" in out and "/ENABLE" in out
     assert pc.answer() is None and pc.disabled
     assert "schtasks /Run" not in pc.read("log")
-    # A failure of the next run does not start the server on such a database either.
-    pc.switch("fail", "sync")
-    code, out = pc.script("update.cmd")
-    assert code == 1 and "NOT started" in out
-    assert pc.answer() is None and pc.disabled
+    # The next tries fail too: nothing starts on such a database, no old code is put back,
+    # and the way back is still the version and the backup from before the first try.
+    for step in ("db upgrade", "sync"):
+        pc.switch("fail", step)
+        code, out = pc.script("update.cmd")
+        assert code == 1 and "NOT started" in out
+        assert f"git reset --keep {pc.v1}" in out and f"--keep {pc.v2}" not in out
+        assert 'restore "C:\\made up\\backup1.zip"' in out
+        assert "No migration was applied" not in out
+        assert pc.answer() is None and pc.disabled and pc.head == pc.v2
+    assert (pc.read("bk1"), pc.read("bk2")) == ("1", "half")
     # The cause is gone: the update ends as it should.
     (pc.state / "fail").unlink()
     assert pc.script("update.cmd")[0] == 0
-    assert pc.answer() == "2" and not pc.disabled
+    assert pc.answer() == "2" and not pc.disabled and pc.pending == ""
+
+
+def test_a_crash_is_a_failure(pc: Pc) -> None:
+    """The code of a program that crashed is negative; "if errorlevel 1" is false then."""
+    pc.serve()
+    pc.switch("crash", "backup create")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "the backup failed" in out and pc.answer() == "1"
+    pc.switch("crash", "db upgrade")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "migrations did not finish" in out
+    assert pc.answer() is None and pc.disabled and "schtasks /Run" not in pc.read("log")
+
+
+def test_the_task_does_not_serve_after_a_crash_of_the_migrations(pc: Pc) -> None:
+    pc.switch("crash", "db upgrade")
+    assert pc.script("run.cmd")[0] == 1
+    assert "serve" not in pc.read("log")
+
+
+def test_a_failed_step_brings_the_old_version_back(pc: Pc) -> None:
+    pc.serve()
+    pc.switch("once", "1")
+    pc.switch("crash", "sync")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "is running again" in out
+    assert (pc.head, pc.answer(), pc.pending) == (pc.v1, "1", "") and not pc.disabled
+
+
+def test_an_update_whose_window_was_closed_goes_back_to_the_first_version(pc: Pc) -> None:
+    pc.serve()
+    pc.switch("slow", "sync")
+    closed = pc.popen(pc.line("update.cmd"))
+    deadline = time.monotonic() + 90
+    while "uv sync" not in pc.read("log"):
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    taskkill = Path(os.environ["SYSTEMROOT"], "System32", "taskkill.exe")
+    subprocess.run([taskkill, "/PID", str(closed.pid), "/T", "/F"], capture_output=True)
+    (pc.state / "slow").unlink()
+    assert pc.head == pc.v2 and pc.disabled and pc.v1 in pc.pending
+    # The next try fails before the migrations: version 1 and its task are back.
+    pc.switch("once", "1")
+    pc.switch("fail", "sync")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "is running again" in out
+    assert (pc.head, pc.answer(), pc.pending) == (pc.v1, "1", "") and not pc.disabled
+
+
+def test_a_silent_new_version_comes_with_the_way_back(pc: Pc) -> None:
+    pc.serve()
+    pc.env["SCM_START_WAIT"] = "5"
+    pc.switch("silent", "1")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "NOT CONFIRMED" in out and "no longer in the program" in out
+    assert f"git reset --keep {pc.v1}" in out and "backup1.zip" in out
+    # It answers in the end: that update is over, the next one does not go back to it.
+    (pc.state / "silent").unlink()
+    (pc.state / "log").unlink()
+    pc.popen(pc.line("run.cmd"))
+    pc.wait_for("2")
+    pc.switch("fail", "db upgrade")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and f"git reset --keep {pc.v2}" in out and "backup2.zip" in out
+
+
+def test_two_updates_do_not_run_at_once(pc: Pc) -> None:
+    pc.serve()
+    pc.switch("slow", "backup")
+    first = pc.popen(pc.line("update.cmd"))
+    deadline = time.monotonic() + 90
+    while "backup" not in pc.read("log"):
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    code, out = pc.script("update.cmd")
+    assert code == 1 and "another update.cmd is working" in out
+    assert first.wait(200) == 0
+    assert pc.answer() == "2" and pc.read("log").count("backup create") == 1
+
+
+def test_a_task_that_was_off_stays_off(pc: Pc) -> None:
+    pc.switch("disabled", "1")
+    pc.switch("once", "1")
+    pc.switch("fail", "sync")
+    code, out = pc.script("update.cmd")
+    assert code == 1 and f"schtasks /Change /TN {TASK} /ENABLE" in out
+    assert pc.head == pc.v1 and pc.disabled and pc.answer() is None
 
 
 def test_failed_dependencies_bring_the_old_version_back(pc: Pc) -> None:

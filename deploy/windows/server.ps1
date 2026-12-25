@@ -7,6 +7,7 @@
 #   status   say in one line what is on the port. 0 = the club's server, 3 = nothing runs,
 #            4 = a process that is not (or cannot be proved to be) the club's,
 #            5 = the port is free, but a process of the club is still there.
+#   healthy  0 = the club's server listens and /healthz says 200, 3 = not so.
 #   hold     switch the task off, so that it cannot start the server by itself.
 #            0 = it was on, 3 = it was off already, 1 = could not.
 #   release  switch the task on again.
@@ -72,22 +73,32 @@ function Test-InApp($P) {
 function Test-Tool($P) { $P.Name -match '^(python[\d.w]*|uv|uvicorn)\.exe$' }
 function Test-Server($P) { (Test-Tool $P) -and $P.CommandLine -match '\bapp\.main:create_app\b' }
 
+function Test-NamesApp($P) {
+    $P.CommandLine -and $P.CommandLine.IndexOf($App, [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
 # The oldest process of the club above a listener ("uv run", which started python), or
-# nothing when there is no proof that the listener is the club's.
+# nothing when there is no proof that the listener is the club's. The name of the program is
+# no proof: another copy of it may be served from another folder. One process of the line has
+# to belong to SCM_APP ("uv run" starts SCM_APP\.venv\Scripts\uvicorn.exe).
 function Get-ClubRoot($All, [int]$Id) {
-    @(Get-Line $All $Id | Where-Object { (Test-Server $_) -or (Test-InApp $_) }) | Select-Object -Last 1
+    $club = @(Get-Line $All $Id | Where-Object { (Test-Server $_) -or (Test-InApp $_) })
+    if (@($club | Where-Object { (Test-InApp $_) -or (Test-NamesApp $_) })) { $club[-1] }
 }
 
 # Servers of this port that do not listen (yet, or any more).
 function Get-OtherServer($All) {
-    @($All.Values | Where-Object { (Test-Server $_) -and $_.CommandLine -match "--port[ =]$Port(\s|$)" })
+    @($All.Values | Where-Object {
+            (Test-Server $_) -and $_.CommandLine -match "--port[ =]$Port(\s|$)" -and
+            (Get-ClubRoot $All ([int]$_.ProcessId))
+        })
 }
 
 # Migrations of this installation that the task had begun.
 function Get-Migration($All) {
     @($All.Values | Where-Object {
             (Test-Tool $_) -and $_.CommandLine -match '\bapp\.cli\s+db\s+upgrade\b' -and
-            ((Test-InApp $_) -or $_.CommandLine.IndexOf($App, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+            ((Test-InApp $_) -or (Test-NamesApp $_))
         })
 }
 
@@ -111,10 +122,11 @@ function Get-Refusal($All, [int]$Id) {
 function Test-Denied([int]$Id) {
     try {
         $p = [Diagnostics.Process]::GetProcessById($Id)
-        [void]$p.Handle
+        # Not the property: PowerShell gives $null for it instead of the error.
+        [void]$p.get_Handle()
         $false
     }
-    catch [ArgumentException] { $false }
+    catch [ArgumentException], [InvalidOperationException] { $false }
     catch { $true }
 }
 
@@ -128,7 +140,17 @@ function Invoke-Tool([string]$Line) {
 }
 
 function Stop-Server {
+    # Before the task is ended, which could cut its migrations short: let them finish.
+    $until = [DateTime]::UtcNow.AddSeconds($StopWait)
     $all = Get-Snapshot
+    while ($migrations = @(Get-Migration $all)) {
+        if ([DateTime]::UtcNow -gt $until) {
+            Write-Host "NOT STOPPED: migrations of the database still run, $(Show-Process $all $migrations[0].ProcessId). They are never cut short: wait and try again."
+            return 1
+        }
+        Start-Sleep 1
+        $all = Get-Snapshot
+    }
     foreach ($id in Get-ListenerId) {
         $why = Get-Refusal $all $id
         if (-not $why) {
@@ -231,6 +253,13 @@ function Show-Status {
     3
 }
 
+function Test-Healthy {
+    $all = Get-Snapshot
+    $listeners = @(Get-ListenerId)
+    if (-not $listeners -or @($listeners | Where-Object { -not (Get-ClubRoot $all $_) })) { return 3 }
+    if ((Get-Health) -eq 200) { 0 } else { 3 }
+}
+
 function Set-Hold {
     try {
         if ("$((Get-ScheduledTask -TaskName $Task).State)" -eq 'Disabled') { return 3 }
@@ -280,6 +309,7 @@ try {
     $code = switch ($Action) {
         'stop' { Stop-Server }
         'status' { Show-Status }
+        'healthy' { Test-Healthy }
         'hold' { Set-Hold }
         'release' { Clear-Hold }
         'confirm' { Confirm-Start }

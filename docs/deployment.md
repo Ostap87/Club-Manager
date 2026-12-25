@@ -585,7 +585,7 @@ settings).
 
    ```powershell
    $ops = "$env:USERPROFILE\club-manager-ops"
-   $action    = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\cmd.exe" -Argument "/c `"$ops\run.cmd`""
+   $action    = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\cmd.exe" -Argument "/d /s /c `"`"$ops\run.cmd`"`""
    $trigger   = New-ScheduledTaskTrigger -AtStartup
    $principal = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType S4U -RunLevel Limited
    $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
@@ -612,8 +612,9 @@ settings).
    PC itself first and start the funnel afterwards.
 
 **Updating:** run `%USERPROFILE%\club-manager-ops\update.cmd` on the PC, or over SSH
-(`ssh <pc> club-manager-ops\update.cmd`), **as administrator**: Windows may refuse other
-windows to end the server that the task started. It makes a backup, stops the app, runs
+(`ssh <pc> club-manager-ops\update.cmd`). **Run it as administrator** (right click,
+"Run as administrator"): without that Windows may refuse to end the server that the task
+started, and the update stops before it changes anything. It makes a backup, stops the app, runs
 `git pull --ff-only`, `uv sync`, the CSS build and migrations, starts the task again and
 waits for `/healthz`. It ends with `Server is up` and exit code 0 only when the version it
 meant to install answers from a process that was started by this update; every failure ends
@@ -632,7 +633,7 @@ is refused.
 | `git pull` | starts the version that was running | nothing changed |
 | `uv sync` or the CSS build | returns the code to the commit that was running (`git reset --keep`), installs its dependencies, builds its CSS, starts it | the old version runs, no migration was applied; if the way back fails too, the server stays stopped and the commands are printed |
 | the migrations | does **not** start the server | the database may be changed in part: the task is switched off, also after a restart of the PC; the script names the backup it made in step 1 and prints the commands that put the old code and that backup back |
-| the new version does not answer in 2 minutes | nothing more | the new code and its migrations are in place; see `logs\server.log` |
+| the new version does not answer in 2 minutes | prints the commands that go back to the old version and the backup; what was entered after the backup is then no longer in the program | the new code and its migrations are in place; see `logs\server.log` |
 
 After failed migrations either remove the cause and run `update.cmd` again, or follow the
 printed commands (`git reset --keep <old commit>`, `uv sync --no-dev`, the CSS build,
@@ -642,7 +643,10 @@ restore keeps the present data in `data\restore-previous-<time>`).
 
 From the stop until the start the task is switched off, so that its "restart every minute"
 cannot bring the server back in the middle. If the window of the update was closed half way,
-run `update.cmd` again: it switches the task on at the end.
+run `update.cmd` again as administrator: it switches the task on at the end. Until a version
+runs again, `update-pending.txt` in `club-manager-ops` keeps the commit and the backup from
+before the first try, so a second failed try still prints the right way back. Two updates
+cannot run at once: the second one ends with a message.
 
 `run.cmd` does not start the server either when the migrations fail (an older version always
 fails on the database of a newer one) or when the port is taken. The task tries again
@@ -666,8 +670,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\scm-scripts\deploy
 if ($LASTEXITCODE -eq 0) {
     Copy-Item $env:TEMP\scm-scripts\deploy\windows\* $env:USERPROFILE\club-manager-ops
     & $env:USERPROFILE\club-manager-ops\update.cmd $tag
+    if ($LASTEXITCODE -ne 0 -and -not (Test-Path $env:USERPROFILE\club-manager-ops\update-pending.txt)) {
+        Start-ScheduledTask ClubManager   # refused early, nothing changed: the server goes on
+    }
 }
 ```
+
+The server is stopped before the scripts are copied. If `update.cmd` then refuses at once (a
+wrong tag, no backup), the last lines start the version that was running again. They do not
+when `update-pending.txt` is there: the update stopped half way, follow what it printed.
 
 Notes:
 
