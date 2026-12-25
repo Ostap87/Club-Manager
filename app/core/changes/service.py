@@ -356,10 +356,10 @@ class ChangeRequestService:
             was, is_now = cr.before.get(f), now.get(f)
             if was == is_now:
                 return False
-            if was and is_now and (f.endswith("_id") or f in h.links):
+            if f.endswith("_id") or f in h.links:
                 if isinstance(was, list) and isinstance(is_now, list):
                     return sorted(map(str, was)) != sorted(map(str, is_now))
-                return True
+                return bool(was or is_now)  # nothing is nothing, however it is written
             return words_of(f, was) != words_of(f, is_now)
 
         return any(differs(f) for f in cr.payload)
