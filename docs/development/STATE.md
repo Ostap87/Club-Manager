@@ -309,16 +309,17 @@ Decisions worth keeping in mind:
 
 Left for the next version:
 
-- The other reminders (membership, certificate, policy, equipment, tournament, team) keep the
-  text they were queued with; only the debt is checked again before sending.
-- A notice to the staff goes to the old Telegram chat when the person relinked it meanwhile.
+- A letter to the staff without a rule (a notice, not a reminder) goes to the old Telegram
+  chat when the person relinked it meanwhile.
+- A letter flagged and unflagged while two processes talk to the mail server may keep the
+  older mark; the installation runs one process (`mail/sync.py`, `apply_pending`).
+- `Row` in `membership/service.py` is shared by the blocks of the home page and not frozen.
 - A debt of an older membership entered after a newer one was told is not told; lowering the
   days of a rule by more than 31 loses some debts (`docs/notifications.md`).
 - A crash between an upload and its commit leaves an unknown second copy in Google Drive.
 - Hints of the forms written by hand are not joined to their fields in many modules.
 - A policy with days to check is shown at the athlete and the tournament, not in "Needs
   attention".
-- The home page of an administrator reads the memberships twice.
 
 ## Release 1.5.0
 
