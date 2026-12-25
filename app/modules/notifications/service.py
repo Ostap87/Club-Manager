@@ -51,7 +51,7 @@ from app.modules.notifications.models import (
     ReminderRule,
     RuleKind,
 )
-from app.modules.notifications.rules import KIND_RESOURCES, KINDS, PROGRAM_TROUBLE
+from app.modules.notifications.rules import KIND_RESOURCES, KINDS, MAX_DAYS, PROGRAM_TROUBLE
 
 NOTIFICATION = "notification"
 CHANNELS = tuple(c.value for c in Channel)
@@ -79,7 +79,8 @@ def _list(raw: Any) -> list[str]:
 
 class MissedDebts(NeedsConfirmation):
     """A rule about debts is being switched on together with the missed ones: the person
-    sees how many people would hear at once, and confirms that number."""
+    sees how many people would hear at once, and confirms that number (without the accounts
+    he may not see: at least so many)."""
 
     def __init__(self, people: int, reminders: int) -> None:
         super().__init__(
@@ -203,7 +204,7 @@ class RuleService:
         v["kind"] = kind
         try:
             days = int(str(get("days_before", 0) or 0))
-            if not 0 <= days <= 365:
+            if not 0 <= days <= MAX_DAYS:
                 raise ValueError
             v["days_before"] = days
         except ValueError:
@@ -289,11 +290,15 @@ class RuleService:
     ) -> dict[str, Any]:
         """``effective_from`` of a rule about debts that is being switched on by this change:
         today, or none when the person wants the missed debts too (``include_missed``) and
-        has seen how many people would hear (``confirm``). Any other change keeps the day."""
+        has seen how many people would hear (``confirm``). Of the other changes only the
+        number of days moves it, by as much: who was new stays new, who was missed, missed."""
         if not _reminds_of_debts(v["kind"], v["enabled"]):
             return {}
         if existing is not None and _reminds_of_debts(existing.kind, existing.enabled):
-            return {}
+            if existing.effective_from is None:
+                return {}
+            moved = timedelta(days=v["days_before"] - existing.days_before)
+            return {"effective_from": existing.effective_from + moved}
         wanted = raw.get("include_missed")
         if wanted is not True and str(wanted or "") not in ("1", "true", "on"):
             return {"effective_from": self.ctx.today()}
@@ -303,7 +308,8 @@ class RuleService:
             club_id=self.ctx.club_id,
             updated_by=self.ctx.actor.user_id,
         )
-        people, reminders = missed_debts(self.session, draft, self.ctx.today())
+        unseen = kept_hidden(self.session, self.ctx.actor, v["user_ids"])
+        people, reminders = missed_debts(self.session, draft, self.ctx.today(), unseen)
         question = MissedDebts(people, reminders)
         if people and not question.accepts(raw.get("confirm") or ""):
             raise question

@@ -250,7 +250,7 @@ def test_the_form_asks_with_the_count(
     r = admin_client.post("/notifications/rules/new", data=form)
     assert r.status_code == 422, r.text
     assert "data-missed-question" in r.text
-    assert "Нагадувань: 3. Отримувачів: 1." in r.text
+    assert "Нагадувань: щонайменше 3. Отримувачів: щонайменше 1." in r.text
     assert "Борг10" not in r.text  # no names
     writes = [s for s in statements if re.match(r"\s*insert into (notif|remind)", s, re.I)]
     assert writes == []
@@ -262,7 +262,7 @@ def test_the_form_asks_with_the_count(
     start = TODAY - timedelta(days=DAYS_AFTER + 2)
     _m(admin_client, a, _plan(admin_client, "Ще"), start_date=start.isoformat())
     r = admin_client.post("/notifications/rules/new", data={**form, "confirm": token[1]})
-    assert r.status_code == 422 and "Нагадувань: 4." in r.text
+    assert r.status_code == 422 and "щонайменше 4." in r.text
     token = re.search(r'name="confirm" value="([^"]+)"', r.text)
     assert token is not None
     r = admin_client.post(

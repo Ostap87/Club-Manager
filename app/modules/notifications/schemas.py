@@ -68,8 +68,8 @@ class RuleIn(BaseModel):
     emails: list[str] | None = None
     to_cabinets: bool | None = None
     # Only when a rule about debts is created enabled or switched on: also the debts whose
-    # reminder day is over. 409 ``missed_debts`` tells how many ``people`` would get how many
-    # ``reminders``; the same call with ``confirm: true`` accepts it.
+    # reminder day is over. 409 ``missed_debts`` tells how many ``people`` (at least) would
+    # get how many ``reminders``; the same call with ``confirm: true`` accepts it.
     include_missed: bool | None = None
     confirm: bool | None = None
 

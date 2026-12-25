@@ -262,9 +262,9 @@ def test_the_count_tells_nothing_of_a_person_the_form_does_not_show(
     the number says "at least"."""
     a = athlete(admin_client, "Боржник", home)
     _m(admin_client, a, _plan(admin_client), start_date=_ago(8))
-    owner = add_user(db, seed.club, "owner1", "Owner1-pass-123", Role.ADMIN, superadmin=True)
     seed.admin.is_superadmin = False
     db.commit()
+    owner = add_user(db, seed.club, "owner1", "Owner1-pass-123", Role.ADMIN, superadmin=True)
     rule = ReminderRule(
         club_id=seed.club.id,
         name="Борг",

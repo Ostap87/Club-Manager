@@ -65,7 +65,8 @@ from app.modules.notifications.rules import (
     PROGRAM_TROUBLE,
     Item,
     Memo,
-    debt_of,
+    debts_of,
+    debts_to_come,
     due_items,
 )
 from app.modules.notifications.settings import NotifySettings, get_notify_settings
@@ -306,11 +307,17 @@ def queue(
     path: str | None = None,
     athlete_id: str | None = None,
     last_day: date | None = None,
+    same: Iterable[str] = (),
 ) -> Delivery | None:
     """Add a queued delivery unless one with the same dedup key exists. ``athlete_id``
     marks a personal cabinet's notice: the athlete it is about. ``last_day``: after this
-    day of the club it is not sent any more (``Delivery.last_day``)."""
+    day of the club it is not sent any more (``Delivery.last_day``). ``same``: other keys
+    under which it was told already."""
     if session.scalar(select(Delivery.id).where(Delivery.dedup_key == key)) is not None:
+        return None
+    if same and session.scalar(
+        select(Delivery.id).where(Delivery.dedup_key.in_(list(same))).limit(1)
+    ):
         return None
     d = Delivery(
         club_id=club_id,
@@ -355,6 +362,7 @@ def queue_items(
     n = 0
     for item in items:
         rendered = render(rule.kind, **item.context)
+        same = item.same_told(rule)
         for r in recipients:
             if not r.can_see(item):
                 continue
@@ -369,30 +377,38 @@ def queue_items(
                 rule_id=rule.id,
                 path=item.path,
                 last_day=last_day(item, not_before),
+                same=[dedup_key(*parts, r.channel, r.address) for parts in same],
             ):
                 n += 1
     return n
 
 
-def missed_debts(session: Session, rule: ReminderRule, today: date) -> tuple[int, int]:
+def missed_debts(
+    session: Session, rule: ReminderRule, today: date, unseen: Iterable[str] = ()
+) -> tuple[int, int]:
     """How many people would hear of the debts whose reminder day is over, and how many
     reminders that makes (a person and a debt; two channels are one). By the queries the
     scan itself uses, without what was told already; nothing is queued. ``rule`` may be one
-    that is not stored yet."""
+    that is not stored yet. ``unseen``: accounts the person who asks may not know of; they
+    are not counted, so the page says "at least"."""
     items = [i for i in due_items(session, rule, today) if i.occasion < today]
     if not items:
         return 0, 0
     told = set(session.scalars(select(Delivery.dedup_key).where(Delivery.rule_id == rule.id)))
+    hidden = set(unseen)
+    parts = {i.entity_id: [i.key_parts(rule), *i.same_told(rule)] for i in items} if told else {}
     found = {
         (r.user_id or f"{r.channel}:{r.address}", "", i.entity_id)
         for r in recipients_for(session, rule)
         for i in items
-        if r.can_see(i) and dedup_key(*i.key_parts(rule), r.channel, r.address) not in told
+        if r.user_id not in hidden
+        and r.can_see(i)
+        and told.isdisjoint(dedup_key(*p, r.channel, r.address) for p in parts.get(i.entity_id, ()))
     }
     found |= {
         (user_id, "cabinet", i.entity_id)
-        for user_id, i, key in cabinet.would_hear(session, rule, items, today)
-        if key not in told
+        for user_id, i, keys in cabinet.would_hear(session, rule, items, today)
+        if told.isdisjoint(keys)
     }
     return len({who for who, *_ in found}), len(found)
 
@@ -604,6 +620,7 @@ def _message(
 ACCESS_REVOKED = "Access revoked"
 OUT_OF_DATE = "No longer relevant"
 DEBT_GONE = "Nothing is owed any more"
+DEBT_APART = "The debt has a reminder of its own"
 DEBT_KINDS = frozenset(
     {RuleKind.MEMBERSHIP_DEBT.value, f"{cabinet.PREFIX}{RuleKind.MEMBERSHIP_DEBT.value}"}
 )
@@ -683,27 +700,52 @@ def still_allowed(
     return d.athlete_id is None or cabinet.still_allowed(session, d, now=now)
 
 
-def debt_now(session: Session, d: Delivery) -> Rendered | str:
+def debt_now(session: Session, d: Delivery, today: date) -> Rendered | str:
     """A reminder of a debt waited (a retry, the quiet hours, the queue): its words with what
-    is owed at this moment, or the reason not to send it. The membership it is about is the
-    one its dedup key was made of. When that one is paid, a debt left for another membership
-    is not named here: it has its own day and its own reminder, which the scan finds."""
+    is owed at this moment, or the reason not to send it.
+
+    The membership it is about is the one its dedup key was made of. When that one is paid,
+    deleted or begins on another day, and something is still owed, the reminder is dropped
+    only if the scan tells that debt itself (today or on a day ahead) or its own reminder
+    waits; otherwise nobody would, and this one names the latest unpaid membership."""
     rule = session.get(ReminderRule, d.rule_id) if d.rule_id is not None else None
     athlete_id = d.athlete_id or _link_id(d.link, "/athletes/")
     if rule is None or rule.kind != RuleKind.MEMBERSHIP_DEBT or athlete_id is None:
+        return OUT_OF_DATE
+    items = debts_of(session, rule, athlete_id)
+    if items is None:
+        return OUT_OF_DATE
+    if not items:
         return DEBT_GONE
 
-    def about(item: Item) -> bool:
-        parts = item.key_parts(rule)
+    def keys(item: Item) -> list[str]:
+        every = (item.key_parts(rule), *item.same_told(rule))
         if d.athlete_id is not None:
-            key = cabinet.notice_key(parts, d.athlete_id, d.channel, str(d.recipient_user_id))
-        else:
-            key = dedup_key(*parts, d.channel, d.recipient)
-        return key == d.dedup_key
+            who = str(d.recipient_user_id)
+            return [cabinet.notice_key(p, d.athlete_id, d.channel, who) for p in every]
+        return [dedup_key(*p, d.channel, d.recipient) for p in every]
 
-    item = debt_of(session, rule, athlete_id, about)
+    item = next((i for i in items if d.dedup_key in keys(i)), None)
     if item is None:
-        return DEBT_GONE
+        others = {
+            i.entity_id: session.scalars(
+                select(Delivery).where(Delivery.dedup_key.in_(keys(i)))
+            ).all()
+            for i in items
+        }
+        waiting = (DeliveryStatus.QUEUED.value, DeliveryStatus.SENDING.value)
+        if (
+            any(not others[i.entity_id] for i in debts_to_come(rule, items, today))
+            or any(
+                o.status in waiting or o.next_attempt_at is not None
+                for found in others.values()
+                for o in found
+            )
+            # Cancelled before and tried again by hand, when another one has told it.
+            or (d.dedup_key == _freed(d) and any(others.values()))
+        ):
+            return DEBT_APART
+        item = items[0]
     if d.athlete_id is not None:
         return cabinet.text_again(session, d, item) or ACCESS_REVOKED
     if d.recipient_user_id is not None:
@@ -713,6 +755,11 @@ def debt_now(session: Session, d: Delivery) -> Rendered | str:
         if not reader.can_see(item):
             return ACCESS_REVOKED
     return render(d.kind, **item.context)
+
+
+def _freed(d: Delivery) -> str:
+    """The key of a reminder of a debt that was cancelled: its own is free for the scan."""
+    return dedup_key("freed", d.id)
 
 
 def _event_allowed(session: Session, d: Delivery, user_id: str) -> bool:
@@ -918,7 +965,7 @@ def dispatch(
                 if reason is None and not still_allowed(session, d, rules_ok, now):
                     reason = ACCESS_REVOKED
                 if reason is None and d.kind in DEBT_KINDS:
-                    found = debt_now(session, d)
+                    found = debt_now(session, d, local.date())
                     if isinstance(found, Rendered):
                         text = found
                     else:
@@ -951,8 +998,11 @@ def dispatch(
                 stats["failed"] += 1
                 continue
         if reason is not None:
-            # A debt that comes back (a payment taken back) is told: the key is free again.
-            free = {"dedup_key": dedup_key(DEBT_GONE, d.id)} if reason == DEBT_GONE else {}
+            # A debt that comes back (a payment taken back) or a rule that is switched on
+            # again: the key is free, and the scan tells what it finds then. Not after a dead
+            # member club: what was cancelled with it is not sent when it is back.
+            told_later = d.kind in DEBT_KINDS and reason not in clubs.CANCEL_REASON.values()
+            free = {"dedup_key": _freed(d)} if told_later else {}
             # Conditional: another worker may have sent it since it was read.
             stopped = session.execute(
                 update(Delivery)
@@ -1008,7 +1058,8 @@ def dispatch(
         channel = channels.get(d.channel)
         written = _aware(d.created_at)
         late = ""
-        if guard is None and written is not None and now - written >= LATE:
+        # A text made again a moment ago is of today.
+        if guard is None and text is None and written is not None and now - written >= LATE:
             day = written.astimezone(club_timezone(session, d.club_id))
             late = t.gettext("notifications.msg.late", date=day.strftime("%d.%m.%Y"))
         try:

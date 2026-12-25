@@ -309,6 +309,8 @@ class Notice:
     # Nothing when the account was told about the same page after this moment.
     unless_told_since: datetime | None = None
     last_day: date | None = None  # see ``Delivery.last_day``
+    # Other ``key`` s that mean the same was told already (``Item.same_told``).
+    same: Iterable[tuple[object, ...]] = ()
 
 
 def _text(o: Owner, kind: str, context: dict[str, Any]) -> Rendered:
@@ -358,6 +360,7 @@ class Queuer:
                     self.session, self.club_id, PREFIX + notice.kind, notice.path, recipient, since
                 ):
                     continue
+                same = [notice_key(k, notice.athlete_id, channel, o.user_id) for k in notice.same]
                 delivery = d.queue(
                     self.session,
                     club_id=self.club_id,
@@ -369,6 +372,7 @@ class Queuer:
                     path=notice.path,
                     athlete_id=notice.athlete_id,
                     last_day=notice.last_day,
+                    same=same,
                 )
                 if delivery is not None:
                     n += 1
@@ -532,6 +536,7 @@ def queue_rule(
             path=f"{PAGE_OF.get(rule.kind, '/my')}?a={item.athlete_id}",
             rule_id=rule.id,
             last_day=last_day(item, not_before),
+            same=item.same_told(rule),
         )
         q.add(notice, found)
     return q.queued
@@ -574,9 +579,10 @@ def _hearers(
 
 def would_hear(
     session: Session, rule: ReminderRule, due: list[Item], today: date
-) -> list[tuple[str, Item, str]]:
-    """(account, item, dedup key) of the notices :func:`queue_rule` would make of ``due``.
-    The application is the channel every cabinet has, so its key stands for all."""
+) -> list[tuple[str, Item, set[str]]]:
+    """(account, item, dedup keys) of the notices :func:`queue_rule` would make of ``due``;
+    a key that is there already means it was told. The application is the channel every
+    cabinet has, so its keys stand for all."""
     if not rule.to_cabinets or not cabinets_ready(session, rule.club_id):
         return []
     items = rule_items(session, rule, today, due)
@@ -584,7 +590,10 @@ def would_hear(
         (
             o.user_id,
             i,
-            notice_key(i.key_parts(rule), o.athlete.id, Channel.IN_APP.value, o.user_id),
+            {
+                notice_key(parts, o.athlete.id, Channel.IN_APP.value, o.user_id)
+                for parts in (i.key_parts(rule), *i.same_told(rule))
+            },
         )
         for o, i in _hearers(session, rule, items, today)
     ]
