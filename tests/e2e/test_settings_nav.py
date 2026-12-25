@@ -134,6 +134,8 @@ def test_home_page_cards(browser: Browser, base_url: str, viewport: dict[str, in
     expect(page.locator("[data-settings-section]").first).to_be_visible()
     expect(page.locator("[data-admin-groups]")).to_have_count(0)
     rows = page.locator("[data-settings-page]")
+    # The rare ones are folded: opened, they are as tall as the others.
+    page.evaluate("document.querySelectorAll('details.fold-item').forEach(d => { d.open = true })")
     heights = rows.evaluate_all("els => els.map(e => e.getBoundingClientRect().height)")
     floor = 56 if viewport is PHONE else 44
     assert heights and min(heights) >= floor - 0.5, heights

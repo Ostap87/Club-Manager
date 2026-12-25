@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.changes.service import ChangeRequestService
 from app.core.context import ClubContext
-from app.core.db import begin_write, savepoint
+from app.core.db import begin_write, read_once, savepoint
 from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.events.bus import bus
 from app.core.i18n import Translator
@@ -620,6 +620,16 @@ class MembershipService:
             )
         rows = [r for r in rows if _in_tab(r, tab)]
         return sorted(rows, key=lambda r: (r.ends, r.athlete.sort_name, r.athlete.id))
+
+    def everybody(self, today: date) -> list[Row]:
+        """``rows`` of everybody, with those who left and still owe: the home page asks for
+        the same ones twice (its block and what needs attention), so they are read once a
+        request. Of the athletes only the names are read with them. What of the money the
+        viewer may see is up to the caller; do not change the rows."""
+        key = ("membership.rows", self.ctx.club_id, self.ctx.actor, self.ctx.include_deleted, today)
+        return list(
+            read_once(self.session, key, lambda: self.rows(today, with_left=True, names_only=True))
+        )
 
     # ---- trainings ----------------------------------------------------------------------
 

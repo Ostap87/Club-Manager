@@ -1,7 +1,8 @@
 {% extends "core/layout.html" %}
 {% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_fold.html" import fold with context %}
 {# The settings home page (settings.md 2.7): one card per section, one row per page this
-   administrator may open. The cards are the navigation: no tab rows, no select. #}
+   administrator may open, the rare ones under «Додатково». The cards are the navigation: no tab rows, no select. #}
 {% block title %}{{ _("nav.admin") }}{% endblock %}
 {% block header %}
 <div class="page-head mb-6">
@@ -15,31 +16,44 @@
 </div>
 {% endblock %}
 {% block content %}
+{% macro page_row(t, waiting=False) %}
+{% set lead = _(t.lead_key) %}
+{% set first = lead.split(". ", 1) %}
+<li>
+  <a href="{{ t.href }}" class="settings-home-row" data-settings-page="{{ t.key }}">
+    <span class="settings-home-icon" aria-hidden="true">{{ icon(t.icon, "size-5") }}</span>
+    <span class="min-w-0 flex-1">
+      <span class="flex flex-wrap items-center gap-2">
+        <span class="text-sm font-medium">{{ _(t.title_key or t.label_key) }}</span>
+        {% if waiting %}<span class="badge badge-warning" data-settings-waiting>{{ _("admin.home.waiting") }}</span>{% endif %}
+        {% if t.head_only %}<span class="badge badge-muted">{{ _("admin.head_only") }}</span>{% endif %}
+      </span>
+      <span class="mt-0.5 line-clamp-2 block text-xs text-ink-500 dark:text-ink-400">{{ first[0] }}{% if first|length > 1 %}.{% endif %}</span>
+    </span>
+    <span class="shrink-0 text-ink-500 dark:text-ink-400" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
+  </a>
+</li>
+{% endmacro %}
 <div class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3" data-settings-home>
-  {% for g in home_groups %}
+  {% for g in admin_tab_groups %}
   <section class="card p-0" data-settings-section="{{ g.key }}" aria-labelledby="settings-section-{{ g.key }}">
     <div class="card-header">
       <h2 class="card-title" id="settings-section-{{ g.key }}">{{ icon(g.icon, "size-5") }}{{ _(g.label_key) }}</h2>
     </div>
     <ul class="divide-y divide-line-soft">
-      {% for t in g.tabs %}
-      {% set lead = _(t.lead_key) %}
-      {% set first = lead.split(". ", 1) %}
-      <li>
-        <a href="{{ t.href }}" class="settings-home-row" data-settings-page="{{ t.key }}">
-          <span class="settings-home-icon" aria-hidden="true">{{ icon(t.icon, "size-5") }}</span>
-          <span class="min-w-0 flex-1">
-            <span class="flex flex-wrap items-center gap-2">
-              <span class="text-sm font-medium">{{ _(t.title_key or t.label_key) }}</span>
-              {% if t.head_only %}<span class="badge badge-muted">{{ _("admin.head_only") }}</span>{% endif %}
-            </span>
-            <span class="mt-0.5 line-clamp-2 block text-xs text-ink-500 dark:text-ink-400">{{ first[0] }}{% if first|length > 1 %}.{% endif %}</span>
-          </span>
-          <span class="shrink-0 text-ink-500 dark:text-ink-400" aria-hidden="true">{{ icon("chevron-right", "size-4") }}</span>
-        </a>
-      </li>
-      {% endfor %}
+      {% for t in g.main %}{{ page_row(t, t.key in g.waiting) }}{% endfor %}
     </ul>
+    {# What is set up once: folded, but its line names every page, so nothing is lost. #}
+    {% if g.more %}
+    {% set names = [] %}{% for t in g.more %}{% set _add = names.append(_(t.title_key or t.label_key)) %}{% endfor %}
+    <div class="settings-more" data-settings-more="{{ g.key }}">
+      {% call fold(_("admin.home.more"), lead=names|join(", "), id="settings-more-" ~ g.key) %}
+      <ul class="divide-y divide-line-soft">
+        {% for t in g.more %}{{ page_row(t) }}{% endfor %}
+      </ul>
+      {% endcall %}
+    </div>
+    {% endif %}
   </section>
   {% endfor %}
 </div>

@@ -26,9 +26,10 @@ def upcoming(session: Session, ctx: ClubContext, today: date | None = None) -> d
     perms = PermissionService(session, ctx.actor)
     events: list[dict[str, Any]] = []
     if perms.can_read(ATHLETE_CORE):
-        athletes = session.scalars(
+        athletes = session.execute(
             scoped(
-                select(Athlete).where(
+                # Not the athletes themselves: the whole club is read for a few birthdays.
+                select(Athlete.id, Athlete.birth_date, Athlete.last_name, Athlete.first_name).where(
                     Athlete.club_id == ctx.club_id,
                     Athlete.deleted_at.is_(None),
                     Athlete.status != AthleteStatus.LEFT.value,
@@ -36,16 +37,16 @@ def upcoming(session: Session, ctx: ClubContext, today: date | None = None) -> d
                 ctx,
             )
         )
+        days = [today + timedelta(days=offset) for offset in range(DAYS + 1)]
         for a in athletes:
-            for offset in range(DAYS + 1):
-                day = today + timedelta(days=offset)
+            for offset, day in enumerate(days):
                 if birthday_on(a.birth_date, day):
                     events.append(
                         {
                             "kind": "birthday",
                             "on": day,
                             "days": offset,
-                            "title": a.short_name,
+                            "title": f"{a.last_name} {a.first_name}",
                             "age": day.year - a.birth_date.year,
                             "href": f"/athletes/{a.id}",
                         }

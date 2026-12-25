@@ -31,7 +31,7 @@ from app.core.contact_ways import (
     ways_from_form,
 )
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import read_once, utcnow
 from app.core.errors import ValidationFailed
 from app.core.events.bus import DomainEvent, bus
 from app.core.models import ChangeRequest
@@ -787,12 +787,18 @@ class MemberClubService:
         return self.repo.list(stmt.order_by(MemberClub.sort_order, MemberClub.name))
 
     def visible(self) -> Sequence[MemberClub]:
-        """Active clubs the actor may see (coach scope applies)."""
-        clubs = self.list(active_only=True)
-        if self.ctx.actor.is_admin:
-            return clubs
-        allowed = self.coach_clubs(self.ctx.actor.user_id)
-        return [c for c in clubs if c.id in allowed]
+        """Active clubs the actor may see (coach scope applies). Every block of a page asks
+        for them: read once a request."""
+
+        def read() -> list[MemberClub]:
+            clubs = self.list(active_only=True)
+            if self.ctx.actor.is_admin:
+                return [*clubs]
+            allowed = self.coach_clubs(self.ctx.actor.user_id)
+            return [c for c in clubs if c.id in allowed]
+
+        key = ("member_clubs", self.ctx.club_id, self.ctx.actor, self.ctx.include_deleted)
+        return [*read_once(self.session, key, read)]
 
     def find(self, id_: str) -> MemberClub | None:
         return self.session.scalar(self.repo.query().where(MemberClub.id == id_))

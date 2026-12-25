@@ -17,7 +17,7 @@ from app.core.auth.service import AuthService
 from app.core.auth.sign_in_changes import note
 from app.core.config import Settings
 from app.core.context import Actor, ClubContext
-from app.core.db import utcnow
+from app.core.db import read_once, utcnow
 from app.core.errors import NeedsConfirmation, ValidationFailed
 from app.core.filters import FilterBar
 from app.core.models import STAFF_ROLES, User, UserClub, UserSession
@@ -591,6 +591,11 @@ class InboxService:
         ).all()
 
     def unread_count(self) -> int:
+        """Read once a request: the bell of every page and a block of the home page."""
+        key = ("notifications.unread", self.ctx.club_id, self.user_id)
+        return read_once(self.session, key, self._count_unread)
+
+    def _count_unread(self) -> int:
         return int(
             self.session.scalar(
                 select(func.count(Notification.id)).where(

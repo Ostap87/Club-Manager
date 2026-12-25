@@ -582,7 +582,7 @@ def test_interrupted_send_is_not_resent_automatically(
     assert 'type="checkbox" name="confirm" value="1" required' in html
     assert 'type="hidden" name="confirm"' not in html
     retry = f"/mail/outbox/{out.id}/retry"
-    form = {"csrf_token": page_csrf(admin_client, page)}
+    form = {"csrf_token": page_csrf(admin_client, page), "sender": "club@example.org"}
     for value in ({}, {"confirm": "0"}):
         r = admin_client.post(retry, data=form | value, follow_redirects=False)
         assert r.status_code == 303 and "mail.error.retry_unconfirmed" in r.headers["set-cookie"]
@@ -1019,7 +1019,7 @@ def test_another_smtp_server_on_a_refused_mailbox_asks_for_a_check_and_lets_the_
     assert len(server.sent) == 1 and db.scalar(select(MailOutbox)).status == "sent"
 
 
-def test_a_new_password_requeues_failed_letters_without_their_old_reason(
+def test_a_new_password_lets_held_letters_go_and_leaves_failed_ones(
     admin_client: TestClient, db: Session, settings: Settings, server: FakeServer, jobs: list
 ) -> None:
     mb = connect(admin_client)
@@ -1037,11 +1037,9 @@ def test_a_new_password_requeues_failed_letters_without_their_old_reason(
     r = admin_client.patch(f"/api/v1/mail/mailboxes/{mb['id']}", json={"password": PASSWORD})
     assert r.status_code == 200
     db.expire_all()
-    for row in (failed, held):
-        assert (row.status, row.last_error, row.attempts) == ("queued", None, 0)
-    out = admin_client.get(f"/api/v1/mail/mailboxes/{mb['id']}/outbox").json()
-    assert [o["category"] for o in out] == [None, None]
+    assert (held.status, held.last_error, held.attempts) == ("queued", None, 0)
+    assert (failed.status, failed.last_error, failed.attempts) == ("error", "auth_535", 3)
     run_jobs(jobs)
     sync.work_now(mb["id"], settings)
     full_sync(db, settings, mb["id"])
-    assert sorted(m.rcpts[0] for m in server.sent) == ["a@example.org", "b@example.org"]
+    assert [m.rcpts[0] for m in server.sent] == ["b@example.org"]

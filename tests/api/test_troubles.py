@@ -27,7 +27,7 @@ from tests.api.test_attention import _of
 from tests.api.test_storage_monitor import GB, MB, FakeDisk, _low, disk  # noqa: F401
 from tests.conftest import ADMIN_PASSWORD, Seed, add_user
 
-NOW = utcnow()
+NOW = utcnow()  # of each test anew (``healthy``): the sources look at the real clock
 STEP = timedelta(minutes=15)
 
 
@@ -39,6 +39,7 @@ def healthy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[None]:
     """Backups are not looked at in most tests; the club is not a new one."""
+    monkeypatch.setitem(globals(), "NOW", utcnow())
     monkeypatch.setattr(backup, "_settings", None)
     seed.club.created_at = NOW - timedelta(days=400)
     db.commit()
@@ -67,8 +68,9 @@ def _outside(db: Session) -> list[Delivery]:
     )
 
 
-def _tell(db: Session, now: datetime = NOW) -> int:
+def _tell(db: Session, now: datetime | None = None) -> int:
     """Two looks a quarter of an hour apart, the second at ``now``."""
+    now = now or NOW
     return troubles.tell(db, now - STEP) + troubles.tell(db, now)
 
 
@@ -76,10 +78,10 @@ def _titles(db: Session) -> list[str]:
     return [d.title for d in _told(db)]
 
 
-def _break(job_id: str = "membership.daily_check", at: datetime = NOW) -> Path:
+def _break(job_id: str = "membership.daily_check", at: datetime | None = None) -> Path:
     path = storage_settings().data_dir / "jobs" / f"{job_id}.failed"
     path.parent.mkdir(parents=True, exist_ok=True)
-    stamp = at.timestamp()
+    stamp = (at or NOW).timestamp()
     path.write_text(
         f'{{"since": {stamp}, "at": {stamp}, "count": 1, "error": "ValueError"}}', "utf-8"
     )

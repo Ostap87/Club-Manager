@@ -1,7 +1,7 @@
 {% from "core/partials/_icons.html" import icon %}
-<nav class="mb-6 flex flex-wrap gap-2" aria-label="{{ _('telegram_hub.title') }}" data-tg-tabs>
+<nav class="subtabs mb-6" aria-label="{{ _('telegram_hub.title') }}" data-tg-tabs>
   {% for key, href, ic in (("conversations", "/telegram", "inbox"), ("chats", "/telegram/chats", "users"), ("posts", "/telegram/posts", "send"), ("broadcasts", "/telegram/broadcasts", "bell")) %}
-  <a class="btn btn-sm {{ 'btn-primary' if section == key else 'btn-secondary' }}" href="{{ href }}"{% if section == key %} aria-current="page"{% endif %}>{{ icon(ic, "size-4") }}{{ _("telegram_hub.section." ~ key) }}</a>
+  <a class="subtab{% if section == key %} subtab-active{% endif %}" href="{{ href }}"{% if section == key %} aria-current="page"{% endif %}>{{ icon(ic, "size-4") }}{{ _("telegram_hub.section." ~ key) }}</a>
   {% endfor %}
 </nav>
 {% if not bot_configured %}

@@ -16,7 +16,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import Storage, StorageDep
-from app.core.web.release import APIRouter
+from app.core.web.release import APIRouter, off_the_loop
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.duplicates import CODE
 from app.modules.athletes.schemas import DuplicateOut
@@ -49,7 +49,7 @@ async def _off_the_loop(work: Callable[..., Response], *args: Any) -> Response:
     request waited. The request's database session is used by that one thread from
     here on; the route touches it no more (``app.modules.shop.import_router`` does the
     same)."""
-    return await run_in_threadpool(work, *args)
+    return await off_the_loop(work, *args)
 
 
 def _attachment(name: str, data: bytes) -> Response:

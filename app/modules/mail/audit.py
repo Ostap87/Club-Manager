@@ -44,7 +44,9 @@ ENTITIES: list[AuditEntity] = [
             "recipients": "mail.audit.field.recipients",
             "size": "mail.audit.field.size",
             "attachments": "mail.audit.field.attachments",
+            "author": "mail.audit.field.author",
         },
+        refs={"author": "user"},
         values={
             "provider": choice("mail.preset."),
             "imap_security": _SECURITY,

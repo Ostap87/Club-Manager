@@ -29,7 +29,7 @@ def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
     perms = PermissionService(db, ctx.actor)
     svc = MembershipService(db, ctx, perms, get_settings().currency)
     # With those who left and still owe: they count among the debtors only.
-    rows = svc.rows(ctx.today(), with_left=True)
+    rows = svc.everybody(ctx.today())
     owing = [r for r in rows if r.owes]
     # A sum per currency (as the payments summary: money of two currencies is not one
     # number), the club's first.

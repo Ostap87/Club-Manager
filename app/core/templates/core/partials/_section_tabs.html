@@ -1,0 +1,24 @@
+{# The pages of one entry of the menu («Зв'язок») as one row of tabs above the header of each
+   of them. ``section_tabs``: the entry (``NavEntry.tabs``), None on every other page. A page's
+   own switch below it is ``.subtabs``, so that the two rows are never alike. The star pins
+   the current page to the top of the menu, as the star of a menu row does.
+   On the first page of a tab the row wraps, so that on a phone every page is seen at once;
+   further in (a conversation, a form) it is one line that scrolls sideways. #}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf with context %}
+{% set whole = path in section_tabs.tabs|map(attribute="href") %}
+<div class="section-tabs{% if whole %} section-tabs-whole{% endif %}" data-section-tabs="{{ section_tabs.key }}" data-no-print>
+  <nav class="tabs{% if not whole %} settings-row{% endif %}" aria-label="{{ section_tabs.label }}"{% if not whole %} data-settings-row{% endif %}>
+    {% for c in section_tabs.tabs %}
+    <a href="{{ c.href }}" class="tab{% if c.active %} tab-active{% endif %}"{% if c.active %} aria-current="page"{% endif %} data-section-tab="{{ c.href }}">{{ c.label }}{% if c.count %}<span class="badge badge-accent">{{ c.count }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  {% for c in section_tabs.tabs if c.active %}
+  <form method="post" action="/nav/pin">
+    {{ csrf() }}
+    <input type="hidden" name="href" value="{{ c.href }}"><input type="hidden" name="next" value="{{ path_qs }}">
+    {% set pin_label = _("nav.pin.remove" if c.pinned else "nav.pin.add") ~ ": " ~ c.label %}
+    <button type="submit" class="btn-icon{% if c.pinned %} nav-pin-on{% endif %}" title="{{ pin_label }}" aria-label="{{ pin_label }}" data-tab-pin="{{ c.href }}">{{ icon("star", "size-4") }}</button>
+  </form>
+  {% endfor %}
+</div>

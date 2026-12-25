@@ -26,6 +26,26 @@ USER = "mail-admin"
 PASSWORD = "Lystok-Kavun-Sosna-731!"
 
 
+# The demo mailbox with a second page of letters, older than its own.
+SERVER = """
+import sys
+from datetime import timedelta
+import uvicorn
+from app.core.db import utcnow
+from app.modules.mail import fake
+demo = fake.demo_server
+def with_history():
+    server = demo()
+    for n in range(70):
+        server.add("INBOX", fake.make_raw(
+            subject=f"Архівний лист {n:02}", sender="Клуб <old@example.org>",
+            to="club@example.org", text="Текст", when=utcnow() - timedelta(days=5, hours=n)))
+    return server
+fake.demo_server = with_history
+uvicorn.run("app.main:create_app", factory=True, port=int(sys.argv[1]))
+"""
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -72,14 +92,14 @@ def mail_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
     proc = subprocess.Popen(  # noqa: S603
-        [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", str(port)],
+        [sys.executable, "-c", SERVER, str(port)],
         cwd=ROOT,
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     try:
-        for _ in range(120):
+        for _ in range(480):  # a busy computer starts it slowly
             try:
                 with urllib.request.urlopen(f"{url}/healthz") as r:  # noqa: S310
                     if r.status == 200:
@@ -173,3 +193,47 @@ def test_the_mailbox_form_links_its_errors_to_the_fields(page: Page, mail_server
     link.click()
     expect(page.locator("#f-address")).to_be_focused()
     expect(page.locator("label[for=f-password] [data-required-mark]")).to_have_count(1)
+
+
+def test_a_phone_returns_to_the_letter_it_opened(page: Page, mail_server: str) -> None:
+    """A letter from the middle of the second page of "unread": «До списку» brings back the
+    same page with the filter on, scrolled to that letter."""
+    base = mail_server
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.goto(f"{base}/login")
+    page.fill("#f-username", USER)
+    page.fill("#f-password", PASSWORD)
+    page.click("button[type=submit]")
+    expect(page).not_to_have_url(re.compile(r"/login"))
+    page.goto(f"{base}/mail")
+    if not page.locator("[data-mailbox]").count():
+        page.goto(f"{base}/mail/mailboxes/new")
+        page.check("input[name=provider][value=other]")
+        page.fill("#f-address", "club@example.org")
+        page.fill("#f-password", "any-password")
+        page.fill("#f-imap_host", "imap.example.org")
+        page.fill("#f-smtp_host", "smtp.example.org")
+        page.locator("[data-mailbox-form] [data-save-bar] button[type=submit]").click()
+        expect(page.locator("[data-test-status=ok]")).to_be_visible(timeout=15_000)
+    page.goto(f"{base}/mail?unread=1")
+    _wait_for(page, "[data-message]", "Архівний лист 30")
+    page.locator('a[href*="offset=50"]').click()
+    expect(page).to_have_url(re.compile("offset=50"))
+    row = page.locator("[data-message]").nth(12)
+    subject = row.locator("span.truncate").last.inner_text()
+    row.click()
+    expect(page.locator("[data-subject]")).to_have_text(subject)
+    page.locator("[data-back-to-list]").click()
+    expect(page).to_have_url(re.compile(r"unread=True.*offset=50.*#m-"))
+    again = page.locator("[data-message]", has_text=subject)
+    expect(again).to_be_in_viewport(ratio=1)
+    expect(again.locator("[data-kept]")).to_be_visible()
+    assert page.evaluate("window.scrollY") > 0
+    # Nothing of the page's own header covers it.
+    box = again.bounding_box()
+    assert box is not None
+    on_top = page.evaluate(
+        "([x, y]) => !!document.elementFromPoint(x, y).closest('[data-message]')",
+        [box["x"] + 20, box["y"] + 6],
+    )
+    assert on_top

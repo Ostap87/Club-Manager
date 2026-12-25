@@ -13,7 +13,6 @@ import json
 from typing import Annotated, Any, BinaryIO
 
 from fastapi import File, Form, Query, Request, UploadFile
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUpload
@@ -26,7 +25,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep, StorageFull
-from app.core.web.release import APIRouter
+from app.core.web.release import APIRouter, off_the_loop
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.importer import (
     COLUMNS,
@@ -244,7 +243,7 @@ async def import_post(
     require_import(perms)
     importer = _importer(db, ctx, perms, storage, settings, page.t)
     form = await request.form()
-    return await run_in_threadpool(  # type: ignore[no-any-return]
+    return await off_the_loop(
         _import_page,
         page,
         db,

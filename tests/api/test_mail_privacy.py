@@ -18,9 +18,9 @@ from app.core.config import Settings
 from app.core.models import AuditLog, PermissionGrant, Role, User
 from app.modules.mail import sync
 from app.modules.mail.fake import FakeServer
-from app.modules.mail.models import MailMessage
+from app.modules.mail.models import MailMessage, MailOutbox
 from app.modules.mail.router import MAX_UPLOADS
-from tests.api.conftest_b import club, disable_module
+from tests.api.conftest_b import club, disable_module, menu_with_tabs
 from tests.api.test_athletes import ADULT
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, messages, run_jobs
 from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, page_csrf, web_login
@@ -184,7 +184,7 @@ def test_none_level_coach_and_disabled_module(
     clients: dict[str, TestClient], owned: dict[str, str], db: Session, seed: Seed
 ) -> None:
     c = clients["coach3"]
-    assert 'href="/mail"' not in c.get("/").text
+    assert 'href="/mail"' not in menu_with_tabs(c)
     assert c.get("/mail").status_code == 403
     assert c.get("/api/v1/mail/mailboxes").status_code == 403
     assert c.get(f"/api/v1/mail/messages/{owned['msg']}").status_code == 403
@@ -194,7 +194,7 @@ def test_none_level_coach_and_disabled_module(
     assert owner.get("/mail").status_code == 404
     assert owner.get(f"/api/v1/mail/messages/{owned['msg']}").status_code == 404
     assert owner.get(f"/mail/messages/{owned['msg']}/body").status_code == 404
-    assert 'href="/mail"' not in owner.get("/").text
+    assert 'href="/mail"' not in menu_with_tabs(owner)
 
 
 def test_read_share_cannot_change_or_send_and_cannot_reshare(
@@ -536,3 +536,57 @@ def test_the_technical_code_is_for_administrators_only(
         assert "data-test-code" not in text
     [row] = coach.get(f"/api/v1/mail/mailboxes/{mb['id']}/outbox").json()
     assert row["smtp_code"] is None and row["category"] == "auth"
+
+
+def test_a_paused_letter_opened_by_another_writer_shows_no_hidden_copy_and_no_document(
+    clients: dict[str, TestClient], owned: dict[str, str], db: Session, seed: Seed
+) -> None:
+    coach, coach2 = clients["coach"], clients["coach2"]
+    item = MailOutbox(
+        club_id=seed.club.id,
+        mailbox_id=owned["mb"],
+        created_by=seed.coach.id,
+        to_addrs=["to@example.org"],
+        bcc_addrs=["hidden@example.org"],
+        subject="Лист",
+        body="Текст листа",
+        status="paused",
+        attachments=[
+            {"name": "own.txt", "key": f"{seed.club.id}/mail/own.txt", "size": 3, "own": True},
+            {"name": "Довідка Коваль.pdf", "key": "x/medical/scan.pdf", "size": 3, "own": False},
+        ],
+    )
+    db.add(item)
+    db.commit()
+    url = f"/mail/compose?letter={item.id}"
+    assert "hidden@example.org" in coach.get(url).text
+    form = {"csrf_token": page_csrf(coach2, "/mail"), "letter": item.id, "mailbox_id": owned["mb"]}
+    send = {**form, "to": "a@example.org", "kept": "1"}
+    for level, status in ((None, 404), ("read", 403), ("write", 200)):
+        if level:
+            coach.post(
+                f"/api/v1/mail/mailboxes/{owned['mb']}/shares",
+                json={"grantee_user_id": _uid(coach2), "level": level},
+            )
+        answer = coach2.get(url)
+        assert answer.status_code == status
+        assert "hidden@example.org" not in answer.text and "Коваль" not in answer.text
+        if status != 200:
+            assert coach2.post("/mail/compose", data=send).status_code == status
+    assert "own.txt" in answer.text
+    # A document of an athlete is no upload: its number in the form attaches nothing.
+    r = coach2.post("/mail/compose", data=send, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    [new] = db.query(MailOutbox).all()
+    assert (new.to_addrs, new.bcc_addrs, new.attachments) == (["a@example.org"], [], [])
+    # The log says who replaced whose letter, and nothing of what was in it.
+    [entry] = db.scalars(select(AuditLog).where(AuditLog.action == "mail_rewritten"))
+    assert (entry.actor_id, entry.entity_id) == (_uid(coach2), owned["mb"])
+    assert entry.changes == {"author": seed.coach.id}
+    # One's own letter is nobody else's business.
+    new.status = "error"
+    db.commit()
+    own = {**send, "csrf_token": page_csrf(coach2, "/mail"), "letter": new.id}
+    assert coach2.post("/mail/compose", data=own, follow_redirects=False).status_code == 303
+    assert len(db.scalars(select(AuditLog).where(AuditLog.action == "mail_rewritten")).all()) == 1

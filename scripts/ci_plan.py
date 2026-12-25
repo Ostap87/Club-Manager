@@ -52,6 +52,7 @@ LIGHT_TESTS = (
     "tests/unit/test_deploy_files.py",
     "tests/unit/test_merge_leftovers.py",
     "tests/unit/test_release_tags.py",
+    "tests/unit/test_windows_scripts.py",
     "tests/api/test_shop_import_review.py",
 )
 

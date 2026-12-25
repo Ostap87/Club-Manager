@@ -462,6 +462,12 @@ of pages in five sections. The specification is
   | `affects_note_key` | an optional sentence after the audience |
   | `head_affects_note_key` | the sentence the super-administrator reads instead (it may speak about the super-administrator, whom nobody else is shown) |
   | `head_only` | listed for the super-administrator only; the route keeps its own check |
+  | `rare` | opened seldom: under «Додатково» of its section |
+  | `waiting` | asked for a `rare` page: True while something on it is broken or waits, and the page is then among the everyday ones |
+
+- **«Додатково».** `group(tabs, waiting(db, actor, tabs))` gives every section its pages,
+  the everyday ones first (`main`), then the folded ones (`more`). Nothing is folded in a
+  section with fewer than `MIN_FOLDED` such pages or with no other page.
 
 - **Audiences.** `affects_key(audiences)` gives the locale key of the phrase
   (`admin.affects.*`). Only the combinations in `AFFECTS_KEYS` exist: one audience, or

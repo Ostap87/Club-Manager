@@ -38,7 +38,7 @@ module = ModuleSpec(
             "/broadcasts",
             "megaphone",
             permission=f"{engine.RESOURCE}.read",
-            order=75,
+            order=72,
             group="comms",
             bar_label_key="nav.broadcasts.short",
             roles=STAFF_ROLES,

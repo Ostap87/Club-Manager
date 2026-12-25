@@ -4,6 +4,7 @@ what (docs/development/design/settings.md, sections 2.1-2.8, criteria of 8)."""
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -14,6 +15,7 @@ from app.core import settings_nav
 from app.core.context import Actor
 from app.core.models import Role
 from app.core.modules.registry import AdminTab
+from app.core.storage.space import SpaceStatus
 from tests.api.test_admin_rights import _signed_in, _staff
 from tests.conftest import Seed
 
@@ -71,6 +73,105 @@ def test_home_rows_follow_the_section_order(
         assert re.findall(r'data-settings-page="([^"]+)"', block) == [t.key for t in group.tabs]
 
 
+RARE = {
+    "reference": [
+        "member_clubs",
+        "disciplines",
+        "age_groups",
+        "federations",
+        "ranks",
+        "weight_categories",
+        "attendance_devices",
+    ],
+    "data": ["cloud", "storage", "exchange", "personal-data"],
+}
+
+
+def _section(html: str, key: str) -> tuple[list[str], list[str], str]:
+    """The pages of a card in sight, those under «Додатково», and the line of the fold."""
+    block = html.split(f'data-settings-section="{key}"', 1)[1].split("</section>", 1)[0]
+    seen, _, folded = block.partition("data-settings-more=")
+    lead = re.search(r'class="fold-lead">(.*?)</span>', folded, re.S)
+    pages = r'data-settings-page="([^"]+)"'
+    return re.findall(pages, seen), re.findall(pages, folded), _text(lead[1]) if lead else ""
+
+
+def test_rare_pages_are_folded_and_named_on_the_fold(admin_client: TestClient) -> None:
+    html = admin_client.get("/admin").text
+    listed = []
+    for key, _label, _icon in settings_nav.ADMIN_GROUPS:
+        seen, folded, lead = _section(html, key)
+        assert seen, key
+        assert folded == RARE.get(key, []), key
+        assert len(lead.split(", ")) == len(folded) or not folded
+        listed += seen + folded
+    assert sorted(listed) == sorted(t.key for t in settings_nav.all_tabs())  # nobody lost
+    assert "Вагові категорії" in _section(html, "reference")[2]
+    # Closed at first, a plain <details>: it opens without scripts too.
+    fold = html.split('id="settings-more-reference"', 1)[1].split(">", 1)[0]
+    assert " open" not in fold
+
+
+def test_the_row_of_a_section_folds_the_rare_pages_and_keeps_the_current(
+    admin_client: TestClient,
+) -> None:
+    def row(path: str) -> list[str]:
+        sub = admin_client.get(path).text.split("data-admin-tabs", 1)[1].split("</nav>", 1)[0]
+        return re.findall(r'href="([^"]+)"', sub)
+
+    assert row("/admin/tags") == [
+        "/admin/membership-plans",
+        "/admin/membership-discounts",
+        "/admin/tags",
+        "/admin#settings-more-reference",
+    ]
+    inside = row("/admin/ranks")
+    assert "/admin/ranks" in inside and "/admin/weight-categories" in inside
+    assert not [href for href in inside if "#" in href]
+
+
+def test_a_page_with_a_problem_is_not_folded(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tabs = {t.key: t for t in settings_nav.all_tabs()}
+    assert {k for k, t in tabs.items() if t.waiting} == {"cloud", "storage", "personal-data"}
+    # The disk is nearly full: the same source as on «Потребує уваги» (its own test).
+    monkeypatch.setattr(
+        "app.modules.storage_monitor.attention.space_status",
+        lambda _settings: SpaceStatus(total=100 * 1024**3, free=1024, low=True, level="critical"),
+    )
+    html = admin_client.get("/admin").text
+    seen, folded, _lead = _section(html, "data")
+    assert "storage" in seen and folded == ["cloud", "exchange", "personal-data"]
+    assert html.count("data-settings-waiting") == 1
+    assert (
+        "/admin/storage"
+        in admin_client.get("/admin/trash")
+        .text.split("data-admin-tabs", 1)[1]
+        .split("</nav>", 1)[0]
+    )
+
+
+def test_what_cannot_be_asked_is_shown(db: Session, seed: Seed) -> None:
+    def broken(_db: Session, _actor: Actor) -> bool:
+        raise RuntimeError("no answer")
+
+    def tab(key: str, order: int, **extra: Any) -> AdminTab:
+        return AdminTab(
+            key, key, f"/admin/{key}", "tag", order, "data", lead_key=key, affects=("all",), **extra
+        )
+
+    owner = Actor(seed.admin.id, None, seed.club.id, Role.ADMIN, is_superadmin=True)
+    pages = [tab("a", 1, rare=True, waiting=broken), tab("b", 2, rare=True), tab("c", 3)]
+    waiting = settings_nav.waiting(db, owner, pages)
+    assert waiting == {"a"}
+    # One rare page is not worth a fold; two are; a section of rare pages alone has none.
+    assert settings_nav.group(pages, waiting)[0].more == ()
+    assert [t.key for t in settings_nav.group(pages)[0].more] == ["a", "b"]
+    assert [t.key for t in settings_nav.group(pages)[0].tabs] == ["c", "a", "b"]
+    assert settings_nav.group(pages[:2])[0].more == ()
+
+
 def test_go_opens_the_page_and_refuses_the_unknown(admin_client: TestClient) -> None:
     r = admin_client.get("/admin/go?to=trash", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/admin/trash"
@@ -112,7 +213,13 @@ def test_the_select_lists_what_the_rows_list(admin_client: TestClient) -> None:
     assert select
     groups = re.findall(r'<optgroup label="([^"]+)"', select.group(0))
     sections = re.findall(r'data-admin-group="[^"]+"[^>]*>(.*?)</a>', html, re.S)
-    assert groups == [_text(s) for s in sections]
+    names = [_text(s) for s in sections]
+    # The everyday pages of every section first, then the rare ones of those that have some.
+    assert groups[: len(names)] == names
+    assert groups[len(names) :] == [
+        "Додатково: Довідники",
+        "Додатково: Резервні копії та дані",
+    ]
     assert 'action="/admin/go"' in html
 
 

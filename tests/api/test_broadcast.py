@@ -42,7 +42,7 @@ from tests.api.broadcast_helpers import (
     send,
     stored,
 )
-from tests.api.conftest_b import club, disable_module, set_level
+from tests.api.conftest_b import club, disable_module, menu_with_tabs, set_level
 from tests.api.test_competitions import _discipline, _tournament
 from tests.api.test_groups import _group, _members
 from tests.conftest import Seed, club_day
@@ -129,7 +129,7 @@ def test_reading_messages_gives_no_right_to_send(
     set_level(admin_client, seed, "broadcast", "none")
     assert coach_client.get("/broadcasts").status_code == 403
     assert coach_client.get(API).status_code == 403
-    assert 'href="/broadcasts"' not in coach_client.get("/").text
+    assert 'href="/broadcasts"' not in menu_with_tabs(coach_client)
     # The other way round: the right to send opens no conversations.
     set_level(admin_client, seed, "broadcast", "write")
     set_level(admin_client, seed, "message", "none")

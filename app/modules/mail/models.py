@@ -63,6 +63,8 @@ class OutboxStatus(StrEnum):
     SENDING = "sending"
     SENT = "sent"
     ERROR = "error"
+    # The mailbox became another account or server: sent only by an explicit click.
+    PAUSED = "paused"
 
 
 class Mailbox(BusinessModel, Base):

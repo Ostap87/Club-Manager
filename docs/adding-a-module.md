@@ -373,7 +373,10 @@ module = ModuleSpec(
   - `affects_note_key`: an optional sentence after «Діє на: …»; `head_affects_note_key`:
     the sentence the super-administrator reads instead (never name the
     super-administrator in a text other users read);
-  - `head_only=True`: listed for the super-administrator only (the route must still check).
+  - `head_only=True`: listed for the super-administrator only (the route must still check);
+  - `rare=True`: a page opened seldom (a list filled in once) goes under «Додатково» of its
+    section. If something on it can break or wait for a person, give `waiting` as well
+    (`waits(source)` of `app/core/attention.py`): the page then leaves the fold by itself.
 
   `create_app` refuses an unknown section, a missing lead or audience, `self`, a duplicate
   key or a taken `order` (`settings_nav.check`). The page is listed only while the module
@@ -489,8 +492,10 @@ run that crosses midnight has one "today" from the first test to the last.
 Give the menu entry a group so it appears inside one of the sidebar groups instead of at
 the top level: `NavItem("nav.injuries", "/injuries", "heart", "athlete.injury.read",
 order=62, group="athletes")`. The groups are `athletes`, `competitions`, `comms`, `data`
-and `club` (`NAV_GROUPS` in `app/core/web/templating.py`). `child_label_key` is a shorter
-label used inside the group, and `role_order=(("coach", 5),)` moves the entry for one
+and `club` (`NAV_GROUPS` in `app/core/web/templating.py`). `comms` «Зв'язок» is a group of
+`NAV_TABBED`: one entry of the menu, and its pages are tabs drawn by the layout above each of
+them (nothing to add to a template; a switch of the page's own is then `.subtabs`, not
+`.tabs`). `child_label_key` is a shorter label used inside the group or on the tab, and `role_order=(("coach", 5),)` moves the entry for one
 role. On a phone the first four entries of the menu also make the bar at the bottom of
 the screen, so the order decides what a role has under the thumb.
 

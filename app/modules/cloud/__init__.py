@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.core.attention import ATTENTION_EXTENSION_POINT
+from app.core.attention import ATTENTION_EXTENSION_POINT, waits
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.backup.service import BACKUP_CREATED_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
@@ -61,6 +61,8 @@ module = ModuleSpec(
             lead_key="cloud.admin.lead",
             affects=("admins", "coaches"),
             affects_note_key="cloud.admin.affects_note",
+            rare=True,
+            waiting=waits(ATTENTION_SOURCES[0]),
         )
     ],
     api_router=api,

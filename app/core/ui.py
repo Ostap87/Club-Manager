@@ -25,6 +25,7 @@ from app.core.modules.registry import ModuleAccess, UiElement, registry
 
 DEFAULT = "*"
 _CACHE_KEY = "scm.hidden_ui"
+_ELEMENTS_KEY = "scm.ui_elements"
 
 
 @dataclass(frozen=True)
@@ -125,10 +126,13 @@ def blocked_path(session: Session, actor: Actor, path: str) -> bool:
     hidden = hidden_ui(session, actor)
     if not hidden:
         return False
-    elements = _elements()
-    if _exempt(path, elements):
-        return False
-    return any(_blocked(path, elements[k].paths) for k in hidden if k in elements)
+    # A list asks for each of its links: the elements are gathered once a session.
+    elements: dict[str, UiElement] | None = session.info.get(_ELEMENTS_KEY)
+    if elements is None:
+        elements = session.info[_ELEMENTS_KEY] = _elements()
+    if not any(_blocked(path, elements[k].paths) for k in hidden if k in elements):
+        return False  # most paths: no need to try the exceptions of every element
+    return not _exempt(path, elements)
 
 
 def module_hidden(session: Session, actor: Actor, module: str) -> bool:
