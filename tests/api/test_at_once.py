@@ -112,7 +112,7 @@ def test_two_families_at_once_see_their_own(
             assert all(names[n] in p and names[1 - n] not in p for p in pages)
 
 
-@pytest.mark.sqlite_only("a server has a limit of connections, so the pool has one (app.core.db._pool)")
+@pytest.mark.sqlite_only("a server limits connections, so there the pool does")
 def test_a_connection_is_never_waited_for(app: FastAPI) -> None:
     """More sessions open than any pool of a fixed size would give, all in use."""
     sessions = [get_db().session() for _ in range(120)]
