@@ -359,8 +359,8 @@ and a contributor does not depend on the attention module.
 - **Notices about the program's own failures** (`app/modules/attention/troubles.py`, the
   job `attention.tell`, every 15 minutes). A source whose cause is the program itself also
   names it in `AttentionSource.troubles`: backups and their second copy, the regular jobs,
-  a channel of notices by which nothing arrives, the Telegram bot, the cloud, the disk
-  space. The super-administrator gets one notice when a problem begins and lasts ten
+  a channel of notices by which nothing arrives, the Telegram bot, receiving mail, the cloud,
+  the disk space. The super-administrator gets one notice when a problem begins and lasts ten
   minutes (one more if it becomes urgent) and one an hour after it is gone, in the application and by his own
   channels; the same problem begins at most once in 12 hours. `attention_trouble` keeps
   what was told. Words that leave the program carry no names, addresses, paths or answers

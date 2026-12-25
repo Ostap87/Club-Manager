@@ -194,7 +194,7 @@ def run_sync(
     )
     for mailbox_id in ids:
         mb = session.get(Mailbox, mailbox_id)
-        if mb is None or not _active(session, mb):
+        if mb is None or not is_active(session, mb):
             continue
         due = _due(mb, now) or mb.test_status == "requested" or _has_work(session, mb)
         if not due:
@@ -213,7 +213,7 @@ def run_sync(
     return stats
 
 
-def _active(session: Session, mb: Mailbox) -> bool:
+def is_active(session: Session, mb: Mailbox) -> bool:
     """The module is on for the club and the owner still has an active account."""
     from app.core.models import User
 

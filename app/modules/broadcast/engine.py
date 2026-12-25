@@ -72,6 +72,7 @@ NOT_CURRENT = "Broadcast delivery superseded"
 NO_RIGHTS = "Access revoked"
 NO_PERSON = "Recipient no longer available"
 EXPIRED = "Message no longer relevant"
+TOO_LATE = "Not sent in time"
 
 _WAITING = (DeliveryStatus.QUEUED.value, DeliveryStatus.FAILED.value)
 
@@ -559,6 +560,9 @@ def progress(session: Session, b: Broadcast, now: datetime) -> None:
             and _after(b, r.channel)
         ):
             over.append(r)
+    for r in [r for r in over if deliveries[str(r.delivery_id)].last_error == TOO_LATE]:
+        r.status = RecipientStatus.CANCELLED.value  # by the next channel it is as late
+        over.remove(r)
     if over and b.status == BroadcastStatus.SENDING.value:
         _next_channel(session, b, over, deliveries)
     elif over:  # stopped by hand
@@ -678,6 +682,11 @@ def check(session: Session, d: Delivery) -> str | None:
     session.refresh(b)
     if b.deleted_at is not None or b.status != BroadcastStatus.SENDING.value:
         return NOT_CURRENT
+    # Every try, pause and repeat touches the row: a day without any means that the server
+    # was off. Whoever wrote the message decides whether it still says something.
+    touched = aware(d.updated_at)
+    if touched is not None and utcnow() - touched > LATE:
+        return TOO_LATE
     sender = sender_of(session, b)
     if sender is None or not sender.sources.allowed(b.selection or {}):
         return NO_RIGHTS

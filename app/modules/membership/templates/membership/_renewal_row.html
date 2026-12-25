@@ -13,17 +13,17 @@
     <input type="checkbox" class="checkbox mt-1 shrink-0" id="rn-keep-{{ r.id }}" name="keep" value="{{ r.id }}:{{ r.token }}" data-keep{% if r.keep and r.plan %} checked{% endif %}{% if not r.plan %} disabled{% endif %}>
     <div class="min-w-0 flex-1 basis-40">
       <label class="block font-medium break-words" for="rn-keep-{{ r.id }}">{{ r.athlete.full_name }}</label>
-      <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">{{ state_badge(r.status, r.old.start_date) }}<a class="hover:underline" href="/membership/{{ r.id }}">{{ _("membership.renewals.now", plan=r.old.plan.name, date=fmt_date(r.ends)) }}</a></span>
+      <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">{{ state_badge(r.status, r.old.start_date) }}<a class="min-w-0 [overflow-wrap:anywhere] hover:underline" href="/membership/{{ r.id }}">{{ _("membership.renewals.now", plan=r.old.plan.name, date=fmt_date(r.ends)) }}</a></span>
       {% if r.debts %}<span class="mt-0.5 block text-xs font-medium text-rose-600 dark:text-rose-400" data-renewal-debt>{{ _("membership.renewals.debt", sum=r.debt_text) }}</span>{% endif %}
     </div>
     {% if r.data %}
     <div class="min-w-0 basis-full max-sm:pl-8 sm:basis-56">
-      <span class="block break-words" data-renewal-plan>{{ r.plan.name }}</span>
+      <span class="block [overflow-wrap:anywhere]" data-renewal-plan>{{ r.plan.name }}</span>
       <span class="block text-sm tabular-nums text-muted" data-renewal-term>{{ fmt_date(r.start) }} – {{ fmt_date(r.end) }}</span>
     </div>
     <div class="max-sm:flex-1 max-sm:pl-8 sm:w-32 sm:text-right">
       <span class="block font-semibold tabular-nums" data-renewal-price>{{ money(r.price, r.currency) }}</span>
-      {% if r.data.discount_name %}<span class="block text-xs text-muted" data-renewal-discount>{{ r.data.discount_name }}</span>{% endif %}
+      {% if r.data.discount_name %}<span class="block text-xs text-muted [overflow-wrap:anywhere]" data-renewal-discount>{{ r.data.discount_name }}</span>{% endif %}
       {% if r.was_price is not none %}<span class="block text-xs tabular-nums text-muted" data-renewal-was>{{ _("membership.renewals.was", sum=money(r.was_price, r.old.currency)) }}</span>{% endif %}
     </div>
     {% endif %}
@@ -33,7 +33,7 @@
     {% endif %}
   </div>
   {% for note in r.notes %}
-  <p class="flex items-start gap-1.5 text-sm text-warning-fg sm:pl-8" data-renewal-note="{{ note.rsplit('.', 1)[-1] }}">{{ icon("alert", "size-4 mt-0.5 shrink-0") }}<span>{{ _(note) }}{% if note.endswith(".overlap") %}{% for o in r.overlaps %} <a class="underline" href="/membership/{{ o.id }}">{{ _("membership.overlap.line", plan=o.plan.name, start=fmt_date(o.start_date), end=fmt_date(o.end_date)) }}</a>{% endfor %}{% endif %}</span></p>
+  <p class="flex items-start gap-1.5 text-sm text-warning-fg sm:pl-8" data-renewal-note="{{ note.rsplit('.', 1)[-1] }}">{{ icon("alert", "size-4 mt-0.5 shrink-0") }}<span class="min-w-0 [overflow-wrap:anywhere]">{{ _(note) }}{% if note.endswith(".overlap") %}{% for o in r.overlaps %} <a class="underline" href="/membership/{{ o.id }}">{{ _("membership.overlap.line", plan=o.plan.name, start=fmt_date(o.start_date), end=fmt_date(o.end_date)) }}</a>{% endfor %}{% endif %}</span></p>
   {% endfor %}
   {% if moved %}<p class="text-sm font-medium text-warning-fg sm:pl-8">{{ _("membership.renewals.row_counted" if stale == "counted" else "membership.renewals.row_changed") }}</p>{% endif %}
   {% if r.open %}

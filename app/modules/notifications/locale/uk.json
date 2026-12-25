@@ -313,6 +313,7 @@
   "notifications.error.telegram_not_linked": "Спершу підключіть Telegram.",
   "notifications.form.has_errors": "Перевірте поля, позначені червоним.",
 
+  "notifications.msg.late": "Це повідомлення від {date}: раніше надіслати його не вдалося.",
   "notifications.msg.open": "Відкрити в програмі",
   "nav.my_notifications": "Сповіщення",
   "notifications.my.title": "Сповіщення",

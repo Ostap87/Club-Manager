@@ -53,7 +53,7 @@
     <legend class="label">{{ _("membership.discount.field.plan_ids") }}</legend>
     <div class="flex flex-wrap gap-x-5 gap-y-1">
       {% for plan in plans %}
-      <label class="flex min-w-0 items-center gap-2 text-sm"><input class="checkbox shrink-0" type="checkbox" name="plan_ids" value="{{ plan.id }}"{% if plan.id in chosen %} checked{% endif %}><span class="min-w-0 break-words">{{ plan.name }}</span></label>
+      <label class="flex min-w-0 items-center gap-2 text-sm"><input class="checkbox shrink-0" type="checkbox" name="plan_ids" value="{{ plan.id }}"{% if plan.id in chosen %} checked{% endif %}><span class="min-w-0 [overflow-wrap:anywhere]">{{ plan.name }}</span></label>
       {% endfor %}
       {# A plan deleted since: it stays in the rule until somebody unticks it. #}
       {% for id in chosen if id not in plans|map(attribute="id")|list %}

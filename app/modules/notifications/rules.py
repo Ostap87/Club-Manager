@@ -113,6 +113,9 @@ class Item:
     # The occasion does not depend on the rule's "days before": every rule of the kind
     # finds it, so a recipient is told once, whichever rule comes first.
     any_rule: bool = False
+    # After this day the reminder says nothing any more (the tournament has begun); empty:
+    # it matters also later (a debt, a certificate that ended).
+    last_day: date | None = None
 
     def once_per(self, rule: ReminderRule) -> str:
         """What a recipient is told once per: the rule, or the kind of rule."""
@@ -162,7 +165,13 @@ def _athletes(rule: ReminderRule, *, left: bool = False) -> Select[Any]:
 
 
 def _athlete_item(
-    a: Athlete, entity_type: str, entity_id: str, occasion: date, any_rule: bool = False, **ctx: Any
+    a: Athlete,
+    entity_type: str,
+    entity_id: str,
+    occasion: date,
+    any_rule: bool = False,
+    last_day: date | None = None,
+    **ctx: Any,
 ) -> Item:
     return Item(
         entity_type=entity_type,
@@ -173,6 +182,7 @@ def _athlete_item(
         member_club_id=a.member_club_id,
         path=f"/athletes/{a.id}",
         any_rule=any_rule,
+        last_day=last_day,
     )
 
 
@@ -187,6 +197,7 @@ def _birthday(session: Session, rule: ReminderRule, today: date, target: date) -
             "athlete",
             a.id,
             target,
+            last_day=target,
             age=target.year - a.birth_date.year,
             days=days,
             on=target,
@@ -234,6 +245,7 @@ def _birthday(session: Session, rule: ReminderRule, today: date, target: date) -
                             "on": target,
                         },
                         path=f"/coaches/{user.id}",
+                        last_day=target,
                     )
                 )
     return items
@@ -281,6 +293,7 @@ def _tournaments(session: Session, rule: ReminderRule, today: date, target: date
                     "registered": int(count or 0),
                 },
                 path=f"/tournaments/{t.id}",
+                last_day=t.starts_on,
             )
         )
     return items
@@ -518,6 +531,7 @@ def _team_departure(session: Session, rule: ReminderRule, today: date, target: d
                 member_club_id=team.member_club_id,
                 admins_only=team.member_club_id is None,
                 path=f"/teams/{team.id}",
+                last_day=team.starts_on,
             )
         )
     return items
@@ -558,6 +572,7 @@ def _equipment_return(
                 issue.id,
                 issue.due_on,
                 any_rule=overdue,
+                last_day=None if overdue else issue.due_on,
                 item=" ".join(p for p in (thing.name, thing.size) if p),
                 until=issue.due_on,
                 days=(issue.due_on - today).days,
@@ -580,6 +595,7 @@ def _custom(_session: Session, rule: ReminderRule, today: date, target: date) ->
                 "on": rule.custom_date,
                 "days": (rule.custom_date - today).days,
             },
+            last_day=rule.custom_date,
         )
     ]
 

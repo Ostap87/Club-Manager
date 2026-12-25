@@ -182,7 +182,8 @@ In a template, `{field}` is replaced; a line whose fields are all empty is dropp
 Web requests never call Telegram. The job `telegram_hub.send` runs every minute, and
 right after a post, reply or broadcast is saved. It:
 
-- sends scheduled posts at their time, queued posts, edits and deletes;
+- sends scheduled posts at their time, queued posts, edits and deletes (a post more than 24
+  hours late is not sent: it gets the status "error" and may be sent again by hand);
 - sends replies and broadcasts;
 - checks chats and creates invite links;
 - downloads received files.

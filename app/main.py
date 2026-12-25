@@ -70,6 +70,7 @@ from app.core.web.body_limit import MB, BodyLimitMiddleware, build_limits
 from app.core.web.failures import UnhandledErrors
 from app.core.web.log_mask import install_query_mask
 from app.core.web.public import mount_public_routers
+from app.core.web.readable import readable_text
 from app.core.web.templating import Page, init_templates, login_redirect, templates
 
 log = logging.getLogger("scm")
@@ -213,7 +214,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url="/api/v1/openapi.json" if settings.api_docs else None,
-        dependencies=[Depends(verify_csrf)],
+        dependencies=[Depends(verify_csrf), Depends(readable_text)],
         lifespan=lifespan,
     )
     app.state.settings = settings

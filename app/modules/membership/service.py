@@ -949,6 +949,7 @@ class MembershipService:
         slip of a digit, or money taken in advance) and a payment like one already
         there (the same membership, sum and day: two people recording the same cash,
         or two real payments)."""
+        self.perms.require(f"{MEMBERSHIP}.read")  # a payment is a part of its membership
         self.perms.require(f"{PAYMENT}.create")
         errors: dict[str, str] = {}
         amount = domain.parse_money(raw.get("amount"))
@@ -1010,6 +1011,7 @@ class MembershipService:
         return p
 
     def delete_payment(self, payment_id: str) -> Payment:
+        self.perms.require(f"{MEMBERSHIP}.read")
         p = self.payments.get(payment_id)
         self.payments.soft_delete(p)
         return p

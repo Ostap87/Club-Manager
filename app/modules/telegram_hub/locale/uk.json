@@ -309,6 +309,7 @@
   "telegram_hub.error.no_token": "Бот не налаштований.",
   "telegram_hub.error.network": "Немає зв'язку з Telegram; спробуємо пізніше.",
   "telegram_hub.error.unconfirmed": "Зв'язок перервався під час надсилання: повідомлення могло бути надіслане. Перевірте чат перед повтором.",
+  "telegram_hub.error.missed": "Повідомлення не надіслано вчасно: запізнення понад добу. Якщо воно ще актуальне, надішліть його ще раз.",
   "telegram_hub.error.internal": "Внутрішня помилка.",
   "telegram_hub.error.chat_taken": "Цей чат уже зареєстровано іншим клубом.",
   "telegram_hub.error.cannot_post": "У цей чат публікувати не можна.",
