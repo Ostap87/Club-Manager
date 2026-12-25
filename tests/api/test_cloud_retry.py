@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core.storage import current_storage, storage_settings
+from app.core.storage import LocalStorage, current_storage, storage_settings
 from app.modules.cloud import sync
 from app.modules.cloud.models import CloudObject
 from app.modules.cloud.provider import AuthError, PermanentError, TransientError
@@ -17,7 +17,7 @@ from tests.api.conftest_b import athlete, club
 from tests.api.test_attention import _of
 from tests.api.test_cloud import _cert, _connect, _key_of, _objects, _settings, fake  # noqa: F401
 from tests.api.test_cloud_fake_google import FakeGoogle
-from tests.conftest import Seed
+from tests.conftest import Seed, page_csrf
 
 FORBIDDEN = "forbidden_forbidden"
 
@@ -28,11 +28,13 @@ class Calls:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.names: list[str] = []
         self.fail: list[Exception] = []
+        self.checks = 0  # how often it is asked whether a copy is there
+        self.no_answer: Exception | None = None
         original = sync.make_provider
 
         def make(env: Any, account: Any = None) -> Any:
             provider = original(env, account)
-            for name in ("upload", "delete", "download"):
+            for name in ("upload", "delete", "download", "exists"):
                 setattr(provider, name, self._wrap(name, getattr(provider, name)))
             return provider
 
@@ -40,6 +42,11 @@ class Calls:
 
     def _wrap(self, name: str, real: Any) -> Any:
         def call(*args: Any, **kwargs: Any) -> Any:
+            if name == "exists":
+                self.checks += 1
+                if self.no_answer is not None:
+                    raise self.no_answer
+                return real(*args, **kwargs)
             self.names.append(name)
             if self.fail:
                 raise self.fail.pop(0)
@@ -199,7 +206,7 @@ def test_a_file_that_came_back_keeps_its_copy(
     _settings(admin_client, medical={"mode": "manual", "encrypt": True})
     current_storage().put(key, data)
     if failed:
-        _retry(admin_client)
+        _retry(admin_client, 0)
     else:
         _objects(db)[0].next_attempt_at = None
         db.commit()
@@ -253,7 +260,7 @@ def test_the_only_copy_is_kept_when_nobody_asks_to_delete_it(
         admin_client.put("/api/v1/cloud/settings", json={"mirror_deletions": False})
     (storage_settings().uploads_dir / key).unlink()
     _failed_row(db, local_deleted=deleted)
-    _retry(admin_client)
+    _retry(admin_client, 0)  # nothing goes to the cloud or out of it: the copy is kept
     sync.run_sync(db)
     obj = _objects(db)[0]
     assert calls.names == [] and (obj.status, obj.last_error) == ("uploaded", None)
@@ -271,48 +278,311 @@ def test_an_old_error_of_a_file_that_is_here_is_uploaded(
     assert calls.names == ["upload"] and _objects(db)[0].status == "uploaded"
 
 
-def test_nothing_is_repeated_when_both_copies_are_gone(
-    admin_client: TestClient, db: Session, calls: Calls
+@pytest.mark.parametrize("remote_id", ["gone", None])
+def test_a_deleted_file_without_a_copy_is_finished(
+    admin_client: TestClient, db: Session, calls: Calls, remote_id: str | None
 ) -> None:
     key = _uploaded(admin_client, db, calls)
     (storage_settings().uploads_dir / key).unlink()
-    _failed_row(db, last_error="remote_missing", local_deleted=True)
-    _retry(admin_client, 0)
+    code = "remote_missing" if remote_id else "local_missing"
+    _failed_row(db, last_error=code, local_deleted=True, remote_id=remote_id)
+    assert "немає ні на диску, ні в хмарі" in _press(admin_client)
+    sync.run_sync(db)
+    obj = _objects(db)[0]
+    assert calls.names == [] and (obj.status, obj.last_error) == ("deleted", None)
+    assert _of(admin_client, "cloud.failure") == []
+
+
+def test_a_file_lost_in_both_places_is_not_hidden(
+    admin_client: TestClient, db: Session, calls: Calls
+) -> None:
+    """Nobody deleted it: the club has to know that the scan is lost."""
+    key = _uploaded(admin_client, db, calls)
+    (storage_settings().uploads_dir / key).unlink()
+    _failed_row(db, last_error="remote_missing")
+    assert "Повторювати нічого" in _press(admin_client)
     sync.run_sync(db)
     obj = _objects(db)[0]
     assert calls.names == [] and (obj.status, obj.last_error) == ("error", "remote_missing")
 
 
-def test_a_failed_deletion_of_an_old_backup_is_decided_by_the_retention(
-    admin_client: TestClient, db: Session, seed: Seed, calls: Calls
+# ---- the ends of a deletion ----------------------------------------------------------------
+
+
+def _press(client: TestClient) -> str:
+    """«Повторити всі» on the page; returns the page with its message."""
+    csrf = page_csrf(client, "/admin/cloud")
+    return str(client.post("/admin/cloud/retry", data={"csrf_token": csrf}).text)
+
+
+def test_a_kept_copy_removed_by_hand_is_no_error(
+    admin_client: TestClient,
+    db: Session,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
 ) -> None:
-    for day in (1, 2):
+    key = _uploaded(admin_client, db, calls)
+    admin_client.put("/api/v1/cloud/settings", json={"mirror_deletions": False})
+    current_storage().delete(key)
+    sync.run_sync(db)
+    fake.files[str(_objects(db)[0].remote_id)]["trashed"] = True
+    sync.run_verify(db)
+    obj = _objects(db)[0]
+    assert (obj.status, obj.last_error) == ("deleted", None)
+
+
+def test_a_file_deleted_after_an_interrupted_upload_is_no_error(
+    admin_client: TestClient, db: Session, calls: Calls
+) -> None:
+    key = _key_of(db, _cert(admin_client, athlete(admin_client, "Збій", club(admin_client, "Д"))))
+    sync.ingest_spool(db, storage_settings())
+    _objects(db)[0].status = "uploading"  # the process was killed here
+    db.commit()
+    current_storage().delete(key)
+    sync.run_sync(db)
+    obj = _objects(db)[0]
+    assert (obj.status, obj.last_error) == ("deleted", None) and calls.names == []
+
+
+def test_a_waiting_deletion_stops_when_the_club_keeps_the_copies(
+    admin_client: TestClient, db: Session, calls: Calls
+) -> None:
+    key = _uploaded(admin_client, db, calls)
+    calls.fail.append(TransientError("http_503"))
+    current_storage().delete(key)
+    sync.run_sync(db)
+    obj = _objects(db)[0]
+    assert obj.status == "delete_pending"
+    obj.next_attempt_at = None
+    db.commit()
+    admin_client.put("/api/v1/cloud/settings", json={"mirror_deletions": False})
+    sync.run_sync(db)
+    obj = _objects(db)[0]
+    assert calls.names == ["delete"] and (obj.status, obj.last_error) == ("uploaded", None)
+    assert obj.local_deleted
+
+
+def test_the_message_says_what_happens(admin_client: TestClient, db: Session, calls: Calls) -> None:
+    assert "Помилок немає" in _press(admin_client)
+    key = _uploaded(admin_client, db, calls)
+    (storage_settings().uploads_dir / key).unlink()
+    _failed_row(db, local_deleted=True)
+    assert "видалення копії — знову видалення" in _press(admin_client)
+    admin_client.put("/api/v1/cloud/settings", json={"mirror_deletions": False})
+    _failed_row(db, local_deleted=True)
+    page = _press(admin_client)
+    assert "залишено в хмарі" in page and "знову видалення" not in page
+
+
+def test_a_row_changed_meanwhile_is_left_alone(
+    admin_client: TestClient, db: Session, calls: Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job finishes the row between the reading and the writing of the button."""
+    _uploaded(admin_client, db, calls)
+    obj = _failed_row(db)
+    exists = LocalStorage.exists
+
+    def meanwhile(self: LocalStorage, key: str) -> bool:
+        obj.status = "deleted"
+        db.commit()
+        return exists(self, key)
+
+    monkeypatch.setattr(LocalStorage, "exists", meanwhile)
+    _retry(admin_client, 0)
+    assert _objects(db)[0].status == "deleted"
+
+
+# ---- backups -------------------------------------------------------------------------------
+
+
+def _backup_copies(
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    *rows: tuple[str, str | None, bool],
+) -> None:
+    """Backups of 1, 2, ... December, not on the disk: (status, error, still in Drive)."""
+    for day, (status, code, there) in enumerate(rows, 1):
+        name = f"scm-backup-2026120{day}-030000.scmenc"
+        fake.files[f"copy-{day}"] = {
+            "name": name,
+            "parent": "x",
+            "data": f"backup {day}".encode(),
+            "trashed": not there,
+        }
         db.add(
             CloudObject(
                 club_id=seed.club.id,
-                storage_key=f"backups/scm-backup-2026120{day}-030000.zip",
+                storage_key=f"backups/{name}",
                 area="backups",
                 remote_id=f"copy-{day}",
-                status="uploaded",
+                status=status,
+                last_error=code,
             )
         )
     db.commit()
-    url = "/api/v1/cloud/settings"
-    admin_client.put(url, json={"backups_mode": "latest", "backups_keep": 7})
+
+
+def _keep(client: TestClient, mode: str, keep: int = 7) -> None:
+    r = client.put("/api/v1/cloud/settings", json={"backups_mode": mode, "backups_keep": keep})
+    assert r.status_code == 200, r.text
+
+
+def _statuses(db: Session) -> list[str]:
+    return [o.status for o in sorted(_objects(db), key=lambda o: o.storage_key)]
+
+
+def test_a_failed_deletion_of_an_old_backup_is_decided_by_the_retention(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("uploaded", None, True))
+    _keep(admin_client, "latest")
     calls.fail.append(PermanentError("http_400"))
     sync.run_sync(db)
-    old = next(o for o in _objects(db) if o.remote_id == "copy-1")
-    assert old.status == "error"
+    assert _statuses(db) == ["error", "uploaded"]
     _retry(admin_client)
     sync.run_sync(db)
-    assert calls.names == ["delete", "delete"]
-    old = next(o for o in _objects(db) if o.remote_id == "copy-1")
-    assert old.status == "deleted"
-    # The club keeps more copies by the time of the retry: this one is wanted again.
-    old.status, old.last_error = "error", "http_400"
-    db.commit()
-    admin_client.put(url, json={"backups_mode": "all", "backups_keep": 7})
-    _retry(admin_client)
+    assert calls.names == ["delete", "delete"] and _statuses(db) == ["deleted", "uploaded"]
+
+
+@pytest.mark.parametrize("mode", ["all", "off"])
+def test_a_waiting_deletion_of_a_backup_follows_the_settings(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+    mode: str,
+) -> None:
+    _backup_copies(db, seed, fake, ("delete_pending", None, True), ("uploaded", None, True))
+    _keep(admin_client, mode)
     sync.run_sync(db)
-    assert calls.names == ["delete", "delete"]
-    assert {o.status for o in _objects(db)} == {"uploaded"}
+    assert calls.names == [] and _statuses(db) == ["uploaded", "uploaded"]
+
+
+def test_a_backup_that_is_not_there_never_costs_the_real_one(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("error", "http_400", True), ("error", "remote_missing", False))
+    _keep(admin_client, "latest")
+    for _ in range(3):
+        admin_client.post("/api/v1/cloud/retry")
+        sync.run_sync(db)
+    assert calls.names == [] and _statuses(db) == ["uploaded", "deleted"]
+    assert not fake.files["copy-1"]["trashed"]
+
+
+def test_fewer_copies_wanted_do_not_cost_the_real_one(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("error", "remote_missing", False))
+    _keep(admin_client, "all", 2)
+    for _ in range(2):
+        admin_client.post("/api/v1/cloud/retry")
+        sync.run_sync(db)
+    _keep(admin_client, "latest")
+    sync.run_sync(db)
+    assert calls.names == [] and _statuses(db)[0] == "uploaded"
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_an_unclear_row_of_the_old_version_is_looked_up(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+    there: bool,
+) -> None:
+    """1.5.0 left ``local_missing`` both for a copy that is there and for one that is not."""
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("error", "local_missing", there))
+    _keep(admin_client, "all", 2)
+    admin_client.post("/api/v1/cloud/retry")
+    sync.run_sync(db)
+    assert _statuses(db) == ["uploaded", "uploaded" if there else "error"]
+    _keep(admin_client, "latest")
+    sync.run_sync(db)
+    sync.run_sync(db)
+    assert calls.names == (["delete"] if there else [])
+    assert fake.files["copy-1"].get("trashed", False) is there
+
+
+def test_nothing_is_deleted_before_the_kept_copy_is_confirmed(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("uploaded", None, True))
+    _keep(admin_client, "latest")
+    for error in (TransientError("timeout"), PermanentError("http_400")):
+        calls.no_answer = error
+        sync.run_sync(db)
+        assert calls.names == [] and _statuses(db) == ["uploaded", "uploaded"]
+    calls.no_answer = None
+    fake.files["copy-2"]["trashed"] = True  # by hand, and the daily check has not been yet
+    sync.run_sync(db)
+    sync.run_sync(db)
+    assert calls.names == [] and _statuses(db) == ["uploaded", "error"]
+    assert not fake.files["copy-1"]["trashed"]
+
+
+def test_the_confirmation_asks_a_limited_number_of_times(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sync, "CONFIRM_CALLS", 3, raising=False)
+    monkeypatch.setattr(sync, "CONFIRM_NEWEST", 1, raising=False)
+    _backup_copies(db, seed, fake, *[("uploaded", None, True)] * 6)
+    _keep(admin_client, "all", 5)
+    sync.run_sync(db)
+    assert calls.checks == 3 and calls.names == []  # not all are confirmed yet
+    sync.run_sync(db)
+    assert calls.checks <= 6 and calls.names == ["delete"]
+    assert _statuses(db) == ["deleted", *["uploaded"] * 5]
+
+
+def test_a_backup_gone_from_both_places_has_an_ending(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, False))
+    _keep(admin_client, "all")
+    sync.run_verify(db)
+    assert _statuses(db) == ["error"]  # the club is told
+    assert len(_of(admin_client, "cloud.failure")) == 1
+    _press(admin_client)
+    assert _statuses(db) == ["deleted"] and _of(admin_client, "cloud.failure") == []
+
+
+def test_the_newest_backup_that_is_there_is_fetched(
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    fake: FakeGoogle,  # noqa: F811
+    calls: Calls,
+) -> None:
+    _backup_copies(db, seed, fake, ("uploaded", None, True), ("uploaded", None, False))
+    name = "scm-backup-20261201-030000.scmenc"
+    assert sync.fetch_backup(db, storage_settings()) == name
+    assert (storage_settings().backups_dir / name).read_bytes() == b"backup 1"

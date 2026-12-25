@@ -37,10 +37,11 @@ class AccountStatus(StrEnum):
     ERROR = "error"  # the last connect attempt failed
 
 
-# Area of the backup zips, and the code of a copy that ``cloud.verify`` did not find in the
-# cloud (the file being gone here too).
 BACKUPS_AREA = "backups"
+# Codes of ``last_error``: the copy was looked for in the cloud and is not there (nor is the
+# file here); an upload found no file here, which says nothing about a copy in the cloud.
 REMOTE_MISSING = "remote_missing"
+LOCAL_MISSING = "local_missing"
 
 
 class ObjectStatus(StrEnum):
@@ -129,12 +130,17 @@ class CloudObject(IdMixin, TimestampMixin, Base):
     def delete_failed(self) -> bool:
         """The error is of a deletion of the cloud copy, not of an upload. Nothing extra is
         stored: only a deletion fails with a copy in the cloud (``remote_id``) of a file
-        that was deleted here on purpose, or of a backup (its retention)."""
+        that was deleted here on purpose, or of a backup (its retention). A backup with
+        ``local_missing`` is not one: version 1.5.0 left that also where no copy was."""
         return (
             self.status == ObjectStatus.ERROR
             and self.remote_id is not None
             and self.last_error != REMOTE_MISSING
-            and (self.local_deleted or self.area == BACKUPS_AREA)
+            and (
+                self.last_error != LOCAL_MISSING
+                if self.area == BACKUPS_AREA
+                else self.local_deleted
+            )
         )
 
     @delete_failed.inplace.expression
@@ -144,7 +150,13 @@ class CloudObject(IdMixin, TimestampMixin, Base):
             cls.status == ObjectStatus.ERROR.value,
             cls.remote_id.is_not(None),
             func.coalesce(cls.last_error, "") != REMOTE_MISSING,
-            or_(cls.local_deleted.is_(True), cls.area == BACKUPS_AREA),
+            or_(
+                and_(cls.area != BACKUPS_AREA, cls.local_deleted.is_(True)),
+                and_(
+                    cls.area == BACKUPS_AREA,
+                    func.coalesce(cls.last_error, "") != LOCAL_MISSING,
+                ),
+            ),
         )
 
 

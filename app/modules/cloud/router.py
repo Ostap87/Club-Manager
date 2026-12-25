@@ -192,9 +192,9 @@ def upload_all(
 def retry(
     db: DbSession, ctx: ClubCtx, storage: StorageDep, actor: AdminActor, area: str | None = None
 ) -> Response:
-    n = CloudService(db, ctx).retry_errors(storage, area)
+    result = CloudService(db, ctx).retry_errors(storage, area)
     db.commit()
-    return _back("success", "cloud.flash.retry") if n else _back("info", "cloud.flash.no_retry")
+    return _back(*result.message)
 
 
 @web.post("/admin/cloud/objects/{object_id}/restore")
@@ -495,7 +495,7 @@ def api_upload_all(
 def api_retry(
     db: DbSession, ctx: ClubCtx, storage: StorageDep, actor: AdminActor, area: str | None = None
 ) -> Any:
-    n = CloudService(db, ctx).retry_errors(storage, area)
+    n = CloudService(db, ctx).retry_errors(storage, area).repeated
     db.commit()
     return CountOut(queued=n)
 
