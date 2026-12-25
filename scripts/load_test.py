@@ -32,7 +32,7 @@ import tempfile
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import chdir, contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from datetime import time as clock_time
@@ -91,6 +91,9 @@ class Answer:
 
 
 def _env(data: Path) -> dict[str, str]:
+    """The settings of the measurement and nothing else: neither ``SCM_*`` of the computer
+    nor the ``.env`` of an installation (its database, the token of its bot). That file is
+    read from the working folder, so everything here works in ``data``, where there is none."""
     kept = {k: v for k, v in os.environ.items() if not k.startswith("SCM_")}
     return {
         **kept,
@@ -100,13 +103,14 @@ def _env(data: Path) -> dict[str, str]:
         "SCM_BACKUP_ENABLED": "false",
         "SCM_STORAGE_MIN_FREE_MB": "0",  # the temporary disk may be a small one
         "PYTHONIOENCODING": "utf-8",
+        "PYTHONPATH": str(ROOT),
     }
 
 
 def _cli(env: dict[str, str], *args: str, stdin: bytes | None = None) -> None:
     done = subprocess.run(  # noqa: S603
         [sys.executable, "-m", "app.cli", *args],
-        cwd=ROOT,
+        cwd=env["SCM_DATA_DIR"],
         env=env,
         input=stdin,
         capture_output=True,
@@ -362,7 +366,7 @@ def server(env: dict[str, str], log: Path, workers: int = 1) -> Iterator[str]:
         command += ["--workers", str(workers)]
     with log.open("wb") as out:
         proc = subprocess.Popen(  # noqa: S603
-            command, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT
+            command, cwd=env["SCM_DATA_DIR"], env=env, stdout=out, stderr=subprocess.STDOUT
         )
         try:
             deadline = time.monotonic() + 120
@@ -677,7 +681,8 @@ def main() -> int:
         data, log = Path(tmp) / "data", Path(tmp) / "server.log"
         data.mkdir()
         env = _env(data)
-        world = make_world(env, args.athletes, sum(args.families))
+        with chdir(data):
+            world = make_world(env, args.athletes, sum(args.families))
         print(f"database ready in {time.monotonic() - began:.0f} s; {_load()}", flush=True)
         with server(env, log, args.workers) as url:
             steps, once = asyncio.run(measure(url, world, args.families))
