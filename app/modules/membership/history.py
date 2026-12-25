@@ -61,8 +61,7 @@ def _reader(session: Session, ctx: ClubContext) -> Callable[[TrainingVisit], boo
     private = may_read_visits(session, ctx, perms, private=True)
     actor = ctx.actor
     return lambda v: (
-        group
-        or (private and v.private and (actor.is_admin or v.coach_user_id == actor.user_id))
+        group or (private and v.private and (actor.is_admin or v.coach_user_id == actor.user_id))
     )
 
 
