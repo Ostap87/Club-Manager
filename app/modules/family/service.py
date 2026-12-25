@@ -6,6 +6,12 @@ code; the other side reads it, sees who asks and as whom, and agrees or refuses;
 staff of one of them confirms. Until that moment nobody is shown anything and no access is
 given. The staff may also write a relation down themselves.
 
+**Who confirms.** Brothers, sisters and other relatives: a coach of one of the two, also one
+who may only propose changes of athletes. A parent or a guardian: whoever may change
+athletes and, when it opens a cabinet, manage cabinets (the head coach); or, when the club
+chose so (``options.PARENTS_BY``), an administrator alone, who has seen the documents.
+``StaffFamily._refused`` is the one place that says it.
+
 **The access.** A confirmed relation of a parent (a guardian) and a child under 18 gives the
 parent's own account the child's cabinet: an ordinary ``portal_link`` of a parent, so
 everything that knows about parents works as it is, and it ends on the 18th birthday as any
@@ -22,6 +28,7 @@ import secrets
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from functools import cached_property
 from typing import cast
 
 from sqlalchemy import func, or_, select
@@ -44,7 +51,7 @@ from app.core.ui import blocked_request
 from app.modules.athletes.models import Athlete, AthleteStatus
 from app.modules.athletes.queries import scoped
 from app.modules.athletes.service import CORE, AthleteDeleted, AthleteRestored, AthleteUpdated
-from app.modules.family import rules
+from app.modules.family import options, rules
 from app.modules.family.events import FamilyAsked, FamilyDecided, FamilyInvited
 from app.modules.family.models import (
     AGREED,
@@ -685,16 +692,21 @@ class StaffRow:
     doubt: bool
     # The child has another confirmed father (mother): worth a second look.
     second: bool
-    # It opens a cabinet, and this person may not open cabinets.
-    needs_cabinet_right: bool
+    # It waits, and this person may confirm or decline it; if not, who does (a message key).
+    may_answer: bool
+    waits_for: str
+    # The confirmation asks whether the documents were seen.
+    needs_documents: bool
+    may_end: bool
     # Of a confirmed parent of a child under 18: "open", "closed" (by the staff's hand) or
     # "no_account" (the parent has none yet). Empty: there is no access to speak of.
     access: str
 
 
 class StaffFamily:
-    """The staff's side: whoever sees one of the two athletes sees the relation; whoever
-    may also change athletes confirms, declines, writes down and ends it."""
+    """The staff's side: whoever sees one of the two athletes sees the relation; who answers
+    it depends on what it is (the docstring of the module); whoever may change athletes
+    writes one down."""
 
     def __init__(self, session: Session, ctx: ClubContext, perms: PermissionService) -> None:
         self.session = session
@@ -708,11 +720,62 @@ class StaffFamily:
     def _gives_access(self, child: Athlete, kind: str) -> bool:
         return kind in rules.PARENTAL and not rules.is_adult(child, self.ctx.today())
 
-    def _check_cabinet_right(self, child: Athlete, kind: str) -> None:
-        """A relation that opens a cabinet needs the right that every other way of opening
-        one needs (``athlete.account``), besides the right to change athletes."""
+    @cached_property
+    def admin_only(self) -> bool:
+        """The club's choice, read once: one answer is judged by one rule."""
+        return options.by_admin(self.session, self.ctx.club_id)
+
+    def _coaches(self) -> bool:
+        """May change athletes, or propose it: the least a word about a family needs."""
+        return self.perms.decision(EDIT) in (Decision.ALLOW, Decision.PROPOSE)
+
+    def _by_admin(self, kind: str) -> bool:
+        """The club has an administrator confirm this one, by the documents."""
+        return kind in rules.PARENTAL and self.admin_only
+
+    def _refused(self, child: Athlete, kind: str) -> str | None:
+        """Who answers this relation instead of this person (a message key); None: they may."""
+        if kind not in rules.PARENTAL:
+            return None if self._coaches() else "family.staff.waits.coach"
+        if self._by_admin(kind):
+            return None if self.ctx.actor.is_admin else "family.staff.waits.admin"
+        if not self.can_edit():
+            return "family.staff.waits.head"
         if self._gives_access(child, kind) and not can_manage(self.perms):
-            raise ValidationFailed({"_": "family.error.cabinet_right"})
+            return "family.error.cabinet_right"  # as every other way of opening a cabinet
+        return None
+
+    def _check(self, child: Athlete, kind: str) -> None:
+        wrong = self._refused(child, kind)
+        if wrong == "family.error.cabinet_right":
+            raise ValidationFailed({"_": wrong})
+        if wrong is not None:
+            raise PermissionDenied(EDIT, wrong)
+
+    def _check_documents(self, kind: str, documents: bool) -> bool:
+        """Whether the documents were asked for; ``ValidationFailed`` when nobody says that
+        they were seen."""
+        asked = self._by_admin(kind)
+        if asked and not documents:
+            raise ValidationFailed({"documents": "family.error.documents"})
+        return asked
+
+    def adds_parents(self) -> bool:
+        return self.ctx.actor.is_admin or not self.admin_only
+
+    def asks_documents(self) -> bool:
+        """The form of a new relation asks about the documents, when it is a parent's."""
+        return self.ctx.actor.is_admin and self.admin_only
+
+    def may_end(self, kind: str) -> bool:
+        return self.can_edit() if kind in rules.PARENTAL else self._coaches()
+
+    def choices(self, athlete: Athlete) -> tuple[str, ...]:
+        """What this person may write down about the athlete."""
+        found = rules.choices_for(athlete, self.ctx.today())
+        if self.adds_parents():
+            return found
+        return tuple(c for c in found if rules.kind_of(c, athlete) not in rules.PARENTAL)
 
     def _access(self, r: Relative) -> str:
         row = r.relation
@@ -762,6 +825,7 @@ class StaffFamily:
         today, out = self.ctx.today(), []
         for r in found:
             row = r.relation
+            waits = self._refused(r.child, row.kind) if row.status == WAITING else None
             out.append(
                 StaffRow(
                     r,
@@ -776,7 +840,10 @@ class StaffFamily:
                         and p.relation.athlete_id == row.athlete_id
                         for p in parents
                     ),
-                    self._gives_access(r.child, row.kind) and not can_manage(self.perms),
+                    row.status == WAITING and waits is None,
+                    waits or "",
+                    row.status == WAITING and self._by_admin(row.kind),
+                    row.status == CONFIRMED and self.may_end(row.kind),
                     self._access(r),
                 )
             )
@@ -790,7 +857,7 @@ class StaffFamily:
 
     def waiting(self, relation_id: str | None = None) -> list[Relative]:
         """What this person may answer, each once, on the card they can open."""
-        if not self.can_edit():
+        if not self._coaches():
             return []
         stmt = select(FamilyRelation).where(
             FamilyRelation.club_id == self.ctx.club_id,
@@ -804,7 +871,7 @@ class StaffFamily:
         found = _relatives(self.session, self.ctx.club_id, seen, (WAITING,))
         wanted, out = {r.id for r in rows}, []
         for r in found:
-            if self._gives_access(r.child, r.relation.kind) and not can_manage(self.perms):
+            if self._refused(r.child, r.relation.kind) is not None:
                 continue
             if r.relation.id in wanted:
                 wanted.discard(r.relation.id)
@@ -824,7 +891,8 @@ class StaffFamily:
         return list(out.values())
 
     def _open(self, athlete_id: str, relation_id: str) -> tuple[Athlete, FamilyRelation]:
-        self._require()
+        if not self._coaches():
+            raise PermissionDenied(EDIT)
         begin_write(self.session)
         athlete = self.athlete(athlete_id)
         row = _hold(self.session, self.repo, relation_id)
@@ -836,13 +904,19 @@ class StaffFamily:
         _athlete, row = self._open(athlete_id, relation_id)
         if row.status != WAITING:
             raise ValidationFailed({"_": "family.error.done"})
+        child = self.session.get(Athlete, row.athlete_id)
+        if child is None:
+            raise NotFound(f"FamilyRelation {relation_id}")
+        self._check(child, row.kind)
         return row
 
     def _decided(self, row: FamilyRelation) -> None:
         row.decided_name = (self.ctx.actor.display_name or "")[:200]
         row.decided_at = utcnow()
 
-    def confirm(self, athlete_id: str, relation_id: str, checked: bool = False) -> FamilyRelation:
+    def confirm(
+        self, athlete_id: str, relation_id: str, checked: bool = False, documents: bool = False
+    ) -> FamilyRelation:
         """It is true. The rules are asked again: a card may have been corrected since."""
         row = self._waiting_one(athlete_id, relation_id)
         child, parent = (self.session.get(Athlete, i) for i in (row.athlete_id, row.other_id))
@@ -850,10 +924,10 @@ class StaffFamily:
             raise ValidationFailed({"_": "family.error.gone"})
         if AthleteStatus.LEFT.value in (child.status, parent.status):
             raise ValidationFailed({"_": "family.error.left"})
-        self._check_cabinet_right(child, row.kind)
         wrong = rules.problem(row.kind, child, parent, self.ctx.today())
         if wrong is not None and not (wrong == rules.GUARDIAN_GAP and checked):
             raise ValidationFailed({"_": wrong})
+        row.documents_seen = self._check_documents(row.kind, documents)
         row.age_checked = wrong is not None
         row.status = CONFIRMED
         row.access_allowed = can_manage(self.perms)
@@ -874,6 +948,8 @@ class StaffFamily:
         _athlete, row = self._open(athlete_id, relation_id)
         if row.status != CONFIRMED:
             raise ValidationFailed({"_": "family.error.done"})
+        if not self.may_end(row.kind):
+            raise PermissionDenied(EDIT)
         _close(self.session, self.ctx, row, ENDED)
         return row
 
@@ -892,7 +968,12 @@ class StaffFamily:
         return list(self.session.scalars(scoped(stmt, self.ctx).order_by(Athlete.sort_name)))
 
     def create(
-        self, athlete_id: str, other_id: str, choice: str, checked: bool = False
+        self,
+        athlete_id: str,
+        other_id: str,
+        choice: str,
+        checked: bool = False,
+        documents: bool = False,
     ) -> FamilyRelation:
         """The staff knows the family: confirmed at once. Both cards must be theirs to
         see, for nobody of the family has agreed to anything here."""
@@ -907,7 +988,9 @@ class StaffFamily:
         wrong = _problem(self.session, self.ctx, choice, athlete, other)
         if wrong is not None and not (wrong == rules.GUARDIAN_GAP and checked):
             raise ValidationFailed({"_": wrong})
-        self._check_cabinet_right(_sides(choice, athlete, other)[0], rules.kind_of(choice, athlete))
+        kind = rules.kind_of(choice, athlete)
+        self._check(_sides(choice, athlete, other)[0], kind)
+        seen = self._check_documents(kind, documents)
         row = _add(
             self.session,
             self.ctx,
@@ -916,6 +999,7 @@ class StaffFamily:
             other,
             status=CONFIRMED,
             age_checked=wrong is not None,
+            documents_seen=seen,
             access_allowed=can_manage(self.perms),
         )
         self._decided(row)
@@ -929,7 +1013,7 @@ def deciders(session: Session, row: FamilyRelation) -> dict[str, str]:
     """The active staff who find the relation waiting for them now, each asked with their
     own rights and member clubs: account id -> id of the athlete whose card they open."""
     people = session.execute(
-        select(User.id, User.display_name, UserClub.role)
+        select(User.id, User.display_name, UserClub)
         .join(UserClub, UserClub.user_id == User.id)
         .where(
             UserClub.club_id == row.club_id,
@@ -942,8 +1026,9 @@ def deciders(session: Session, row: FamilyRelation) -> dict[str, str]:
     access = ModuleAccess(session, row.club_id)
     zone = club_timezone(session, row.club_id)
     found = {}
-    for user_id, name, role in people:
-        actor = Actor(user_id, name, row.club_id, Role(role))
+    for user_id, name, membership in people:
+        # The tier of their session: a coach may have the powers of an administrator.
+        actor = Actor(user_id, name, row.club_id, membership.tier)
         if not access.is_enabled(MODULE, actor.role):
             continue
         if blocked_request(session, actor, MODULE, "/athletes"):

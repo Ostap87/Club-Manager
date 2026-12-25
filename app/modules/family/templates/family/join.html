@@ -39,6 +39,7 @@
     {% endif %}
     {% if parental %}<p class="text-sm text-muted">{{ _("family.join.access") }}</p>{% endif %}
     <p class="text-sm text-muted">{{ _("family.join.staff") }}</p>
+    {% if parental and documents %}<p class="text-sm" data-family-documents>{{ _("family.my.documents") }}</p>{% endif %}
     {% endif %}
     <div class="flex flex-wrap gap-3">
       {% if not offer.problem %}<button class="btn btn-primary min-h-11" type="submit" name="answer" value="agree">{{ icon("check", "size-4") }}{{ _("family.join.agree") }}</button>{% endif %}

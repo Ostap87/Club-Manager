@@ -7,6 +7,7 @@ import logging
 import re
 from collections.abc import Iterator
 from dataclasses import replace
+from html import unescape
 from types import SimpleNamespace
 from typing import Any
 
@@ -56,6 +57,7 @@ def _put(client: TestClient, key: str, value: Any, expect: int = 200) -> Any:
 RETENTION = ["core.trash_purge", "core.trash_days", "core.audit_days", "core.audit_important_days"]
 RETENTION += ["mail.retention", "mail.retention_days"]
 TRIALS = ["trials.price", "trials.newcomer_days", "trials.privacy_url"]
+FAMILY = ["family.parents_confirmed_by"]
 ATTENTION = ["attention.request_hours"]
 SIGN_IN = ["core.staff_second_step"]
 SUMMARY = ["summary.send", "summary.recipients"]
@@ -106,7 +108,8 @@ def _row(html: str, key: str) -> str:
 
 def _headings(html: str) -> list[str]:
     """The headings the options stand under, in the order of the page."""
-    return re.findall(r"data-option-group>.*?<h2[^>]*>([^<]+)</h2>", html, re.S)
+    found = re.findall(r"data-option-group>.*?<h2[^>]*>([^<]+)</h2>", html, re.S)
+    return [unescape(h) for h in found]
 
 
 # ---- declarations of the installed modules --------------------------------------------------
@@ -200,6 +203,7 @@ def test_defaults_then_a_value_of_every_kind(
         "trials.privacy_url",
         "sample.note",
         "membership.freeze",  # a real module's option: freezing memberships
+        *FAMILY,
         *ATTENTION,
         *SUMMARY,
         *SIGN_IN,
@@ -239,6 +243,7 @@ def test_defaults_then_a_value_of_every_kind(
     kept |= {"mail.retention": True, "mail.retention_days": 90}
     kept |= {"trials.price": 0, "trials.newcomer_days": 30, "trials.privacy_url": ""}
     kept["attention.request_hours"] = 72
+    kept["family.parents_confirmed_by"] = "rights"
     kept["core.staff_second_step"] = False
     kept |= {"summary.send": False, "summary.recipients": "admins"}
     assert listed == {**expected, "core.ui_style": "classic", "membership.freeze": True, **kept}
@@ -432,7 +437,8 @@ def test_options_of_a_switched_off_module(
     _put(admin_client, "sample.limit", 7)
     disable_module(admin_client, "sample")
     # Not listed, not on the page, not settable, not resettable.
-    rest = [*TRIALS, "membership.freeze", *ATTENTION, *SUMMARY, *SIGN_IN, *RETENTION]
+    rest = [*TRIALS, "membership.freeze", *FAMILY, *ATTENTION, *SUMMARY]
+    rest += [*SIGN_IN, *RETENTION]
     assert list(_listed(admin_client)) == ["core.ui_style", ZONE, *rest]
     page = admin_client.get(PAGE).text
     assert f'data-option="{ZONE}"' in page and 'data-option="sample.limit"' not in page
@@ -441,6 +447,7 @@ def test_options_of_a_switched_off_module(
         "Загальні",
         "Пробні заняття",
         "Абонементи",
+        "Родинні зв'язки",
         "Потребує уваги",
         "Підсумок місяця",
         "Вхід у програму",
@@ -653,6 +660,7 @@ def test_the_page_lists_and_saves_through_the_form(
         "Тестовий модуль",
         "Пробні заняття",
         "Абонементи",
+        "Родинні зв'язки",
         "Потребує уваги",
         "Підсумок місяця",
         "Вхід у програму",
