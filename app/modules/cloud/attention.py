@@ -68,20 +68,24 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
             href=PAGE,
             action_key="cloud.attention.open",
         )
-    count, first, last = q.session.execute(
+    count, deletions, first, last = q.session.execute(
         select(
-            func.count(), func.min(CloudObject.updated_at), func.max(CloudObject.updated_at)
+            func.count(),
+            func.count().filter(CloudObject.delete_failed),
+            func.min(CloudObject.updated_at),
+            func.max(CloudObject.updated_at),
         ).where(
             CloudObject.club_id == q.ctx.club_id,
             CloudObject.status == ObjectStatus.ERROR.value,
         )
     ).one()
     if count:
+        what = "files" if not deletions else "copies" if deletions == count else "both"
         yield AttentionItem(
             key="files",
             occurrence="files",
             moment=last,
-            title=q.t.gettext("cloud.attention.files"),
+            title=q.t.gettext(f"cloud.attention.{what}"),
             subject=subject,
             detail=q.t.ngettext("cloud.attention.files_count", int(count)),
             since=q.day(first),

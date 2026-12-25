@@ -48,6 +48,7 @@ from app.core.storage import StorageEvent, current_storage, key_area, storage_se
 from app.modules.cloud import crypto
 from app.modules.cloud.areas import BACKUPS, BY_KEY
 from app.modules.cloud.models import (
+    REMOTE_MISSING,
     AccountStatus,
     AreaMode,
     BackupMode,
@@ -190,11 +191,13 @@ def _ingest_file(session: Session, op: str, key: str, access: dict[str, bool]) -
     if obj is None:
         return 0
     obj.local_deleted = True
-    if obj.status in (ObjectStatus.QUEUED, ObjectStatus.ERROR):
-        obj.status = ObjectStatus.DELETED.value  # nothing to upload any more
-    elif obj.status == ObjectStatus.UPLOADED and row is not None and row.mirror_deletions:
+    waiting = obj.status in (ObjectStatus.QUEUED, ObjectStatus.ERROR)
+    copied = obj.status == ObjectStatus.UPLOADED or (waiting and obj.remote_id is not None)
+    if copied and row is not None and row.mirror_deletions:
         obj.status = ObjectStatus.DELETE_PENDING.value
         obj.attempts, obj.next_attempt_at = 0, None
+    elif waiting:
+        obj.status = ObjectStatus.DELETED.value  # nothing to upload any more
     return 1
 
 
@@ -455,6 +458,12 @@ def _sync_account(
             session, club_id, (ObjectStatus.DELETE_PENDING.value,), now, env.sync_batch
         ):
             session.commit()
+            if obj.area != BACKUPS and current_storage().exists(obj.storage_key):
+                # Back on the disk since (a manual area queues nothing by itself).
+                obj.status, obj.last_error = ObjectStatus.UPLOADED.value, None
+                obj.attempts, obj.next_attempt_at, obj.local_deleted = 0, None, False
+                session.commit()
+                continue
             try:
                 if obj.remote_id:
                     provider.delete(obj.remote_id)
@@ -647,7 +656,7 @@ def run_verify(
                     obj.remote_id = None
                     n += 1
                 else:
-                    obj.status, obj.last_error = ObjectStatus.ERROR.value, "remote_missing"
+                    obj.status, obj.last_error = ObjectStatus.ERROR.value, REMOTE_MISSING
             n += _reconcile_auto(session, account.club_id, settings)
         except AuthError as e:
             account.status, account.last_error = AccountStatus.REAUTH.value, e.code[:64]

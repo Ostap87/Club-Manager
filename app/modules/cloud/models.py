@@ -19,8 +19,13 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
+    func,
+    or_,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.db import Base, IdMixin, TimestampMixin
 
@@ -30,6 +35,12 @@ class AccountStatus(StrEnum):
     CONNECTED = "connected"
     REAUTH = "reauth"  # tokens revoked/expired or unreadable: connect again
     ERROR = "error"  # the last connect attempt failed
+
+
+# Area of the backup zips, and the code of a copy that ``cloud.verify`` did not find in the
+# cloud (the file being gone here too).
+BACKUPS_AREA = "backups"
+REMOTE_MISSING = "remote_missing"
 
 
 class ObjectStatus(StrEnum):
@@ -113,6 +124,28 @@ class CloudObject(IdMixin, TimestampMixin, Base):
     requested_by: Mapped[str | None] = mapped_column(String(26), nullable=True)
     restore_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     local_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    @hybrid_property
+    def delete_failed(self) -> bool:
+        """The error is of a deletion of the cloud copy, not of an upload. Nothing extra is
+        stored: only a deletion fails with a copy in the cloud (``remote_id``) of a file
+        that was deleted here on purpose, or of a backup (its retention)."""
+        return (
+            self.status == ObjectStatus.ERROR
+            and self.remote_id is not None
+            and self.last_error != REMOTE_MISSING
+            and (self.local_deleted or self.area == BACKUPS_AREA)
+        )
+
+    @delete_failed.inplace.expression
+    @classmethod
+    def _delete_failed_sql(cls) -> ColumnElement[bool]:
+        return and_(
+            cls.status == ObjectStatus.ERROR.value,
+            cls.remote_id.is_not(None),
+            func.coalesce(cls.last_error, "") != REMOTE_MISSING,
+            or_(cls.local_deleted.is_(True), cls.area == BACKUPS_AREA),
+        )
 
 
 class CloudSettings(IdMixin, TimestampMixin, Base):

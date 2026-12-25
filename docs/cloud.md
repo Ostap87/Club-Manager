@@ -198,7 +198,11 @@ The widget flags outstanding errors without exposing account identifiers or erro
 - **The `cloud.sync` job (every 3 minutes).** It uploads queued files, 50 per run. A
   temporary failure (no Internet, Google 5xx, 429 rate limit) is retried after 1, 5, 30,
   120 and 720 minutes, respecting `Retry-After`. After `SCM_CLOUD_MAX_ATTEMPTS` (default
-  8) attempts the file is marked "error". "Повторити" in the tab re-queues it.
+  8) attempts the file is marked "error". "Повторити" in the tab repeats what failed: an
+  upload is uploaded again, a deletion of a copy is deleted again. A file that is no longer
+  on the disk is never uploaded, and a copy is deleted only when the file was deleted on
+  purpose, is not on the disk and mirrored deletions are still on; otherwise the copy stays.
+  The table of all the states is at the top of `app/modules/cloud/service.py`.
 - **Drive is full.** The file gets the error "На Google Диску закінчилося місце", and the
   storage warnings appear.
 - **Revoked access.** The account switches to "Потрібно підключити знову"; the queue is
@@ -213,7 +217,8 @@ The widget flags outstanding errors without exposing account identifiers or erro
 
 When a file is removed in the app for good (purge, or a replaced scan), the cloud copy is
 **kept** by default. With "Видаляти копію в хмарі…" switched on, the copy is moved to the
-Drive trash, where Google keeps it for 30 days. Soft-deleted records keep their files and
+Drive trash, where Google keeps it for 30 days. If the file is on the disk again by then,
+the copy stays. Soft-deleted records keep their files and
 their copies.
 
 ## Who can do what

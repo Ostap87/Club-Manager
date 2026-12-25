@@ -1,5 +1,32 @@
 """Cloud copies: settings, connection state, queueing and status. No network I/O here:
 web requests only change rows; ``sync.py`` (jobs and the connect thread) talks to the cloud.
+
+What happens to the copy of a file (``CloudObject.status``):
+
+====================  ==============================  =========================================
+from                  when                            to
+====================  ==============================  =========================================
+(none), deleted       new file, "upload", "all"       queued
+queued                the copy is made                uploading, then uploaded
+queued                it fails                        queued (a later try) or error
+uploading             the run was interrupted         queued
+uploaded              the file is deleted here,       delete_pending; without "mirror deletions"
+                      "mirror deletions" is on        it stays uploaded: the copy is kept
+uploaded              a backup beyond the retention   delete_pending
+uploaded              "restore"                       uploaded, done or failed (``last_error``):
+                                                      the button is there again
+uploaded              verify: no copy in the cloud    queued; error when the file is gone too
+delete_pending        the copy is deleted             deleted
+delete_pending        it fails                        delete_pending (a later try) or error
+delete_pending        the file is here again          uploaded (automatic area: queued)
+queued, error         the file is deleted here        deleted; delete_pending when an older copy
+                                                      is in the cloud and deletions are mirrored
+queued,               the access is lost              the same, until the cloud is connected
+delete_pending
+error                 "repeat"                        see :meth:`CloudService._repeat`
+====================  ==============================  =========================================
+
+An error does not say in ``status`` what failed: ``CloudObject.delete_failed`` does.
 """
 
 from __future__ import annotations
@@ -23,12 +50,13 @@ from app.core.db import utcnow
 from app.core.errors import ValidationFailed
 from app.core.models import Club
 from app.core.rbac.service import PermissionDenied, PermissionService
-from app.core.storage import storage_settings
+from app.core.storage import Storage, storage_settings
 from app.core.storage.space import QuotaInfo
 from app.core.tenancy import NotFound
 from app.modules.cloud import crypto
 from app.modules.cloud.areas import BACKUPS, BY_KEY, available_areas, can_read_key, is_sensitive
 from app.modules.cloud.models import (
+    REMOTE_MISSING,
     AccountStatus,
     AreaMode,
     BackupMode,
@@ -175,6 +203,7 @@ class AreaRow:
     uploaded: int = 0
     queued: int = 0
     errors: int = 0
+    delete_errors: int = 0  # of them: copies that could not be deleted
 
 
 class CloudService:
@@ -224,6 +253,14 @@ class CloudService:
                 .group_by(CloudObject.area, CloudObject.status)
             )
         }
+        deletions: dict[str, int] = {
+            str(a): int(n)
+            for a, n in self.session.execute(
+                select(CloudObject.area, func.count())
+                .where(CloudObject.club_id == self.ctx.club_id, CloudObject.delete_failed)
+                .group_by(CloudObject.area)
+            )
+        }
         out = []
         for a in available_areas(self.session, self.ctx.club_id):
             mode, encrypt = area_config(row, a.key)
@@ -233,6 +270,7 @@ class CloudService:
                 (a.key, ObjectStatus.UPLOADING.value), 0
             )
             r.errors = counts.get((a.key, ObjectStatus.ERROR.value), 0)
+            r.delete_errors = deletions.get(a.key, 0)
             out.append(r)
         return out
 
@@ -471,8 +509,10 @@ class CloudService:
         self._audit("cloud_bulk_upload", summary=area, count=n)
         return n
 
-    def retry_errors(self, area: str | None = None) -> int:
+    def retry_errors(self, storage: Storage, area: str | None = None) -> int:
+        """Repeat what failed; returns for how many files there was something to repeat."""
         self.require_admin()
+        mirror = self.settings_row().mirror_deletions
         stmt = select(CloudObject).where(
             CloudObject.club_id == self.ctx.club_id,
             CloudObject.status == ObjectStatus.ERROR.value,
@@ -480,8 +520,11 @@ class CloudService:
         if area:
             stmt = stmt.where(CloudObject.area == area)
         n = 0
-        for obj in self.session.scalars(stmt):
-            obj.status = ObjectStatus.QUEUED.value
+        for obj in self.session.scalars(stmt).all():
+            status = self._repeat(obj, storage, mirror)
+            if status is None:
+                continue
+            obj.status = status.value
             obj.attempts = 0
             obj.next_attempt_at = None
             obj.last_error = None
@@ -489,6 +532,31 @@ class CloudService:
         if n:
             self._audit("cloud_retry", summary=area or "all", count=n)
         return n
+
+    @staticmethod
+    def _repeat(obj: CloudObject, storage: Storage, mirror: bool) -> ObjectStatus | None:
+        """What "repeat" makes of an error; None: nothing is left to repeat.
+
+        A copy in the cloud is deleted only when all of it is known: the deletion failed,
+        the file was deleted here on purpose and is not here, and the club still mirrors
+        deletions. In any other case a copy that is there stays, and a file that is not
+        here is never "uploaded". Rows of older versions follow the same rule."""
+        if obj.area == BACKUPS:
+            # The retention looks at the copy again: it deletes it, or keeps it when the
+            # club wants more copies by now.
+            return ObjectStatus.UPLOADED if obj.delete_failed else ObjectStatus.QUEUED
+        if storage.exists(obj.storage_key):
+            if obj.delete_failed:  # the file came back: its copy is wanted again
+                obj.local_deleted = False
+                return ObjectStatus.UPLOADED
+            return ObjectStatus.QUEUED
+        if obj.last_error == REMOTE_MISSING:
+            return None
+        if obj.remote_id is None:
+            return ObjectStatus.QUEUED  # says again that the file is not on the disk
+        if obj.delete_failed and mirror:
+            return ObjectStatus.DELETE_PENDING
+        return ObjectStatus.UPLOADED
 
     def request_restore(self, object_id: str, storage: Any) -> CloudObject:
         self.require_admin()
