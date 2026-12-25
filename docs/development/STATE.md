@@ -198,7 +198,6 @@ N3 #135, N4 #132 and #153.
 
 | Id | Feature |
 |---|---|
-| B1 | «Давно не був»: an athlete with a valid membership who missed N trainings or days appears on the home page in «Що важливо сьогодні»; the coach writes to the parents with one click |
 | B3 | Calendar subscription (.ics): a personal link adds the schedule and the tournaments to the phone's calendar; schedule changes (5.2) follow by themselves |
 | B4 | Warnings in the attendance list: an expired membership, medical certificate or a valid restriction next to the name (check first what the attendance screen already shows) |
 | B6 | Scheduled reminders (10.2): no web push in the code; on an iPhone it works only in an app installed on the home screen, so Telegram stays the main channel |
