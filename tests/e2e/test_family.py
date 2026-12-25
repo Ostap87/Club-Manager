@@ -10,6 +10,7 @@ import segno
 from playwright.sync_api import Browser, Page, expect
 
 from tests.conftest import club_day
+from tests.e2e.conftest import fits_width
 from tests.e2e.test_attendance import _api
 from tests.e2e.test_attendance_scanner import CAMERA, _join
 from tests.e2e.test_smoke import login
@@ -39,10 +40,6 @@ def _cabinet(
     return _join(browser, base, str(_api(page, "POST", path, body)["url"]), username, **PHONE)
 
 
-def _fits(page: Page) -> None:
-    assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
-
-
 def test_code_camera_answer_confirmation(page: Page, browser: Browser, live_server: str) -> None:
     login(page)
     father = _person(page, "Родинний", 41, "male")
@@ -55,7 +52,7 @@ def test_code_camera_answer_confirmation(page: Page, browser: Browser, live_serv
             dad.get_by_label("Син чи донька").check()
             dad.get_by_role("button", name="Показати QR-код").tap()
         expect(dad.locator("[data-family-qr] svg")).to_be_visible()
-        _fits(dad)
+        fits_width(dad)
         # What the picture says is read by our own reader on the other phone, so the test
         # draws a code of its own way in: the address the API gives.
         path = f"/api/v1/my/athletes/{father}/family/code"
@@ -64,12 +61,12 @@ def test_code_camera_answer_confirmation(page: Page, browser: Browser, live_serv
         mum.context.add_init_script(CAMERA)
         mum.goto("/my/family/scan")
         expect(mum.locator("[data-scan-video]")).to_be_visible()
-        _fits(mum)
+        fits_width(mum)
         matrix = [list(row) for row in segno.make_qr(url, error="m").matrix]
         mum.evaluate("m => window.hold(m)", matrix)
         mum.wait_for_url(re.compile(r"/my/family/join/"))
         expect(mum.locator("[data-family-asker-word]")).to_have_text("Батько")
-        _fits(mum)
+        fits_width(mum)
         mum.get_by_role("button", name="Так, це правда").tap()
         mum.wait_for_url(re.compile(r"/my/family\?a="))
         expect(mum.locator("[data-family-waiting]")).to_contain_text("Родинний")
@@ -82,10 +79,10 @@ def test_code_camera_answer_confirmation(page: Page, browser: Browser, live_serv
         # The son's cabinet is now one of the father's.
         dad.goto("/my/family")
         expect(dad.locator("[data-portal-switch]")).to_contain_text("Родинненко")
-        _fits(dad)
+        fits_width(dad)
         dad.goto("/my/profile")
         expect(dad.locator("[data-family-portal]")).to_contain_text("Син")
-        _fits(dad)
+        fits_width(dad)
     finally:
         dad.context.close()
         mum.context.close()

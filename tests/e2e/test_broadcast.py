@@ -9,15 +9,10 @@ from datetime import timedelta
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import server_day
+from tests.e2e.conftest import fits_width, server_day
 from tests.e2e.test_smoke import create_athlete, login
 
 pytestmark = pytest.mark.e2e
-
-
-def _no_sideways_scroll(page: Page) -> None:
-    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    assert wide <= 0, f"{page.url}: {wide}px too wide"
 
 
 def _with_email(page: Page, last: str, email: str) -> None:
@@ -62,7 +57,7 @@ def test_the_pages_fit_a_phone(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 844})
     _with_email(page, f"Телефонний{width}", f"phone{width}@example.com")
     page.goto("/broadcasts/new")
-    _no_sideways_scroll(page)
+    fits_width(page)
     page.fill("#f-title", "Зустріч https://meet.example.com/abc-defg-hij-klmnop-qrst-uvw-xyz")
     page.fill("#f-text", "Текст")
     page.locator("[name=segments][value=all]").check()
@@ -70,13 +65,13 @@ def test_the_pages_fit_a_phone(page: Page, width: int) -> None:
     page.fill("#f-scheduled_at", f"{server_day() + timedelta(days=2)}T10:00")
     page.locator("[data-check]").click()
     expect(page.locator("[data-confirm-broadcast]")).to_be_visible()
-    _no_sideways_scroll(page)
+    fits_width(page)
     page.locator("[data-confirm-broadcast]").click()
     expect(page.locator("[data-status=scheduled]")).to_be_visible()
-    _no_sideways_scroll(page)
+    fits_width(page)
     # Cancelled before it is sent.
     page.locator("[data-cancel]").click()
     page.locator("[data-confirm-dialog-ok]").click()
     expect(page.locator("[data-status=cancelled]")).to_be_visible()
     page.goto("/broadcasts")
-    _no_sideways_scroll(page)
+    fits_width(page)

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER, server_day
+from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USER, fits_width, server_day
 
 pytestmark = pytest.mark.e2e
 
@@ -81,7 +81,7 @@ def test_possible_duplicate_is_shown_and_confirmed(page: Page) -> None:
     page.wait_for_load_state("networkidle")
     expect(warning).to_be_visible()
     page.set_viewport_size({"width": 360, "height": 740})
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    fits_width(page)
     page.locator("button[name=confirm_duplicate]").click()
     page.wait_for_load_state("networkidle")
     expect(warning).to_have_count(0)

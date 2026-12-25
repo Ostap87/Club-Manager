@@ -9,17 +9,12 @@ from datetime import timedelta
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
-from tests.e2e.conftest import server_day
+from tests.e2e.conftest import fits_width, server_day
 from tests.e2e.test_smoke import create_athlete, login
 
 pytestmark = pytest.mark.e2e
 
 PASSWORD = "Long-Enough-Pass-2026"
-
-
-def _no_sideways_scroll(page: Page) -> None:
-    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    assert wide <= 0, f"{page.url}: {wide}px too wide"
 
 
 def _cabinet(page: Page, browser: Browser, base_url: str, last: str, username: str) -> Page:
@@ -68,7 +63,7 @@ def test_a_poll_from_the_window_to_the_results(page: Page, browser: Browser, bas
     page.fill("#f-closes_at", f"{server_day() + timedelta(days=3)}T18:00")
     page.locator("[data-pick=athletes] summary").click()
     page.get_by_label("Опитувальний").check()
-    _no_sideways_scroll(page)
+    fits_width(page)
     page.locator("[data-check]").click()
     page.locator("[data-confirm-broadcast]").click()
     expect(page).to_have_url(re.compile(r"/broadcasts/[0-9A-Z]{26}$"))
@@ -79,14 +74,14 @@ def test_a_poll_from_the_window_to_the_results(page: Page, browser: Browser, bas
     c.goto("/my")
     expect(c.locator('[data-portal-brief][href^="/my/polls"]')).to_contain_text("Кубок міста")
     c.goto("/my/polls")
-    _no_sideways_scroll(c)
+    fits_width(c)
     c.get_by_label("Беру участь", exact=True).check()
     c.locator("[data-my-poll] button[type=submit]").click()
     expect(c.locator("[data-my-poll] .badge-success")).to_be_visible()
 
     page.goto(results)
     expect(page.locator("[data-poll-answers]")).to_contain_text("Беру участь")
-    _no_sideways_scroll(page)
+    fits_width(page)
     # Closed by hand: the cabinet offers no form any more.
     page.locator('form[action$="/close"] button').click()
     page.locator("[data-confirm-dialog-ok]").click()
