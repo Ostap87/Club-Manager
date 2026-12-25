@@ -20,7 +20,14 @@ from app.core.attention import (
 from app.core.db import utcnow
 from app.core.storage import storage_settings
 from app.modules.mail.models import MailboxStatus, MailOutbox, OutboxStatus, ShareLevel
-from app.modules.mail.service import OWNER, RESOURCE, MailService, mailbox_problem, outbox_view
+from app.modules.mail.service import (
+    BY_HAND,
+    OWNER,
+    RESOURCE,
+    MailService,
+    mailbox_problem,
+    outbox_view,
+)
 from app.modules.mail.sync import is_active
 
 # Tries in a row (2, 5 and 15 minutes apart) before a mailbox that merely has no
@@ -60,7 +67,7 @@ def letters(q: AttentionQuery) -> Iterator[AttentionItem]:
             MailOutbox.mailbox_id.in_(list(boxes)),
             or_(
                 and_(
-                    MailOutbox.status == OutboxStatus.ERROR.value,
+                    MailOutbox.status.in_(BY_HAND),
                     MailOutbox.updated_at >= now - FAILURES_SHOWN,
                 ),
                 and_(
@@ -74,13 +81,15 @@ def letters(q: AttentionQuery) -> Iterator[AttentionItem]:
         .order_by(MailOutbox.created_at)
     )
     for o in rows:
-        failed = o.status == OutboxStatus.ERROR.value
+        failed = o.status in BY_HAND
+        paused = o.status == OutboxStatus.PAUSED.value
+        kind = "paused" if paused else "failed" if failed else "delayed"
         problem = outbox_view(o, boxes[o.mailbox_id]).problem
         yield AttentionItem(
             key=o.id,
             # Sent again and failed again is another failure.
             occurrence=f"error:{o.updated_at.isoformat()}" if failed else "delayed",
-            title=q.t.gettext("mail.attention.failed" if failed else "mail.attention.delayed"),
+            title=q.t.gettext(f"mail.attention.{kind}"),
             subject=_to(list(o.to_addrs or [])),
             detail=q.t.gettext(f"mail_error.hint.{problem.category}") if problem else "",
             since=q.day(o.created_at),

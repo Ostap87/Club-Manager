@@ -2,6 +2,7 @@
 {% from "core/partials/_copy.html" import copy_btn with context %}
 {% from "core/partials/_icons.html" import icon %}
 {% from "core/partials/_form.html" import csrf with context %}
+{% from "mail/_unsent.html" import paused_note with context %}
 {% block title %}{{ _("mail.title") }}{% endblock %}
 {% block heading %}{{ _("mail.title") }}{% endblock %}
 {% block subheading %}{% include "mail/_intro.html" %}{% endblock %}
@@ -76,6 +77,9 @@
       <label class="flex items-center gap-1 text-xs"><input type="checkbox" name="unread" value="1"{% if unread %} checked{% endif %}>{{ _("mail.filter.unread") }}</label>
       <label class="flex items-center gap-1 text-xs"><input type="checkbox" name="flagged" value="1"{% if flagged %} checked{% endif %}>{{ _("mail.filter.flagged") }}</label>
     </form>
+    {% if unsent and unsent.paused %}
+    <div class="border-b border-line p-3">{{ paused_note(unsent.paused, names=can_write) }}</div>
+    {% endif %}
     {% if outbox %}
     {% set is_owner = levels.get(current.id) == "owner" %}
     <ul class="divide-y divide-tint border-b border-line px-3 text-sm" data-outbox>
@@ -83,7 +87,7 @@
       <li class="py-2" data-outbox-item="{{ o.id }}"{% if v.category %} data-outbox-reason="{{ v.category }}"{% endif %}{% if v.held_by_mailbox %} data-outbox-held{% endif %}>
         <div class="flex items-center justify-between gap-2">
           <span class="min-w-0 truncate">{{ icon("send", "size-4 inline") }} {{ o.subject or _("mail.no_subject") }}</span>
-          <span class="badge shrink-0 {{ {'error': 'badge-danger', 'accepted': 'badge-success'}.get(v.state, 'badge-muted') }}" data-outbox-status="{{ o.status }}">{{ _("mail.outbox." ~ o.status) }}</span>
+          <span class="badge shrink-0 {{ {'error': 'badge-danger', 'accepted': 'badge-success', 'paused': 'badge-warning'}.get(v.state, 'badge-muted') }}" data-outbox-status="{{ o.status }}">{{ _("mail.outbox." ~ o.status) }}</span>
         </div>
         {% if v.to %}
         {% set shown = v.to[:2]|join(", ") %}
@@ -102,6 +106,8 @@
           <p data-outbox-next="sent_note">{{ _("mail.outbox.sent_note") }}</p>
           {% elif v.state == "error" %}
           <p data-outbox-next="no_auto">{{ _("mail.outbox.no_auto") }}</p>
+          {% elif v.state == "paused" %}
+          <p data-outbox-next="paused">{{ _("mail.outbox.paused_next") }}</p>
           {% elif v.held_by_mailbox or v.reason_key %}
           <p data-outbox-next="auto_after_fix">{{ _("mail.outbox.auto_after_fix") }}</p>
           {% elif v.next_attempt_at %}
@@ -114,17 +120,19 @@
             <p>{{ _("mail.outbox.ask_owner", name=names.get(current.owner_user_id, "")) }}</p>
             {% endif %}
           {% endif %}
-          {% if o.status == "error" and can_write %}
+          {% if v.state in ("error", "paused") and can_write %}
           <form method="post" action="/mail/outbox/{{ o.id }}/retry">
             {{ csrf() }}
+            <input type="hidden" name="sender" value="{{ current.address }}">
             {% if o.last_error == "unconfirmed" %}
             <label class="flex items-start gap-2">
               <input type="checkbox" name="confirm" value="1" required autocomplete="off">
               {{ _("mail.retry.confirm_unconfirmed") }}
             </label>
             {% endif %}
-            <button class="btn btn-ghost btn-sm" type="submit" data-outbox-retry>{{ _("mail.retry") }}</button>
+            <button class="btn btn-secondary btn-sm max-w-full text-left whitespace-normal [overflow-wrap:anywhere]" type="submit" data-outbox-retry>{{ _("mail.outbox.send_from" if v.state == "paused" else "mail.outbox.retry_from", address=current.address) }}</button>
           </form>
+          <a class="btn btn-ghost btn-sm" href="/mail/compose?letter={{ o.id }}" data-outbox-rewrite>{{ icon("pencil", "size-4") }}{{ _("mail.outbox.rewrite") }}</a>
           {% endif %}
         </div>
       </li>
@@ -134,8 +142,8 @@
     {% if q %}<p class="px-3 pt-2 text-xs text-ink-500 dark:text-ink-400">{{ _("mail.search_all") }}</p>{% endif %}
     <ul class="divide-y divide-tint" data-messages>
       {% for r in rows %}
-      <li>
-        <a class="block px-3 py-2.5 hover:bg-tint/70 {% if message and r.id == message.id %}bg-accent-50 dark:bg-accent-950/40{% endif %}" href="/mail{{ qs(mb=current.id, folder=folder.id if folder else '', q=q, unread=unread, flagged=flagged, m=r.id) }}" data-message="{{ r.id }}">
+      <li id="m-{{ r.id }}" class="scroll-mt-24">
+        <a class="block px-3 py-2.5 hover:bg-tint/70 {% if message and r.id == message.id %}bg-accent-50 dark:bg-accent-950/40{% endif %}" href="{{ place.letter(r.id) }}" data-message="{{ r.id }}">
           <div class="flex items-baseline justify-between gap-2">
             <span class="min-w-0 truncate text-sm {% if not r.seen %}font-semibold{% endif %}">
               {% if folder and folder.role in ("sent", "drafts") %}{{ addresses_label(r.to_addrs) or "—" }}{% else %}{{ r.from_name or r.from_addr or "—" }}{% endif %}
@@ -148,6 +156,7 @@
             {% if r.has_attachments %}{{ icon("paperclip", "size-3.5 text-ink-400") }}{% endif %}
             <span class="min-w-0 truncate text-sm {% if not r.seen %}font-medium{% endif %}">{{ r.subject or _("mail.no_subject") }}</span>
           </div>
+          {% if (unread and r.seen) or (flagged and not r.flagged) %}<p class="text-xs text-ink-500 dark:text-ink-400" data-kept>{{ _("mail.kept.read" if unread and r.seen else "mail.kept.unflagged") }}</p>{% endif %}
           {% if r.snippet %}<p class="truncate text-xs text-ink-500 dark:text-ink-400">{{ r.snippet }}</p>{% endif %}
         </a>
       </li>
