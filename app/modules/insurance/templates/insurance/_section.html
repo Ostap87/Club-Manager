@@ -35,7 +35,7 @@
   <div class="col-span-2">
     <label class="label" for="{{ prefix }}-t">{{ _("insurance.field.tournament_id") }}</label>
     <select class="input" id="{{ prefix }}-t" name="tournament_id">
-      <option value="">{{ _("insurance.general") }}</option>
+      <option value="">{% if p and p.event_name %}{{ _("insurance.event_gone", name=p.event_name) }}{% else %}{{ _("insurance.general") }}{% endif %}</option>
       {% for t in ctx.tournaments %}<option value="{{ t.id }}"{% if p and p.tournament_id == t.id %} selected{% endif %}>{{ t.name }} · {{ fmt_date(t.starts_on) }}</option>{% endfor %}
       {% if p and p.tournament and p.tournament not in ctx.tournaments %}<option value="{{ p.tournament_id }}" selected>{{ p.tournament.name }}</option>{% endif %}
     </select>
@@ -73,7 +73,7 @@
       <summary class="flex cursor-pointer list-none items-center gap-3 py-2.5">
         <span class="min-w-0 flex-1">
           <span class="block break-words sm:truncate text-sm font-medium">{{ p.provider }}{% if p.policy_number %} <span class="font-normal text-ink-500">№ {{ p.policy_number }}</span>{% endif %}</span>
-          <span class="block break-words sm:truncate text-xs tabular-nums text-muted">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% endif %}</span>
+          <span class="block break-words sm:truncate text-xs tabular-nums text-muted">{{ period(p) }}{% if p.tournament %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.tournament.name }}{% elif p.event_name %} · {{ icon("calendar", "inline size-3.5 align-[-2px]") }} {{ p.event_name }}{% endif %}</span>
         </span>
         {% if p.scan_key %}<a href="/athletes/{{ a.id }}/insurance/{{ p.id }}/scan" class="btn btn-ghost btn-sm" title="{{ _('insurance.scan_open') }}" aria-label="{{ _('insurance.scan_open') }}">{{ icon("document", "size-4") }}</a>{% endif %}
         {{ status_badge(ctx.statuses[p.id]) }}

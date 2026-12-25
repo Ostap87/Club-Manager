@@ -25,7 +25,7 @@ from app.modules.private_training.service import STATUS_TONE
 AHEAD, PAST = 10, 5
 
 
-def _own(club_id: str, athlete: Athlete) -> Any:
+def own(club_id: str, athlete: Athlete) -> Any:
     """The athlete's own private trainings with the coach's name and the discipline (a
     select)."""
     return (
@@ -46,7 +46,7 @@ def _own(club_id: str, athlete: Athlete) -> Any:
 def card(session: Session, club_id: str, athlete: Athlete, today: date) -> dict[str, Any] | None:
     """What is ahead from today on (a cancelled training too: people must see that it is
     off) and the last held ones."""
-    base = _own(club_id, athlete)
+    base = own(club_id, athlete)
     day, hour = PrivateTraining.held_on, PrivateTraining.starts_at
     held = PrivateTraining.status == TrainingStatus.HELD.value
     ahead = session.execute(
@@ -90,7 +90,7 @@ def coming(
     today, clock = now.date(), f"{now:%H:%M}"
     day, hour = PrivateTraining.held_on, PrivateTraining.starts_at
     rows = session.execute(
-        _own(club_id, athlete)
+        own(club_id, athlete)
         .where(day >= today, PrivateTraining.status != TrainingStatus.HELD.value)
         .order_by(day, hour, PrivateTraining.id)
         .limit(AHEAD)

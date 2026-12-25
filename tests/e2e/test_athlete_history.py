@@ -1,5 +1,6 @@
 """What happened to an athlete and when, on a phone: the filter changes the list in place,
-"more" adds a portion, a line leads to its record, nothing runs off the narrow screen."""
+"more" adds a portion, a line leads to its record and «Back» to the same list, nothing
+runs off the narrow screen."""
 
 from __future__ import annotations
 
@@ -57,7 +58,6 @@ def test_the_history_on_a_phone(page: Page, browser: Browser, base_url: str) -> 
         errors: list[str] = []
         phone.on("pageerror", lambda e: errors.append(str(e)))
         phone.goto(f"/athletes/{who}?tab=history")
-        address = phone.url
         shown = phone.locator("[data-events]")
         lines = shown.locator("[data-event]")
         expect(lines).to_have_count(20)
@@ -71,9 +71,16 @@ def test_the_history_on_a_phone(page: Page, browser: Browser, base_url: str) -> 
         expect(shown).to_have_attribute("data-events", "competition")
         expect(lines).to_have_count(20)
         _fits(phone, "one kind")
-        assert phone.url == address
+        assert "tab=history" in phone.url and phone.url.endswith("&kind=competition")
+        phone.locator("#ev-more").tap()
+        expect(lines).to_have_count(23)
         lines.first.get_by_role("link").tap()
         phone.wait_for_url(f"**/tournaments/{cup}")
+        # «Back»: the same kind and as many lines as there were.
+        phone.go_back()
+        expect(shown).to_have_attribute("data-events", "competition")
+        expect(lines).to_have_count(23)
+        expect(lines.first).to_be_visible()
         assert errors == []
     finally:
         context.close()

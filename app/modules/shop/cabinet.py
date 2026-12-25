@@ -168,6 +168,13 @@ class CabinetShop:
         stmt = self._shown().order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc())
         return list(self.orders_repo.list(stmt.limit(ORDERS_SHOWN)))
 
+    def of_athlete(self, athlete: Athlete) -> list[ShopOrder]:
+        """What the account reads of the orders for one of its athletes, the newest first."""
+        stmt = self._shown().where(ShopOrder.athlete_id == athlete.id)
+        return list(
+            self.session.scalars(stmt.order_by(ShopOrder.created_at.desc(), ShopOrder.id.desc()))
+        )
+
     def groups(self) -> list[list[ShopOrder]]:
         """The same, with what was asked for together side by side."""
         by_key: dict[str, list[ShopOrder]] = {}

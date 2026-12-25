@@ -11,6 +11,8 @@ from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob
 from app.core.modules.registry import BodyLimit, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.retention import KEEP_EXTENSION_POINT
+from app.modules.athletes.extensions import TIMELINE, TimelineProvider
+from app.modules.shop import history
 from app.modules.shop.attention import SOURCES as ATTENTION
 from app.modules.shop.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.shop.basket_router import api as basket_api
@@ -99,6 +101,10 @@ module = ModuleSpec(
     depends_on=["athletes", "portal"],
     seed=seed,
     extensions={
+        TIMELINE: [
+            TimelineProvider(ORDER, history.orders, "shop"),
+            TimelineProvider(ORDER, history.money, "payment", money=True),
+        ],
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
         KEEP_EXTENSION_POINT: KEEP,
         ATTENTION_EXTENSION_POINT: ATTENTION,

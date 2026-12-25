@@ -334,6 +334,8 @@ def _insurance(session: Session, rule: ReminderRule, today: date, target: date) 
         select(InsurancePolicy).where(
             InsurancePolicy.club_id == rule.club_id,
             InsurancePolicy.deleted_at.is_(None),
+            # One bought for a tournament reminds of nothing and hides no general one.
+            InsurancePolicy.is_general(),
             InsurancePolicy.athlete_id.in_(athletes),
         )
     ):

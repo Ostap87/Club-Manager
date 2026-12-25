@@ -105,5 +105,7 @@
   "private_training.portal.past": "Останні проведені",
   "private_training.portal.today": "сьогодні",
   "private_training.portal.coach": "Тренер: {name}",
-  "private_training.portal.one": "Приватне тренування"
+  "private_training.portal.one": "Приватне тренування",
+  "private_training.history.held": "Приватне тренування",
+  "private_training.history.coach": "Тренер: {name}"
 }

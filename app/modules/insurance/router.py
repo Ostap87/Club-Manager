@@ -337,6 +337,7 @@ def _out(p: InsurancePolicy, today: date) -> Mapping[str, Any]:
         "valid_from": p.valid_from,
         "valid_until": p.valid_until,
         "tournament_id": p.tournament_id,
+        "event_name": p.event_name,
         "notes": p.notes,
         "status": policy_status(p, today).value,
         "has_scan": bool(p.scan_key),
