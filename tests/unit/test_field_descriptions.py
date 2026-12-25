@@ -88,6 +88,7 @@ def test_a_description_of_the_caller_is_joined_not_repeated() -> None:
         """{"aria-describedby": "extra", "min": 1}""",
         """'min="1" aria-describedby="extra" data-x="2"'""",
         """'aria-describedby="extra" min="1"'""",
+        '''"aria-describedby='extra' min='1'"''',
     ):
         source = (
             "{{ input('note', 'Нотатка', hint='Коротко', errors=errors, attrs=ATTRS) }}"

@@ -58,9 +58,9 @@
 {% set own = "" %}
 {% if attrs is mapping %}
 {% set own = attrs.get("aria-describedby", "") %}
-{% elif attrs and 'aria-describedby="' in attrs %}
-{% set before, after = attrs.split('aria-describedby="', 1) %}
-{% set own, after = after.split('"', 1) %}
+{% elif attrs and "aria-describedby=" in attrs %}
+{% set before, after = attrs.split("aria-describedby=", 1) %}
+{% set nothing, own, after = after.split(after[0], 2) %}
 {% set attrs = (before ~ after)|trim %}
 {% endif %}
 <div>
