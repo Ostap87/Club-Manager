@@ -3,6 +3,8 @@ seeded club/admin/coach users and logged-in HTTP clients."""
 
 from __future__ import annotations
 
+import functools
+import inspect
 import os
 import re
 import shutil
@@ -13,12 +15,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from argon2 import PasswordHasher
 from fastapi import FastAPI
+from fastapi.dependencies import utils as fastapi_dependencies
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.core import clock, migrate, timezones
 from app.core.audit.service import bind_actor
+from app.core.auth import passwords
 from app.core.auth.passwords import hash_password
 from app.core.config import DEFAULT_MODULES, Settings
 from app.core.context import Actor
@@ -30,6 +35,37 @@ TEST_MODULES = [*DEFAULT_MODULES, "tests.support.sample_module"]
 ADMIN_PASSWORD = "Admin-Pass-2026!"
 COACH_PASSWORD = "Coach-Pass-2026!"
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
+
+
+# ---- passwords of the tests --------------------------------------------------------------
+#
+# Almost every test makes two accounts and signs in: with the real cost (0.1 s and 64 MiB a
+# hash) that is a good part of the whole run. The tests hash with the least cost, the same
+# algorithm. ``REAL_HASHER`` is what the program uses (tests/unit/test_passwords.py).
+
+REAL_HASHER = passwords._hasher
+passwords._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+passwords._DUMMY_HASH = passwords._hasher.hash("timing-equaliser-not-a-password")
+
+
+# ---- one reading of every route for the whole run -------------------------------------------
+#
+# Every test builds the application anew, and FastAPI then reads the signature of every route
+# and dependency again: about half the time of a small test. A function's signature does not
+# change during a run, so it is read once.
+
+_read_signature = fastapi_dependencies.get_typed_signature
+_read_once = functools.lru_cache(maxsize=None)(_read_signature)
+
+
+def _typed_signature(call: Any) -> inspect.Signature:
+    try:
+        return _read_once(call)
+    except TypeError:  # a callable that cannot be a key
+        return _read_signature(call)
+
+
+fastapi_dependencies.get_typed_signature = _typed_signature
 
 
 # ---- the clock of the tests ---------------------------------------------------------------
