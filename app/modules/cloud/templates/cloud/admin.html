@@ -44,8 +44,18 @@
   </div>
   {% endif %}
   {% endif %}
-  <p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>
+  {% if not is_superadmin %}<p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>{% endif %}
 </section>
+
+{% if is_superadmin %}
+<section class="card mb-4 flex flex-wrap items-center justify-between gap-3" aria-labelledby="c-key" data-cloud-key="{{ key.state }}">
+  <div class="min-w-0 max-w-2xl">
+    <h2 id="c-key" class="card-title">{{ icon("key", "size-5") }}{{ _("cloud.key.title") }}</h2>
+    <p class="mt-1 text-sm{% if key.state == 'invalid' or (key.need and not key.saved) %} text-danger-fg{% endif %}">{{ _("cloud.key.text." ~ key.state, number=(key.key.number if key.key else ""), old=key.saved_number) }}</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="/admin/cloud/key">{{ _("cloud.key.open_saved") if key.saved else _("cloud.key.open") }}</a>
+</section>
+{% endif %}
 
 {% if ow %}<form method="post" action="/admin/cloud/settings" data-confirm-again class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas">
   {{ csrf() }}

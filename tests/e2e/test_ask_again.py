@@ -63,6 +63,31 @@ def test_the_key_of_the_backups(browser: Browser, base_url: str, e2e_data: Path)
     context.close()
 
 
+def test_the_key_of_the_cloud_copies(browser: Browser, base_url: str, e2e_data: Path) -> None:
+    context = browser.new_context(base_url=base_url, viewport={"width": 320, "height": 800})
+    page = context.new_page()
+    login(page)
+    page.goto("/admin/cloud")
+    page.locator("section[data-cloud-key] a[href='/admin/cloud/key']").click()
+    assert page.evaluate(OVERFLOW) <= 1
+    _stale(e2e_data)
+    page.locator("form[action='/admin/cloud/key/show'] button").click()
+    _answer(page)
+    shown = page.locator("[data-recovery-key]")
+    expect(shown).to_be_visible()
+    text = shown.get_attribute("data-recovery-key") or ""
+    assert page.evaluate(OVERFLOW) <= 1
+    with page.expect_download() as got:
+        page.locator("[data-filename]").click()
+    assert got.value.suggested_filename.startswith("cloud-key-")
+    assert text in Path(got.value.path()).read_text(encoding="utf-8")
+    page.locator("[data-encryption-key] a.btn-primary").click()
+    page.fill("#f-answer", text[-4:])
+    page.locator("form[action='/admin/cloud/key/confirm'] button").click()
+    expect(page.locator("[data-cloud-key='saved']")).to_be_visible()
+    context.close()
+
+
 def test_a_backup_and_a_list_to_take_away(page: Page, e2e_data: Path) -> None:
     login(page)
     create_athlete(page, "Вивантаження", "Олег", "1995-05-05")

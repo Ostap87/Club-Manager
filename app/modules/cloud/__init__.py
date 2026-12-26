@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.core.attention import ATTENTION_EXTENSION_POINT, waits
+from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.backup.service import BACKUP_CREATED_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
@@ -18,6 +18,7 @@ from app.core.rbac.permissions import Resource
 from app.core.storage import STORAGE_LISTENER_EXTENSION_POINT
 from app.core.storage.space import QUOTA_EXTENSION_POINT
 from app.modules.cloud.attention import SOURCES as ATTENTION_SOURCES
+from app.modules.cloud.attention import page_waits
 from app.modules.cloud.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.cloud.jobs import JOBS
 from app.modules.cloud.router import api, install_template_globals, web, widget_context
@@ -62,7 +63,7 @@ module = ModuleSpec(
             affects=("admins", "coaches"),
             affects_note_key="cloud.admin.affects_note",
             rare=True,
-            waiting=waits(ATTENTION_SOURCES[0]),
+            waiting=page_waits,
         )
     ],
     api_router=api,
