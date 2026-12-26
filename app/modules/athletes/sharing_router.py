@@ -240,6 +240,7 @@ def sharing_view(
         bar=bar,
         pager=pager,
         any_rows=bool(table.rows),
+        can_export=svc.can_export(),
         rows=[
             [to_cell(v, c.kind, page.t) for c, v in zip(table.columns, vals, strict=True)]
             for vals in pager.rows
@@ -256,7 +257,7 @@ def sharing_csv(
     svc = _svc(db, ctx, perms, page.t)
     share = svc.get(share_id)
     table = svc.table(share)
-    svc.log_export(share, len(table.rows))
+    svc.log_export(table)
     db.commit()
     stamp = svc.today.strftime("%Y%m%d")
     return Response(

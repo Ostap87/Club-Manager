@@ -244,6 +244,15 @@ def test_recipient_needs_permission_and_csv_is_audited(
     _, sid = _share(
         coach_client, from_club=world["north"], targets=[world["south"]], all_athletes="true"
     )
+    # The file needs the right to export athletes; the page itself does not.
+    button = f'href="/sharing/{sid}/csv"'
+    page = coach2_client.get(f"/sharing/{sid}")
+    assert page.status_code == 200 and "Перший" in page.text and button not in page.text
+    assert coach2_client.get(f"/sharing/{sid}/csv").status_code == 403
+    assert not db.scalar(select(AuditLog).where(AuditLog.action == "export"))
+    assert button in admin_client.get(f"/sharing/{sid}").text
+    _level(admin_client, coach2, "athlete.core", "write")
+    assert button in coach2_client.get(f"/sharing/{sid}").text
     r = coach2_client.get(f"/sharing/{sid}/csv")
     assert r.status_code == 200
     assert "Перший" in r.content.decode("utf-8-sig")
@@ -278,3 +287,31 @@ def test_shared_contacts_read_through_the_api_are_counted(
         assert len(rows) == 2
         db.expire_all()
         assert sum(db.scalars(select(AccessTally.cards))) == counted
+
+
+def test_the_source_club_reads_a_share_by_its_own_rights(
+    world: dict[str, str],
+    admin_client: TestClient,
+    coach_client: TestClient,
+    coach2_client: TestClient,
+    seed: Seed,
+) -> None:
+    """The share is made by an administrator; the other club sees all of it."""
+    _, sid = _share(
+        admin_client,
+        from_club=world["north"],
+        targets=[world["south"]],
+        all_athletes="true",
+        fields=["full_name", "phone"],
+    )
+
+    def columns(client: TestClient) -> list[str]:
+        r = client.get(f"/api/v1/athlete-shares/{sid}/rows")
+        assert r.status_code == 200, r.text
+        return [c["key"] for c in r.json()["columns"]]
+
+    set_level(admin_client, seed, "athlete.contacts", "none")
+    assert columns(coach_client) == ["full_name"]
+    assert columns(coach2_client) == columns(admin_client) == ["full_name", "phone"]
+    set_level(admin_client, seed, "athlete.contacts", "read")
+    assert columns(coach_client) == ["full_name", "phone"]

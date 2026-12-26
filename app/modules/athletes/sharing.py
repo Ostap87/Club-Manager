@@ -9,6 +9,8 @@ changes here.
 Visibility rules:
 
 * the sharer can only offer fields they can read themselves;
+* the staff of the source club see in a share only the fields they can read themselves,
+  whoever made it; a file of the table needs the right to export athletes;
 * recipients see exactly the shared fields, read-only, through the share view (never
   through the regular athlete pages, which stay limited to the coach's own clubs);
 * athletes who leave the source club, deleted athletes and expired or paused shares drop
@@ -53,6 +55,7 @@ from app.modules.athletes.reports import DATASET
 from app.modules.athletes.service import CORE, MemberClubService
 
 SHARE = "athlete.share"
+EXPORT = f"{CORE}.export"
 FULL_NAME = ReportColumn(
     "full_name", "athletes.field.full_name", CORE, lambda a, rc: a.full_name, "text", True, 0
 )
@@ -225,9 +228,13 @@ class ShareService:
     def table(self, share: AthleteShare) -> ShareTable:
         if not self.can_view(share):
             raise PermissionDenied(f"{SHARE}.read")
-        by_key = {c.key: c for c in self.all_columns()}
+        # What was shared is for the other club; the source club's own staff (and an
+        # administrator) read these athletes by their own rights.
+        own = self.is_admin or share.from_member_club_id in self.my_clubs()
+        columns = self.shareable_columns() if own else self.all_columns()
+        by_key = {c.key: c for c in columns}
         cols = sorted((by_key[k] for k in share.field_keys if k in by_key), key=lambda c: c.order)
-        athletes = self.athletes_of(share)
+        athletes = self.athletes_of(share) if cols else []
         rc = RunContext(self.session, self.ctx, self.t, self.today, perms=self.perms)
         for prep in self._prepares():
             rc.data.update(prep(self.session, self.ctx, athletes))
@@ -360,14 +367,20 @@ class ShareService:
             )
         self.session.expire(share, ["targets", "athletes"])
 
-    def log_export(self, share: AthleteShare, rows: int) -> None:
+    def can_export(self) -> bool:
+        """May the table leave as a file? The same right as for the list of athletes."""
+        return self.perms.can(EXPORT)
+
+    def log_export(self, table: ShareTable) -> None:
+        self.perms.require(EXPORT)
+        share, rows = table.share, len(table.rows)
         record(
             self.session,
             "export",
             "athlete_share",
             share.id,
             summary=f"{share.title}: {rows}",
-            changes={"fields": [None, share.field_keys]},
+            changes={"fields": [None, [c.key for c in table.columns]]},
         )
         count_export(self.session, rows)
 
