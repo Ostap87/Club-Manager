@@ -229,6 +229,7 @@ their copies.
 |------------------------------------------------------|-------------------------------------------|
 | Connect / disconnect, area settings, bulk upload, retry, restore | club admins                   |
 | Backup upload settings                               | the super-admin only (a backup holds every club's data) |
+| See, save and confirm the key of the encrypted copies | the super-admin only                    |
 | See cloud badges                                     | admins; coaches with `cloud` = read or write |
 | Press "upload to cloud" for one file                 | admins; coaches with `cloud` = write, only for files they may read |
 
@@ -239,6 +240,7 @@ their copies.
 - **Audit.** These actions are audited by area and count only, never with file names,
   tokens or personal data:
   - connecting and disconnecting;
+  - showing the key and confirming that it was saved;
   - settings changes;
   - manual and bulk uploads;
   - retry;
@@ -259,16 +261,33 @@ them.**
 
 - **The backup zip does not include `.secret_key`.** Losing the disk means losing the key
   unless you saved it.
-- **Export the key once** after connecting, and store it in a password manager or on
-  paper, away from the server:
+- **Save the key once** after connecting. The super-administrator opens *Копії в хмарі →
+  Ключ хмарних копій* (`/admin/cloud/key`), presses "Показати ключ" (the password or a code
+  is asked again), saves the 14 groups in a password manager or on paper, away from the
+  server and from the same Drive, and types the last group back. API:
+  `GET /api/v1/cloud/key`, `POST /api/v1/cloud/key/show`, `POST /api/v1/cloud/key/confirm`.
+  The key is only in the answer to that POST; the change log says that it was shown or
+  confirmed, not what it is.
+- **What is remembered** is the id of the confirmed key (the beginning of its SHA-256), in
+  the settings of the installation's first club. Another key (a new `.secret_key` or
+  `SCM_CLOUD_ENCRYPTION_KEY`) asks again.
+- **"Потребує уваги"** has a row for the super-administrator until the key is confirmed,
+  while plain backups go to a connected cloud, or encrypted copies made with this key are in
+  it. There is no row while backups go to the cloud sealed with the owner's
+  [recovery key](backup-restore.md#encrypted-backups): each holds the database and all
+  uploaded files, so a new computer needs only that recovery key. Files of the sections and older
+  backups in the cloud still open with the cloud key alone, so do not throw a saved one away;
+  the page shows how many such copies there are.
+- **The same key on the command line**, as one line of 43 characters:
 
   ```powershell
   uv run python -m app.modules.cloud key-export
   ```
 
   (Docker: `docker compose exec app python -m app.modules.cloud key-export`.)
-- **On a new installation** set the exported value as `SCM_CLOUD_ENCRYPTION_KEY`. It
-  takes precedence over the derived key. The exported key protects only the cloud copies:
+- **On a new installation** set the saved key as `SCM_CLOUD_ENCRYPTION_KEY` in `.env` (either
+  form; case, spaces and dashes of the groups do not matter) and restart. It
+  takes precedence over the derived key, also for new copies: leave it there. The key protects only the cloud copies:
   it does not reveal sessions or 2FA secrets.
 - **Rotating the key.** If you set a new `SCM_CLOUD_ENCRYPTION_KEY` later, copies made
   with the old key show "Копію зашифровано іншим ключем" on restore.
@@ -288,7 +307,7 @@ returned by the API and never written to the audit log.
   4. writes the file through the normal storage layer.
 - **Disaster recovery after a disk loss.**
   1. Install SCM on the new disk the usual way. Set `SCM_SECRET_KEY` (or copy the old
-     `.secret_key`), or set `SCM_CLOUD_ENCRYPTION_KEY` to the exported key, and set the
+     `.secret_key`), or set `SCM_CLOUD_ENCRYPTION_KEY` to the saved key, and set the
      same `SCM_CLOUD_GOOGLE_CLIENT_*`. With only `SCM_CLOUD_ENCRYPTION_KEY` (a new app
      secret), the encrypted copies are readable, but the Google tokens inside the restored
      database are not: you connect the cloud once more in step 3.
