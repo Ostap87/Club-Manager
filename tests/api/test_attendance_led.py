@@ -189,6 +189,7 @@ def test_an_assistant_who_corrects_a_mark_is_not_the_coach(
     hall: Hall, app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
 ) -> None:
     helper: User = add_user(db, seed.club, "pomichnyk", ADMIN_PASSWORD, Role.COACH)
+    helper.email = "pomichnyk@example.test"  # who answers for a group can be reached
     db.commit()
     group = f"/api/v1/groups/{hall.group['id']}"
     _assign(admin_client, hall.club, "Оболонь", seed.coach.id, helper.id)
