@@ -323,6 +323,8 @@ Left for the next version:
 - Hints of the forms written by hand are not joined to their fields in many modules.
 - A policy with days to check is shown at the athlete and the tournament, not in "Needs
   attention".
+- The reception has "Needs attention" in the menu with nothing on it (since 1.5.0): the
+  reminder of `profiles/families.py` asks for the right to groups, which the role has.
 
 ## Release 1.5.0
 
