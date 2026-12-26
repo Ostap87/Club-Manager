@@ -852,7 +852,9 @@ the start. One run however many nights were missed, the backup before the others
 later than `ScheduledJob.catch_up` (20 hours) after the hour. A job about "today"
 (`same_day`: the membership and medical checks) is made up on the same day only. The start
 marker and the lock keep it single across restarts and processes; a run that was cut off
-is repeated once its lock is half an hour old (a running job freshens its own), one that failed waits for its next hour. A
+is repeated once its lock is half an hour old (a running job freshens its own), one that failed waits for its next hour. A job
+that cannot begin because something it needs is held raises `jobs.JobPostponed`: that counts
+neither as a run nor as a failure, and it is tried again. A
 job that ends with an error, or catches the error of one club and calls
 `jobs.partly_failed(error)`, leaves `data/jobs/<id>.failed` (the type of the error only)
 until it works; `jobs.failing` reads it. Every job has a name for people: the locale key

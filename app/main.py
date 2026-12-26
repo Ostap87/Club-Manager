@@ -50,6 +50,7 @@ from app.core.events.bus import bus
 from app.core.invitations import router as invitations_router
 from app.core.invitations.links import install_log_mask
 from app.core.jobs import start_job_scheduler, stop_job_scheduler
+from app.core.logs import configure_logging
 from app.core.modules.registry import registry
 from app.core.rbac.service import PermissionDenied
 from app.core.setup import router as setup_router
@@ -161,7 +162,7 @@ def _notice(
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     settings.ensure_dirs()
-    logging.basicConfig(level=logging.DEBUG if settings.env == "dev" else logging.INFO)
+    configure_logging(debug=settings.env == "dev")
 
     init_db(settings.db_url)
     configure_storage(settings)

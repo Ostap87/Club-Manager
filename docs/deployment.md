@@ -594,7 +594,8 @@ settings).
    ```
 
    The log is `%USERPROFILE%\club-manager-ops\logs\server.log` (one previous file is
-   kept once it passes 20 MB).
+   kept once it passes 20 MB). Every line of the program and of uvicorn begins with the
+   date, the time and the offset from UTC.
 
 4. Publish it and keep Tailscale running when nobody is signed in:
 
