@@ -576,7 +576,7 @@ def compose_page(
     person = svc.visible_athlete(athlete) if athlete else None
     if person is not None and not to and person.email and svc.perms.can_read("athlete.contacts"):
         to = person.email
-    if helper and not to:
+    if helper and not to and svc.perms.can_read("helper"):
         try:
             from app.modules.helpers.service import HelperService
 

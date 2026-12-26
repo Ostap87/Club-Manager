@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.db import utcnow
 from app.core.models import AuditLog
+from app.modules.athletes.models import Athlete
 from app.modules.notifications import delivery
 from app.modules.notifications.channels import TelegramChannel
 from app.modules.notifications.models import NotificationPref
@@ -1066,3 +1067,40 @@ def test_empty_lists_offer_the_next_step(
     assert "data-empty-reset" not in admin_client.get("/telegram").text
     assert set_level(admin_client, seed, "telegram", "read") == 204
     assert "data-empty-actions" not in coach_client.get("/telegram/posts").text
+
+
+def test_a_reader_leaves_the_messages_unread(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Зал", [seed.coach.id])
+    a = athlete(admin_client, "Учень", home)
+    conv = _linked(db, seed, a, "9001", unread=2)
+    for resource in ("telegram", "athlete.core", "athlete.contacts"):
+        assert set_level(admin_client, seed, resource, "read") == 204
+    read = f"/api/v1/telegram/conversations/{conv.id}/read"
+    assert coach_client.get(f"/telegram?c={conv.id}").status_code == 200
+    assert coach_client.post(read).json()["unread"] == 2
+    db.expire_all()
+    assert db.get(TgConversation, conv.id).unread == 2
+    assert set_level(admin_client, seed, "telegram", "write") == 204
+    assert coach_client.get(f"/telegram?c={conv.id}").status_code == 200
+    db.expire_all()
+    assert db.get(TgConversation, conv.id).unread == 0
+
+
+def test_photos_of_athletes_need_the_right_to_athletes(
+    admin_client: TestClient, coach_client: TestClient, db: Session, seed: Seed
+) -> None:
+    home = club(admin_client, "Зал", [seed.coach.id])
+    person = db.get(Athlete, athlete(admin_client, "Знімок", home))
+    assert person is not None
+    person.photo_key, person.consent_given = "photo-key.jpg", True
+    chat = make_chat(db, seed, post_roles=["coach"])
+    form = {"chat_id": chat.id, "text": "Вітаємо", "athlete_photo": person.id}
+    assert set_level(admin_client, seed, "telegram", "write") == 204
+    for level, seen, status in (("none", False, 422), ("read", True, 303)):
+        assert set_level(admin_client, seed, "athlete.core", level) == 204
+        page = coach_client.get("/telegram/posts/new")
+        assert page.status_code == 200 and ("Знімок" in page.text) is seen
+        r = coach_client.post("/telegram/posts", data=form, follow_redirects=False)
+        assert r.status_code == status, r.text
