@@ -323,7 +323,7 @@ def test_a_damaged_database_costs_no_good_backup(
     assert marker(data) == ["live"]
     health = backup.get_health(data)  # and nothing says "damaged" any more
     assert (health.level, health.note) == ("ok", None)
-    assert backup.last_success_name(data) == good[-1]
+    assert health.status is not None and health.status["file"] == good[-1]
     backup.create_backup(data)
     assert (backup.get_health(data).level, backup.get_health(data).note) == ("ok", None)
 
