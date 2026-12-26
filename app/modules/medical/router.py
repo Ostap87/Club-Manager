@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, Request
+from fastapi import File, Form, Request
 from fastapi import UploadFile as FastUpload
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
@@ -22,6 +22,7 @@ from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, StorageDep, file_response
 from app.core.storage.names import document_name
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.filters import club_field, people_bar
 from app.modules.athletes.models import Athlete

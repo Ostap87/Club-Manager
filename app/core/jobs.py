@@ -22,9 +22,10 @@ job works again (:func:`failing`): that is how the owner is told.
 
 **Missed nights.** A club's computer is often off at night. Every ``CATCH_UP_MINUTES`` (and
 soon after the start, and after a sleep) :func:`catch_up` runs once each nightly job whose
-last hour passed without it. One run, however many nights were missed; not later than
-``ScheduledJob.catch_up`` after that hour, or the next night would follow at once; and a job
-whose work is about "today" (``same_day``) only on that same day. A run that failed is not
+last hour passed without it, or that could not begin (:class:`JobPostponed`). One run,
+however many nights were missed; not later than ``ScheduledJob.catch_up`` after that hour,
+or the next night would follow at once; and a job whose work is about "today" (``same_day``)
+only on that same day. A run that failed is not
 repeated before its next hour; one that was cut off (its lock was left) is.
 """
 
@@ -103,6 +104,12 @@ class ScheduledJob:
         """Once a day at a fixed time."""
         return set(self.cron) <= {"hour", "minute"} and isinstance(self.cron.get("hour"), int)
 
+    @property
+    def quiet_level(self) -> int:
+        """The level at which the log tells of a run without anything to say: one that comes
+        back every few minutes would bury the rest."""
+        return logging.DEBUG if set(self.cron) <= {"minute", "second"} else logging.INFO
+
     def __post_init__(self) -> None:
         if not _ID_RE.match(self.id):
             raise ValueError(f"Invalid job id {self.id!r}")
@@ -129,6 +136,11 @@ class JobLocked(Exception):
 
 class JobCutOff(Exception):
     """The run before this one never came to its end (the power, a kill)."""
+
+
+class JobPostponed(Exception):
+    """Raised by a job that could not begin now (what it needs is held by somebody else): the
+    run counts neither as done nor as failed, and :func:`catch_up` tries it again."""
 
 
 # The errors the present run of a job caught by itself; None outside a run.
@@ -209,7 +221,7 @@ def job_lock(
 ) -> Iterator[None]:
     """Cross-process lock ``data/jobs/<id>.lock`` plus a ``<id>.last`` start marker. With
     ``due`` the job is skipped when it has run since then; a run that was cut off (its lock
-    is still there, long after) does not count."""
+    is still there, long after) does not count, nor does a :class:`JobPostponed`."""
     cut_off = False
     place = str(_jobs_dir(settings) / job.id)
     if place in _running:
@@ -269,15 +281,23 @@ def job_lock(
                 raise JobLocked(job.id)
         if cut_off:
             _record(settings, job, JobCutOff())  # the end of this run says otherwise
+        before = _started(marker)
         marker.write_text(str(_now()), encoding="utf-8")
         _running.add(place)
         try:
-            with _beating(lock, token):
+            with beating(lock, token, LOCK_BEAT_SECONDS):
                 yield
+        except JobPostponed:
+            # As if it had not run. Where the run before it does not count (there was none, it
+            # was cut off, or is dated ahead) long ago is written: "never" would mean that
+            # nothing was missed.
+            known = not cut_off and 0 < before <= _now() + CLOCK_SLACK_SECONDS
+            marker.write_text(str(before if known else 1.0), encoding="utf-8")
+            raise
         finally:
             _running.discard(place)
     finally:
-        if _holds(lock, token):
+        if holds(lock, token):
             with contextlib.suppress(OSError):
                 lock.unlink()
 
@@ -286,7 +306,8 @@ def job_lock(
 _running: set[str] = set()
 
 
-def _holds(lock: Path, token: str) -> bool:
+def holds(lock: Path, token: str) -> bool:
+    """The lock file is still the one written with ``token``."""
     try:
         return lock.read_text(encoding="utf-8") == token
     except OSError:
@@ -294,21 +315,25 @@ def _holds(lock: Path, token: str) -> bool:
 
 
 @contextlib.contextmanager
-def _beating(lock: Path, token: str) -> Iterator[None]:
-    """Freshen the lock while the job runs."""
+def beating(lock: Path, token: str, seconds: float) -> Iterator[None]:
+    """Freshen the lock every ``seconds`` while its owner works. A process that is gone,
+    however it ended, freshens nothing: that is how others know, also in another container
+    or after a restart, where the number of a process says nothing."""
     done = threading.Event()
 
     def beat() -> None:
-        while not done.wait(LOCK_BEAT_SECONDS):
-            if _holds(lock, token):
+        while not done.wait(seconds):
+            if holds(lock, token):
                 with contextlib.suppress(OSError):
                     os.utime(lock)
 
-    threading.Thread(target=beat, name="scm-job-lock", daemon=True).start()
+    thread = threading.Thread(target=beat, name="scm-lock-beat", daemon=True)
+    thread.start()
     try:
         yield
     finally:
         done.set()
+        thread.join(5)  # Windows does not delete a file that is being read
 
 
 def _started(marker: Path) -> float:
@@ -400,6 +425,8 @@ def run_job(
             here = _caught.set(caught)
             try:
                 job.func()
+            except JobPostponed:
+                raise
             except Exception as e:
                 _record(settings, job, e)
                 raise
@@ -409,10 +436,15 @@ def run_job(
             if caught:
                 log.error("Job %s failed in part: %s", job.id, type(caught[0]).__name__)
                 return False
-            log.info("Job %s finished in %.1f s", job.id, time.monotonic() - started)
+            took = time.monotonic() - started
+            log.log(job.quiet_level, "Job %s finished in %.1f s", job.id, took)
             return True
     except JobLocked:
-        log.info("Job %s skipped: another worker is running it or just ran it", job.id)
+        log.log(
+            job.quiet_level, "Job %s skipped: another worker is running it or just ran it", job.id
+        )
+    except JobPostponed:
+        log.warning("Job %s could not begin now: it is tried again", job.id)
     except Exception as e:
         log.error("Job %s failed: %s", job.id, type(e).__name__)
     return False

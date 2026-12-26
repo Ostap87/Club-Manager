@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,6 +18,7 @@ from app.core.errors import ValidationFailed
 from app.core.models import Role
 from app.core.money import fmt_money
 from app.core.storage import StorageDep, file_response
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on

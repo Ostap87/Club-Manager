@@ -54,6 +54,7 @@
             {% elif r.enabled %}<span class="badge badge-success">{{ _("notifications.rules.enabled") }}</span>
             {% else %}<span class="badge badge-muted">{{ _("notifications.rules.disabled") }}</span>{% endif %}
           </div>
+          {% if r.id in silent %}<p class="mt-1 text-xs text-muted" data-rule-silent>{{ _("notifications.rules.silent") }}</p>{% endif %}
         </td>
         <td class="hidden sm:table-cell">{{ club_cell(r) }}</td>
         <td class="hidden text-sm sm:table-cell">{{ recipients_cell(r) }}</td>

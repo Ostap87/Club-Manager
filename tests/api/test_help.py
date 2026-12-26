@@ -8,8 +8,11 @@ import re
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.help.chapters import all_chapters
+from app.core.models import User
 from tests.api.conftest_b import disable_module
 from tests.api.test_admin import set_level
 from tests.api.test_portal import _athlete, _born, _get_paths, _invite, _join
@@ -188,7 +191,7 @@ def test_paths_of_chapters_are_pages_of_the_application(app: FastAPI) -> None:
     wrong = [
         f"{c.slug}: {p}"
         for c in all_chapters()
-        for p in c.paths
+        for p in (x.replace("*", "x") for x in c.paths)
         if not any(r == p or r.startswith(p.rstrip("/") + "/") for r in routes)
     ]
     assert not wrong, wrong
@@ -250,3 +253,107 @@ def test_chapters_link_only_to_chapters_the_reader_has(
     assert kept and lost  # the check has something to look at on both sides
     printed = set(CHAPTER_LINK.findall(client.get("/help/print").text)) - {"print"}
     assert printed <= after, printed - after
+
+
+CABINET_LINK = re.compile(r'href="([^"]+)" data-cabinet-help')
+
+
+def test_a_cabinet_page_leads_to_its_chapter(app: FastAPI, admin_client: TestClient) -> None:
+    child = _athlete(admin_client, "Довідкова", _born(10))
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "help.parent")
+    pages = [(p, c.slug) for c in all_chapters() if c.audience == "cabinet" for p in c.paths]
+    assert len({slug for _, slug in pages}) >= 13
+    linked = set()
+    for path, slug in pages:
+        r = parent.get(path)
+        if r.status_code != 200:  # a module that is not part of the tests
+            continue
+        assert CABINET_LINK.findall(r.text) == [f"/help/{slug}"], path
+        assert "Довідка про цю сторінку" in r.text
+        assert "data-tour" not in r.text and "data-help-open" not in r.text
+        assert parent.get(f"/help/{slug}").status_code == 200, slug
+        linked.add(slug)
+    assert len(linked) >= 10, linked
+    # The manual itself, and an error: there is no chapter about them.
+    assert not CABINET_LINK.search(parent.get("/help").text)
+    refused = parent.get("/athletes")
+    assert refused.status_code in (403, 404) and not CABINET_LINK.search(refused.text)
+    # The staff have the "?" button instead.
+    assert "data-cabinet-help" not in admin_client.get("/athletes").text
+
+
+def test_no_link_to_the_chapter_of_a_module_switched_off(
+    app: FastAPI, admin_client: TestClient
+) -> None:
+    child = _athlete(admin_client, "Вимкнена", _born(10))
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "help.off")
+    assert CABINET_LINK.findall(parent.get("/my/payment").text) == ["/help/my-payment"]
+    disable_module(admin_client, "membership", role="athlete")
+    page = parent.get("/my/payment")  # the page is the cabinet's own and stays
+    assert page.status_code == 200
+    assert CABINET_LINK.findall(page.text) == ["/help/my-cabinet"]
+    assert parent.get("/help/my-payment").status_code == 404
+    assert parent.get("/help/my-cabinet").status_code == 200
+
+
+def test_no_chapter_link_while_the_password_must_be_changed(
+    app: FastAPI, admin_client: TestClient, db: Session
+) -> None:
+    child = _athlete(admin_client, "Тимчасова", _born(10))
+    parent = _join(app, _invite(admin_client, child, "parent")["url"], "help.temporary")
+    assert CABINET_LINK.search(parent.get("/account/password").text)
+    user = db.scalars(select(User).where(User.username == "help.temporary")).one()
+    user.must_change_password = True
+    db.commit()
+    page = parent.get("/account/password")
+    assert page.status_code == 200 and "data-cabinet-help" not in page.text
+
+
+@pytest.mark.parametrize(
+    ("path", "slug"),
+    [
+        ("/admin/member-clubs", "reference-lists"),
+        ("/admin/disciplines", "reference-lists"),
+        ("/admin/age-groups", "reference-lists"),
+        ("/admin/federations", "reference-lists"),
+        ("/admin/ranks", "reference-lists"),
+        ("/admin/weight-categories", "reference-lists"),
+        ("/admin/coaches", "coaches"),
+        ("/admin/telegram", "telegram"),
+        ("/admin/notifications", "notifications"),
+        ("/admin/exchange", "exchange"),
+        ("/admin/membership-plans", "membership"),
+        ("/admin/admin-rights", "club-options"),
+        # As before.
+        ("/admin/club-mail", "club-mail"),
+        ("/admin/membership-discounts", "membership-discounts"),
+        ("/admin/options", "club-options"),
+        ("/shop/orders", "shop-orders"),
+        ("/shop/import", "shop-import"),
+        ("/athletes/import", "athletes-import"),
+    ],
+)
+def test_pages_that_have_a_chapter_lead_to_it(
+    path: str, slug: str, admin_client: TestClient
+) -> None:
+    r = admin_client.get(path)
+    if r.status_code == 404:
+        pytest.skip("the module is not part of the tests")
+    assert r.status_code == 200
+    assert re.findall(r'href="([^"]+)" data-manual-here', r.text) == [f"/help/{slug}"]
+    assert admin_client.get(f"/help/{slug}").status_code == 200
+
+
+def test_pages_of_one_record_have_a_chapter_too(admin_client: TestClient) -> None:
+    link = re.compile(r'href="([^"]+)" data-manual-here')
+    aid = _athlete(admin_client, "Родинна", _born(20))
+    assert link.findall(admin_client.get(f"/athletes/{aid}/family").text) == ["/help/family"]
+    assert link.findall(admin_client.get(f"/athletes/{aid}").text) == ["/help/athletes"]
+    item = {"name": "Рукавиці", "category": "protection", "sizes": ["M"]}
+    r = admin_client.post("/api/v1/shop/items", json=item)
+    assert r.status_code == 201, r.text
+    page = admin_client.get(f"/shop/items/{r.json()['id']}/stock")
+    assert page.status_code == 200 and link.findall(page.text) == ["/help/shop-stock"]
+    # "Open this page" is offered only for a page with one address.
+    for slug in ("family", "shop-stock"):
+        assert "data-manual-open" not in admin_client.get(f"/help/{slug}").text

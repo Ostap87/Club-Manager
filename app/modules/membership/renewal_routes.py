@@ -8,15 +8,15 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.filters import multi_params
 from app.core.rbac.service import PermissionService
+from app.core.web.release import APIRouter, off_the_loop
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.basket import chosen_ids
 from app.modules.membership import domain, listing
@@ -238,7 +238,7 @@ async def renewals_preview(
         _tick(seen.rows, sent)
         return _page(page, svc, seen, sent)
 
-    return await run_in_threadpool(answer)
+    return await off_the_loop(answer)
 
 
 @web.post(f"{PAGE}/row")
@@ -267,7 +267,7 @@ async def renewals_row(
             **_context(svc, sent),
         )
 
-    return await run_in_threadpool(answer)
+    return await off_the_loop(answer)
 
 
 @web.post(PAGE)
@@ -281,7 +281,7 @@ async def renewals_save(
 ) -> Response:
     """Everything that is ticked, or nothing: 409, when something is not what was shown."""
     sent = _sent(await request.form())
-    return await run_in_threadpool(_saved, page, db, _service(db, ctx, perms, settings), sent)
+    return await off_the_loop(_saved, page, db, _service(db, ctx, perms, settings), sent)
 
 
 def _saved(page: Page, db: Session, svc: RenewalService, sent: _Sent) -> Response:

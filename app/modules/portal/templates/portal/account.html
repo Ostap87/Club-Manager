@@ -62,7 +62,7 @@
           {% if can_manage %}
           <form method="post" action="/athletes/{{ athlete.id }}/account/invitations/{{ inv.id }}/renew">
             {{ csrf() }}
-            <button class="btn btn-ghost btn-sm" type="submit" title="{{ _('invite.admin.renew_hint', hours=invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
+            <button class="btn btn-ghost btn-sm" type="submit" title="{{ ngettext('invite.admin.renew_hint', invite_hours) }}">{{ icon("refresh", "size-4") }}{{ _("invite.admin.renew") }}</button>
           </form>
           <form method="post" action="/athletes/{{ athlete.id }}/account/invitations/{{ inv.id }}/revoke" data-confirm="{{ _('invite.admin.revoke_confirm') }}">
             {{ csrf() }}
@@ -105,7 +105,7 @@
         {{ field_error(errors, "display_name") }}
       </div>
       <div><button class="btn btn-primary" type="submit">{{ icon("send", "size-4") }}{{ _("portal.account.create_link") }}</button></div>
-      <p class="text-xs text-muted">{{ _("portal.account.link_note", hours=invite_hours) }}</p>
+      <p class="text-xs text-muted">{{ ngettext("portal.account.link_note", invite_hours) }}</p>
     </form>
     {% endif %}
     {% if candidates %}

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.models import AuditLog
 from app.modules.athletes.models import Athlete
-from app.modules.telegram_hub.models import TgConversation
+from app.modules.telegram_hub.models import TgConversation, TgLinkCode
 from tests.api.conftest_b import athlete
 from tests.api.test_athletes import ADULT
 from tests.conftest import Seed, page_csrf
@@ -69,8 +69,10 @@ def test_telegram_section_says_whether_the_bot_can_write(
         "/telegram/link-codes",
         data={"csrf_token": token, "entity_type": "athlete", "entity_id": aid},
     )
-    assert r.status_code == 200 and "/start T" in r.text
-    assert 'data-copy="/start T' in r.text  # the code is copied with its command
+    code = db.scalars(select(TgLinkCode.code)).one()
+    shown = "-".join(code[i : i + 4] for i in range(0, 16, 4))
+    assert r.status_code == 200 and f"/start {shown}" in r.text
+    assert f'data-copy="/start {code}"' in r.text  # the code is copied with its command
 
 
 def test_csv_of_one_athlete_with_chosen_columns(admin_client: TestClient, db: Session) -> None:

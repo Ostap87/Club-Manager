@@ -6,13 +6,14 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
 from app.core.models import User
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.groups.changes import FIELDS, NOTICE_MAX, REASON_MAX, ChangeService, Target
 from app.modules.groups.models import TrainingSessionChange

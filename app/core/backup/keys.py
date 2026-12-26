@@ -253,18 +253,20 @@ def cancel(settings: Settings) -> None:
         _save(settings, replace(ring, keys=keys, pending_id=None))
 
 
+def typed_back(key: BackupKey, answer: str) -> bool:
+    """Whether ``answer`` is the saved key or its last group: the proof that it was saved."""
+    whole, typed = _normal(recovery_text(key)), _normal(answer)
+    return secrets.compare_digest(typed.encode(), whole.encode()) or secrets.compare_digest(
+        typed.encode(), whole[-GROUP:].encode()
+    )
+
+
 def confirm(settings: Settings, answer: str) -> BackupKey | None:
     """The person typed the saved key, or its last group, back: from now on backups are
     encrypted with it. None when the answer does not fit or no key is waiting."""
     with _changing(settings) as ring:
         key = ring.pending
-        if key is None:
-            return None
-        whole, typed = _normal(recovery_text(key)), _normal(answer)
-        if not (
-            secrets.compare_digest(typed.encode(), whole.encode())
-            or secrets.compare_digest(typed.encode(), whole[-GROUP:].encode())
-        ):
+        if key is None or not typed_back(key, answer):
             return None
         _save(settings, replace(ring, active_id=key.id, pending_id=None))
         return key

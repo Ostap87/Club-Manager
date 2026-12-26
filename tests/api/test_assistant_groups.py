@@ -82,9 +82,16 @@ def test_an_old_assistant_keeps_the_rights_and_the_administrator_is_asked(
     page = helper.get("/today").text
     assert "Розклад груп вам недоступний" in page
     assert OFFER in admin_client.get(ATTENTION).text
-    # The assistant is not asked, and has no empty section in the menu.
+    # The assistant is not asked. The page is in the menu for those who have not come for a
+    # while; without the attendance there is nothing on it, and no empty section.
     assert OFFER not in helper.get(ATTENTION).text
+    assert 'href="/attention"' in helper.get("/?home=1").text
+    off = RoleGrant(club_id=seed.club.id, role="assistant", resource="attendance", level="none")
+    db.add(off)
+    db.commit()
     assert 'href="/attention"' not in helper.get("/?home=1").text
+    db.delete(off)
+    db.commit()
     assert 'href="/attention"' in admin_client.get("/").text
     # A decision of an administrator, whichever, ends the question.
     row = db.scalars(select(RoleGrant).where(RoleGrant.id == row.id)).one()

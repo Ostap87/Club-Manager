@@ -53,7 +53,10 @@ update that fails in one handler still reaches the others, and the offset still 
 
 A module that knows whether a person has blocked the bot says so at `telegram.chat_closed`
 (`(session, chat_id) -> bool`); «Це не я» does not link such a chat again.
-A `/start CODE` that no handler recognises gets the "code is invalid" answer. A handler
+A `/start CODE` that no handler takes gets one and the same answer, whether the code is
+unknown, used or expired. After 5 of them in an hour the chat is told so once, and for an
+hour its codes are neither looked up nor answered; ordinary messages still arrive. The
+count is kept in the memory of the process (a restart forgets it). A handler
 that answered a command marks the update as handled (`update.handled`), so that the poll
 loop does not answer it a second time.
 
@@ -67,7 +70,7 @@ loop does not answer it a second time.
   begun there). A day whose send time had not come before the move and is over after it
   is not lost: the scan remembers the latest day it did for each rule
   (`reminder_rule.scanned_on`) and, when the day before today is missing, sends that
-  day's reminders at once, worded as on their own day (the date is in the text). Only
+  day's reminders at once ("1 день тому"; the date is in the text). Only
   that one day is caught up: after the module, a rule or the server was off for longer,
   old reminders are not sent. Notices of the cabinets that already wait for the end of
   the quiet hours keep the wake-up time counted in the old zone.
@@ -79,7 +82,8 @@ loop does not answer it a second time.
   once the training is over. Everything else has no last day: a debt, a certificate, an
   insurance or a membership that ends or has ended, equipment not returned, answers and
   messages of the club, the notice before deleted records go for good. What goes out a day
-  or more after it was written says of which day it is.
+  or more after it was written says of which day it is; the reminder of a rule does not need
+  it, its words are made again (below).
 - **Retries.** A failed delivery is retried after 1, 5, 30, 120 and 720 minutes, up to
   `SCM_NOTIFY_MAX_ATTEMPTS` (default 5).
 - **Permanent errors are not retried:** Telegram 400 / 403 (bad chat id, bot blocked or
@@ -95,7 +99,71 @@ loop does not answer it a second time.
   "Скасовано" (`cancelled`, "Access revoked") instead of being sent. The same happens when
   a rule is disabled or deleted after queueing, or a user recipient left the club or lost
   access. A rule saved by an admin is not affected; an admin who edits a coach's rule
-  becomes its author.
+  becomes its author. The rules page says it next to a rule that is silent for this reason.
+  A coach from whom the tab "Боржники" is hidden (the interface settings) hears of no debts,
+  cannot make a rule about them, and one he made before is silent, also for its groups.
+- **A debt is worked out again when sending.** A reminder of a debt may wait: a retry, the
+  quiet hours, a long queue. Right before each attempt its text is made again from what the
+  person owes at that moment, in every currency. Nothing is owed: it is cancelled
+  (`Nothing is owed any more`). The membership it is about is paid, deleted or begins on
+  another day, but something is still owed: it is cancelled only when that debt was told, or
+  another reminder tells it, now or on a day ahead (`The debt has a reminder of its own`);
+  otherwise it becomes the reminder of the latest unpaid membership whose day has come, with
+  the actual sum. A membership whose day is still ahead does not hide an older debt. The rule is not about the
+  athlete any more, or the module of the memberships is off: `No longer relevant`. A coach
+  who does not work with the athlete any more does not get the sum (`Access revoked`). A
+  cancelled reminder of a debt gives its de-duplication key back, so a debt that returns, or
+  a rule switched on again the same day, is not lost; a reminder that was sent is not
+  repeated, also when the days of the rule are changed. A membership that was told and whose
+  first day is then moved later by no more than the days of the rule is not told again; moved
+  further, it is told once more on its new day. The exception is a deleted or
+  switched-off member club (below).
+- **So is every other reminder of a rule.** Right before each attempt the same queries as
+  the scan's say what there is now (`rules.items_now`), for the staff, groups and addresses
+  and for the cabinets, on every channel (`delivery.reminder_now`):
+  - it is still so: the words are made again, with today's number of days, name, place;
+    "2 дні тому" when the day went by meanwhile;
+  - it is gone: cancelled with the reason, e.g. `The certificate is replaced or deleted`,
+    `The thing is returned`, `The departure is cancelled or over`; the athlete left or the
+    rule is not about them any more: `No longer relevant`;
+  - it has another day, and the rule's day to tell it is ahead: cancelled (`It has another
+    day now and a reminder of its own`), the scan tells it then;
+  - it has another day, and the rule's day to tell it has come or is over (a tournament
+    brought forward, a new certificate that ends soon too): the scan might never tell it, so
+    this reminder does, with the de-duplication key of the new day. Whoever comes second is
+    cancelled, so nothing is told twice.
+
+  Whoever is not a recipient of the rule any more does not get what waited: `Not a recipient
+  of this reminder any more`. That is an address, a user or a group taken out of the rule, a
+  destination switched off, a user who unticked the kind or the channel or has another
+  address now. It is compared as the scan does it, by the channel and the address, with the
+  list of recipients read once for a run of the queue. Added again, they are told if the scan
+  still finds it due. The cabinets are asked for their own settings instead.
+
+  A cancelled reminder gives its key back here too, with the same exception. A
+  congratulation on a medal is compared with the result: corrected, it names the present
+  place; deleted or no medal any more, it is not sent. What was sent already is not taken back
+  or corrected. Letters of a broadcast, answers and announcements are not reminders of a rule
+  and keep their words.
+- **From which day a rule about debts reminds.** A debt is told on its reminder day (N days
+  after the membership begins) and up to 31 days after it, when it was found late. A rule
+  that is created enabled, switched on, restored from the deleted ones or changed to this
+  kind takes only the debts whose reminder day is that day or later
+  (`reminder_rule.effective_from`). The reminder day decides, not the day of the entry: a
+  membership entered late or a corrected price is told when its reminder day is not
+  earlier; one entered with an old start, whose reminder day was before, counts as missed.
+  "Нагадати й про пропущені борги" on the form (`include_missed` in the API) also takes
+  the missed ones of the last 31 days: first the number of people and reminders is shown
+  (in the API: 409 `missed_debts`), saving again or `confirm: true` accepts it. The
+  numbers are "at least": accounts the person may not see are not counted. Another number
+  of days in a rule that is on moves the first day by as much, so the same memberships stay
+  new; the other changes do not move it. A debt whose new reminder day is then more than 31
+  days ago is not told (the days lowered from 60 to 5, a membership from 50 days ago): look
+  at the tab "Боржники" after such a change. A rule that was on before 1.5.1 has no such day
+  and works as before until it is switched off and on. Two limits: when the whole module
+  (or the member club) was off and is on again, the rules stayed on, so the debts of up to
+  31 days are still told; a downgrade to a version before 1.5.1 drops the first day, and
+  the rules take the debts of the last 31 days again.
 - **A deleted or switched-off member club is silent.** A member club (a branch) that
   lies in the trash or has "Активний" unticked produces no scheduled reminders:
   - a rule limited to it queues nothing, for staff recipients and for cabinets alike;
@@ -202,7 +270,8 @@ in their own rules. Entries with no member club are for admins only.
 1. The user opens **My profile -> Notifications** (`/me/notifications`) and presses
    **Connect Telegram**.
 2. They send the shown command `/start CODE` to the bot. When
-   `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` is set, the "Open the bot" button fills it in.
+   `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` is set, the "Open the bot" button fills it in. A
+   typed code may be in small letters, with or without hyphens.
 3. The code is valid for 15 minutes. The connection appears within a minute.
 4. **Disconnect** removes the chat id.
 

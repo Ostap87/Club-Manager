@@ -3,11 +3,12 @@ and the API of the staff. The family's side is in ``cabinet_router.py``."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
+from app.core.web.release import APIRouter
 from app.core.web.templating import redirect
 from app.modules.competitions.requests import Asked, StaffRequests
 from app.modules.competitions.router import _registration_out

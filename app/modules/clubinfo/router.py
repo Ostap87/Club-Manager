@@ -6,12 +6,13 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from starlette.datastructures import FormData
 
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession
 from app.core.errors import ValidationFailed
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.clubinfo.schemas import ClubInfoIn, ClubInfoOut
 from app.modules.clubinfo.service import (

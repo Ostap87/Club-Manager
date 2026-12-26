@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from app.core.filters import QUICK, Field, FilterBar, Option, Params, multi_para
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.reports import to_cell
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.filters import club_field
 from app.modules.athletes.flags import athlete_flags

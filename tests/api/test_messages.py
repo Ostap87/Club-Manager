@@ -21,7 +21,7 @@ from app.modules.messages.models import CabinetAnnouncement, CabinetMessage
 from app.modules.messages.service import SEEN_PREF
 from app.modules.notifications.delivery import MESSAGE_WINDOW_MINUTES, on_cabinet_message
 from app.modules.notifications.models import Delivery
-from tests.api.conftest_b import club, disable_module
+from tests.api.conftest_b import club, disable_module, menu_with_tabs
 from tests.api.test_admin import set_level
 from tests.api.test_portal import TODAY, _athlete, _born, _invite, _join
 from tests.api.test_ui_config import ui_set
@@ -133,7 +133,7 @@ def test_coach_reads_and_writes_only_with_the_right_and_the_own_athletes(
     assert set_level(admin_client, seed, "athlete.core", "read") == 204
 
     # Without the right: no entry, no pages, no section on the profile.
-    assert 'href="/messages"' not in coach_client.get("/").text
+    assert 'href="/messages"' not in menu_with_tabs(coach_client)
     assert coach_client.get("/messages").status_code == 403
     assert coach_client.get("/api/v1/messages/threads").status_code == 403
     assert "data-message-section" not in coach_client.get(f"/athletes/{mine}?tab=contact").text

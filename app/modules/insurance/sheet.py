@@ -18,9 +18,13 @@ from app.modules.competitions.service import TournamentRepository
 from app.modules.insurance.models import InsurancePolicy
 from app.modules.insurance.service import (
     INSURANCE,
+    WARNING_DATES,
+    WARNING_MISSING,
     InsuranceStatus,
     athlete_status,
+    compared,
     counts_at,
+    dates_conflict,
     insurance_service,
 )
 
@@ -46,7 +50,13 @@ def sheet_rows(
             covering = [p for p in policies if counts_at(p, tour)]
             label = t.gettext("insurance.sheet.for_tournament")
             if not covering:
-                return [SheetRow(label, t.gettext("insurance.warning.missing"), wide=True)]
+                doubtful = [p for p in policies if dates_conflict(p, tour)]
+                if not doubtful:
+                    return [SheetRow(label, t.gettext(WARNING_MISSING), wide=True)]
+                p = max(doubtful, key=lambda p: p.valid_until)
+                key, dates = compared(p, tour)
+                said = (t.gettext(WARNING_DATES), p.provider, t.gettext(key, **dates))
+                return [SheetRow(label, " · ".join(said), wide=True)]
             best = max(covering, key=lambda p: (p.tournament_id == tour.id, p.valid_until))
             return [SheetRow(label, _policy(best), wide=True)]
     status, policy = athlete_status(policies, ctx.today())

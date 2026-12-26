@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy import and_, extract
 from sqlalchemy.orm import Session
@@ -32,6 +32,7 @@ from app.core.search import matches, words
 from app.core.storage import StorageDep
 from app.core.tenancy import NotFound
 from app.core.ui import module_hidden
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.domain import age_on
@@ -866,7 +867,7 @@ def api_tournament_registrations(
     for r in regs:
         data = _registration_out(r)
         if r.status != RegistrationStatus.WITHDRAWN.value:
-            data["warnings"] = warned.get((r.athlete_id, t.id), [])
+            data["warnings"] = [w.key for w in warned.get((r.athlete_id, t.id), [])]
         out.append(RegistrationOut(**data))
     return out
 

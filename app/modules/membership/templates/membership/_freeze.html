@@ -49,7 +49,10 @@
 {% endif %}
 {% if freeze_on or fz.periods %}
 <section class="card p-5" aria-labelledby="freeze-h" data-freeze-card>
-  <h2 id="freeze-h" class="card-title mb-3">{{ icon("clock", "size-5") }}{{ _("membership.freeze.title") }}</h2>
+  <div class="mb-3 flex items-center justify-between gap-3">
+    <h2 id="freeze-h" class="card-title">{{ icon("clock", "size-5") }}{{ _("membership.freeze.title") }}</h2>
+    <a class="hit-area text-right text-xs text-link underline-offset-2 hover:underline" href="/help/membership-freeze" data-freeze-help>{{ _("membership.freeze.help") }}</a>
+  </div>
 
   {% if editable and actor.is_admin %}
   {% for p in fz.periods %}

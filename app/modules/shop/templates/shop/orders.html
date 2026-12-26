@@ -55,7 +55,7 @@
           <summary class="inline-flex min-h-11 cursor-pointer items-center text-muted underline underline-offset-4">{{ _("shop.orders.change") }}<span class="sr-only">: {{ o.item_name }}</span></summary>
           <form method="post" action="/shop/orders/{{ o.id }}" class="flex flex-wrap items-center gap-2 pt-1">
             {{ csrf() }}{{ back_fields() }}
-            <input type="hidden" name="was" value="{{ o.status }}">
+            <input type="hidden" name="was" value="{{ r.was }}">
             <label class="sr-only" for="st-{{ o.id }}">{{ _("shop.orders.col.status") }}</label>
             <select class="input input-sm w-auto" id="st-{{ o.id }}" name="status">
               {% for s in statuses %}<option value="{{ s }}"{% if s == o.status %} selected{% endif %}>{{ _("shop.status." ~ s) }}</option>{% endfor %}

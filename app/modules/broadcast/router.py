@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
@@ -17,6 +17,7 @@ from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.i18n import get_translator
 from app.core.search import matches, words
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.basket import chosen_ids
 from app.modules.broadcast import engine, sources, texts

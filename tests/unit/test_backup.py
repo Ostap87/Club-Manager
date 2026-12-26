@@ -10,13 +10,14 @@ import zipfile
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from alembic import command
 
 from app import cli
-from app.core import backup, migrate
-from app.core.backup import scheduler
+from app.core import backup, jobs, migrate
+from app.core.backup import scheduler, service
 from app.core.backup.scheduler import run_scheduled_backup, start_backup_scheduler
 from app.core.backup.service import LOCK_NAME, LOCK_STALE_SECONDS, backup_lock, get_health
 from app.core.config import Settings
@@ -181,6 +182,56 @@ def test_stale_lock_is_taken_over(data: Settings) -> None:
     os.utime(lock, (old, old))
     backup.create_backup(data)
     assert not lock.exists()
+    # The same when the clock was ahead while it was written.
+    lock.write_text("12345", encoding="utf-8")
+    ahead = time.time() + LOCK_STALE_SECONDS + 3600
+    os.utime(lock, (ahead, ahead))
+    backup.create_backup(data)
+
+
+def test_a_fresh_lock_is_left_alone(data: Settings) -> None:
+    lock = data.backups_dir / LOCK_NAME
+    lock.write_text("another", encoding="utf-8")
+    with pytest.raises(backup.BackupLocked, match="try again in 5 minutes"):
+        backup.create_backup(data)
+    assert lock.read_text(encoding="utf-8") == "another"
+
+
+def test_a_long_backup_keeps_its_lock_alive(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "LOCK_BEAT_SECONDS", 0.05)
+    lock = data.backups_dir / LOCK_NAME
+    old = time.time() - LOCK_STALE_SECONDS - 60
+    with backup_lock(data):
+        os.utime(lock, (old, old))
+        # Of this process: it is known to be alive before the lock is freshened, too.
+        with pytest.raises(backup.BackupLocked):
+            backup.create_backup(data)
+        end = time.monotonic() + 5
+        while lock.stat().st_mtime < old + 60 and time.monotonic() < end:
+            time.sleep(0.02)
+        assert time.time() - lock.stat().st_mtime < LOCK_STALE_SECONDS
+        lock.write_text("another", encoding="utf-8")
+    assert lock.read_text(encoding="utf-8") == "another"  # only its own is removed
+
+
+def test_two_that_find_the_same_dead_lock(data: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = data.backups_dir / LOCK_NAME
+    lock.write_text("12345", encoding="utf-8")
+    old = time.time() - LOCK_STALE_SECONDS - 60
+    os.utime(lock, (old, old))
+    real = time.sleep
+
+    def meanwhile(seconds: float) -> None:
+        if seconds == service.LOCK_SETTLE_SECONDS:
+            lock.write_text("another", encoding="utf-8")
+        real(0)
+
+    monkeypatch.setattr(service.time, "sleep", meanwhile)
+    with pytest.raises(backup.BackupLocked):
+        backup.create_backup(data)
+    assert lock.read_text(encoding="utf-8") == "another"
 
 
 # ---- restore ----------------------------------------------------------------------------
@@ -269,6 +320,54 @@ def test_scheduled_run_skips_when_recent_backup_exists(
     monkeypatch.setattr(scheduler, "create_backup", made.append)
     run_scheduled_backup(data)
     assert made == [data]
+
+
+def test_a_night_that_met_a_lock_is_made_up(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lock left by the power cut: the first look finds it still fresh, a later one makes
+    the backup. Nothing is written down as a failure meanwhile."""
+    data.backup_enabled = True
+    hour = (utcnow() - timedelta(hours=2)).astimezone(ZoneInfo(data.timezone)).hour
+    monkeypatch.setattr(data, "backup_cron_hour", hour)
+    job = scheduler.backup_job(data)
+    assert job is not None
+    lock = data.backups_dir / LOCK_NAME
+    marker_file = data.data_dir / "jobs" / "core.backup.last"
+    for before in (time.time() - 26 * 3600, None):  # None: the first night ever
+        if before is None:
+            marker_file.unlink()
+            for made in backup.list_backups(data):
+                made.path.unlink()
+        else:
+            marker_file.parent.mkdir(exist_ok=True)
+            marker_file.write_text(str(before), encoding="utf-8")
+        lock.write_text("another", encoding="utf-8")
+        assert jobs.run_due(data, job) is False
+        jobs.catch_up(data, [job])
+        assert backup.list_backups(data) == []
+        assert jobs.failing(data, [job]) == []  # "not yet" is no failure
+        old = time.time() - LOCK_STALE_SECONDS - 60
+        os.utime(lock, (old, old))
+        assert jobs.catch_up(data, [job]) == ["core.backup"]
+        assert len(backup.list_backups(data)) == 1
+        assert jobs.catch_up(data, [job]) == []
+
+
+def test_a_night_that_met_a_backup_being_made_is_done_with_it(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data.backup_enabled = True
+    hour = (utcnow() - timedelta(hours=2)).astimezone(ZoneInfo(data.timezone)).hour
+    monkeypatch.setattr(data, "backup_cron_hour", hour)
+    job = scheduler.backup_job(data)
+    assert job is not None
+    with backup_lock(data):
+        assert jobs.run_due(data, job) is False
+    backup.create_backup(data)  # the other one came to its end
+    assert jobs.catch_up(data, [job]) == ["core.backup"]
+    assert len(backup.list_backups(data)) == 1
+    assert jobs.failing(data, [job]) == [] and get_health(data).level == "ok"
 
 
 def test_cli_restore_requires_yes(data: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

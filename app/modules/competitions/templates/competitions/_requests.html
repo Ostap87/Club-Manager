@@ -1,6 +1,7 @@
 {# "I want to take part" from the cabinets: the staff answers here. Needs: asked, t,
    warnings, can_enter, disciplines, weight_classes, note_max. #}
 {% from "portal/_minor.html" import by_minor with context %}
+{% from "competitions/_warning.html" import warning with context %}
 <section class="card p-5 print:hidden" id="requests" aria-labelledby="asked-h">
   <h2 id="asked-h" class="card-title">{{ icon("inbox", "size-5") }}{{ _("competitions.request.title") }}</h2>
   <p class="mb-2 mt-1 text-sm text-muted">{{ _("competitions.request.lead") }}</p>
@@ -8,7 +9,7 @@
     {% for w in asked %}
     {% set q = w.request %}
     <li class="scroll-mt-20 py-4 last:pb-0" id="request-{{ q.id }}" data-request="{{ q.id }}">
-      <p class="flex flex-wrap items-center gap-2 text-sm"><a class="font-medium break-words hover:underline" href="/athletes/{{ w.athlete.id }}#results">{{ w.athlete.full_name }}</a>{% for key in warnings.get(w.athlete.id, []) %}<span class="badge badge-warning">{{ icon("alert") }}{{ _(key) }}</span>{% endfor %}</p>
+      <p class="flex flex-wrap items-center gap-2 text-sm"><a class="font-medium break-words hover:underline" href="/athletes/{{ w.athlete.id }}#results">{{ w.athlete.full_name }}</a>{% for found in warnings.get(w.athlete.id, []) %}{{ warning(found) }}{% endfor %}</p>
       <p class="text-sm text-muted">{{ _("competitions.request.from", name=q.author_name, when=fmt_dt(q.created_at)) }} {{ by_minor(w.by_minor) }}</p>
       {% if q.note %}<p class="mt-1 text-sm [overflow-wrap:anywhere]">«{{ q.note }}»</p>{% endif %}
       {% if w.problem %}<p class="mt-2 text-sm">{{ _(w.problem) }}</p>

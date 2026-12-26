@@ -1,10 +1,13 @@
 {% from "core/partials/_icons.html" import icon %}
 {# The navigation of the settings (settings.md 2.5): from 768 px two rows of links,
    sections then the pages of the current section, each on one line and scrolling sideways
-   when it does not fit; under 768 px one select of every page, grouped by section. The
+   when it does not fit; under 768 px one select of every page, grouped by section, the rare ones last. The
    skip link comes first. ``s_group`` and ``s_tab`` are the current section and page
    (``settings_current`` in core/admin/layout.html). #}
 {% set groups = admin_tab_groups or [] %}
+{% macro page_option(t) %}
+<option value="{{ t.key }}" data-href="{{ t.href }}"{% if s_tab is not none and s_tab.key == t.key %} selected{% endif %}>{{ _(t.title_key or t.label_key) }}</option>
+{% endmacro %}
 <div class="settings-nav" data-settings-nav>
   <a href="#settings-content" class="skip-link" data-settings-skip>{{ _("admin.nav.skip") }}</a>
   <nav class="tabs settings-row max-md:hidden" aria-label="{{ _('admin.nav.sections') }}" data-admin-groups data-settings-row>
@@ -14,11 +17,16 @@
     {% endfor %}
   </nav>
   {% if s_group is not none %}
+  {# The rare pages stand in the row while one of them is open; otherwise one link leads to
+     them, folded open on the home page of the settings. #}
+  {% set in_more = s_tab is not none and s_tab in s_group.more %}
+  {% set shown = s_group.tabs if in_more else s_group.main %}
   <nav class="subtabs settings-row max-md:hidden" aria-label="{{ _('admin.nav.pages', section=_(s_group.label_key)) }}" data-admin-tabs data-guide="admin-tabs" data-settings-row>
-    {% for t in s_group.tabs %}
+    {% for t in shown %}
     {% set on = s_tab is not none and s_tab.key == t.key %}
     <a href="{{ t.href }}" class="subtab{% if on %} subtab-active{% endif %}"{% if on %} aria-current="page"{% endif %} data-admin-tab="{{ t.key }}">{{ icon(t.icon, "size-4") }}{{ _(t.title_key or t.label_key) }}</a>
     {% endfor %}
+    {% if s_group.more and not in_more %}<a href="/admin#settings-more-{{ s_group.key }}" class="subtab" data-admin-more>{{ _("admin.home.more") }}{{ icon("chevron-right", "size-4") }}</a>{% endif %}
   </nav>
   {% endif %}
   <form method="get" action="/admin/go" class="settings-select md:hidden">
@@ -26,9 +34,12 @@
     <select id="settings-page" name="to" autocomplete="off" class="input w-full font-semibold" data-settings-select data-guide="admin-tabs">
       {% for g in groups %}
       <optgroup label="{{ _(g.label_key) }}">
-        {% for t in g.tabs %}
-        <option value="{{ t.key }}" data-href="{{ t.href }}"{% if s_tab is not none and s_tab.key == t.key %} selected{% endif %}>{{ _(t.title_key or t.label_key) }}</option>
-        {% endfor %}
+        {% for t in g.main %}{{ page_option(t) }}{% endfor %}
+      </optgroup>
+      {% endfor %}
+      {% for g in groups if g.more %}
+      <optgroup label="{{ _('admin.nav.more', section=_(g.label_key)) }}">
+        {% for t in g.more %}{{ page_option(t) }}{% endfor %}
       </optgroup>
       {% endfor %}
     </select>

@@ -1,4 +1,4 @@
 {{ _("notifications.msg.team.title", name=name) }}
-{{ _("notifications.msg.team.body", date=on|d) }} {% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %}{% if destination %}, {{ destination }}{% endif %}.
+{{ _("notifications.msg.team.body", date=on|d) }} {{ when(days) }}{% if destination %}, {{ destination }}{% endif %}.
 {% if departure %}{{ _("notifications.msg.team.departure", at=departure) }}
 {% endif %}{{ ngettext("notifications.msg.team.members", members) }}

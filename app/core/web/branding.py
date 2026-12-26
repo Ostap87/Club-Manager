@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import File, Form, UploadFile
 from fastapi.responses import Response
 
 from app.core import branding
@@ -35,6 +35,7 @@ from app.core.options import ClubOptions
 from app.core.storage import StorageDep, delete_after_commit, new_key, put_for_row
 from app.core.storage.images import logo as fit_logo
 from app.core.storage.images import picture_headers
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)

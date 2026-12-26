@@ -127,3 +127,12 @@ def test_input_macro_keeps_attributes_apart() -> None:
     )
     html = tpl.render(_=lambda k, **kw: k, settings=None, errors={})
     assert ' required maxlength="5" autocomplete="off">' in html
+
+
+@pytest.mark.parametrize(
+    ("hours", "words"), [(1, "1 годину"), (21, "21 годину"), (72, "72 години"), (48, "48 годин")]
+)
+def test_how_long_an_invitation_works(hours: int, words: str) -> None:
+    t = Translator("uk", load_catalog("uk", LOCALE_DIRS))
+    for key in ("invite.admin.lead", "invite.admin.renew_hint", "portal.account.link_note"):
+        assert re.search(rf"\b{words}\b", t.ngettext(key, hours)), key

@@ -19,9 +19,10 @@ Because no guard stands in front of them, the routes themselves must:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
 
 from app.core.modules.registry import ModuleRegistry
+from app.core.web.release import APIRouter
 
 PUBLIC_ROUTER_EXTENSION_POINT = "core.public_router"
 

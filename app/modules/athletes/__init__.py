@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.invitations.service import INVITE_OPTION
 from app.core.modules.registry import (
@@ -20,6 +18,7 @@ from app.core.rbac.permissions import Resource
 from app.core.retention import RETENTION_EXTENSION_POINT
 from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes import widgets
 from app.modules.athletes.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.athletes.basket import api as api_basket
@@ -173,6 +172,7 @@ module = ModuleSpec(
             lead_key="athletes.clubs.hint",
             affects=("coaches",),
             affects_note_key="athletes.clubs.affects_note",
+            rare=True,
         ),
         AdminTab(
             "disciplines",
@@ -183,6 +183,7 @@ module = ModuleSpec(
             lead_key="athletes.disciplines.hint",
             affects=("all",),
             affects_note_key="athletes.disciplines.affects_note",
+            rare=True,
         ),
         AdminTab(
             "age_groups",
@@ -193,6 +194,7 @@ module = ModuleSpec(
             lead_key="athletes.age_groups.hint",
             affects=("admins", "coaches"),
             affects_note_key="athletes.age_groups.affects_note",
+            rare=True,
         ),
     ],
     ui_elements=[

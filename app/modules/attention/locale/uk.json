@@ -61,6 +61,8 @@
   "attention.backup.subject": "Резервне копіювання",
   "attention.backup.never": "Резервної копії ще немає",
   "attention.backup.error": "Резервну копію не створено",
+  "attention.backup.damaged": "Базу даних пошкоджено, нової копії не створено",
+  "attention.backup.damaged_detail": "Попередні копії збережено. Не видаляйте їх і зверніться до того, хто встановлював програму.",
   "attention.backup.warn": "Давно не було резервної копії",
   "attention.backup.missing": "Останню резервну копію не знайдено",
   "attention.backup.clock": "Дата останньої копії давніша, ніж у попередніх: перевірте дату й час на комп'ютері",

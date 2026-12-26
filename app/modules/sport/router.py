@@ -6,7 +6,7 @@ import re
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Request, UploadFile
+from fastapi import Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from app.core.errors import ValidationFailed
 from app.core.rbac.permissions import Decision
 from app.core.rbac.service import PermissionDenied
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete, Attire, Sex
 from app.modules.athletes.record_routes import mount_record_routes

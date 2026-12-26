@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import secrets
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -36,7 +35,7 @@ from app.core.audit.service import record
 from app.core.clock import club_timezone
 from app.core.config import Settings
 from app.core.context import ClubContext
-from app.core.db import utcnow
+from app.core.db import read_once, utcnow
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.models import STAFF_ROLES, Role, User, UserClub
@@ -49,7 +48,8 @@ from app.core.storage.names import clean_name
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
 from app.modules.athletes.queries import search
-from app.modules.athletes.service import CONTACTS, AthleteRepository
+from app.modules.athletes.service import CONTACTS, CORE, AthleteRepository
+from app.modules.notifications.codes import new_code
 from app.modules.notifications.models import Channel, NotificationPref
 from app.modules.telegram_hub.bot import clean_html, esc, plain, storage_ext
 from app.modules.telegram_hub.models import (
@@ -223,14 +223,16 @@ class HubService:
     def can_see_contacts(self) -> bool:
         return self.perms.can(f"{CONTACTS}.read")
 
+    def _visible_athletes(self) -> Select[Any]:
+        """The ids of the athletes the viewer sees, as a query."""
+        return AthleteRepository(self.session, self.ctx).query().with_only_columns(Athlete.id)
+
     def visible_athlete_ids(self) -> set[str]:
         if self._athlete_ids is None:
             if not self.can_see_contacts():
                 self._athlete_ids = set()
             else:
-                repo = AthleteRepository(self.session, self.ctx)
-                stmt = repo.query().with_only_columns(Athlete.id)
-                self._athlete_ids = set(self.session.scalars(stmt))
+                self._athlete_ids = set(self.session.scalars(self._visible_athletes()))
         return self._athlete_ids
 
     def helper_service(self) -> Any | None:
@@ -250,8 +252,12 @@ class HubService:
             else:
                 from app.modules.helpers.models import Helper
 
-                stmt = svc.query(include_archived=True).with_only_columns(Helper.id)
-                self._helper_ids = set(self.session.scalars(stmt))
+                def read() -> frozenset[str]:
+                    stmt = svc.query(include_archived=True).with_only_columns(Helper.id)
+                    return frozenset(self.session.scalars(stmt))
+
+                key = ("telegram.helpers", self.club_id, self.ctx.actor)
+                self._helper_ids = set(read_once(self.session, key, read))
         return self._helper_ids
 
     def club_settings(self) -> TgClubSettings:
@@ -274,13 +280,13 @@ class HubService:
 
     def _conversation_scope(self) -> Any:
         conds: list[Any] = []
-        athletes = self.visible_athlete_ids()
-        if athletes:
+        if self.can_see_contacts():
+            # A query inside the query: not a list of the whole club in each of them.
             conds.append(
                 TgConversation.entity_type.in_(
                     (EntityType.ATHLETE.value, EntityType.GUARDIAN.value)
                 )
-                & TgConversation.entity_id.in_(athletes)
+                & TgConversation.entity_id.in_(self._visible_athletes())
             )
         helpers = self.visible_helper_ids()
         if helpers:
@@ -307,9 +313,14 @@ class HubService:
         role = self.ctx.actor.role.value if self.ctx.actor.role else ""
         return self.me in (chat.post_user_ids or []) or role in (chat.post_roles or [])
 
-    def chats(self, *, include_removed: bool = False) -> list[TgChat]:
+    def _all_chats(self) -> list[TgChat]:
         stmt = self._chats().order_by(TgChat.status, TgChat.title)
-        rows = cast(list[TgChat], list(self.session.scalars(stmt)))
+        return cast(list[TgChat], list(self.session.scalars(stmt)))
+
+    def chats(self, *, include_removed: bool = False) -> list[TgChat]:
+        # The home page asks three times: its block and two kinds of what needs attention.
+        key = ("telegram.chats", self.club_id)
+        rows = [*read_once(self.session, key, self._all_chats)]
         if not include_removed:
             rows = [c for c in rows if c.status != ChatStatus.REMOVED.value or self.is_admin]
         if self.is_admin:
@@ -551,7 +562,12 @@ class HubService:
         on the athlete (``consent_given``; for a minor it is the guardian's consent)."""
         return bool(athlete.consent_given)
 
+    def can_see_athletes(self) -> bool:
+        return self.perms.can(f"{CORE}.read")
+
     def consented_athletes(self, q: str = "") -> list[Athlete]:
+        if not self.can_see_athletes():
+            return []
         repo = AthleteRepository(self.session, self.ctx)
         stmt = repo.query().where(Athlete.consent_given.is_(True), Athlete.photo_key.is_not(None))
         if q:
@@ -830,9 +846,11 @@ class HubService:
         post.media_key = new_key(self.club_id, "telegram", ext)
 
     def _attach_athlete_photo(self, post: TgPost, athlete_id: str, errors: dict[str, str]) -> None:
-        athlete: Athlete | None = self.session.scalar(  # type: ignore[assignment]
-            AthleteRepository(self.session, self.ctx).query().where(Athlete.id == athlete_id)
-        )
+        athlete: Athlete | None = None
+        if self.can_see_athletes():
+            athlete = self.session.scalar(  # type: ignore[assignment]
+                AthleteRepository(self.session, self.ctx).query().where(Athlete.id == athlete_id)
+            )
         if athlete is None or not athlete.photo_key:
             errors["athlete_photo"] = "telegram_hub.error.photo"
             return
@@ -985,7 +1003,10 @@ class HubService:
         return list(reversed(list(rows)))
 
     def mark_read(self, conv: TgConversation) -> None:
-        conv.unread = 0
+        """The number of unread messages is one for everybody who answers people. Whoever
+        only reads leaves it as it is: the messages still wait for an answer."""
+        if self.can_write:
+            conv.unread = 0
 
     def reply(self, conv: TgConversation, raw: Mapping[str, Any]) -> TgMessage:
         self.require_write()
@@ -1174,10 +1195,9 @@ class HubService:
             ok = False
         if not ok:
             raise NotFound(f"{entity_type} {entity_id}")
-        code = "T" + secrets.token_hex(4).upper()
         row = TgLinkCode(
             club_id=self.club_id,
-            code=code,
+            code=new_code(),
             entity_type=entity_type,
             entity_id=entity_id,
             created_by=self.me,

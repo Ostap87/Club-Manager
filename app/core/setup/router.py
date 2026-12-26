@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import Form, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.exc import IntegrityError
 
@@ -12,6 +12,7 @@ from app.core.audit.service import bind_actor, record
 from app.core.auth.deps import DbSession, SettingsDep, client_ip
 from app.core.context import Actor
 from app.core.setup import service
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(include_in_schema=False)

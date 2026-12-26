@@ -1,0 +1,12 @@
+{% from "core/partials/_icons.html" import icon %}
+{# Letters paused by a change of the mailbox settings: how many, why, and what to do.
+   ``names``: the buttons are beside each letter below; ``href``: the way to them. #}
+{% macro paused_note(n, names=False, href="") %}
+<div class="alert alert-warning" role="status" data-letters-paused="{{ n }}">{{ icon("alert") }}
+  <div class="min-w-0 space-y-1 text-sm">
+    <p class="font-semibold">{{ _("mail.paused.title", n=n) }}</p>
+    <p>{{ _("mail.paused.why") }}{% if names %} {{ _("mail.paused.what") }}{% endif %}</p>
+    {% if href %}<p><a class="font-medium underline underline-offset-4" href="{{ href }}">{{ _("mail.paused.open") }}</a></p>{% endif %}
+  </div>
+</div>
+{% endmacro %}

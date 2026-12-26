@@ -17,7 +17,7 @@ from app.modules.portal.uploads import is_image
 
 
 def overview(db: Session, ctx: ClubContext) -> dict[str, Any]:
-    rows = MedicalService(db, ctx, PermissionService(db, ctx.actor)).rows(ctx.today())
+    rows = MedicalService(db, ctx, PermissionService(db, ctx.actor)).everybody(ctx.today())
     return {
         "expiring": sum(1 for r in rows if r.status == Status.EXPIRING),
         "expired": sum(1 for r in rows if r.status == Status.EXPIRED),

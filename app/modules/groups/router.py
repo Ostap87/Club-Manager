@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.core.i18n import get_translator
 from app.core.modules.registry import FactItem
 from app.core.names import finder
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.groups.change_routes import change_out

@@ -7,7 +7,7 @@ import binascii
 from collections.abc import Collection
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request, UploadFile
+from fastapi import Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 from app.core.audit.service import record
@@ -17,6 +17,7 @@ from app.core.errors import ValidationFailed
 from app.core.i18n import Translator, get_translator
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep
 from app.modules.athletes.importer import MAX_CSV_BYTES, AthleteImporter, ImportReport
 from app.modules.athletes.service import CORE, AthleteService, MemberClubService

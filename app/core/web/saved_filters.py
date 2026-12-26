@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form
+from fastapi import Form
 from fastapi.responses import Response
 
 from app.core import saved_filters
 from app.core.auth.deps import ActorDep, DbSession
+from app.core.web.release import APIRouter
 from app.core.web.templating import redirect
 
 web = APIRouter(include_in_schema=False)

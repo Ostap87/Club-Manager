@@ -92,9 +92,9 @@
 3. **Відновіть** (замініть шлях на свій) і запустіть на іншому порту:
 
    ```powershell
-   uv run --no-dev python -m app.cli backup restore "E:\копії\scm-backup-….zip" --yes
-   uv run --no-dev python -m app.cli db upgrade
-   uv run --no-dev uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8200
+   uv run --frozen --no-dev python -m app.cli backup restore "E:\копії\scm-backup-….zip" --yes
+   uv run --frozen --no-dev python -m app.cli db upgrade
+   uv run --frozen --no-dev uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8200
    ```
 
    Для зашифрованої копії (`.scmenc`) програма попросить ключ відновлення. Введіть його зі

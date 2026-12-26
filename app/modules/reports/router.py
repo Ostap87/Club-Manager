@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 from urllib.parse import parse_qs, urlencode
 
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -28,6 +28,7 @@ from app.core.reports import (
     to_csv,
 )
 from app.core.watch import count_cards, count_export
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.reports.models import ReportTemplate
 from app.modules.reports.service import ReportTemplateService

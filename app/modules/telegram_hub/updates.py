@@ -8,7 +8,9 @@ every update. Here:
   Telegram linked in notification settings) or, with a single club, in that club; an
   admin confirms it in the UI. Unconfirmed chats are never posted to.
 * private messages: stored in the person's conversation (text, photo, document, voice;
-  files are downloaded later by the job, within the size limit); ``/start CODE`` with a
+  files are downloaded later by the job, within the size limit). From a chat linked to
+  nobody at most ``UNLINKED_PER_DAY`` messages a day are kept, and its files are
+  downloaded only once the chat is linked. ``/start CODE`` with a
   hub link code links the chat to an athlete, guardian or helper; a shared contact whose
   phone matches exactly one person links the chat too; ``/stop`` opts out of broadcasts.
   A chat linked to a guardian that way loses the link when the athlete's contacts no
@@ -37,6 +39,7 @@ from app.core.models import Club
 from app.core.modules.registry import ModuleAccess, registry
 from app.modules.athletes.models import Athlete, AthleteParent
 from app.modules.athletes.service import AthleteUpdated
+from app.modules.notifications.codes import read_code
 from app.modules.notifications.telegram import TelegramUpdate, UpdateHandler, linked_pref
 from app.modules.telegram_hub.models import (
     ChatStatus,
@@ -61,6 +64,7 @@ NOTIFICATIONS = "notifications"
 GROUP_COMMANDS = ("/events", "/ask")
 REQUEST_MAX = 2000
 REQUESTS_PER_DAY = 30  # per group: more are refused until the club answers
+UNLINKED_PER_DAY = 30  # messages kept from a chat that is not linked to anybody
 
 log = logging.getLogger("scm.telegram_hub")
 
@@ -298,16 +302,18 @@ def _private(upd: TelegramUpdate, msg: dict[str, Any]) -> None:
     if cmd is not None and cmd[0] == "/start" and cmd[1]:
         code = session.scalar(
             select(TgLinkCode).where(
-                TgLinkCode.code == cmd[1].upper(), TgLinkCode.used_at.is_(None)
+                TgLinkCode.code == read_code(cmd[1]), TgLinkCode.used_at.is_(None)
             )
         )
-        if code is None:
-            return  # notifications' code, or unknown: the poll loop answers
+        expires = _aware(code.expires_at) if code is not None else None
+        if (
+            code is None
+            or expires is None
+            or expires < upd.now
+            or not module_on(session, code.club_id)
+        ):
+            return  # notifications' code, unknown or expired: the poll loop answers
         upd.handled = True
-        expires = _aware(code.expires_at)
-        if expires is None or expires < upd.now or not module_on(session, code.club_id):
-            upd.telegram.send_plain(chat_id, upd.t.gettext("telegram_hub.bot.bad_code"))
-            return
         conv = _conversation(session, code.club_id, chat_id, sender, convs)
         conv.entity_type, conv.entity_id = code.entity_type, code.entity_id
         conv.link_source = LinkSource.CODE.value
@@ -405,11 +411,52 @@ def _receive(
         conv.phone = str(contact.get("phone_number") or "")[:32] or None
         if conv.entity_type is None:
             _link_by_phone(session, conv)
+    unlinked = conv.entity_type is None
+    kept = _kept_today(session, conv, upd.now) if unlinked else 0
+    if unlinked and kept >= UNLINKED_PER_DAY:
+        _tell_limit(session, conv, upd)
+        return
     row = _message_row(msg, conv.club_id, upd.now, conversation_id=conv.id)
+    if unlinked and row.media_state == MediaState.PENDING.value:
+        row.media_state = MediaState.WAITING.value
     session.add(row)
     conv.unread = (conv.unread or 0) + 1
     conv.last_message_at = upd.now
     conv.last_text = (row.text or row.media_name or row.media_kind or "")[:200]
+    if unlinked and kept + 1 == UNLINKED_PER_DAY:
+        _tell_limit(session, conv, upd)
+
+
+# When each chat was told of the limit. In memory: after a restart it may be told once more.
+_told: dict[int, datetime] = {}
+
+
+def _tell_limit(session: Session, conv: TgConversation, upd: TelegramUpdate) -> None:
+    """Say, once a day, that further messages are not kept."""
+    for chat, told in list(_told.items()):
+        if upd.now - told >= timedelta(days=1):
+            del _told[chat]
+    if conv.chat_id in _told:
+        return
+    _told[conv.chat_id] = upd.now
+    session.commit()  # no database lock while Telegram is being called
+    upd.telegram.send_plain(conv.chat_id, upd.t.gettext("telegram_hub.bot.many_messages"))
+
+
+def _kept_today(session: Session, conv: TgConversation, now: datetime) -> int:
+    """Messages of the chat stored in the last 24 hours."""
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(TgMessage)
+            .where(
+                TgMessage.conversation_id == conv.id,
+                TgMessage.direction == Direction.IN.value,
+                lately(TgMessage.created_at, timedelta(days=1), now),
+            )
+        )
+        or 0
+    )
 
 
 def _link_by_phone(session: Session, conv: TgConversation) -> None:

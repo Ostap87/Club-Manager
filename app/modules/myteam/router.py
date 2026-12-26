@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
 from app.core.auth.confirm import Confirmed
@@ -15,6 +15,7 @@ from app.core.invitations.links import forget_link, invite_link, stash_link, sta
 from app.core.invitations.service import state_of
 from app.core.models import Invitation
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.myteam.schemas import (
     AppointeeOut,

@@ -19,7 +19,7 @@ from app.modules.competitions.models import Result, Tournament
 from app.modules.helpers.models import Helper
 from app.modules.telegram_hub import worker
 from app.modules.telegram_hub.models import TgChat, TgConversation, TgMessage
-from tests.api.conftest_b import athlete, club, nav_hrefs, set_level
+from tests.api.conftest_b import athlete, club, menu_with_tabs, set_level
 from tests.conftest import Seed
 
 
@@ -152,7 +152,7 @@ def test_no_telegram_access_hides_everything(
     admin_client: TestClient, coach_client: TestClient, seed: Seed, world: dict[str, Any]
 ) -> None:
     assert set_level(admin_client, seed, "telegram", "none") == 204
-    assert 'href="/telegram"' not in nav_hrefs(coach_client)
+    assert 'href="/telegram"' not in menu_with_tabs(coach_client)
     for path in ("/telegram", "/telegram/chats", "/telegram/posts", "/telegram/broadcasts"):
         assert coach_client.get(path).status_code == 403
     assert coach_client.get("/api/v1/telegram/conversations").status_code == 403

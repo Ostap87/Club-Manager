@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.core.context import ClubContext
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep
 from app.core.watch import count_export
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep
 from app.modules.athletes.extensions import SHEET_SECTION, SheetRow, SheetSection
 from app.modules.athletes.models import Athlete

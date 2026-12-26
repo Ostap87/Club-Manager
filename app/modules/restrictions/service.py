@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
-from app.modules.athletes.extensions import AthleteFlag, HeaderBadge
+from app.modules.athletes.extensions import AthleteFlag, HeaderBadge, Viewer
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.records import Cleaner, RecordService, Saved
 from app.modules.restrictions.models import Restriction
@@ -140,6 +140,43 @@ def not_training(
         for athlete_id, r in active_by_athlete(session, ctx, athlete_ids, day).items()
         if r.level == NO_TRAINING
     }
+
+
+def expected_since(
+    session: Session,
+    club_id: str,
+    athlete_ids: Sequence[str],
+    _first: date,
+    today: date,
+    _viewer: Viewer | None,
+) -> dict[str, date]:
+    """``athlete.expected``: the day after the last restriction that forbade training,
+    however long ago, tomorrow while there is one. Whoever trains with limits does come."""
+    out: dict[str, date] = {}
+    ids = list(athlete_ids)
+    for i in range(0, len(ids), 500):
+        rows = session.execute(
+            select(
+                Restriction.athlete_id,
+                Restriction.since,
+                Restriction.until,
+                Restriction.closed_on,
+            ).where(
+                Restriction.club_id == club_id,
+                Restriction.deleted_at.is_(None),
+                Restriction.athlete_id.in_(ids[i : i + 500]),
+                Restriction.level == NO_TRAINING,
+                Restriction.since <= today,
+            )
+        )
+        for athlete_id, since, until, closed_on in rows:
+            tomorrow = today + timedelta(days=1)
+            free = min(
+                tomorrow, closed_on or tomorrow, until + timedelta(days=1) if until else tomorrow
+            )
+            if free > since:
+                out[athlete_id] = max(out.get(athlete_id, free), free)
+    return out
 
 
 def header_badges(session: Session, ctx: ClubContext, athlete: Athlete) -> list[HeaderBadge]:

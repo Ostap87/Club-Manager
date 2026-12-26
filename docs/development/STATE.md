@@ -14,7 +14,7 @@ task that is not "done".
 | | |
 |---|---|
 | Stage | 1 (fixes of what exists: section 2), being finished; stage 2 (UI/UX and navigation) started in parallel with design and its preparatory task |
-| Task in progress | 1.5.0 (the owner's list of 24.12.2026) is developed, see "Release 1.5.0" below. The owner's GEEKOM is updated by another AI; live checks there (club mail, Telegram, Google Drive, QR on a real phone, load) are still open |
+| Task in progress | 1.5.1, see "Release 1.5.1" below. The owner's GEEKOM runs 1.5.0 since 25.12.2026 (T1–T7 passed); the checks on real phones and with the real accounts are still open |
 | Threads | The owner's rule of 16.12: five threads whenever it causes no conflict (fewer when the machine cannot carry them; up to ten after midnight). One developer per worktree, no two tasks on the same files, one full test run at a time |
 | `main` when the programme started | `35b23c4` (15.12.2026) |
 | Last release | `v1.5.0` (25.12.2026); previously `v1.4.1` (24.12.2026) |
@@ -198,11 +198,8 @@ N3 #135, N4 #132 and #153.
 
 | Id | Feature |
 |---|---|
-| B1 | «Давно не був»: an athlete with a valid membership who missed N trainings or days appears on the home page in «Що важливо сьогодні»; the coach writes to the parents with one click |
-| B2 | «Не прийду» from a parent or the athlete: a button in the cabinet or in Telegram; the coach sees the mark in the attendance list |
 | B3 | Calendar subscription (.ics): a personal link adds the schedule and the tournaments to the phone's calendar; schedule changes (5.2) follow by themselves |
 | B4 | Warnings in the attendance list: an expired membership, medical certificate or a valid restriction next to the name (check first what the attendance screen already shows) |
-| B5 | Schedule changes with an automatic notice (5.2): cancellations and moves reach the athletes without messengers |
 | B6 | Scheduled reminders (10.2): no web push in the code; on an iPhone it works only in an app installed on the home screen, so Telegram stays the main channel |
 | B7 | A club logo as the installed phone icon (Q9) |
 
@@ -285,6 +282,57 @@ associations (11.x, 12.4) · 8 finance (8.x; plus N3 monthly summary) · 9 partn
 entries, CSV (13.x, 14.3) · 10 backups, storage, trash and mail retention of 90 days
 (17.x) · 11 Smoothcomp, contacts (11.2, 15.4, 15.5). Their task tables are written when
 the stage starts.
+
+## Release 1.5.1
+
+An independent audit of 1.5.0 named twelve faults; each was reproduced first, fixed in its own
+branch and read by a reviewer who had not written it. One migration: `notifications_0008`.
+
+| Branch | What |
+|---|---|
+| `fix/151-windows` | `server.ps1`, a stop that is proved, `update.cmd` by tag and commit, the way back after a failed update |
+| `fix/151-mail` | Letters wait on `paused` when the address or the login changes; what the page showed is what is deleted; the place in the list |
+| `fix/151-money` | A stale page does not write over a payment of the shop; a policy whose days differ from the tournament's |
+| `fix/151-payments` | The same payment recorded twice at once; stale forms of a membership |
+| `fix/151-notify` | The debt is counted again before a reminder goes; a rule switched on again tells new debts only |
+| `fix/151-misc` | Cloud: the retry repeats what failed, a backup is deleted only when newer ones are there; search; hints read aloud |
+| `feat/151-simpler-menu` | Asked for by the owner: communication is one entry with tabs, rare settings under "More" |
+| `perf/151-home` | Asked for by the owner: the home page and the cabinet read the same lists once a request |
+| `fix/151-stale-reminders` | Asked for by the owner: every reminder of a rule is asked again before it is sent, also whether its recipient is still one |
+| `feat/151-long-absent` | Asked for by the owner: "Needs attention" names who has a membership and has not come for some trainings |
+| `fix/151a-backup` | From the second review (26.12.2026): a backup checks the database, an abandoned lock is dead after 5 minutes, dates in the server's log, `uv --frozen` on Windows |
+| `fix/151a-cloud` | The key of the cloud copies on a page of its own, with a reminder until it is confirmed as saved |
+| `fix/151a-attend` | The coach of a sheet begun by a scan; the export right for shares and polls; names and photos by the viewer's rights; the month of a debt |
+| `fix/151a-tg` | Codes of 80 bits, a pause after wrong ones, limits for chats linked to nobody |
+| `fix/151a-ui` | Help on the pages of the cabinet, errors that stay until closed, plurals |
+
+Decisions worth keeping in mind:
+
+- Every router is `app.core.web.release.APIRouter`: a refused endpoint closes its session in its
+  own thread. Otherwise the write lock is kept until the event loop closes it, an async page
+  waits for that lock inside the loop, and the whole program stands still.
+- The owner (25.12.2026): after a new password only the letters go that waited for the login;
+  policy dates that differ are a warning, not a refusal; missed debts are told only by a tick.
+- A family cannot cancel a paid order itself; the answer does not say that it is paid.
+
+Left for the next version:
+
+- Groups B, C and D of the review of 26.12.2026 (reliability, convenience, what the club lacks,
+  what to simplify), then an entry QR code that changes with time: asked for by the owner.
+- Old sheets begun by a scan keep no coach: who coached a group on a past day is not stored.
+- A letter to the staff without a rule (a notice, not a reminder) goes to the old Telegram
+  chat when the person relinked it meanwhile.
+- A letter flagged and unflagged while two processes talk to the mail server may keep the
+  older mark; the installation runs one process (`mail/sync.py`, `apply_pending`).
+- `Row` in `membership/service.py` is shared by the blocks of the home page and not frozen.
+- A debt of an older membership entered after a newer one was told is not told; lowering the
+  days of a rule by more than 31 loses some debts (`docs/notifications.md`).
+- A crash between an upload and its commit leaves an unknown second copy in Google Drive.
+- Hints of the forms written by hand are not joined to their fields in many modules.
+- A policy with days to check is shown at the athlete and the tournament, not in "Needs
+  attention".
+- The reception has "Needs attention" in the menu with nothing on it (since 1.5.0): the
+  reminder of `profiles/families.py` asks for the right to groups, which the role has.
 
 ## Release 1.5.0
 

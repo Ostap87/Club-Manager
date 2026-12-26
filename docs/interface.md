@@ -16,7 +16,8 @@ names its kind («меню», «блок», «частина сторінки»)
 **Розділи програми** shows «Розділ вимкнено для тренерів…» instead of its switches.
 
 - **Menu entries:** every section of the side menu, except "Головна" and the user's own
-  profile ("Мій профіль").
+  profile ("Мій профіль"). The tabs of «Зв'язок» are entries of their own here: each is
+  hidden separately and then has no tab.
 - **Dashboard widgets.** Hiding a section also hides that module's widgets.
 - **Parts of sections:**
   - **Спортсмени:**
@@ -221,9 +222,18 @@ page without any code in the template. The styles are in `static/src/behaviour.c
   focus goes to it; without a summary, to the first field with `aria-invalid="true"`.
   A field in a hidden tab opens its tab first. A link of the summary focuses its field.
 - Mark every invalid field with `aria-invalid="true"` and `aria-describedby` (the
-  `input` macro does it).
+  `input` macro does it). The macros `input` and `select` name the hint, the password rules
+  and the error there, in this order. The error has the id `<name>-error`, or `<id>-error`
+  for a field with an `id` of its own: give one to a field whose name is on the page twice.
 - A refused payment reopens the payment dialog with the entered values and its errors
   (no second flash); when the page cannot show that dialog, the error comes as the flash.
+
+### Messages
+
+- A success or a piece of news goes away after 4 seconds, not while the pointer or the
+  focus is on a message. An error and a warning stay until they are closed.
+- At most three that stay are shown at once, two on a phone, and one that goes away by
+  itself; the same message again replaces the old one. Closing one with the keyboard gives the focus to the next, or back to the page.
 
 ### No connection
 
@@ -269,6 +279,21 @@ page without any code in the template. The styles are in `static/src/behaviour.c
   offers to everybody.
 - The children's tabs are `portal/_switch.html`; set `here` to the page's own address.
 
+## The entry «Зв'язок» (for template authors)
+
+Chats, broadcasts, mail, Telegram, notifications, contacts and the pages of writing to the
+administrator are one entry of the menu. The layout draws their tabs above the header
+(`core/partials/_section_tabs.html`, `section_tabs` in the context); a page adds nothing.
+
+- The tabs are the entries of the group that this person's menu would hold: rights,
+  switched-off functions and hidden entries work for each of them as before. The entry opens
+  the first one. One page left: the entry is that page under its own name. None: no entry.
+- The number on the entry is the sum of the tabs' numbers.
+- On the first page of a tab the row wraps, so on a phone every page is in sight; further in
+  it is one line that scrolls sideways.
+- A switch of the page's own is `.subtabs` (underlined), never a second row of `.tabs`.
+- The star after the tabs pins the current page to the top of the menu.
+
 ## Settings pages (for template authors)
 
 Every page of the settings extends `core/admin/layout.html`. The header comes from the
@@ -288,7 +313,11 @@ only `{% block settings_content %}`.
   - a skip link to `#settings-content` comes first;
   - from 768 px, two rows of links: the five sections, then the pages of the current
     section, each row on one line and scrolling sideways when it does not fit;
-  - under 768 px, one select «Сторінка налаштувань» with every page grouped by section.
+  - the rare pages of a section («Додатково», `AdminTab.rare`) are in its row only while one
+    of them is open; otherwise the last link of the row, «Додатково», opens them on the
+    settings home page (`/admin#settings-more-<section>`);
+  - under 768 px, one select «Сторінка налаштувань» with every page grouped by section, the
+    rare ones last («Додатково: Довідники»).
     It opens `/admin/go?to=<key>`; without JavaScript a «Перейти» button sends it.
   - Only the pages this user may open are listed (`settings_nav.build`); empty sections
     are left out.

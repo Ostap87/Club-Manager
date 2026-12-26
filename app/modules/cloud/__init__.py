@@ -18,6 +18,7 @@ from app.core.rbac.permissions import Resource
 from app.core.storage import STORAGE_LISTENER_EXTENSION_POINT
 from app.core.storage.space import QUOTA_EXTENSION_POINT
 from app.modules.cloud.attention import SOURCES as ATTENTION_SOURCES
+from app.modules.cloud.attention import page_waits
 from app.modules.cloud.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.cloud.jobs import JOBS
 from app.modules.cloud.router import api, install_template_globals, web, widget_context
@@ -61,6 +62,8 @@ module = ModuleSpec(
             lead_key="cloud.admin.lead",
             affects=("admins", "coaches"),
             affects_note_key="cloud.admin.affects_note",
+            rare=True,
+            waiting=page_waits,
         )
     ],
     api_router=api,

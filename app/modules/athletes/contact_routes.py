@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -24,6 +23,7 @@ from app.core.web.contacts import (
     contact_page,
     contact_response,
 )
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep
 from app.modules.athletes.domain import format_phone
 from app.modules.athletes.models import Athlete, AthleteParent

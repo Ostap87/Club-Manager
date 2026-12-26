@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.context import ClubContext
+from app.core.db import read_once
 from app.core.i18n import Translator
 from app.core.invitations.service import aware
 from app.core.models import ChangeStatus, Role
@@ -221,6 +222,15 @@ def _with_action(
 
 
 def _briefs(
+    session: Session, ctx: ClubContext, athlete: Athlete, t: Translator
+) -> list[PortalBrief]:
+    """The lines of the first page. Its own and the marks of the tabs ask for the same ones:
+    read once a request."""
+    key = ("portal.briefs", ctx.club_id, ctx.actor.user_id, athlete.id, t.lang)
+    return [*read_once(session, key, lambda: _read_briefs(session, ctx, athlete, t))]
+
+
+def _read_briefs(
     session: Session, ctx: ClubContext, athlete: Athlete, t: Translator
 ) -> list[PortalBrief]:
     briefs = [

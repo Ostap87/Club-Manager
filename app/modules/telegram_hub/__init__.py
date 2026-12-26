@@ -6,8 +6,6 @@ Uses the notifications module's bot and its single ``getUpdates`` loop (extensio
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT
@@ -19,6 +17,7 @@ from app.core.modules.registry import (
     NavItem,
 )
 from app.core.rbac.permissions import Resource
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import PROFILE_SECTION, ProfileSection
 from app.modules.notifications.telegram import TELEGRAM_CHAT_CLOSED, TELEGRAM_UPDATE_HANDLER
 from app.modules.telegram_hub.attention import SOURCES as ATTENTION_SOURCES

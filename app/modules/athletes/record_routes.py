@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
+from app.core.web.release import APIRouter
 from app.core.web.templating import redirect
 from app.modules.athletes.records import RecordService, Saved
 from app.modules.athletes.schemas import ProposalOut

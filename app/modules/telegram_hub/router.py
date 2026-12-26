@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Query, Request, UploadFile
+from fastapi import Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from app.core.rbac.admin_rights import has_admin_right
 from app.core.storage import StorageDep
 from app.core.storage.names import content_disposition
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.settings import get_notify_settings
 from app.modules.notifications.telegram import last_successful_poll

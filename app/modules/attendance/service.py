@@ -194,6 +194,27 @@ def training_closed(
     return None
 
 
+def training_leader(
+    session: Session, ctx: ClubContext, source: str | None, day: date, start: time | None
+) -> str | None:
+    """Who leads the training of ``<key>:<value>`` on ``day`` at ``start``; None when
+    nobody is named, and when the module that knows the schedule is off for the club. It
+    does not depend on the viewer."""
+    key, _, value = (source or "").partition(":")
+    if not key or not value:
+        return None
+    access = ModuleAccess(session, ctx.club_id)
+    for module, item in registry.extensions(ROSTER_SOURCE):
+        if (
+            isinstance(item, RosterSource)
+            and item.key == key
+            and item.leader is not None
+            and access.is_enabled(module)
+        ):
+            return item.leader(session, ctx, value, day, start.strftime("%H:%M") if start else "")
+    return None
+
+
 def closed_key(closed: Closed) -> str:
     """The words of a refusal to mark a training that does not take place."""
     return "attendance.error.training_moved" if closed.moved else "attendance.error.cancelled"
@@ -476,19 +497,27 @@ class AttendanceService:
         names = {k: v for k, v in self.source_names().items() if k in used}
         return list(self.session.scalars(coaches.order_by(User.display_name))), names
 
-    def source_names(self) -> dict[str, SourceName]:
-        """The names of the roster sources' values the viewer may see: "group:<id>" -> the
-        training group."""
+    def named_sources(self) -> dict[str, RosterSource]:
+        """The roster sources whose values the viewer may see the names of, by key."""
         actor = self.ctx.actor
         access = ModuleAccess(self.session, self.ctx.club_id)
         return {
-            f"{item.key}:{found.value}": found
+            item.key: item
             for module, item in registry.extensions(ROSTER_SOURCE)
             if isinstance(item, RosterSource)
             and item.names is not None
             and access.is_enabled(module, actor.role)
             and not module_hidden(self.session, actor, module)
             and (not item.resource or self.perms.can_read(item.resource))
+        }
+
+    def source_names(self) -> dict[str, SourceName]:
+        """The names of the roster sources' values the viewer may see: "group:<id>" -> the
+        training group."""
+        return {
+            f"{key}:{found.value}": found
+            for key, item in self.named_sources().items()
+            if item.names is not None
             for found in item.names(self.session, self.ctx)
         }
 
@@ -827,20 +856,25 @@ class AttendanceService:
         *,
         mark_source: str | None = None,
         led: bool = True,
+        by: str | None = None,
     ) -> AttendanceSession:
         """Write an already validated payload (also used when a proposal is approved).
         ``mark_source`` is kept on every mark this call writes or changes: None for the
         coach's sheet, "qr" for a scan. A mark that stays as it was keeps its own.
         ``led``: a new sheet names whoever writes it as the coach; not so for a scan at
-        the entrance."""
+        the entrance. A sheet such a scan has started has no coach until the one who leads
+        the training marks it (``_name_coach``).
+        ``by``: whose marks these are when somebody else writes them (an approved
+        proposal); the actor by default."""
         s = existing
+        by = by or self.ctx.actor.user_id
         if s is None:
             s = AttendanceSession(
                 member_club_id=data["member_club_id"],
                 held_on=date.fromisoformat(data["held_on"]),
                 discipline_id=data.get("discipline_id"),
                 start_time=parse_time(data.get("start_time")),
-                coach_user_id=self.ctx.actor.user_id if led else None,
+                coach_user_id=by if led else None,
                 note=data.get("note"),
                 source=data.get("source"),
             )
@@ -865,11 +899,22 @@ class AttendanceService:
                 changes[f"marks.{aid}"] = [mark.status, status]
                 mark.status = status
                 mark.source = mark_source
+        if led:
+            self._name_coach(s, by)
         self.session.flush()
         if changes:
             record(self.session, "update", ENTITY, s.id, changes=changes)
         self._recorded(s)
         return s
+
+    def _name_coach(self, s: AttendanceSession, user_id: str | None) -> None:
+        """A sheet without a coach gets one when the person who leads its training (the
+        coach of the group or the substitute) saves it. An assistant, the
+        reception or an administrator who corrects a mark does not become the coach."""
+        if s.coach_user_id is not None or user_id is None:
+            return
+        if user_id == training_leader(self.session, self.ctx, s.source, s.held_on, s.start_time):
+            s.coach_user_id = user_id
 
     def _recorded(self, s: AttendanceSession) -> None:
         present = tuple(sorted(m.athlete_id for m in s.marks if m.status == MarkStatus.PRESENT))
@@ -895,6 +940,7 @@ class AttendanceService:
             return
         changes = {f"marks.{athlete_id}": [mark.status, None]}
         s.marks.remove(mark)
+        self._name_coach(s, self.ctx.actor.user_id)
         self.session.flush()
         record(self.session, "update", ENTITY, s.id, changes=changes)
         self._recorded(s)

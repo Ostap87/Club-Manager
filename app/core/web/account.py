@@ -17,13 +17,14 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Form, HTTPException
+from fastapi import Form, HTTPException
 from fastapi.responses import HTMLResponse, Response
 
 from app.core import hints, personal, styles, tours
 from app.core.auth.deps import ActorDep, DbSession
 from app.core.context import Actor
 from app.core.models import Role
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 
 web = APIRouter(include_in_schema=False)

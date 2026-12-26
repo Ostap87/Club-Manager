@@ -132,6 +132,8 @@ class AttendanceChangeHandler(ChangeHandler):
                         parse_time(raw.get("start_time")),
                         raw.get("source"),
                     )
+                    if existing is not None and not raw.get("note"):
+                        raw.pop("note", None)  # nothing was written: the note there stays
                 else:
                     existing = self._session(session, ctx, cr)
                     if existing is None or existing.deleted_at is not None:
@@ -139,7 +141,7 @@ class AttendanceChangeHandler(ChangeHandler):
                     lock_marks(session, existing.member_club_id)
                     svc.reread(existing)
                 data = svc.clean(raw, existing, today)
-                return svc.apply(data, existing).id
+                return svc.apply(data, existing, by=cr.requested_by).id
         except IntegrityError:
             raise ValidationFailed({"_": SAME_TRAINING}) from None
 

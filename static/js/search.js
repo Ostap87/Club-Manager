@@ -19,6 +19,7 @@
   function openQuickSearch() {
     var dlg = quickSearch();
     if (!dlg || dlg.open) return;
+    quickEnter = false;  // the "close" event may still be on its way
     dlg.showModal();
     var input = searchInput();
     if (input) { input.focus(); input.select(); }
@@ -69,6 +70,7 @@
     applyScope(radio);
     var pill = radio.closest("label");
     if (pill) pill.scrollIntoView({ block: "nearest", inline: "nearest" });
+    quickEnter = false;
     search();
   });
 
@@ -107,12 +109,24 @@
   function showError() {
     var box = results();
     var tpl = document.getElementById("quick-search-error");
+    answered = null;
+    quickEnter = false;
     if (!box || !tpl) return;
     box.replaceChildren(tpl.content.cloneNode(true));
     afterResults(box);
   }
-  function fromSearch(e) { return e.detail && e.detail.elt && e.detail.elt.id === "quick-search-input"; }
-  document.addEventListener("htmx:beforeRequest", function (e) { if (fromSearch(e)) setBusy(true); });
+  // The field that asked. Not detail.elt: "htmx:beforeSwap" names the target there.
+  function fromSearch(e) {
+    var elt = e.detail && ((e.detail.requestConfig && e.detail.requestConfig.elt) || e.detail.elt);
+    return !!elt && elt.id === "quick-search-input";
+  }
+  // An error is shown for what is asked now; after a newer text its own answer follows.
+  function failed(e) { if (asked.get(e.detail.xhr) === question()) showError(); }
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    if (!fromSearch(e)) return;
+    asked.set(e.detail.xhr, question());
+    setBusy(true);
+  });
   document.addEventListener("htmx:afterRequest", function (e) { if (fromSearch(e)) setBusy(false); });
   document.addEventListener("htmx:beforeSwap", function (e) {
     if (!fromSearch(e)) return;
@@ -123,11 +137,11 @@
       e.detail.isError = false;
     } else if (status >= 400) {
       e.detail.shouldSwap = false;
-      showError();
+      failed(e);
     }
   });
-  document.addEventListener("htmx:sendError", function (e) { if (fromSearch(e)) { setBusy(false); showError(); } });
-  document.addEventListener("htmx:timeout", function (e) { if (fromSearch(e)) { setBusy(false); showError(); } });
+  document.addEventListener("htmx:sendError", function (e) { if (fromSearch(e)) { setBusy(false); failed(e); } });
+  document.addEventListener("htmx:timeout", function (e) { if (fromSearch(e)) { setBusy(false); failed(e); } });
 
   // ---- After an answer: the status for a screen reader and the combobox state.
   function options() {
@@ -153,19 +167,33 @@
   }
 
   // While the user types, the list on screen belongs to the previous text: Enter must
-  // not open one of those. It waits for the answer to what is typed now.
-  var quickStale = false;
+  // not open one of those. It waits for the answer to what is typed now. An older answer
+  // may still come before that (the field waits 200 ms, only then htmx drops the older
+  // request), so each request remembers what it asked. A search that was closed no longer
+  // waits: its late answer only fills the list.
   var quickEnter = false;
+  var asked = new WeakMap();
+  var answered = null;
+  function question() {
+    var input = searchInput();
+    var dlg = quickSearch();
+    var scope = dlg && dlg.querySelector("[name=scope]:checked, [name=scope][type=hidden]");
+    return (scope ? scope.value : "") + "\n" + (input ? input.value : "");
+  }
+  // "close" does not bubble. Escape, the button, the backdrop and a script all end in it.
+  document.addEventListener("close", function (e) {
+    if (e.target.id === "quick-search") quickEnter = false;
+  }, true);
   document.addEventListener("input", function (e) {
     if (e.target.id !== "quick-search-input") return;
-    quickStale = true;
     quickEnter = false;
   });
   document.addEventListener("htmx:afterSwap", function (e) {
     if (e.target.id !== "quick-search-results") return;
-    quickStale = false;
     afterResults(e.target);
-    if (!quickEnter) return;
+    answered = asked.get(e.detail.xhr);
+    var dlg = quickSearch();
+    if (!quickEnter || answered !== question() || !dlg || !dlg.open) return;
     quickEnter = false;
     var first = e.target.querySelector("[data-quick-item]");
     if (first) first.click();
@@ -179,7 +207,7 @@
       return;
     }
     if (!dlg.open || e.target.id !== "quick-search-input") return;
-    if (quickStale) {
+    if (answered !== question()) {
       if (e.key === "Enter") { e.preventDefault(); quickEnter = true; }
       return;
     }

@@ -14,8 +14,8 @@ class CloudEnv(BaseSettings):
     # Your own Google Cloud OAuth client of type "TVs and Limited Input devices".
     google_client_id: str = ""
     google_client_secret: str = ""
-    # Optional: the cloud encryption key exported with
-    # ``python -m app.modules.cloud key-export`` (base64). When empty, the key is derived
+    # Optional: the cloud encryption key saved from the page ``/admin/cloud/key`` or printed
+    # by ``python -m app.modules.cloud key-export``. When empty, the key is derived
     # from the app secret key. Needed on a new installation to read old encrypted copies.
     encryption_key: str = ""
     # Objects uploaded per run of the ``cloud.sync`` job and the attempts before "error".

@@ -165,7 +165,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter
+from app.core.web.release import APIRouter  # not FastAPI's: a refusal lets the lock go
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -313,7 +313,8 @@ module = ModuleSpec(
   train at all: «Решта присутні» leaves them alone, «Решта відсутні» marks them excused), `training.action`
   (a quick action on a training of that page), `training.day` (the viewer's own trainings
   of a day outside the groups, listed there too), `athlete.training_count` (trainings attended since a date, answered
-  by attendance), `athlete.pauses` (days an absence is not counted, `PauseSource`), `athlete.training_visits` (the single trainings attended between two
+  by attendance), `athlete.pauses` (days an absence is not counted, `PauseSource`), `athlete.expected` (since which day an
+  athlete is expected at trainings, `ExpectedSource`), `athlete.training_visits` (the single trainings attended between two
   days, for your own arithmetic: read it with `athletes.training.training_visits` and
   show single visits only when `may_read_visits` allows), `athlete.family_links` (what ties
   athletes of one family besides the parents' contacts, for arithmetic only: read it with
@@ -372,7 +373,10 @@ module = ModuleSpec(
   - `affects_note_key`: an optional sentence after «Діє на: …»; `head_affects_note_key`:
     the sentence the super-administrator reads instead (never name the
     super-administrator in a text other users read);
-  - `head_only=True`: listed for the super-administrator only (the route must still check).
+  - `head_only=True`: listed for the super-administrator only (the route must still check);
+  - `rare=True`: a page opened seldom (a list filled in once) goes under «Додатково» of its
+    section. If something on it can break or wait for a person, give `waiting` as well
+    (`waits(source)` of `app/core/attention.py`): the page then leaves the fold by itself.
 
   `create_app` refuses an unknown section, a missing lead or audience, `self`, a duplicate
   key or a taken `order` (`settings_nav.check`). The page is listed only while the module
@@ -488,8 +492,10 @@ run that crosses midnight has one "today" from the first test to the last.
 Give the menu entry a group so it appears inside one of the sidebar groups instead of at
 the top level: `NavItem("nav.injuries", "/injuries", "heart", "athlete.injury.read",
 order=62, group="athletes")`. The groups are `athletes`, `competitions`, `comms`, `data`
-and `club` (`NAV_GROUPS` in `app/core/web/templating.py`). `child_label_key` is a shorter
-label used inside the group, and `role_order=(("coach", 5),)` moves the entry for one
+and `club` (`NAV_GROUPS` in `app/core/web/templating.py`). `comms` «Зв'язок» is a group of
+`NAV_TABBED`: one entry of the menu, and its pages are tabs drawn by the layout above each of
+them (nothing to add to a template; a switch of the page's own is then `.subtabs`, not
+`.tabs`). `child_label_key` is a shorter label used inside the group or on the tab, and `role_order=(("coach", 5),)` moves the entry for one
 role. On a phone the first four entries of the menu also make the bar at the bottom of
 the screen, so the order decides what a role has under the thumb.
 
@@ -705,6 +711,8 @@ add `attention` to `depends_on`: the contract is in core.
 * An item that stands for several events (three failed notices, a conversation) has a
   constant `occurrence` and a `moment`, the time of the newest event: a decision holds
   until something newer happens, not until the group merely changes.
+* `quiet=True` for a cause that is there while nothing is to be done just now: the item is
+  not shown, and the decisions about it hold. Leaving it out would clear them.
 * Leave out trouble that passes by itself (one failed connection): an item that comes and
   goes several times a day teaches people to ignore the page.
 * `href` leads to where the person acts. Check the right the target needs and choose

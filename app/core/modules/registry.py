@@ -14,13 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import read_once
 from app.core.models import ModuleSetting, Role
 from app.core.rbac.permissions import Resource, resources
+from app.core.web.release import APIRouter
 
 if TYPE_CHECKING:
     from app.core.config import Settings
@@ -375,6 +375,12 @@ class AdminTab:
     head_only: bool = False
     # The heading when it must differ from the tab's label.
     title_key: str | None = None
+    # A page opened rarely (a list filled in once): it is under «Додатково» of its section.
+    rare: bool = False
+    # Asked for a ``rare`` page on every page of the settings, so it must be cheap: True
+    # while something on it is broken or waits, and the page then stands among the everyday
+    # ones (``app.core.attention.waits`` answers from an ``AttentionSource``).
+    waiting: Callable[[Session, Actor], bool] | None = None
 
 
 @dataclass

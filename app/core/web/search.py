@@ -14,11 +14,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import Query
 from fastapi.responses import Response
 
 from app.core import search
 from app.core.auth.deps import ClubCtx, DbSession, Perms
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep
 
 web = APIRouter(include_in_schema=False)

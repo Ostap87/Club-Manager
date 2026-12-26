@@ -66,6 +66,9 @@ class MembershipIn(BaseModel):
     sessions_total: int | None = None
     sessions_before: int | None = None
     note: str | None = Field(default=None, max_length=500)
+    # Update, optional: ``seen`` of the membership as it was read. 422 when somebody has
+    # changed it since.
+    was: str | None = Field(default=None, max_length=64)
     # The athlete already has a live membership for some of these days: 409 with
     # ``detail: "membership_overlap"`` and ``memberships`` (the other ones). It can be
     # right (two sections): send ``confirm: true`` to save all the same.
@@ -234,6 +237,9 @@ class MembershipOut(BaseModel):
     frozen: bool
     frozen_until: date | None = None
     note: str | None
+    # A mark of what can be corrected: send it back as ``was`` to change only what you
+    # have read.
+    seen: str
     # Of one membership: its own state. In the list: the person's, so one that runs out is
     # "active" once the next one is issued. "upcoming": it has not begun.
     status: Status

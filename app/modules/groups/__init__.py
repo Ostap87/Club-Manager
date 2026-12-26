@@ -7,13 +7,12 @@ schedule."""
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import (
     BULK_ACTIONS,
     FAMILY_COACHES,
@@ -47,7 +46,9 @@ from app.modules.groups.service import (
     resolve_roster,
     source_names,
     training_closed,
+    training_leader,
 )
+from app.modules.groups.spells import sizes, spells
 from app.modules.groups.summary import summary as block_summary
 from app.modules.groups.tours import TOURS
 from app.modules.groups.waitlist import on_startup
@@ -119,7 +120,10 @@ module = ModuleSpec(
                 trainings=day_trainings,
                 resource=GROUP,
                 closed=training_closed,
+                leader=training_leader,
                 names=source_names,
+                spells=spells,
+                sizes=sizes,
             )
         ],
         SEARCH_EXTENSION_POINT: SEARCH,

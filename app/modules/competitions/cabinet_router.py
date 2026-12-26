@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession
 from app.core.errors import ValidationFailed
 from app.core.models import Role
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.competitions.cabinet import (
     coming,

@@ -240,6 +240,30 @@ def test_a_job_that_catches_the_error_of_one_club(
     jobs.partly_failed(RuntimeError())  # outside a job: nothing
 
 
+@pytest.mark.parametrize("cut_off", [False, True])
+def test_a_job_that_could_not_begin_is_tried_again(
+    settings: Settings, clock: list[datetime], cut_off: bool
+) -> None:
+    calls: list[str] = []
+
+    def work() -> None:
+        calls.append("x")
+        if len(calls) < 3:
+            raise jobs.JobPostponed
+
+    job = jobs.ScheduledJob("t.night", work, {"hour": 4, "minute": 0})
+    _ran(settings, NIGHT if cut_off else NIGHT - timedelta(days=1))
+    if cut_off:  # the run of this night was ended by the power cut
+        lock = settings.data_dir / "jobs" / "t.night.lock"
+        lock.write_text("1", encoding="utf-8")
+        os.utime(lock, (NIGHT.timestamp(), NIGHT.timestamp()))
+    for _look in range(4):
+        jobs.catch_up(settings, [job])
+        clock[0] += timedelta(minutes=10)
+    assert len(calls) == 3  # twice in vain, then once
+    assert jobs.failing(settings, [job]) == []
+
+
 def test_a_long_job_of_this_process_is_alive(settings: Settings, clock: list[datetime]) -> None:
     """The computer slept while it ran: the lock looks dead, the job is not."""
     calls: list[str] = []

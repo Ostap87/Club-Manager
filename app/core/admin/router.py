@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Form, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -43,6 +43,7 @@ from app.core.modules.registry import actor_role_labels
 from app.core.rbac.account_scope import is_protected, may_change_account
 from app.core.rbac.admin_rights import ADMIN_RIGHTS, BY_KEY
 from app.core.rbac.permissions import Level
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 
 web = APIRouter(prefix="/admin", include_in_schema=False, dependencies=[AdminArea])
@@ -53,10 +54,10 @@ api = APIRouter(prefix="/api/v1/admin", tags=["admin"], dependencies=[AdminArea]
 
 
 @web.get("")
-def admin_home(page: PageDep, db: DbSession, actor: AdminActor) -> Response:
-    """The settings home page: every section with the pages this administrator may open."""
-    groups = settings_nav.group(settings_nav.build(db, actor))
-    return page.render("core/admin/index.html", home_groups=groups)
+def admin_home(page: PageDep, actor: AdminActor) -> Response:
+    """The settings home page: every section with the pages this administrator may open
+    (``admin_tab_groups`` of the page's context)."""
+    return page.render("core/admin/index.html")
 
 
 @web.get("/go")

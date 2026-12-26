@@ -32,6 +32,10 @@ a person is shown of it is decided by :mod:`app.modules.athletes.training`.
 ``athlete.pauses``: the days an athlete does not have to come (a frozen membership): an
 absence on such a day is not counted against them.
 
+``athlete.expected``: since which day an athlete is expected at trainings, for many athletes
+at once: since the membership began or the freeze ended, after an illness, after a word of the
+family. The attendance asks before it says that somebody has stopped coming.
+
 ``athlete.sheet_section``: label/value rows for the printable A4 athlete sheet (tournament
 registration). A provider may receive the id of the tournament the sheet is printed for.
 
@@ -77,7 +81,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -104,6 +108,7 @@ DAY_TRAINING = "training.day"
 TRAINING_COUNT = "athlete.training_count"
 TRAINING_VISITS = "athlete.training_visits"
 PAUSES = "athlete.pauses"
+EXPECTED = "athlete.expected"
 PORTAL_CARD = "athlete.portal_card"
 ATHLETE_FILES = "athlete.files"
 BULK_ACTIONS = "athlete.bulk_action"
@@ -373,6 +378,62 @@ class PauseSource:
 
 
 @dataclass(frozen=True)
+class Away:
+    """Days, or one training, the family said beforehand the athlete would not come to."""
+
+    first: date
+    last: date
+    source: str = ""  # one training alone: "group:<id>", with the hour it has now
+    start: time | None = None
+    # The word holds for the trainings that begin after it was said and not after it was
+    # taken back (the club's time, without a zone).
+    said: datetime = datetime.min
+    back: datetime = datetime.max
+
+    def covers(self, source: str | None, day: date, start: time | None) -> bool:
+        """``start``: None for a sheet without an hour; it begins at the day's end."""
+        if not self.first <= day <= self.last:
+            return False
+        if self.source and (self.source != source or (start and start != self.start)):
+            return False
+        begins = datetime.combine(day, start) if start else datetime.combine(day, time.max)
+        return self.said < begins <= self.back
+
+    def now(self, today: date) -> bool:
+        """The word is about today and was not taken back."""
+        return self.first <= today <= self.last and self.back == datetime.max
+
+
+@dataclass(frozen=True)
+class Viewer:
+    """Whose page it is: only for what the page has read for them already. What is counted
+    is the same without it."""
+
+    ctx: ClubContext
+    perms: PermissionService
+
+
+@dataclass(frozen=True)
+class ExpectedSource:
+    """``athlete.expected``. For arithmetic, without a viewer: who is told what comes of it
+    must not learn why (no word about a membership or an illness)."""
+
+    # (session, club id, athlete ids, first day looked at, today, viewer) -> athlete id -> the first
+    # day an absence says something; tomorrow for somebody who is not expected today
+    since: (
+        Callable[[Session, str, Sequence[str], date, date, Viewer | None], Mapping[str, date]]
+        | None
+    ) = None
+    # Only the athletes in the answer of ``since`` are expected at all (a valid membership);
+    # otherwise nothing is known against those who are not in it.
+    required: bool = False
+    # The same without the viewer -> the trainings that are neither missed nor visited
+    away: Callable[[Session, str, Sequence[str], date, date], Mapping[str, list[Away]]] | None = (
+        None
+    )
+
+
+@dataclass(frozen=True)
 class SheetRow:
     label: str
     value: str
@@ -485,6 +546,15 @@ class ProgramChat:
     # (session, ctx, perms, athlete) -> the page of the staff; "": this person may not write
     # or nobody reads the athlete's cabinet yet.
     staff: Callable[[Session, ClubContext, PermissionService, Athlete], str]
+    # The same for many athletes at once, those with a reader only: (session, ctx, perms,
+    # athlete ids) -> athlete id -> (the page, who reads there: "parent", "self").
+    threads: (
+        Callable[
+            [Session, ClubContext, PermissionService, Sequence[str]],
+            Mapping[str, tuple[str, frozenset[str]]],
+        ]
+        | None
+    ) = None
 
 
 @dataclass(frozen=True)

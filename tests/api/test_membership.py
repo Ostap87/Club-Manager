@@ -471,7 +471,7 @@ def test_the_edit_form_on_the_detail_page_has_an_error_summary(admin_client: Tes
     m = _membership(admin_client, a, _plan(admin_client))
     r = admin_client.post(
         f"/membership/{m['id']}",
-        data={"plan_id": m["plan_id"], "start_date": "", "price": "-5"},
+        data={"plan_id": m["plan_id"], "start_date": "", "price": "-5", "was": m["seen"]},
     )
     assert r.status_code == 422
     assert "data-error-summary" in r.text
@@ -494,3 +494,16 @@ def test_a_refused_payment_without_the_payments_in_view_comes_as_the_flash(
     _refuse(admin_client, m, f"/membership/{m['id']}")
     html = admin_client.get(f"/membership/{m['id']}").text
     assert 'data-level="error"' in html and "data-pay-refused" not in html
+
+
+@pytest.mark.parametrize(("currency", "sign"), [("UAH", "₴"), ("EUR", "€")])
+def test_the_sum_of_a_payment_names_its_currency(
+    admin_client: TestClient, currency: str, sign: str
+) -> None:
+    body = {"name": "Тариф", "price": "50", "duration_months": 1, "currency": currency}
+    plan = admin_client.post("/api/v1/membership/plans", json=body).json()["id"]
+    m = _membership(admin_client, athlete(admin_client, "Валютний", None), plan)
+    page = admin_client.get(f"/membership/{m['id']}").text
+    assert f"Сума, {sign}" in page
+    # The blocks of the page lead to the chapters about them.
+    assert 'href="/help/membership-freeze"' in page

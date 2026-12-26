@@ -50,7 +50,7 @@ paths: /attendance
 | `section`   | Where it stands in the contents: `start`, `athletes`, `competitions`, `comms`, `club`, `data`, `admin`, `cabinet`. Required. |
 | `order`     | Position inside the section (default 100). |
 | `audience`  | Who reads it: `all`, `staff` (coaches and administrators; the default), `admin`, `cabinet` (athletes and parents; the staff see these too). |
-| `paths`     | Pages the chapter explains, comma separated (`/attendance, /attendance/sessions`). The help button of those pages opens the chapter; the chapter gets an "open this page" button for the first one. |
+| `paths`     | Pages the chapter explains, comma separated (`/attendance, /attendance/sessions`). The help button of those pages opens the chapter; the chapter gets an "open this page" button for the first one. `*` is one part of an address: `/athletes/*/family`. |
 
 The text is Markdown, but only this much of it (`app/core/help/markdown.py`); anything
 else is shown as plain text, and HTML is not supported on purpose:
@@ -153,7 +153,7 @@ Telegram post), the writer and the reviewer keep to the table.
 | Personal settings | «Мої налаштування» | «профіль» for it | The page of the user's own choices (theme, hints, password and security). «Мій профіль» is the page about the user. |
 | A switchable part of the program | «розділ» (the page «Розділи програми» of the settings) | «модуль», «плагін» | In the code it is a module; the person switches a part of the program on and off for the club, for the coaches and for the cabinets. |
 | Hiding parts from coaches | «Що бачать тренери» | «Інтерфейс» as a page name | The page of the settings where menu items, blocks, filters and tabs are hidden from all coaches or from one. |
-| Sections of the settings | «Користувачі й права», «Довідники», «Зв'язок», «Система», «Резервні копії та дані» | «вкладка» for a page of the settings in a chapter | A path names the section, then the page: «Налаштування» → «Система» → «Загальні налаштування». |
+| Sections of the settings | «Користувачі й права», «Довідники», «Зв'язок», «Система», «Резервні копії та дані» | «вкладка» for a page of the settings in a chapter | A path names the section, then the page: «Налаштування» → «Система» → «Загальні налаштування». A page that is folded has «Додатково» between them. |
 | Whom a setting touches | «Діє на: …» with the fixed audience words | other wordings («стосується», «впливає на») | The line under a page heading of the settings and under a club option (`admin.affects.*`). |
 | The cabinet audience | «спортсмени й батьки» | «клієнти», «користувачі кабінету» | Those who sign in to the cabinet: the athletes and their parents. |
 | Administrator's settings, as a menu item | «Налаштування клубу» | | Only the entry of the user menu; the heading of the page stays «Налаштування». |

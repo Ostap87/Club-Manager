@@ -278,7 +278,10 @@ def test_admin_tabs_are_grouped_and_every_page_marks_its_tab(admin_client: TestC
             current = re.findall(r'href="([^"]+)" class="subtab subtab-active"', sub)
             assert current == [tab.href], (tab.href, current)
             # Only the tabs of this section are listed under it.
-            assert set(re.findall(r'href="([^"]+)"', sub)) == {x.href for x in g.tabs}
+            shown = {x.href for x in (g.tabs if tab in g.more else g.main)}
+            if g.more and tab not in g.more:  # the rare pages are one link away
+                shown.add(f"/admin#settings-more-{g.key}")
+            assert set(re.findall(r'href="([^"]+)"', sub)) == shown
             top = page.text.split("data-admin-groups", 1)[1].split("</nav>", 1)[0]
             assert f'class="tab tab-active" data-admin-group="{g.key}"' in top
 

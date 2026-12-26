@@ -5,13 +5,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import File, Request, UploadFile
 from fastapi.responses import Response
 from starlette.datastructures import UploadFile as StarletteUpload
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms, SettingsDep
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep, file_response
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.shop.basket import seen_lines, totals, typed_quantities, with_line
 from app.modules.shop.gallery import MORE_MAX, Gallery

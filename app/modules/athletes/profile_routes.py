@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import Query, Request
 from fastapi.responses import Response
 from sqlalchemy import or_, select
 
@@ -29,6 +29,7 @@ from app.core.rbac.service import PermissionDenied, PermissionService
 from app.core.storage import StorageDep, file_response
 from app.core.storage.names import document_name
 from app.core.watch import count_card
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes import documents, history
 from app.modules.athletes.basket import basket_state

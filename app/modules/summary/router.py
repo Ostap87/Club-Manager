@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Form
+from fastapi import Form
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
@@ -12,6 +12,7 @@ from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.i18n import Translator
 from app.core.rbac.service import PermissionService
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.summary import delivery
 from app.modules.summary.schemas import SectionOut, SendOut, SummaryOut

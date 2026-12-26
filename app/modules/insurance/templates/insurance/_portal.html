@@ -8,6 +8,7 @@
   {% if card.policy %}<span>{{ card.policy.provider }}</span><span class="tabular-nums">{{ _("insurance.portal.until", date=fmt_date(card.policy.valid_until)) }}</span>{% endif %}
 </div>
 {% for p in card.for_events %}<p class="mt-2 text-sm">{{ _("insurance.portal.for_event", date=fmt_date(p.valid_until)) }}</p>{% endfor %}
+{% for key, dates in card.to_check %}<p class="mt-2 text-sm" data-dates-check>{{ _("insurance.portal.check_dates") }} <span class="tabular-nums">{{ _(key, **dates) }}</span></p>{% endfor %}
 {% if u and u.status == "pending" %}
 {{ waiting(u, "insurance.upload", "insurance", "/my/insurance/withdraw?a=" ~ card.athlete.id) }}
 {% else %}

@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import File, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUpload
@@ -14,6 +14,7 @@ from starlette.datastructures import UploadFile as StarletteUpload
 from app.core.audit.service import record_download
 from app.core.auth.deps import ClubCtx, DbSession, SettingsDep
 from app.core.context import ClubContext
+from app.core.db import read_once
 from app.core.errors import ValidationFailed
 from app.core.filters import Field, Option, Params, multi_params
 from app.core.i18n import Translator
@@ -21,6 +22,7 @@ from app.core.names import fold_name, sort_key
 from app.core.rbac.permissions import Decision
 from app.core.storage import StorageDep, file_response
 from app.core.storage.names import document_name
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.models import Athlete, AthleteStatus, MemberClub
@@ -37,6 +39,8 @@ from app.modules.insurance.service import (
     InsuranceService,
     InsuranceStatus,
     athlete_status,
+    compared,
+    dates_to_check,
     insurance_service,
     policies_by_athlete,
     policy_status,
@@ -71,6 +75,7 @@ def profile_context(session: Session, ctx: ClubContext, athlete: Athlete) -> dic
         "status": status.value,
         "current": current,
         "statuses": {p.id: policy_status(p, today).value for p in policies},
+        "compared": {p.id: compared(p, p.tournament) for p in policies if dates_to_check(p, today)},
         "badges": {s.value: b for s, b in STATUS_BADGE.items()},
         "tournaments": svc.tournaments() if can_tournaments else [],
         "show_tournament_links": can_tournaments,
@@ -102,6 +107,13 @@ def _overview(
         status, policy = athlete_status(by_athlete.get(a.id, []), today)
         rows.append({"a": a, "status": status.value, "policy": policy})
     return rows
+
+
+def overview_once(session: Session, ctx: ClubContext, today: date) -> list[dict[str, Any]]:
+    """``_overview`` with the names alone of the athletes, read once a request (the home page
+    needs it twice). Do not change the rows."""
+    key = ("insurance.rows", ctx.club_id, ctx.actor, ctx.include_deleted, today)
+    return list(read_once(session, key, lambda: _overview(session, ctx, today, names_only=True)))
 
 
 def _urgency(row: Mapping[str, Any]) -> tuple[int, date]:
@@ -215,14 +227,12 @@ def insurance_page(
 
 def expiry_widget(db: Session, ctx: ClubContext) -> dict[str, Any]:
     today = ctx.today()
-    everyone = _overview(db, ctx, today)
+    everyone = overview_once(db, ctx, today)
     rows = [
-        r
+        {**r, "days": (r["policy"].valid_until - today).days}
         for r in everyone
         if r["status"] in (InsuranceStatus.EXPIRING.value, InsuranceStatus.EXPIRED.value)
     ]
-    for r in rows:
-        r["days"] = (r["policy"].valid_until - today).days
     # Still-valid soonest first, then the most recently expired.
     rows.sort(key=lambda r: (r["days"] < 0, abs(r["days"])))
     missing = sum(1 for r in everyone if r["status"] == "none")

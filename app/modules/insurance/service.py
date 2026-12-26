@@ -16,10 +16,11 @@ from app.core.rbac.service import PermissionService
 from app.core.storage import Storage, new_key, put_for_row
 from app.core.storage.images import document
 from app.modules.athletes.models import Athlete
-from app.modules.athletes.records import Cleaner, RecordService
+from app.modules.athletes.records import Cleaner, RecordService, Saved
 from app.modules.competitions.models import Tournament
 from app.modules.competitions.service import (
     Entry,
+    RegistrationWarning,
     TournamentService,
     Warnings,
     kept_tournament,
@@ -29,6 +30,7 @@ from app.modules.insurance.models import InsurancePolicy
 INSURANCE = "athlete.insurance"
 EXPIRING_DAYS = 30
 WARNING_MISSING = "insurance.warning.missing"
+WARNING_DATES = "insurance.warning.dates"
 
 
 class InsuranceStatus(StrEnum):
@@ -37,6 +39,7 @@ class InsuranceStatus(StrEnum):
     EXPIRED = "expired"
     UPCOMING = "upcoming"  # starts in the future
     NONE = "none"
+    DATES = "dates"  # bought for a tournament whose days it does not cover
 
 
 STATUS_BADGE = {
@@ -45,10 +48,13 @@ STATUS_BADGE = {
     InsuranceStatus.EXPIRED: "badge-danger",
     InsuranceStatus.UPCOMING: "badge-accent",
     InsuranceStatus.NONE: "badge-muted",
+    InsuranceStatus.DATES: "badge-warning",
 }
 
 
 def policy_status(p: InsurancePolicy, today: date) -> InsuranceStatus:
+    if dates_to_check(p, today):
+        return InsuranceStatus.DATES
     if p.valid_until < today:
         return InsuranceStatus.EXPIRED
     if p.valid_from is not None and p.valid_from > today:
@@ -87,9 +93,44 @@ def athlete_status(
 
 
 def counts_at(p: InsurancePolicy, t: Tournament) -> bool:
-    """Bought for this tournament, or a general one valid on all its days. One bought for
-    another tournament insures nobody here, whatever its dates."""
-    return p.tournament_id == t.id or (p.general and p.covers(t.starts_on, t.last_day))
+    """Valid on all days of the tournament, and a general one or bought for it. One bought
+    for another tournament insures nobody here, whatever its dates."""
+    return (p.general or p.tournament_id == t.id) and p.covers(t.starts_on, t.last_day)
+
+
+def dates_conflict(p: InsurancePolicy, t: Tournament) -> bool:
+    """Bought for this tournament, but not valid on all its days: a slip of the pen, or the
+    tournament was moved. Somebody has to look at the document. A policy without a first
+    day conflicts only by its last one."""
+    return p.tournament_id == t.id and not p.covers(t.starts_on, t.last_day)
+
+
+def dates_to_check(p: InsurancePolicy, today: date) -> bool:
+    """The same of a policy by itself, while its tournament is still ahead or going on."""
+    if p.tournament_id is None or p.tournament is None:
+        return False
+    t = p.tournament
+    return t.deleted_at is None and t.last_day >= today and dates_conflict(p, t)
+
+
+def compared(p: InsurancePolicy, t: Tournament) -> tuple[str, dict[str, str]]:
+    """The dates of a policy beside those of its tournament: the i18n key and its values."""
+
+    def days(start: date | None, end: date) -> str:
+        last = f"{end:%d.%m.%Y}"
+        return last if start in (None, end) else f"{start:%d.%m.%Y} \u2013 {last}"
+
+    key = "insurance.dates" if p.valid_from is not None else "insurance.dates_until"
+    return key, {
+        "policy": days(p.valid_from, p.valid_until),
+        "tournament": days(t.starts_on, t.last_day),
+    }
+
+
+def own_dates(p: InsurancePolicy) -> tuple[str, dict[str, str]]:
+    """``compared`` without the days of the tournament, for whoever must not see them."""
+    key, dates = compared(p, p.tournament)
+    return f"{key}_own", {"policy": dates["policy"]}
 
 
 def covered_for(policies: Iterable[InsurancePolicy], t: Tournament) -> bool:
@@ -124,6 +165,22 @@ class InsuranceService(RecordService[InsurancePolicy]):
     def tournaments(self) -> list[Tournament]:
         return TournamentService(self.session, self.ctx, self.perms).list()
 
+    def from_first_day(self, raw: Mapping[str, Any]) -> Mapping[str, Any]:
+        """A policy for a tournament with no first day entered begins with it. For a new
+        policy or another tournament: an old one is not moved together with its own."""
+        first = {t.id: t.starts_on for t in self.tournaments()}.get(raw.get("tournament_id") or "")
+        if first is None or str(raw.get("valid_from") or "").strip():
+            return raw
+        return {**raw, "valid_from": first.isoformat()}
+
+    def create(self, athlete: Athlete, raw: Mapping[str, Any]) -> Saved[InsurancePolicy]:
+        return super().create(athlete, self.from_first_day(raw))
+
+    def update(self, obj: InsurancePolicy, raw: Mapping[str, Any]) -> Saved[InsurancePolicy]:
+        if raw.get("tournament_id") != obj.tournament_id:
+            raw = self.from_first_day(raw)
+        return super().update(obj, raw)
+
     def clean(self, raw: Mapping[str, Any], athlete: Athlete) -> dict[str, Any]:
         c = Cleaner(raw, "insurance")
         tournaments = {t.id: t for t in self.tournaments()}
@@ -135,7 +192,7 @@ class InsuranceService(RecordService[InsurancePolicy]):
         values = {
             "provider": c.text("provider", 200, required=True),
             "policy_number": c.text("policy_number", 80),
-            "valid_from": c.day("valid_from") or (t.starts_on if t else None),
+            "valid_from": c.day("valid_from"),
             "valid_until": c.day("valid_until") or (t.last_day if t else None),
             "tournament_id": tid,
             "notes": c.long_text("notes", 2000),
@@ -155,7 +212,9 @@ class InsuranceService(RecordService[InsurancePolicy]):
         another one is chosen: an empty choice does not make it a general one."""
         if values.get("tournament_id"):
             values = {**values, "event_name": None}
-        return super().apply_update(obj, athlete, values)
+        saved = super().apply_update(obj, athlete, values)
+        self.session.expire(saved, ["tournament"])  # another one: its days are compared
+        return saved
 
     def can_upload(self) -> bool:
         """Scans are files, which the propose flow does not carry: direct write only."""
@@ -181,11 +240,22 @@ def insurance_service(session: Session, ctx: ClubContext) -> InsuranceService:
 
 def registration_check(session: Session, ctx: ClubContext, entries: Sequence[Entry]) -> Warnings:
     policies = policies_by_athlete(session, ctx, list({a.id for a, _t in entries}))
-    return {
-        (a.id, t.id): [WARNING_MISSING]
-        for a, t in entries
-        if not covered_for(policies.get(a.id, []), t)
-    }
+    out: Warnings = {}
+    for a, t in entries:
+        own = policies.get(a.id, [])
+        if not covered_for(own, t):
+            out[a.id, t.id] = [_warning(own, t)]
+    return out
+
+
+def _warning(policies: Sequence[InsurancePolicy], t: Tournament) -> RegistrationWarning:
+    """Nobody insured, or a policy for this very tournament with other dates."""
+    doubtful = [p for p in policies if dates_conflict(p, t)]
+    if not doubtful:
+        return RegistrationWarning(WARNING_MISSING)
+    return RegistrationWarning(
+        WARNING_DATES, *compared(max(doubtful, key=lambda p: p.valid_until), t)
+    )
 
 
 def tournament_label(session: Session, ctx: ClubContext, value: Any, _t: Any) -> str:

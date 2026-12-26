@@ -12,7 +12,6 @@ import hashlib
 from functools import lru_cache
 from typing import Any
 
-from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,6 +20,7 @@ from app.core.auth.deps import DbSession, SettingsDep
 from app.core.config import Settings
 from app.core.i18n import get_translator
 from app.core.models import Club
+from app.core.web.release import APIRouter
 from app.core.web.templating import STATIC_DIR, static_url, templates
 
 web = APIRouter(include_in_schema=False)

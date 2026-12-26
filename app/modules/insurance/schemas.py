@@ -34,7 +34,10 @@ class InsuranceOut(BaseModel):
         description="The tournament it was bought for, when that one was deleted for good"
     )
     notes: str | None
-    status: str = Field(description="valid | expiring | expired | upcoming")
+    status: str = Field(
+        description="valid | expiring | expired | upcoming | dates (bought for a tournament "
+        "ahead whose days it does not cover: the dates need checking)"
+    )
     has_scan: bool
 
 

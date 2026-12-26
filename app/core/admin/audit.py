@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Select, false, func, select
@@ -35,6 +35,7 @@ from app.core.modules.registry import registry
 from app.core.options import AUDIT_DAYS
 from app.core.rbac.admin_rights import HEAD_ONLY_MESSAGE
 from app.core.rbac.service import PermissionDenied
+from app.core.web.release import APIRouter
 from app.core.web.templating import FLASH_COOKIE, PageDep, redirect
 
 # Mounted under the admin routers (``app/core/admin/router.py``), which add the admin

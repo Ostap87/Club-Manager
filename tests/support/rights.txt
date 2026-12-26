@@ -62,6 +62,9 @@ POST /admin/cloud/connect login no no no no
 GET /admin/cloud/connect-status login no no no no
 POST /admin/cloud/connect/cancel login no no no no
 POST /admin/cloud/disconnect login no no no no
+GET /admin/cloud/key login no no no no
+POST /admin/cloud/key/confirm login no no no no
+POST /admin/cloud/key/show login no no no no
 POST /admin/cloud/objects/{object_id}/restore login no no no no
 POST /admin/cloud/retry login no no no no
 POST /admin/cloud/settings login no no no no
@@ -358,6 +361,9 @@ POST /api/v1/changes/{change_id}/withdraw login no none none none
 POST /api/v1/cloud/areas/{area}/upload-all login no no no no
 POST /api/v1/cloud/connect login no no no no
 POST /api/v1/cloud/disconnect login no no no no
+GET /api/v1/cloud/key login no no no no
+POST /api/v1/cloud/key/confirm login no no no no
+POST /api/v1/cloud/key/show login no no no no
 GET /api/v1/cloud/objects login no form form form
 POST /api/v1/cloud/objects/{object_id}/restore login no no no no
 POST /api/v1/cloud/retry login no no no no

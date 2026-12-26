@@ -105,7 +105,9 @@ A conversation is linked to a person in one of these ways:
   ([notifications.md](notifications.md#notifications-telegram-and-e-mail-setup)), and the
   account's e-mail address gets a letter about the new link.
 - **By code:** on the conversation page, "Пов'язати", or `POST /api/v1/telegram/link-codes`
-  gives a code `T…`. The person sends `/start T…` to the bot. A code works once, for 72 hours.
+  gives a link and a code of 16 characters. The person opens the link, or sends
+  `/start CODE` to the bot (small letters and hyphens are fine). A code works once, for
+  72 hours. Shorter codes made before 1.5.1 work until they expire.
 - **By phone:** the person shares their own contact in the chat. It links only when the
   number matches exactly one athlete, guardian (emergency phone or a parent's phone in
   «Батьки / опікуни») or helper.
@@ -211,6 +213,9 @@ Received files:
 - They are stored in the storage area `telegram` and downloaded as attachments only, by
   those who may see the conversation.
 - Files over `SCM_TELEGRAM_MAX_MEDIA_MB` (default 10 MB) are not downloaded.
+- From a chat that is not linked to anybody at most 30 messages in 24 hours are kept (the
+  person is told at the last one). Its files are not downloaded: the conversation shows
+  that a file was sent, and the job downloads it once the conversation is linked.
 - Uploads to posts are limited by `SCM_TELEGRAM_MAX_UPLOAD_MB` (default 20 MB).
 
 Other behaviour:

@@ -68,6 +68,17 @@ def nav_hrefs(client: TestClient) -> str:
     return r.text
 
 
+def menu_with_tabs(client: TestClient) -> str:
+    """The home page and the tabs of the entry «Зв'язок», which only its own pages draw."""
+    html = nav_hrefs(client)
+    entry = ("messages", "broadcasts", "mail", "telegram", "notifications", "helpers")
+    for path in entry:
+        r = client.get(f"/{path}")
+        if r.status_code == 200 and "data-section-tabs=" in r.text:
+            return html + r.text.split("data-section-tabs=", 1)[1].split("</nav>", 1)[0]
+    return html
+
+
 def enable_widgets(client: TestClient, *keys: str) -> None:
     """Switch dashboard widgets on for the client's user, keeping the ones already on."""
     current = [w["key"] for w in client.get("/api/v1/dashboard/widgets").json() if w["enabled"]]

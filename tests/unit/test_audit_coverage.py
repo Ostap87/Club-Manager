@@ -162,6 +162,8 @@ CALLER = "its caller records the change"
 DEMO = "the demo data of an empty installation"
 
 DIRECT_WRITES = {
+    ("modules/cloud/service.py", "retry_errors"): RECORDED,
+    ("modules/cloud/sync.py", "_copy_is_there"): QUEUE,
     ("cli.py", "_record_as_stored"): LOG,
     ("core/audit/retention.py", "_remove_chunk"): RECORDED,
     ("core/audit/retention.py", "_delete_named"): CALLER,
@@ -212,6 +214,9 @@ DIRECT_WRITES = {
     ("modules/insurance/models.py", "_keep_event"): "the removal of the tournament is recorded",
     ("modules/lessons/service.py", "mark_watched"): MARK,
     ("modules/mail/retention.py", "purge_club"): RECORDED,
+    ("modules/mail/service.py", "_pause_letters"): QUEUE,
+    ("modules/mail/service.py", "_requeue_after_login_fix"): QUEUE,
+    ("modules/mail/service.py", "_take_over"): QUEUE,
     ("modules/mail/service.py", "retry"): RECORDED,
     ("modules/mail/sync.py", "apply_pending"): QUEUE,
     ("modules/mail/sync.py", "send_outbox"): QUEUE,

@@ -25,7 +25,12 @@ Not included, on purpose:
   up again, or an admin resets it (page `/admin/2fa`, or
   `python -m app.cli reset-2fa --username <name>`). To avoid that, copy `data/.secret_key`
   (or keep the same `SCM_SECRET_KEY`) to the new installation yourself and store it as
-  carefully as the backups.
+  carefully as the backups. Other secrets in the database are sealed with keys derived from
+  it too, so with a new key they are entered once more: the passwords of the mailboxes
+  ([mail.md](mail.md)), the password of the club's own outgoing mail server
+  ([notifications.md](notifications.md)) and the sign-in to Google Drive. The encrypted
+  copies in the cloud need the
+  [key of the cloud copies](cloud.md#encryption-and-the-key), saved beforehand.
 - `.backup-keys.json`: the keys of [encrypted backups](#encrypted-backups).
 - `restore-previous-*` folders (see below).
 
@@ -51,6 +56,18 @@ Not included, on purpose:
 - With several uvicorn workers each worker schedules the job. A lock file
   (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup
   newer than 6 hours already exists, so you get one backup per day.
+- Whoever holds the lock freshens it every 30 seconds. One not freshened for 5 minutes was
+  left behind (the power went, the process was ended) and is taken over; until then a
+  backup or a restore answers "already running". The nightly backup that meets a lock does
+  not count as made: it is looked at again every 10 minutes.
+- **A damaged database.** Every backup checks its copy of the database
+  (`PRAGMA integrity_check`) before the archive is written. If the check fails, no backup
+  is made and **no older one is deleted**, so the last good copies stay, however many nights
+  pass. The page, the dashboard and "Потребує уваги" say "Базу даних пошкоджено"
+  (`database_damaged` in `status.json`), and `backup create` ends with an error, which also
+  stops `update.cmd` before it changes anything. Then: check the disk and
+  [restore](#restore-step-by-step) the newest backup that `backup check` calls whole. A
+  restore works over a damaged database, too: it is moved to `data/restore-previous-*`.
 - Retention applies to every backup, manual ones included. Only files named
   `scm-backup-YYYYMMDD-HHMMSS.zip` or `.scmenc` are ever deleted. The newest ones by
   name are kept, and always the backup that was just made, whatever its name says.
@@ -158,8 +175,8 @@ Delete the key file afterwards.
 - **CLI:**
 
   ```bash
-  uv run python -m app.cli backup create
-  uv run python -m app.cli backup list
+  uv run --frozen python -m app.cli backup create
+  uv run --frozen python -m app.cli backup list
   # Docker:
   docker compose exec app python -m app.cli backup create
   ```
@@ -187,7 +204,7 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
 
    ```bash
    # No Docker
-   uv run python -m app.cli backup restore data/backups/scm-backup-20261212-030000.zip --yes
+   uv run --frozen python -m app.cli backup restore data/backups/scm-backup-20261212-030000.zip --yes
 
    # Docker (one-off container with the same volume; the server stays stopped)
    docker compose run --rm app python -m app.cli backup restore scm-backup-20261212-030000.zip --yes
@@ -200,7 +217,7 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
    nothing is changed and no `restore-previous-*` folder is left.
 4. **Migrate and start.** A backup from an older version is brought up to date by the
    normal migration step.
-   - No Docker: `uv run python -m app.cli db upgrade`, then start uvicorn.
+   - No Docker: `uv run --frozen python -m app.cli db upgrade`, then start uvicorn.
    - Docker: `docker compose up -d` (the container runs `db upgrade` on start).
 5. **Check** that you can sign in and that athletes and photos are there. When you are
    sure, delete `data/restore-previous-*` (it contains personal data too).
@@ -236,7 +253,7 @@ A backup you have never restored is a hope, not a backup. Every few months:
    nothing and may run while the server is working:
 
    ```bash
-   uv run python -m app.cli backup check scm-backup-20261212-030000.zip
+   uv run --frozen python -m app.cli backup check scm-backup-20261212-030000.zip
    # Docker:
    docker compose exec app python -m app.cli backup check scm-backup-20261212-030000.zip
    ```
@@ -263,7 +280,7 @@ A backup you have never restored is a hope, not a backup. Every few months:
 
 The built-in backup supports SQLite only. With `SCM_DATABASE_URL` pointing to
 PostgreSQL, `backup create` fails with a clear message and the scheduler is not
-started. Use the database's own tools instead, for example:
+started; the check of the database above does not apply either. Use the database's own tools instead, for example:
 
 ```bash
 pg_dump --format=custom --file=scm-$(date +%Y%m%d).dump "$DATABASE_URL"

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import Form, Request
 from fastapi.responses import Response
 from jinja2 import pass_context
 from markupsafe import Markup
@@ -13,8 +13,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.admin.backup_encryption import ANSWER_MAX, PRIVATE, ConfirmIn, RecoveryKeyOut
+from app.core.admin.backups import SuperAdminActor
 from app.core.auth.confirm import Confirmed
 from app.core.auth.deps import AdminActor, ClubCtx, DbSession, SettingsDep, csrf_token_for
+from app.core.backup import keys
+from app.core.backup.keys import BackupKey
+from app.core.config import Settings
 from app.core.context import Actor, ClubContext
 from app.core.db import get_db
 from app.core.errors import ValidationFailed
@@ -22,8 +27,10 @@ from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionService
 from app.core.storage import StorageDep
 from app.core.storage.space import format_size
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
-from app.modules.cloud.models import AccountStatus, CloudObject
+from app.modules.cloud import keeping
+from app.modules.cloud.models import UNCONFIRMED, AccountStatus, CloudObject
 from app.modules.cloud.service import (
     MODULE,
     RESOURCE,
@@ -33,6 +40,7 @@ from app.modules.cloud.service import (
     connected_account,
     find_settings_row,
     quota_info,
+    standing_retention,
 )
 from app.modules.cloud.sync import revoke_in_background, start_connect_worker
 
@@ -46,9 +54,13 @@ def widget_context(db: Session, ctx: ClubContext) -> dict[str, Any]:
         return {}
     problem = db.scalar(
         select(CloudObject.id)
-        .where(CloudObject.club_id == ctx.club_id, CloudObject.last_error.is_not(None))
+        .where(
+            CloudObject.club_id == ctx.club_id,
+            CloudObject.last_error.is_not(None),
+            CloudObject.last_error.not_like(f"{UNCONFIRMED}%"),
+        )
         .limit(1)
-    )
+    ) or standing_retention(db, ctx.club_id)
     return {
         "state": AccountStatus(account.status).value,
         "last_sync_at": account.last_sync_at,
@@ -67,7 +79,7 @@ def _first_error(exc: ValidationFailed) -> str:
 # ---- admin tab -----------------------------------------------------------------------------
 
 
-def _page_context(svc: CloudService, storage: Any) -> dict[str, Any]:
+def _page_context(svc: CloudService, storage: Any, settings: Settings) -> dict[str, Any]:
     env = cloud_env()
     acc = svc.account()
     row = svc.settings_row()
@@ -79,18 +91,25 @@ def _page_context(svc: CloudService, storage: Any) -> dict[str, Any]:
         "areas": svc.area_rows(),
         "backup_counts": svc.backup_counts(),
         "errors_list": svc.recent_errors(),
+        "standing": standing_retention(svc.session, svc.ctx.club_id) if acc else None,
         "missing": svc.missing_locally(storage) if acc else [],
         "quota": quota_info(svc.session, svc.ctx.club_id),
         "is_superadmin": svc.ctx.actor.is_superadmin,
+        "key": keeping.look(svc.session, settings) if svc.ctx.actor.is_superadmin else None,
     }
 
 
 @web.get("/admin/cloud")
 def cloud_admin(
-    page: PageDep, db: DbSession, ctx: ClubCtx, storage: StorageDep, actor: AdminActor
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    storage: StorageDep,
+    actor: AdminActor,
 ) -> Response:
     svc = CloudService(db, ctx)
-    data = _page_context(svc, storage)
+    data = _page_context(svc, storage, settings)
     db.commit()
     return page.render("cloud/admin.html", size=lambda n: format_size(n, page.t.gettext), **data)
 
@@ -189,10 +208,12 @@ def upload_all(
 
 
 @web.post("/admin/cloud/retry")
-def retry(db: DbSession, ctx: ClubCtx, actor: AdminActor, area: str | None = None) -> Response:
-    CloudService(db, ctx).retry_errors(area)
+def retry(
+    db: DbSession, ctx: ClubCtx, storage: StorageDep, actor: AdminActor, area: str | None = None
+) -> Response:
+    result = CloudService(db, ctx).retry_errors(storage, area)
     db.commit()
-    return _back("success", "cloud.flash.retry")
+    return _back(*result.message)
 
 
 @web.post("/admin/cloud/objects/{object_id}/restore")
@@ -206,6 +227,71 @@ def restore(
         return _back("error", _first_error(e))
     db.commit()
     return _back("success", "cloud.flash.restore_queued")
+
+
+# ---- the key of the encrypted copies ----------------------------------------------------------
+
+
+def _key_page(
+    page: Any,
+    db: Session,
+    settings: Settings,
+    *,
+    shown: BackupKey | None = None,
+    errors: dict[str, str] | None = None,
+) -> Response:
+    response: Response = page.render(
+        "cloud/key.html",
+        status_code=422 if errors else 200,
+        k=keeping.look(db, settings),
+        shown=keys.recovery_text(shown) if shown else None,
+        shown_number=shown.number if shown else None,
+        errors=errors or {},
+        tab="cloud",
+    )
+    response.headers.update(PRIVATE)
+    return response
+
+
+@web.get("/admin/cloud/key")
+def key_page(
+    page: PageDep, db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: SuperAdminActor
+) -> Response:
+    return _key_page(page, db, settings)
+
+
+@web.post("/admin/cloud/key/show")
+def key_show(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: Confirmed,
+) -> Response:
+    """The key, in the answer to this POST only."""
+    try:
+        key = keeping.show(db, ctx.club_id, settings)
+    except ValidationFailed as e:
+        return _key_page(page, db, settings, errors=e.errors)
+    return _key_page(page, db, settings, shown=key)
+
+
+@web.post("/admin/cloud/key/confirm")
+def key_confirm(
+    page: PageDep,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: Confirmed,
+    answer: Annotated[str, Form(alias="cloud_key_secret", max_length=ANSWER_MAX)] = "",
+) -> Response:
+    try:
+        keeping.confirm(db, ctx.club_id, settings, answer)
+    except ValidationFailed as e:
+        return _key_page(page, db, settings, errors=e.errors)
+    return redirect(keeping.PAGE, flash=("success", "cloud.key.flash.saved"))
 
 
 # ---- file badge (HTMX) ------------------------------------------------------------------------
@@ -490,8 +576,10 @@ def api_upload_all(
 
 
 @api.post("/cloud/retry", response_model=CountOut, status_code=202)
-def api_retry(db: DbSession, ctx: ClubCtx, actor: AdminActor, area: str | None = None) -> Any:
-    n = CloudService(db, ctx).retry_errors(area)
+def api_retry(
+    db: DbSession, ctx: ClubCtx, storage: StorageDep, actor: AdminActor, area: str | None = None
+) -> Any:
+    n = CloudService(db, ctx).retry_errors(storage, area).repeated
     db.commit()
     return CountOut(queued=n)
 
@@ -503,3 +591,60 @@ def api_restore(
     obj = CloudService(db, ctx).request_restore(object_id, storage)
     db.commit()
     return _object_out(obj.storage_key, obj)
+
+
+class CloudKeyOut(BaseModel):
+    """The key of the encrypted copies, without the key itself."""
+
+    key_number: str | None = Field(description="null: SCM_CLOUD_ENCRYPTION_KEY is not a key")
+    saved: bool = Field(description="the present key was confirmed as saved")
+    saved_key_number: str | None = Field(description="the key that was confirmed last")
+    needed_for: str | None = Field(
+        description="what opens with it alone: `backups`, `copies`, or null"
+    )
+    copies: int = Field(description="encrypted copies in the cloud a key like this opens")
+
+
+def _cloud_key_out(db: Session, settings: Settings) -> CloudKeyOut:
+    k = keeping.look(db, settings)
+    return CloudKeyOut(
+        key_number=k.key.number if k.key else None,
+        saved=k.saved,
+        saved_key_number=k.saved_number,
+        needed_for=k.need,
+        copies=k.copies,
+    )
+
+
+@api.get("/cloud/key", response_model=CloudKeyOut)
+def api_key(db: DbSession, ctx: ClubCtx, settings: SettingsDep, actor: SuperAdminActor) -> Any:
+    return _cloud_key_out(db, settings)
+
+
+@api.post("/cloud/key/show", response_model=RecoveryKeyOut)
+def api_key_show(
+    response: Response,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: Confirmed,
+) -> Any:
+    """The key, to be saved outside the server."""
+    key = keeping.show(db, ctx.club_id, settings)
+    response.headers.update(PRIVATE)
+    return RecoveryKeyOut(key_number=key.number, recovery_key=keys.recovery_text(key))
+
+
+@api.post("/cloud/key/confirm", response_model=CloudKeyOut)
+def api_key_confirm(
+    body: ConfirmIn,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    actor: SuperAdminActor,
+    _confirmed: Confirmed,
+) -> Any:
+    """Prove that the key was saved: send it, or its last group, back."""
+    keeping.confirm(db, ctx.club_id, settings, body.answer)
+    return _cloud_key_out(db, settings)

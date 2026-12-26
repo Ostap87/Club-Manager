@@ -77,12 +77,14 @@
   "telegram_hub.entity.user": "Користувач",
   "telegram_hub.code.title": "Код зв'язку з Telegram",
   "telegram_hub.code.intro": "Передайте людині цю команду: вона надсилає її боту, і розмова пов'язується автоматично.",
+  "telegram_hub.code.intro_link": "Передайте людині посилання: вона відкриє його, натисне кнопку запуску (Start), і розмова пов'яжеться автоматично. Або нехай надішле боту команду нижче; великі й малі літери та дефіси не мають значення.",
   "telegram_hub.code.expires": "Код діє до {when} і спрацьовує один раз.",
 
   "telegram_hub.media.photo": "Фото",
   "telegram_hub.media.document": "Файл",
   "telegram_hub.media.voice": "Голосове повідомлення",
   "telegram_hub.media_state.pending": "завантажується",
+  "telegram_hub.media_state.waiting": "надіслано; завантажиться, коли розмову пов'яжуть з людиною",
   "telegram_hub.media_state.stored": "збережено",
   "telegram_hub.media_state.too_large": "завеликий, не збережено",
   "telegram_hub.media_state.error": "не вдалося завантажити",
@@ -334,7 +336,7 @@
 
   "telegram_hub.bot.welcome": "Вітаємо! Це бот клубу. Напишіть повідомлення — його побачить тренер або адміністратор. /stop — не отримувати розсилок.",
   "telegram_hub.bot.linked": "Готово: ваш Telegram пов'язано з клубом.",
-  "telegram_hub.bot.bad_code": "Код недійсний або застарів. Попросіть у клубу новий.",
+  "telegram_hub.bot.many_messages": "Повідомлення, які вже надійшли, збережено, і клуб їх побачить. Нових поки не зберігатимемо: цей чат ще не пов'язаний з клубом. Попросіть у клубу посилання для зв'язку.",
   "telegram_hub.bot.unknown": "Цей бот обслуговує кілька клубів. Попросіть у свого клубу код зв'язку й надішліть /start КОД.",
   "telegram_hub.bot.stopped": "Розсилки вимкнено. Щоб увімкнути знову, надішліть /start.",
 

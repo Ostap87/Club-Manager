@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.context import ClubContext
 from app.core.modules.registry import ModuleAccess, registry
 from app.core.rbac.service import PermissionService
+from app.modules.cloud.models import BACKUPS_AREA
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ AREAS: tuple[Area, ...] = (
     Area("expenses", "expenses", sensitive=True),
 )
 BY_KEY = {a.key: a for a in AREAS}
-BACKUPS = "backups"
+BACKUPS = BACKUPS_AREA
 
 
 def is_sensitive(area: str) -> bool:

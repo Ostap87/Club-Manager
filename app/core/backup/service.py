@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import tempfile
@@ -37,6 +38,7 @@ from app.core import sealed
 from app.core.backup import keys
 from app.core.backup.keys import BackupKey
 from app.core.config import Settings
+from app.core.jobs import beating, holds
 from app.core.version import APP_VERSION
 
 log = logging.getLogger("scm.backup")
@@ -58,8 +60,12 @@ RESTORE_PREFIX = ".restore-tmp-"
 # A check does not take the lock (it may run next to the nightly backup), so its folder is
 # removed only when it is too old to be in use.
 CHECK_PREFIX = ".check-tmp-"
-# A lock older than this is considered abandoned by a crashed process.
-LOCK_STALE_SECONDS = 2 * 3600
+# A run freshens its lock this often; one not freshened for so long belongs to nobody (the
+# power went, the process was ended).
+LOCK_BEAT_SECONDS = 30
+LOCK_STALE_SECONDS = 5 * 60
+# Two that found the same dead lock at once: whoever still has his own after this has it.
+LOCK_SETTLE_SECONDS = 0.3
 # Health: a successful backup older than this is reported as "warn".
 STALE_AFTER = timedelta(hours=48)
 # A new backup dated this much before one that is there already: the clock of the computer
@@ -102,6 +108,17 @@ class DatabaseInUse(BackupError):
         super().__init__(
             "The database is in use: the program is still running, or another tool has "
             "the database open. Stop the program first and try again. Nothing is changed."
+        )
+
+
+class DatabaseDamaged(BackupError):
+    """The live database does not pass SQLite's own check: a copy of it is no backup."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The database is damaged: it does not pass the integrity check. No backup was "
+            "made and the earlier ones are kept. Check the disk and restore the last good "
+            "backup (docs/backup-restore.md)."
         )
 
 
@@ -149,7 +166,8 @@ class BackupHealth:
     last_success_at: datetime | None
     last_attempt_at: datetime | None = None
     # Why it is a warning when not for age: "clock" (the last backup is dated before
-    # older ones, so the clock of the computer looks wrong).
+    # older ones, so the clock of the computer looks wrong). Of an error: "damaged" (the
+    # database itself did not pass its check).
     note: str | None = None
 
 
@@ -235,12 +253,31 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
 # ---- lock -------------------------------------------------------------------------------
 
 
+# The locks this process holds now, by their path.
+_held: set[str] = set()
+
+
+def _locked() -> BackupLocked:
+    return BackupLocked(
+        "Another backup or restore is already running. If none is (the computer lost its "
+        f"power, the program was ended), try again in {LOCK_STALE_SECONDS // 60} minutes."
+    )
+
+
 @contextlib.contextmanager
 def backup_lock(settings: Settings) -> Iterator[None]:
-    """Cross-process lock (``data/backups/.lock``) so runs never overlap."""
+    """Cross-process lock (``data/backups/.lock``) so runs never overlap. It is freshened
+    while its owner works, however long that takes; one that is not, or that is dated as far
+    ahead by a clock that was wrong, is taken over."""
     settings.backups_dir.mkdir(parents=True, exist_ok=True)
     path = settings.backups_dir / LOCK_NAME
-    for _attempt in range(2):
+    place = str(path.resolve())
+    if place in _held:
+        # Of this very process: alive, however old the lock looks after a sleep.
+        raise _locked()
+    token = f"{os.getpid()} {secrets.token_hex(8)}"
+    taken_over = False
+    for _attempt in range(3):
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
@@ -248,23 +285,31 @@ def backup_lock(settings: Settings) -> Iterator[None]:
                 age = time.time() - path.stat().st_mtime
             except FileNotFoundError:
                 continue  # released between the two calls: retry
-            if age > LOCK_STALE_SECONDS:
-                log.warning("Removing stale backup lock (%.0f s old)", age)
-                with contextlib.suppress(FileNotFoundError):
-                    path.unlink()
-                continue
-            raise BackupLocked("Another backup or restore is already running.") from None
+            if abs(age) <= LOCK_STALE_SECONDS:
+                raise _locked() from None
+            log.warning("Removing a backup lock left behind (dated %.0f s ago)", age)
+            with contextlib.suppress(OSError):
+                path.unlink()
+            taken_over = True
         else:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(str(os.getpid()))
+                fh.write(token)
             break
     else:
-        raise BackupLocked("Could not acquire the backup lock.")
+        raise _locked()
+    if taken_over:
+        time.sleep(LOCK_SETTLE_SECONDS)
+        if not holds(path, token):
+            raise _locked()
+    _held.add(place)
     try:
-        yield
+        with beating(path, token, LOCK_BEAT_SECONDS):
+            yield
     finally:
-        with contextlib.suppress(FileNotFoundError):
-            path.unlink()
+        _held.discard(place)
+        if holds(path, token):
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 # ---- status -----------------------------------------------------------------------------
@@ -289,6 +334,7 @@ def _write_status(
     duration: float,
     error: str | None,
     clock_suspect: bool = False,
+    database_damaged: bool = False,
 ) -> None:
     previous = read_status(settings) or {}
     last_success = attempt.isoformat() if ok else previous.get("last_success_at")
@@ -303,6 +349,7 @@ def _write_status(
                 "size": size,
                 "duration_seconds": round(duration, 2),
                 "error": error,
+                "database_damaged": database_damaged,
                 # The backup is good; its date is before that of older ones.
                 "clock_suspect": clock_suspect if ok else bool(previous.get("clock_suspect")),
                 "last_success_at": last_success,
@@ -310,6 +357,23 @@ def _write_status(
                 "last_success_size": size if ok else previous.get(prefix + "size"),
             },
         )
+    except OSError:
+        log.exception("Could not write backup status")
+
+
+def _forget_damage(settings: Settings) -> None:
+    """The damaged database was replaced: what is known now is the last good backup."""
+    status = read_status(settings) or {}
+    if not status.get("database_damaged"):
+        return
+    path = settings.backups_dir / STATUS_NAME
+    try:
+        if not status.get("last_success_at"):
+            path.unlink(missing_ok=True)
+            return
+        file, size = status.get("last_success_file"), status.get("last_success_size")
+        good = {"ok": True, "error": None, "database_damaged": False, "file": file, "size": size}
+        _atomic_write_json(path, {**status, **good})
     except OSError:
         log.exception("Could not write backup status")
 
@@ -334,7 +398,8 @@ def last_success_name(settings: Settings) -> str | None:
 def get_health(settings: Settings, now: datetime | None = None) -> BackupHealth:
     """green ``ok``, amber ``warn`` (last success older than 48 h, or dated as far ahead by
     a clock that was wrong: it proves nothing; or, with the note ``clock``, dated before
-    older backups), red ``error``/``never``."""
+    older backups), red ``error`` (with the note ``damaged`` when the database itself is)
+    or ``never``."""
     status = read_status(settings)
     if status is None:
         return BackupHealth("never", None, None)
@@ -343,7 +408,8 @@ def get_health(settings: Settings, now: datetime | None = None) -> BackupHealth:
         attempt if status.get("ok") else None
     )
     if not status.get("ok"):
-        return BackupHealth("error", status, last_success, attempt)
+        note = "damaged" if status.get("database_damaged") else None
+        return BackupHealth("error", status, last_success, attempt, note=note)
     if last_success is None:
         return BackupHealth("never", status, None, attempt)
     if status.get("clock_suspect"):
@@ -400,19 +466,35 @@ def apply_retention(settings: Settings, protect: str | None = None) -> list[str]
 # ---- create -----------------------------------------------------------------------------
 
 
+_DAMAGED = (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+
+
+def _is_whole(conn: sqlite3.Connection) -> bool:
+    # 32 MB of memory while it runs: with SQLite's own 2 MB a large file takes several times
+    # longer, for its indexes are read back and forth.
+    conn.execute("PRAGMA cache_size=-32768")
+    return conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+
+
 def _snapshot_db(src: Path, dst: Path) -> list[str]:
-    """Consistent copy via the SQLite online backup API; returns alembic revisions."""
+    """Consistent copy via the SQLite online backup API; returns alembic revisions. The copy
+    is checked as a restore would check it: a damaged one is a ``DatabaseDamaged``. A disk
+    that is full or cannot be read is another error and says nothing about the database."""
     if not src.exists():
         raise BackupError("Database file not found.")
-    source = sqlite3.connect(src, timeout=30)
     try:
-        target = sqlite3.connect(dst)
-        try:
+        with (
+            contextlib.closing(sqlite3.connect(src, timeout=30)) as source,
+            contextlib.closing(sqlite3.connect(dst)) as target,
+        ):
             source.backup(target)
-        finally:
-            target.close()
-    finally:
-        source.close()
+            whole = _is_whole(target)
+    except sqlite3.DatabaseError as e:
+        if (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF in _DAMAGED:
+            raise DatabaseDamaged from e
+        raise
+    if not whole:
+        raise DatabaseDamaged
     return _stored_revisions(dst)
 
 
@@ -511,7 +593,8 @@ def sweep_leftovers(settings: Settings) -> None:
 
 def create_backup(settings: Settings) -> BackupInfo:
     """Create ``data/backups/scm-backup-YYYYMMDD-HHMMSS.zip`` (``.scmenc`` when
-    encryption is on) and apply retention."""
+    encryption is on) and apply retention. A database that does not pass its check makes no
+    backup (``DatabaseDamaged``), and no older one is deleted for it."""
     db_path = sqlite_path(settings)
     settings.ensure_dirs()
     with backup_lock(settings):
@@ -579,6 +662,7 @@ def create_backup(settings: Settings) -> BackupInfo:
                 size=None,
                 duration=time.monotonic() - started,
                 error=message[:200],
+                database_damaged=isinstance(exc, DatabaseDamaged),
             )
             log.exception("Backup failed")
             if isinstance(exc, BackupError | KeyboardInterrupt | SystemExit):
@@ -806,12 +890,12 @@ def _integrity_check(db: Path) -> None:
     try:
         conn = sqlite3.connect(db)
         try:
-            result = conn.execute("PRAGMA integrity_check").fetchall()
+            whole = _is_whole(conn)
         finally:
             conn.close()
     except sqlite3.DatabaseError as e:
         raise BackupError("Database in the backup is not a valid SQLite file.") from e
-    if result != [("ok",)]:
+    if not whole:
         raise BackupError("Database in the backup failed the integrity check.")
 
 
@@ -919,5 +1003,6 @@ def restore_backup(settings: Settings, zip_path: Path, typed: Iterable[BackupKey
             raise BackupError(f"Restore failed ({type(exc).__name__}).") from exc
         finally:
             shutil.rmtree(stage, ignore_errors=True)
+        _forget_damage(settings)
         log.info("Restore finished; previous data kept in %s", previous.name)
         return previous

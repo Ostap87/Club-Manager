@@ -44,8 +44,18 @@
   </div>
   {% endif %}
   {% endif %}
-  <p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>
+  {% if not is_superadmin %}<p class="field-hint mt-4">{{ _("cloud.key_hint") }}</p>{% endif %}
 </section>
+
+{% if is_superadmin %}
+<section class="card mb-4 flex flex-wrap items-center justify-between gap-3" aria-labelledby="c-key" data-cloud-key="{{ key.state }}">
+  <div class="min-w-0 max-w-2xl">
+    <h2 id="c-key" class="card-title">{{ icon("key", "size-5") }}{{ _("cloud.key.title") }}</h2>
+    <p class="mt-1 text-sm{% if key.state == 'invalid' or (key.need and not key.saved) %} text-danger-fg{% endif %}">{{ _("cloud.key.text." ~ key.state, number=(key.key.number if key.key else ""), old=key.saved_number) }}</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="/admin/cloud/key">{{ _("cloud.key.open_saved") if key.saved else _("cloud.key.open") }}</a>
+</section>
+{% endif %}
 
 {% if ow %}<form method="post" action="/admin/cloud/settings" data-confirm-again class="card mb-4 overflow-hidden p-0" aria-labelledby="c-areas">
   {{ csrf() }}
@@ -84,7 +94,7 @@
       </td>
       <td class="text-right tabular-nums" data-label="{{ _('cloud.areas.uploaded') }}">{{ a.uploaded }}</td>
       <td class="text-right tabular-nums" data-label="{{ _('cloud.areas.queued') }}">{{ a.queued }}</td>
-      <td class="text-right tabular-nums" data-label="{{ _('cloud.areas.errors') }}">{{ a.errors }}</td>
+      <td class="text-right tabular-nums" data-label="{{ _('cloud.areas.errors') }}"><span>{{ a.errors }}{% if a.delete_errors %}<span class="block text-xs text-muted">{{ _("cloud.areas.delete_errors", n=a.delete_errors) }}</span>{% endif %}</span></td>
       <td class="row-wide whitespace-nowrap text-right">
         {% if ow and acc and acc.status == "connected" and a.mode != "off" %}
         <button class="btn btn-secondary py-1 text-xs" type="submit" formaction="/admin/cloud/areas/{{ a.key }}/upload-all">{{ _("cloud.areas.upload_all") }}</button>
@@ -141,10 +151,13 @@
     <h2 id="c-errors" class="card-title">{{ icon("history", "size-5") }}{{ _("cloud.errors.title") }}</h2>
     {% if errors_list and ow %}<form method="post" action="/admin/cloud/retry">{{ csrf() }}<button class="btn btn-secondary py-1 text-xs" type="submit">{{ _("cloud.areas.retry_all") }}</button></form>{% endif %}
   </div>
+  {% if standing %}
+  <div class="px-5 pb-4"><div class="alert alert-warning" role="note" data-cloud-retention>{{ icon("alert") }}<div class="min-w-0 text-sm [overflow-wrap:anywhere]"><p class="font-semibold">{{ _("cloud.retention.title") }}</p><p>{{ _("cloud.retention.text", name=standing.storage_key.rsplit("/", 1)[-1]) }}</p></div></div></div>
+  {% endif %}
   {% if errors_list %}
   <div class="overflow-x-auto"><table class="table table-stacked"><tbody>
   {% for o in errors_list %}
-  <tr><td>{{ _("storage.area." ~ o.area) if has_t("storage.area." ~ o.area) else o.area }}</td><td class="font-mono text-xs">{{ o.storage_key.rsplit("/", 1)[-1] }}</td><td>{{ _("cloud.error_code." ~ o.last_error) if o.last_error and has_t("cloud.error_code." ~ o.last_error) else (o.last_error or "") }}</td><td class="tabular-nums">{{ fmt_dt(o.updated_at) }}</td></tr>
+  <tr><td>{{ _("storage.area." ~ o.area) if has_t("storage.area." ~ o.area) else o.area }}</td><td class="font-mono text-xs">{{ o.storage_key.rsplit("/", 1)[-1] }}</td><td>{% if o.delete_failed %}{{ _("cloud.errors.delete") }} {% endif %}{% if not (o.delete_failed and o.last_error == "local_missing") %}{{ _("cloud.error_code." ~ o.last_error) if o.last_error and has_t("cloud.error_code." ~ o.last_error) else (o.last_error or "") }}{% endif %}</td><td class="tabular-nums">{{ fmt_dt(o.updated_at) }}</td></tr>
   {% endfor %}
   </tbody></table></div>
   {% else %}

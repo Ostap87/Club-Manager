@@ -3,12 +3,11 @@ titles. Every promotion is a separate record; the current rank is derived from h
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import (
     PORTAL_CARD,
     HeaderBadgeProvider,

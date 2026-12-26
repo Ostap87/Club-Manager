@@ -145,8 +145,12 @@ the result is put into the page as it is). `app/core/web/help.py` has the pages 
   `staff`; `admin`; `cabinet`, which the staff read too), and for a module's chapter the
   module itself: on for the club and the role, not hidden from the person, and, when the
   module has menu entries for the role, at least one of them in the person's menu.
+  An entry that names no role is the staff's, not a cabinet's.
 - **The help button** (`page_help`): a chapter names the pages it explains (`paths`); the
-  layout links the chapter with the longest matching prefix, else the contents.
+  layout links the chapter with the longest matching prefix that the person may read, else
+  the contents. `*` in a path is one part of an address (`/athletes/*/family`). A cabinet
+  has no "?" button: its pages show the link itself (`cabinet_help`), when there is a
+  chapter.
 - The athlete role may open `/help` and `/api/v1/help` (`ATHLETE_PATHS`).
 - Writing rules, pictures and checks: [manual.md](manual.md).
 
@@ -220,17 +224,18 @@ non-admin users in *Settings → Система → Що бачать трене
 | `athlete.training_count` | athletes | `TrainingCounter` (bulk, a date per athlete) | attendance tells grading readiness how many trainings an athlete attended since the last promotion |
 | `athlete.training_visits` | athletes | `VisitSource` (bulk, by club and a range of days; no viewer) | attendance and the private trainings give memberships the single trainings athletes attended, to count them against a number of trainings (a private one, `TrainingVisit.private`, only against a plan with `counts_private`). The numbers derived are shown to whoever may read the asking module's data; the single visits only when `athletes.training.may_read_visits` is true for the viewer |
 | `athlete.pauses` | athletes | `PauseSource` (by club, athlete and a range of days; no viewer) | the memberships name the days an athlete did not have to come (frozen, and no other membership valid); the attendance picture (`attendance/picture.py`) does not count an absence of such a day. The figures are the same for everybody; that it was a pause is told only to those who may read `resource` |
+| `athlete.expected` | athletes | `ExpectedSource` (many athletes at once, by club; no viewer; `since`, `required`, `away`) | since which day an absence says something: the memberships (valid today; the beginning of those that follow each other, or the end of the last freeze) and the restrictions that forbid training. `away`: the days and trainings of the notices «Не прийду», which are no misses. Read with `athletes.training.expected_from` and `told_away`; what comes of it never names the reason |
 | `athlete.family_links` | athletes | `FamilyLinkSource` (by club; no viewer) | the portal tells which athletes one cabinet account is linked to; with the parents' contacts it makes the families that membership discounts count (`athletes/family.py`). Names go only to those who may see the athletes and their contacts |
 | `athlete.portal_card` | athletes | `PortalCard` (template + context by club and athlete; `section`: the page it is on; `brief`: lines for the first page; `training`: a button beside the next training there; `out`: the same data for the API) | the membership and the payment details on «Оплата», the groups with the plan of the week on «Тренування». Messages, polls and lessons, which have pages of their own, give only `brief` |
 | `portal.link` | portal | a function `(session, ctx, link)`, called before the commit when an account got an athlete's cabinet or lost it, whether the module is on or not | family: the cabinets of the children go with the parent's own account |
 | `athlete.portal_training` | athletes | a function `(session, club id, athlete, now, t)` returning `PortalTraining`s that are not over yet, the cancelled ones too; no viewer | groups and private trainings tell the first page of the cabinet the next training |
 | `athlete.coach_contacts` | athletes | a function `(session, club id, user ids)` returning `CoachContact` by user id, only of those who agreed to be shown to families | the profiles; the cabinet asks through `family_contacts` ([contact-links.md](contact-links.md)) |
 | `athlete.family_coaches` | athletes | a function `(session, club id, today)` returning the ids of the coaches families would see | groups and private trainings: whom to remind |
-| `athlete.program_chat` | athletes | `ProgramChat` (`cabinet`, `staff`: the address of the thread of an athlete for each side) | the messages, for the way «Повідомлення в програмі» |
+| `athlete.program_chat` | athletes | `ProgramChat` (`cabinet`, `staff`: the address of the thread of an athlete for each side; `threads`: `staff` for many athletes at once, with who reads there) | the messages, for the way «Повідомлення в програмі» |
 | `athlete.files` | athletes | `AthleteFiles` (by club, for many athletes at once, deleted records too) | medical and insurance name their certificates and policies in the warning of a deletion for good; the rows go with the athlete and their scans are removed once it is committed. The trash keeps them. Equipment also sets `refusal_key` while a thing of the club is with the athlete: the deletion for good is refused (`PurgeKept`), and the daily job keeps the athlete without an error |
 | `athlete.bulk_action` | athletes | `BulkAction` (key, permission, form template, `clean`, `plan`, `apply`, `show`; `app/modules/athletes/extensions.py`) | «Змінити групу» (groups), «Змінити статус» (athletes), «Додати мітку» (tags) over the athletes chosen in the list. The module says what changes for whom; `athletes/bulk.py` does the confirmation, the rights, all or nothing, the journal and the single request of a coach (see below) |
 | `athlete.selection_link` | athletes | `SelectionLink` (key, label, the address of a POST route, permission) | «Написати» (broadcast): a new broadcast to the athletes chosen in the list. The route reads the choice itself (`basket.chosen_ids`), so no id is in an address. `one`: a POST route for a single athlete, offered in the window with the phones (`athletes/quick_routes.py`). `proposes=True`: also for those at the level "propose" («Продовжити абонементи», membership) |
-| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`, `closed` and `names`: the filter of the journal) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved) |
+| `attendance.roster_source` | attendance | `RosterSource` (key + resolve, optional `trainings`, `closed`, `leader`, `names`: the filter of the journal, and `spells`: when athletes were on its lists) | groups give the marking sheet the athletes of one training group (`?source=group:<id>`) and the trainings of a day as shortcuts on the marking page; `closed` says why a training cannot be marked (cancelled, moved); `leader` says who leads it (the substitute, else the coach): a sheet a scan has started gets its coach when that person marks it |
 | `groups.session_notice` | groups | a function `(session, club id, athlete ids, today)` returning the fields of `NoticeReach`, or `None` (`app/modules/groups/extensions.py`) | notifications tells how many cabinets a notice about a changed training would reach; it does not depend on groups, hence the text key |
 | `attendance.absence_notice` | attendance | `AbsenceNotice` (`reasons(session, club id, source, day, time, athlete ids)`) | who said beforehand that they will not come to this training: «Повідомив(ла): хвороба» by the name on the marking sheet, and «Решта присутні» leaves them alone. Nobody is marked by it |
 | `attendance.tab` | attendance | `AttendanceTab` (key, label, href, order, `when`, `sheet`) | «Сьогодні» of the module today is the first tab of «Відвідуваність». `sheet(session, ctx, source, day, time)` names the tab's own address of a training, so one training has one marking page. Its menu entry says `NavItem(tab_of="/attendance")` and is shown only to whoever has «Відвідуваність» hidden |
@@ -258,7 +263,7 @@ non-admin users in *Settings → Система → Що бачать трене
 | `telegram.update_handler` | notifications | `UpdateHandler` (handle, extra update types, order; `app/modules/notifications/telegram.py`) | the Telegram module gets every update of the bot's single `getUpdates` loop: chats, conversations, group commands |
 | `tournament.section` | competitions | `TournamentSection` | "Команди на цей турнір" card on the tournament page |
 | `trash.kind` | core trash | `TrashKind` (model, label, `title`, optional `parents` and `restore`, a `purge` for every kind (`app/core/purge.py`); `app/core/trash.py`) | deleted tournaments, results, policies in the administrator's trash, with a restore |
-| `attention.source` | core attention | `AttentionSource` (key, label, `items(query)` returning `AttentionItem`s, `permissions`, `actions`, `or_proposals`, `admin_right`, `superadmin_only`; `app/core/attention.py`) | debts and memberships that run out, medical certificates, insurance policies, equipment not returned in time, letters, notices, Telegram, cabinet messages and trial requests without an answer, the cloud, disk space on «Потребує уваги»; the attention module brings the core's backups (see "What needs attention") |
+| `attention.source` | core attention | `AttentionSource` (key, label, `items(query)` returning `AttentionItem`s, `permissions`, `actions`, `or_proposals`, `admin_right`, `superadmin_only`; `app/core/attention.py`) | debts and memberships that run out, athletes who stopped coming, medical certificates, insurance policies, equipment not returned in time, letters, notices, Telegram, cabinet messages and trial requests without an answer, the cloud, disk space on «Потребує уваги»; the attention module brings the core's backups (see "What needs attention") |
 | `retention.kind` | core retention | `RetentionKind` (key, label, months until the club chooses, `rows(session, ctx, before)`, `remove(session, ctx, id)` = the module's own deletion into the trash; `app/core/retention.py`) | athletes who left, expired certificates and policies, old trials on «Особисті дані» |
 | `retention.keep` | core retention | `RetentionKeep` (reason, `athletes(session, club_id, ids)`): whose card must stay | memberships and payments, federation fees, equipment, shop orders (open or unpaid), trials (open or newer than their period) |
 | `club.option` | core options | `ClubOption` (key, kind, default, label and hint keys, choices or limits; `app/core/options.py`) | a setting of the whole club on *Settings → Система → Загальні налаштування*, such as a switch of a module's function |
@@ -353,6 +358,20 @@ and a contributor does not depend on the attention module.
   is shown again when the tab is.
 - **Failures.** A source that raises is logged (the type of the error only) and named on
   the page as not checked; the others are shown. Nothing of the error reaches the page.
+- **Athletes who stopped coming** (`attendance/absent.py`): a valid membership and the
+  club's number of trainings missed in a row (`attendance.missed_in_a_row`, 3 at first,
+  "0" is off). An absent mark is a miss; no mark is one only on a sheet that looks finished
+  (nobody absent, two or more present and a third of the list), and the row then says so.
+  Excused trainings and those the family told of are passed over; a visit, a freeze and a
+  restriction that forbids training end the row of misses, a renewal does not. The
+  database leaves out whoever came too lately for it; 45 days of sheets are read (a group
+  without any, as in the holidays, is not shown), and up to 120 only for those absent
+  longer. While the family has said the athlete is not coming today, the row is `quiet`:
+  not shown, but the decisions about it hold. It adds from about fifteen to thirty small
+  queries to the overview, by what is found and not by the size of the club. The occurrence is
+  the last day before the row of misses, so a longer row is not news and a new one is; it
+  is signed with the server's key, because its fingerprint goes to every
+  reader and the day may be that of a freeze or of somebody else's private training.
 - **Requests without an answer** (cabinet messages, Telegram, trial requests) wait for the
   hours of the club option `attention.request_hours` (72 unless the club says otherwise),
   counted from the first message after the last answer: `query.unanswered_before`.
@@ -456,6 +475,12 @@ of pages in five sections. The specification is
   | `affects_note_key` | an optional sentence after the audience |
   | `head_affects_note_key` | the sentence the super-administrator reads instead (it may speak about the super-administrator, whom nobody else is shown) |
   | `head_only` | listed for the super-administrator only; the route keeps its own check |
+  | `rare` | opened seldom: under «Додатково» of its section |
+  | `waiting` | asked for a `rare` page: True while something on it is broken or waits, and the page is then among the everyday ones |
+
+- **«Додатково».** `group(tabs, waiting(db, actor, tabs))` gives every section its pages,
+  the everyday ones first (`main`), then the folded ones (`more`). Nothing is folded in a
+  section with fewer than `MIN_FOLDED` such pages or with no other page.
 
 - **Audiences.** `affects_key(audiences)` gives the locale key of the phrase
   (`admin.affects.*`). Only the combinations in `AFFECTS_KEYS` exist: one audience, or
@@ -831,7 +856,9 @@ the start. One run however many nights were missed, the backup before the others
 later than `ScheduledJob.catch_up` (20 hours) after the hour. A job about "today"
 (`same_day`: the membership and medical checks) is made up on the same day only. The start
 marker and the lock keep it single across restarts and processes; a run that was cut off
-is repeated once its lock is half an hour old (a running job freshens its own), one that failed waits for its next hour. A
+is repeated once its lock is half an hour old (a running job freshens its own), one that failed waits for its next hour. A job
+that cannot begin because something it needs is held raises `jobs.JobPostponed`: that counts
+neither as a run nor as a failure, and it is tried again. A
 job that ends with an error, or catches the error of one club and calls
 `jobs.partly_failed(error)`, leaves `data/jobs/<id>.failed` (the type of the error only)
 until it works; `jobs.failing` reads it. Every job has a name for people: the locale key

@@ -5,13 +5,14 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form
+from fastapi import Form
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.core.auth import club_switch
 from app.core.auth.deps import ActorDep, Auth, DbSession
 from app.core.rbac.service import PermissionDenied
+from app.core.web.release import APIRouter
 from app.core.web.templating import redirect
 
 web = APIRouter(include_in_schema=False)

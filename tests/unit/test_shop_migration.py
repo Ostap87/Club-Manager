@@ -87,7 +87,7 @@ def test_sizes_become_rows_and_back(tmp_path: Path) -> None:
 
     command.downgrade(cfg, "shop@shop_0002")
     with engine.connect() as conn:
-        lines = dict(conn.execute(text("SELECT id, sizes FROM shop_item")).tuples().all())
+        lines = dict(conn.execute(text("SELECT id, sizes FROM shop_item")).all())
         assert lines == {
             "item-s": "S, M, L",
             "item-one": None,

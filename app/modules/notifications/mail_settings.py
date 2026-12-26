@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ from app.core.mailer import broken_mailboxes
 from app.core.models import Club, User
 from app.core.modules.registry import ModuleAccess
 from app.core.rbac.service import PermissionDenied, PermissionService
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.notifications.models import ClubMail
 from app.modules.notifications.outgoing import (

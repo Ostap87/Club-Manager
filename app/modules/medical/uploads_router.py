@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request
+from fastapi import Depends, File, HTTPException, Request
 from fastapi import UploadFile as FastUpload
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from app.core.errors import ValidationFailed
 from app.core.models import Role
 from app.core.storage import StorageDep, file_response
 from app.core.storage.names import document_name
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.medical.models import CertificateUpload

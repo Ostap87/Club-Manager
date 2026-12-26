@@ -31,14 +31,22 @@ module = ModuleSpec(
     # notifications: the queue; portal: who has the cabinet of an athlete.
     depends_on=["athletes", "notifications", "portal"],
     requires=("notifications",),
-    resources=[Resource(engine.RESOURCE, "perm.broadcast", engine.MODULE, supports_propose=False)],
+    resources=[
+        Resource(
+            engine.RESOURCE,
+            "perm.broadcast",
+            engine.MODULE,
+            supports_propose=False,
+            exportable=True,  # the results of a poll as a file
+        )
+    ],
     nav=[
         NavItem(
             "nav.broadcasts",
             "/broadcasts",
             "megaphone",
             permission=f"{engine.RESOURCE}.read",
-            order=75,
+            order=72,
             group="comms",
             bar_label_key="nav.broadcasts.short",
             roles=STAFF_ROLES,

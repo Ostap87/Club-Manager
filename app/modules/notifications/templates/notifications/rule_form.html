@@ -22,6 +22,7 @@
     "user_ids": _("notifications.field.users"),
     "emails": _("notifications.field.emails"),
     "recipients": _("notifications.rules.recipients"),
+    "include_missed": _("notifications.field.include_missed"),
   }, {"recipients": "f-destination_ids"}, classes="lg:col-span-2") }}
   <section class="card grid content-start gap-4 p-5">
     {{ input("name", _("notifications.field.name"), v.get("name"), errors=errors, required=True, maxlength=120) }}
@@ -72,6 +73,24 @@
     <label class="flex items-center gap-2 text-sm">
       <input type="checkbox" class="checkbox" name="enabled" value="true"{% if v.get("enabled") %} checked{% endif %}>{{ _("notifications.field.enabled") }}
     </label>
+    {% if rule and rule.enabled and rule.kind == "membership_debt" %}
+    {% if rule.effective_from %}<p class="field-hint -mt-2" x-show="kind === 'membership_debt'" data-effective-from>{{ _("notifications.hint.effective_from", date=fmt_date(rule.effective_from)) }}</p>{% endif %}
+    {% else %}
+    <div data-include-missed x-show="kind === 'membership_debt'"{% if v.get("kind") != "membership_debt" %} x-cloak{% endif %}>
+      {% if missed %}
+      <div class="alert alert-warning mb-3" role="alert" data-missed-question>{{ icon("alert") }}<div>
+        <p>{{ _("notifications.missed.count", reminders=missed.payload.reminders, people=missed.payload.people) }}</p>
+        <p class="mt-1 text-sm">{{ _("notifications.missed.how") }}</p>
+      </div></div>
+      <input type="hidden" name="confirm" value="{{ missed.token }}">
+      {% endif %}
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" class="checkbox" id="f-include_missed" name="include_missed" value="true"{% if v.get("include_missed") %} checked{% endif %}{% if errors.include_missed %} aria-invalid="true" aria-describedby="include_missed-error"{% endif %}>{{ _("notifications.field.include_missed") }}
+      </label>
+      <p class="field-hint">{{ _("notifications.hint.include_missed") }}</p>
+      {{ field_error(errors, "include_missed") }}
+    </div>
+    {% endif %}
     {% if cabinets %}
     <div data-to-cabinets x-show='{{ cabinet_kinds|list|tojson }}.includes(kind)'{% if v.get("kind") not in cabinet_kinds %} x-cloak{% endif %}>
       <label class="flex items-center gap-2 text-sm">

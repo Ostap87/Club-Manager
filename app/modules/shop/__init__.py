@@ -3,14 +3,13 @@ and the order requests: who asked for what, how far the order got."""
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.jobs import JOB_EXTENSION_POINT, ScheduledJob
 from app.core.modules.registry import BodyLimit, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.retention import KEEP_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import TIMELINE, TimelineProvider
 from app.modules.shop import history
 from app.modules.shop.attention import SOURCES as ATTENTION

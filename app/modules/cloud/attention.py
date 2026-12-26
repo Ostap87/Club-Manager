@@ -1,5 +1,6 @@
 """The club's cloud (Google Drive) on «Потребує уваги» (``app/core/attention.py``): the
-connection is lost or files are not copied. For whoever may open its settings."""
+connection is lost or files are not copied, for whoever may open its settings; and the key
+of the encrypted copies is kept nowhere but on this server, for the super-administrator."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 
 from sqlalchemy import false, func, or_, select
+from sqlalchemy.orm import Session
 
 from app.core.attention import (
     DANGER,
@@ -14,10 +16,14 @@ from app.core.attention import (
     AttentionItem,
     AttentionQuery,
     AttentionSource,
+    waits,
 )
+from app.core.context import Actor
 from app.core.db import utcnow
+from app.core.storage import storage_settings
+from app.modules.cloud import keeping
 from app.modules.cloud.models import AccountStatus, CloudObject, ObjectStatus
-from app.modules.cloud.service import CloudService
+from app.modules.cloud.service import CloudService, standing_retention
 
 PAGE = "/admin/cloud"
 STUCK_AFTER = timedelta(hours=3)
@@ -68,20 +74,37 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
             href=PAGE,
             action_key="cloud.attention.open",
         )
-    count, first, last = q.session.execute(
+    standing = None if lost else standing_retention(q.session, q.ctx.club_id)
+    if standing is not None:
+        yield AttentionItem(
+            key="retention",
+            occurrence="retention",
+            title=q.t.gettext("cloud.retention.title"),
+            subject=subject,
+            detail=q.t.gettext("cloud.retention.detail"),
+            since=q.day(standing.updated_at),
+            tone=WARNING,
+            href=PAGE,
+            action_key="cloud.attention.open",
+        )
+    count, deletions, first, last = q.session.execute(
         select(
-            func.count(), func.min(CloudObject.updated_at), func.max(CloudObject.updated_at)
+            func.count(),
+            func.count().filter(CloudObject.delete_failed),
+            func.min(CloudObject.updated_at),
+            func.max(CloudObject.updated_at),
         ).where(
             CloudObject.club_id == q.ctx.club_id,
             CloudObject.status == ObjectStatus.ERROR.value,
         )
     ).one()
     if count:
+        what = "files" if not deletions else "copies" if deletions == count else "both"
         yield AttentionItem(
             key="files",
             occurrence="files",
             moment=last,
-            title=q.t.gettext("cloud.attention.files"),
+            title=q.t.gettext(f"cloud.attention.{what}"),
             subject=subject,
             detail=q.t.ngettext("cloud.attention.files_count", int(count)),
             since=q.day(first),
@@ -89,6 +112,23 @@ def failures(q: AttentionQuery) -> Iterator[AttentionItem]:
             href=PAGE,
             action_key="cloud.attention.open",
         )
+
+
+def unsaved_key(q: AttentionQuery) -> Iterator[AttentionItem]:
+    """Copies in the cloud open only with a key that was not confirmed as saved."""
+    state = keeping.look(q.session, storage_settings())
+    if state.key is None or state.saved or state.need is None:
+        return
+    yield AttentionItem(
+        key="key",
+        occurrence=state.key.number,  # another key: another matter
+        title=q.t.gettext("cloud.attention.key"),
+        subject=q.t.gettext("cloud.attention.subject"),
+        detail=q.t.gettext(f"cloud.attention.key_{state.need}"),
+        tone=WARNING,
+        href=keeping.PAGE,
+        action_key="cloud.attention.key_open",
+    )
 
 
 SOURCES = [
@@ -100,5 +140,19 @@ SOURCES = [
         order=80,
         admin_right="admin.options",
         troubles=failures,
-    )
+    ),
+    AttentionSource(
+        "cloud.key",
+        "cloud.key.title",
+        unsaved_key,
+        icon="key",
+        order=81,
+        superadmin_only=True,
+    ),
 ]
+
+
+def page_waits(session: Session, actor: Actor) -> bool:
+    """``AdminTab.waiting`` of the cloud page: either of the two, by who looks."""
+    failure, key = SOURCES
+    return waits(failure)(session, actor) or (actor.is_superadmin and waits(key)(session, actor))

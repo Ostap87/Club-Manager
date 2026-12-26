@@ -1,2 +1,2 @@
 {{ text }}
-{{ _("notifications.msg.custom.on", date=on|d) }}{% if days %} ({% if days == 0 %}{{ _("notifications.msg.today") }}{% else %}{{ ngettext("notifications.msg.in_days", days) }}{% endif %}){% endif %}
+{{ _("notifications.msg.custom.on", date=on|d) }}{% if days %} ({{ when(days) }}){% endif %}

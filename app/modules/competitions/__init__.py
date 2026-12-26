@@ -3,14 +3,13 @@ results with medals and fight records, results overview and medal charts."""
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import DashboardWidget, HomeFact, ModuleSpec, NavItem
 from app.core.rbac.permissions import Resource
 from app.core.search import SEARCH_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import PORTAL_CARD, ProfileSection, TimelineProvider
 from app.modules.athletes.records import RecordChangeHandler
 from app.modules.competitions.attention import SOURCES as ATTENTION_SOURCES

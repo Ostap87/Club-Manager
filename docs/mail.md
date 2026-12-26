@@ -133,7 +133,13 @@ A mailbox belongs to the user who connected it.
   **without** that key the stored passwords cannot be decrypted: the mailbox shows
   "Потрібно ввести пароль" and syncs again after the owner enters the password.
 - Disconnecting a mailbox deletes its local copy (messages, attachments, links), clears
-  the password and revokes the shares. Nothing changes on the mail server.
+  the password and revokes the shares. Nothing changes on the mail server. Unsent letters
+  and their files go too, for good: the page says how many, and its form names each of
+  them. When there is another one by the time of the click, nothing is deleted. The API
+  wants them named too, `?letter={id}` for each; otherwise it answers 409
+  `mail.error.disconnect_unsent` with the ids of all of them in `letters`. While a letter
+  is being sent, the answer is `mail.error.disconnect_sending`; one left like that by a
+  program that stopped counts as unsent after 15 minutes.
 
 ## Sync
 
@@ -189,8 +195,8 @@ temporary error retries with backoff (up to `SCM_MAIL_MAX_ATTEMPTS`); a permanen
 shows "помилка" with a "Повторити" button. After sending, a copy is saved in "Sent"
 unless the provider does it itself (Gmail, Outlook), and "Sent" is refreshed.
 
-Each letter in the outbox (the queued and failed ones, and those sent during the last
-24 hours) shows one of three states, the recipients and what happens next:
+Each letter in the outbox (the unsent ones, and those sent during the last 24 hours; the
+ones that wait for a person come first) shows one of four states, the recipients and what happens next:
 
 - **"У черзі"** — waiting. When the mailbox cannot log in (a rejected IMAP or SMTP login,
   e.g. SMTP 535, or an unreadable stored password), the letter is *held*: it shows the
@@ -204,6 +210,35 @@ Each letter in the outbox (the queued and failed ones, and those sent during the
   the queue (a guarded update: a second click or a concurrent retry is a no-op, no second
   letter). A possibly sent letter (`unconfirmed`) needs a confirmation (the web form asks;
   the API answers 409 `mail.error.retry_unconfirmed` without `?confirm=true`).
+- **"На паузі"** (`paused`) — the address, the login or the receiving server of the mailbox
+  was changed. The cached copy of the mailbox is dropped then (when only the address
+  changed it stays), but the unsent letters exist nowhere else: they are kept with their
+  files and never go by themselves. A letter on its way at that moment ends as the old
+  account ends it; if it has to be tried again, it is paused too.
+
+The button of a failed or paused letter names the address it goes from, and the click is
+good for that address only (`sender`): from a page opened before the change it sends
+nothing. The letter form does the same: a letter written before the address changed is
+shown again with the new address and its text. The API asks for `?confirm=true` for a paused letter (409
+`mail.error.retry_paused`). "Відкрити як новий лист" (`/mail/compose?letter={id}`) fills
+the form with the letter and its files; the new letter replaces the old one in the same
+transaction. If the old one was queued, sent or replaced meanwhile, the form comes back
+with what was written, and sending it makes one more letter. The hidden copy is shown to its author only, and documents of an athlete are
+offered only to those who may read them.
+
+Whoever changes the letters of a mailbox together with its settings (a save, a retry, a
+new letter, disconnecting, the worker that sends) locks the row of the mailbox first and
+reads it again, then the letters (`sync.lock_mailbox`). So a save comes wholly before or
+wholly after, and no two of them wait for each other. A refusal gives the lock back at once
+(`service._gives_back`), not when the request ends. Nothing is locked while a mail server
+is asked: a local change (read, flag, move) is written down as done after the answer, one
+letter at a time, and one made meanwhile stays for the next run. What the old settings came to (a
+refused login, an error, "works") is not written on the ones saved meanwhile.
+
+What a new password does is said in the mailbox form before it is saved
+(`MailService.unsent_letters`): how many letters go by themselves and how many stay. The
+rule is `goes_after_login_fix`: the queued ones go; the failed and the paused ones wait
+for a click, as the page says beside each of them.
 
 Reasons come from `app/core/mail_errors.py`: a stored code (never server text) maps to a
 category with a hint (`mail_error.hint.*`, e.g. SMTP 535 → "Сервер відхилив вхід.
@@ -264,6 +299,12 @@ Cyrillic (case-insensitive with `casefold`, done in Python because SQLite `lower
 ASCII-only). Filters: unread, flagged. Actions: mark unread, flag, archive, move to trash,
 back to inbox; they are applied locally at once and written to the server by the worker.
 
+A letter carries the list it was opened from (`router.ListPlace`: mailbox, folder, search,
+filters, offset) through its links and forms, so "До списку" and every action come back to
+the same page and row (`#m-<id>`). The state is parsed into known, checked parts and never
+used as an address. With "unread" or "flagged" on, the letter just read (or unmarked) stays
+in its row (`keep`) and says why it is still there.
+
 ## Cache and retention
 
 `mail.cleanup` (daily, 03:40) drops cached bodies and downloaded attachments of messages
@@ -277,7 +318,8 @@ uploads of dropped unsent messages), once they are older than a day.
 Recorded: mailbox connected, disconnected, settings changed (names of the changed
 fields; "password" when it was changed), access shared and revoked, a message queued
 (number of recipients, size, number of attachments), a message moved to trash, a manual
-retry (`mail_retry`, whether a possibly sent letter was confirmed) and the result of a
+retry (`mail_retry`, whether a possibly sent letter was confirmed), an unsent letter of
+somebody else replaced by a new one in a shared mailbox (`mail_rewritten`: whose it was) and the result of a
 connection test (`mail_test`: the IMAP and SMTP codes only; a background test is
 recorded without a user). Never recorded: subjects, addresses, message text,
 attachments, passwords, server replies.
@@ -301,7 +343,7 @@ production.
 |---|---|---|
 | GET | `/presets` | provider presets |
 | GET, POST | `/mailboxes` | visible mailboxes; connect |
-| GET, PATCH, DELETE | `/mailboxes/{id}` | owner: settings, disconnect; `category` of a problem, and for the owner `test_imap` / `test_smtp` of the last check |
+| GET, PATCH, DELETE | `/mailboxes/{id}` | owner: settings, disconnect (`DELETE ?letter={id}` for each unsent letter); `category` of a problem, and for the owner `test_imap` / `test_smtp` of the last check |
 | POST | `/mailboxes/{id}/test` | queue a connection test (202) |
 | GET | `/mailboxes/{id}/folders` | folders with counters |
 | GET | `/mailboxes/{id}/messages?folder=&q=&unread=&offset=&limit=` | message list |
@@ -309,7 +351,7 @@ production.
 | POST | `/messages/{id}/move` | `inbox` / `archive` / `trash` |
 | GET | `/attachments/{id}` | the file, or 202 while it is downloaded |
 | POST | `/mailboxes/{id}/send` | queue a message (202) |
-| GET | `/mailboxes/{id}/outbox`, POST `/outbox/{id}/retry[?confirm=true]` | send queue: `status`, `state` (queued / accepted / error), `to`, `category`, `held_by_mailbox`, `auto_retry`, `next_attempt_at`, `smtp_code` (administrators only) |
+| GET | `/mailboxes/{id}/outbox`, POST `/outbox/{id}/retry[?confirm=true]` | send queue: `status`, `state` (queued / accepted / error / paused), `to`, `category`, `held_by_mailbox`, `auto_retry`, `next_attempt_at`, `smtp_code` (administrators only) |
 | GET, POST | `/mailboxes/{id}/shares`; DELETE `/shares/{id}` | owner: access |
 | POST | `/messages/{id}/links`; DELETE `/links/{id}` | manual links |
 | GET | `/unread` | unread count in visible inboxes |

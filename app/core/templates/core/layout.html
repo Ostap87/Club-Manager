@@ -98,6 +98,7 @@
 
   <main id="main" class="min-w-0 flex-1 lg:pl-[17.5rem]" :inert="navOpen">
     <div class="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      {% if section_tabs %}{% include "core/partials/_section_tabs.html" %}{% endif %}
       {# The page header. In «Діловий» a coloured band lies behind it (static/src/styles.css,
          ui-styles-spec.md §5): a page sets ``band = false`` to go without it, and the settings
          pages (with the admin tabs) have none; a page that overrides this block has none
@@ -109,7 +110,10 @@
           <h1 class="page-title">{% block heading %}{% endblock %}</h1>
           {% block subheading %}{% endblock %}
         </div>
-        <div class="page-head-actions flex flex-wrap items-center gap-2">{% block actions %}{% endblock %}</div>
+        <div class="page-head-actions flex flex-wrap items-center gap-2">{% block actions %}{% endblock %}
+          {# A cabinet has no «?» button and no tours: the chapter about the page is one tap away. #}
+          {% if cabinet_help and manual_href != "/help" %}<a class="btn btn-ghost btn-sm text-link" href="{{ manual_href }}" data-cabinet-help data-no-print>{{ icon("book", "size-4") }}{{ _("manual.about_page") }}</a>{% endif %}
+        </div>
       </div>
       {% endblock %}
       {# Banner slot: modules may install a ``layout_banners`` template global (e.g. low disk space). #}

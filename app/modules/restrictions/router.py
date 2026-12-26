@@ -6,12 +6,12 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.auth.deps import ClubCtx, DbSession
 from app.core.context import ClubContext
+from app.core.web.release import APIRouter
 from app.core.web.templating import redirect
 from app.modules.athletes.models import Athlete
 from app.modules.athletes.record_routes import mount_record_routes

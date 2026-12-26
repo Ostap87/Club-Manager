@@ -375,6 +375,7 @@ def test_used_before_and_the_number_cannot_go_below_the_used(admin_client: TestC
         "sessions_before": "2",
     }
     form |= {"start_date": START.isoformat(), "end_date": END.isoformat(), "price": "900"}
+    form["was"] = _get(admin_client, m)["seen"]
     r = admin_client.post(f"/membership/{m}", data=form, follow_redirects=False)
     assert r.status_code == 422
     assert "Кількість тренувань не може бути меншою, ніж уже використано." in r.text
@@ -423,6 +424,7 @@ def test_membership_by_time_stays_one_when_its_plan_gets_a_number(admin_client: 
     assert token
     form = {"csrf_token": token.group(1), "plan_id": plan, "note": "Оплата готівкою"}
     form |= {"start_date": START.isoformat(), "sessions_total": "", "sessions_before": ""}
+    form["was"] = _get(admin_client, m)["seen"]
     r = admin_client.post(f"/membership/{m}", data=form, follow_redirects=False)
     assert r.status_code == 303, r.text
     got = _get(admin_client, m)

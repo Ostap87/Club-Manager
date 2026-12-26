@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import Response
 
 from app.core.auth.deps import ClubCtx, DbSession, Perms
 from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, Option, multi_params
 from app.core.rbac.permissions import Decision
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.filters import PeopleBar, club_field, people_bar
 from app.modules.athletes.service import CORE, MemberClubService

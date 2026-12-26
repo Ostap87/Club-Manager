@@ -3,13 +3,12 @@ memberships with annual fees. Reference data is per club and editable by the adm
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import AdminTab, ModuleSpec
 from app.core.rbac.permissions import Resource
 from app.core.retention import KEEP_EXTENSION_POINT
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import ProfileSection
 from app.modules.sport.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.sport.reports import EXTENSION
@@ -50,6 +49,7 @@ module = ModuleSpec(
             55,
             lead_key="sport.federations.hint",
             affects=("admins", "coaches"),
+            rare=True,
         ),
         AdminTab(
             "ranks",
@@ -60,6 +60,7 @@ module = ModuleSpec(
             lead_key="sport.ranks.hint",
             affects=("all",),
             affects_note_key="sport.ranks.affects_note",
+            rare=True,
         ),
         AdminTab(
             "weight_categories",
@@ -69,6 +70,7 @@ module = ModuleSpec(
             57,
             lead_key="sport.weights.hint",
             affects=("admins", "coaches"),
+            rare=True,
         ),
     ],
     api_router=api_router,

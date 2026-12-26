@@ -37,7 +37,7 @@
       {% endif %}
       {% if usage %}
       <div class="mt-4 border-t border-tint pt-4" data-sessions-block>
-        <span class="stat-label">{{ _("membership.field.sessions") }}</span>
+        <div class="flex items-center justify-between gap-3"><span class="stat-label">{{ _("membership.field.sessions") }}</span><a class="hit-area text-right text-xs text-link underline-offset-2 hover:underline" href="/help/membership-trainings" data-sessions-help>{{ _("membership.sessions.help") }}</a></div>
         <div class="mt-1">{{ sessions_line(usage) }}</div>
         {% if usage.counted %}
         <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-tint" aria-hidden="true"><div class="h-full rounded-full {{ 'bg-rose-500' if usage.left == 0 else ('bg-amber-500' if usage.low else 'bg-brand') }} w-[{{ (usage.used / usage.total * 100)|percent if usage.total else 0 }}%]"></div></div>
@@ -115,7 +115,14 @@
         {% for name in errors %}{% if name not in ("_", "form") %}{% set _x = labels.update({name: _("membership.field." ~ name)}) %}{% endif %}{% endfor %}
         {{ error_summary(errors, labels, {"plan_id": "ms-plan", "start_date": "ms-start", "end_date": "ms-end", "price": "ms-price", "base_price": "ms-price", "sessions_total": "ms-sessions", "sessions_before": "ms-before", "note": "ms-note"}) }}
         {% endif %}
+        {% if now %}
+        <div class="alert alert-warning" data-now>{{ icon("alert") }}<div>
+          <p>{{ _("membership.form.now") }}</p>
+          <ul class="mt-1 text-sm tabular-nums [overflow-wrap:anywhere]">{% for label, value in now %}<li>{{ label }}: {{ value }}</li>{% endfor %}</ul>
+        </div></div>
+        {% endif %}
         {% if question %}{% include "membership/_overlap.html" %}{% endif %}
+        <input type="hidden" name="was" value="{{ v.was if v.was is defined and v.was else seen }}">
         {% include "membership/_fields.html" %}
         {% if will_propose %}<p class="text-xs text-amber-700 dark:text-amber-400">{{ _("membership.form.will_propose") }}</p>{% endif %}
         <button class="btn btn-primary" type="submit">{{ icon("save", "size-4") }}{{ _("membership.overlap.save") if question else _("common.save") }}</button>

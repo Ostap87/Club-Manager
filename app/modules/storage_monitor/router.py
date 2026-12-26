@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
 from fastapi.responses import Response
 from jinja2 import pass_context
 from markupsafe import Markup
@@ -16,6 +15,7 @@ from app.core.context import Actor, ClubContext
 from app.core.db import get_db
 from app.core.storage import storage_settings
 from app.core.storage.space import format_size, space_status
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep
 from app.modules.storage_monitor.service import banner_state, overview
 

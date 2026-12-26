@@ -5,12 +5,14 @@ work is queued and done by :mod:`app.modules.mail.sync` after the commit."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from collections.abc import Collection, Sequence
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
-from fastapi import APIRouter, Query, Request, UploadFile
+from fastapi import Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from jinja2 import pass_context
 from markupsafe import Markup
@@ -25,7 +27,9 @@ from app.core.config import Settings
 from app.core.context import ClubContext
 from app.core.errors import ValidationFailed
 from app.core.storage import StorageDep
-from app.core.storage.names import content_disposition
+from app.core.storage.names import clean_name, content_disposition
+from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.models import Athlete
 from app.modules.mail import sync
@@ -33,10 +37,14 @@ from app.modules.mail.models import BodyState, Mailbox, MailMessage, MailOutbox
 from app.modules.mail.presets import PRESETS, SECURITY
 from app.modules.mail.sanitize import frame_csp, frame_document
 from app.modules.mail.service import (
+    BY_HAND,
     LEVELS,
     MOVE_TARGETS,
     OWNER,
+    PAGE_SIZE,
+    LetterGone,
     MailService,
+    UnsentLetters,
     Upload,
     addresses_label,
     current_size,
@@ -48,6 +56,8 @@ from app.modules.mail.settings import mail_env
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["mail"])
 MAX_UPLOADS = 10
+MAX_OFFSET = 999_999  # of a list of letters
+SHOWN_NAME = 80  # characters of a file name on the page
 
 
 def _svc(db: Session, ctx: ClubContext, settings: Settings) -> MailService:
@@ -95,6 +105,62 @@ def _qs(**params: Any) -> str:
     return ("?" + urlencode(clean)) if clean else ""
 
 
+_ID = re.compile(r"[0-9A-Z]{26}")
+
+
+@dataclass(frozen=True)
+class ListPlace:
+    """Where in the list of letters a person is: the mailbox, the folder, the filters and
+    the page. A letter carries it as the query of its list (``list``), and nothing in it is
+    ever used as an address: only the known parts are read, each one checked."""
+
+    mb: str = ""
+    folder: str = ""
+    q: str = ""
+    unread: bool = False
+    flagged: bool = False
+    offset: int = 0
+
+    @classmethod
+    def parse(cls, raw: object) -> ListPlace:
+        try:
+            got = {k: v[-1] for k, v in parse_qs(str(raw or "")[:4000], max_num_fields=20).items()}
+        except ValueError:
+            return cls()
+        offset = got.get("offset", "")
+        if not _ID.fullmatch(got.get("mb", "")):
+            return cls()
+        return cls(
+            **{k: got[k] for k in ("mb", "folder") if _ID.fullmatch(got.get(k, ""))},
+            q=got.get("q", "")[:200],
+            unread=got.get("unread") == "True",
+            flagged=got.get("flagged") == "True",
+            offset=int(offset) if re.fullmatch(r"[0-9]{1,6}", offset) else 0,
+        )
+
+    def of(self, msg: MailMessage) -> ListPlace:
+        """The same place, or the letter's own folder when the list is not known (it was
+        opened from a profile, a notice...) or is of another mailbox."""
+        return (
+            self
+            if self.mb == msg.mailbox_id
+            else ListPlace(mb=msg.mailbox_id, folder=msg.folder_id)
+        )
+
+    @property
+    def query(self) -> str:
+        return urlencode({k: v for k, v in asdict(self).items() if v})
+
+    def url(self, row: str = "", *, keep: bool = False) -> str:
+        """The list, at the row of a letter; ``keep``: it stays there even when it no longer
+        fits the filter (it has just been read)."""
+        kept = row if keep and (self.unread or self.flagged) else ""
+        return f"/mail{_qs(**asdict(self), keep=kept)}" + (f"#m-{row}" if row else "")
+
+    def letter(self, message_id: str, **more: Any) -> str:
+        return f"/mail{_qs(**asdict(self), m=message_id, **more)}"
+
+
 def _render(page: Page, name: str, status_code: int = 200, **extra: Any) -> HTMLResponse:
     extra.setdefault("test_parts", _test_parts)
     extra.setdefault("qs", _qs)
@@ -117,7 +183,8 @@ def mail_page(
     unread: Annotated[bool, Query()] = False,
     flagged: Annotated[bool, Query()] = False,
     m: Annotated[str, Query()] = "",
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+    keep: Annotated[str, Query(max_length=26)] = "",
 ) -> Response:
     svc = _svc(db, ctx, settings)
     boxes = svc.mailboxes()
@@ -128,11 +195,22 @@ def mail_page(
         else (svc.mailbox(message.mailbox_id) if message else (boxes[0] if boxes else None))
     )
     folders = svc.folders(current) if current else []
+    if folder and all(f.id != folder for f in folders):
+        # The list a letter was opened from is gone (other settings, a renamed folder).
+        folder, offset = "", 0
     fold = (
         svc.folder(current, folder or (message.folder_id if message else None)) if current else None
     )
     rows, more = (
-        svc.messages(current, fold, q=q, unread=unread, flagged=flagged, offset=offset)
+        svc.messages(
+            current,
+            fold,
+            q=q,
+            unread=unread,
+            flagged=flagged,
+            offset=offset,
+            keep=message.id if message else keep,
+        )
         if current
         else ([], False)
     )
@@ -159,11 +237,20 @@ def mail_page(
         unread=unread,
         flagged=flagged,
         offset=offset,
+        place=ListPlace(
+            mb=current.id if current else "",
+            folder=fold.id if fold else "",
+            q=q,
+            unread=unread,
+            flagged=flagged,
+            offset=offset,
+        ),
         message=message,
         can_write=svc.can_write(current.id) if current else False,
         can_connect=svc.perms.can("mail.create"),
         outbox=[(o, outbox_view(o, current)) for o in svc.outbox(current)] if current else [],
         queued=svc.queued_counts(boxes),
+        unsent=svc.unsent_letters(current) if current else None,
         show_codes=_shows_codes(ctx),
         **reading,
     )
@@ -234,8 +321,9 @@ async def message_flags(
     )
     db.commit()
     _kick(msg.mailbox_id, settings)
-    back = str(form.get("back") or f"/mail?m={msg.id}")
-    return redirect(back if back.startswith("/mail") else "/mail")
+    place = ListPlace.parse(form.get("list")).of(msg)
+    # Marked unread: back to the list (an open letter is read again at once).
+    return redirect(place.url(msg.id, keep=True) if seen == "0" else place.letter(msg.id))
 
 
 @web.post("/mail/messages/{message_id}/move")
@@ -246,25 +334,68 @@ async def message_move(
     msg = svc.message(message_id)
     form = await request.form()
     target = str(form.get("target") or "")
+    place = ListPlace.parse(form.get("list")).of(msg)
+    beside = _row_beside(svc, place, msg)
     svc.move(msg, target)
     db.commit()
     _kick(msg.mailbox_id, settings)
+    if place.offset and _rows(svc, place) == []:  # it was the only one on its page
+        place = replace(place, offset=_last_page(svc, place))
     return redirect(
-        f"/mail{_qs(mb=msg.mailbox_id, folder=msg.folder_id)}",
+        place.url(beside),
         flash=("success", f"mail.flash.moved.{target}"),
     )
 
 
+def _last_page(svc: MailService, place: ListPlace) -> int:
+    """Where the last page of that list begins, by one count."""
+    mb = svc.mailbox(place.mb)
+    folder = next((f for f in svc.folders(mb) if f.id == place.folder), None)
+    total = svc.count(mb, folder, q=place.q, unread=place.unread, flagged=place.flagged)
+    return max(0, total - 1) // PAGE_SIZE * PAGE_SIZE
+
+
+def _rows(svc: MailService, place: ListPlace, keep: str = "") -> list[str] | None:
+    """The letters of that page of the list; None when there is no such list any more."""
+    if svc.access(place.mb) is None:
+        return None
+    mb = svc.mailbox(place.mb)
+    folder = next((f for f in svc.folders(mb) if f.id == place.folder), None)
+    if folder is None and place.folder:
+        return None
+    rows, _more = svc.messages(
+        mb,
+        folder,
+        q=place.q,
+        unread=place.unread,
+        flagged=place.flagged,
+        offset=place.offset,
+        keep=keep,
+    )
+    return [r.id for r in rows]
+
+
+def _row_beside(svc: MailService, place: ListPlace, msg: MailMessage) -> str:
+    """The letter that takes this one's row in the list once it is gone: the next one, or
+    the one before it at the end of the page."""
+    ids = _rows(svc, place, msg.id) or []
+    if msg.id not in ids:
+        return ""
+    at = ids.index(msg.id)
+    return next(iter([*ids[at + 1 : at + 2], *ids[max(0, at - 1) : at]]), "")
+
+
 @web.post("/mail/messages/{message_id}/body/retry")
-def message_body_retry(
-    message_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+async def message_body_retry(
+    message_id: str, request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, settings)
     msg = svc.message(message_id)
+    place = ListPlace.parse((await request.form()).get("list")).of(msg)
     svc.request_body(msg)
     db.commit()
     _kick(msg.mailbox_id, settings)
-    return redirect(f"/mail?m={msg.id}")
+    return redirect(place.letter(msg.id))
 
 
 @web.post("/mail/messages/{message_id}/links")
@@ -276,12 +407,13 @@ async def message_link_add(
     form = await request.form()
     svc.add_link(msg, str(form.get("entity_type") or ""), str(form.get("entity_id") or ""))
     db.commit()
-    return redirect(f"/mail?m={msg.id}", flash=("success", "mail.flash.linked"))
+    place = ListPlace.parse(form.get("list")).of(msg)
+    return redirect(place.letter(msg.id), flash=("success", "mail.flash.linked"))
 
 
 @web.post("/mail/links/{link_id}/delete")
-def message_link_delete(
-    link_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep
+async def message_link_delete(
+    link_id: str, request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, settings)
     from app.modules.mail.models import MailLink
@@ -290,7 +422,8 @@ def message_link_delete(
     message_id = row.message_id if row else ""
     svc.remove_link(link_id)
     db.commit()
-    return redirect(f"/mail?m={message_id}")
+    place = ListPlace.parse((await request.form()).get("list")).of(svc.message(message_id))
+    return redirect(place.letter(message_id))
 
 
 @web.get("/mail/link-options")
@@ -343,6 +476,7 @@ def attachment_download(
     ctx: ClubCtx,
     settings: SettingsDep,
     storage: StorageDep,
+    listing: Annotated[str, Query(alias="list")] = "",
 ) -> Response:
     svc = _svc(db, ctx, settings)
     att, msg = svc.attachment(attachment_id)
@@ -354,7 +488,8 @@ def attachment_download(
     svc.request_attachment(att)
     db.commit()
     _kick(msg.mailbox_id, settings)
-    return redirect(f"/mail?m={msg.id}", flash=("info", "mail.flash.attachment_preparing"))
+    place = ListPlace.parse(listing).of(msg)
+    return redirect(place.letter(msg.id), flash=("info", "mail.flash.attachment_preparing"))
 
 
 # ---- web: compose ------------------------------------------------------------------------
@@ -370,7 +505,20 @@ def _compose_page(
     athlete: Athlete | None,
     errors: dict[str, str] | None = None,
     status: int = 200,
+    chosen: Collection[str] = (),
+    lost_files: Sequence[str] = (),
+    letter: MailOutbox | None = None,
+    kept: Collection[int] | None = None,
+    place: ListPlace | None = None,
+    gone: bool = False,
 ) -> Response:
+    """``chosen``: the documents ticked, ``lost_files``: the names of the files a browser
+    does not send again, ``letter``: the unsent letter written anew, ``kept``: which of its
+    files go on (None: all), ``place``: the list to come back to, ``gone``: the letter it
+    was made from is not unsent any more."""
+    documents = svc.athlete_documents(athlete.id) if athlete else []
+    files = list(enumerate(letter.attachments or [])) if letter is not None else []
+    offered = {d["key"] for d in documents}
     writable = [b for b in svc.mailboxes() if svc.can_write(b.id)]
     return _render(
         page,
@@ -381,7 +529,15 @@ def _compose_page(
         v=values,
         source=source,
         athlete=athlete,
-        documents=svc.athlete_documents(athlete.id) if athlete else [],
+        documents=documents,
+        chosen=chosen,
+        lost_files=lost_files,
+        letter=letter,
+        letter_files=[(i, a, kept is None or i in kept) for i, a in files if a.get("own")],
+        hidden_documents=sum(not a.get("own") and a.get("key") not in offered for _i, a in files),
+        hidden_copy=letter is not None and bool(letter.bcc_addrs) and letter.created_by != svc.me,
+        place=place or ListPlace(),
+        gone=gone,
         errors=errors or {},
         max_mb=mail_env().max_send_mb,
     )
@@ -399,8 +555,13 @@ def compose_page(
     to: Annotated[str, Query(max_length=254)] = "",
     athlete: Annotated[str, Query()] = "",
     helper: Annotated[str, Query()] = "",
+    letter: Annotated[str, Query()] = "",
+    listing: Annotated[str, Query(alias="list")] = "",
 ) -> Response:
     svc = _svc(db, ctx, settings)
+    place = ListPlace.parse(listing)
+    if letter:
+        return _rewrite_page(page, svc, letter)
     source = svc.message(reply) if reply else None
     if source is not None:
         mailbox = svc.mailbox(source.mailbox_id)
@@ -415,7 +576,7 @@ def compose_page(
     person = svc.visible_athlete(athlete) if athlete else None
     if person is not None and not to and person.email and svc.perms.can_read("athlete.contacts"):
         to = person.email
-    if helper and not to:
+    if helper and not to and svc.perms.can_read("helper"):
         try:
             from app.modules.helpers.service import HelperService
 
@@ -425,7 +586,41 @@ def compose_page(
             to = ""
     values = svc.compose_defaults(mailbox, source=source, mode=mode, to=to)
     values["athlete_id"] = person.id if person else ""
-    return _compose_page(page, svc, mailbox, values, source=source, athlete=person)
+    return _compose_page(page, svc, mailbox, values, source=source, athlete=person, place=place)
+
+
+def _rewrite_page(page: Page, svc: MailService, letter_id: str) -> Response:
+    """A failed or paused letter opened as a new one: its text, its files, and the
+    athlete's documents this person may read."""
+    try:
+        item = svc.rewritable(letter_id)
+    except LetterGone:
+        return redirect("/mail", flash=("info", "mail.flash.retry_noop"))
+    linked = next((i for t, i in item.link_to or [] if t == "athlete"), None)
+    person = svc.visible_athlete(linked)
+    values = svc.letter_values(item)
+    values["athlete_id"] = person.id if person else ""
+    chosen = {str(a.get("key")) for a in item.attachments or [] if not a.get("own")}
+    return _compose_page(
+        page,
+        svc,
+        svc.mailbox(item.mailbox_id),
+        values,
+        source=None,
+        athlete=person,
+        chosen=chosen,
+        letter=item,
+    )
+
+
+def _file_names(form: FormData) -> list[str]:
+    """The names of the files a person chose, short enough to show."""
+    names = [
+        clean_name(str(f.filename))
+        for f in form.getlist("files")
+        if not isinstance(f, str) and f.filename
+    ]
+    return [n if len(n) <= SHOWN_NAME else n[: SHOWN_NAME - 1] + "…" for n in names]
 
 
 async def _uploads(form: FormData) -> list[Upload]:
@@ -477,19 +672,78 @@ async def compose_send(
     athlete_id = str(form.get("athlete_id") or "")
     person = svc.visible_athlete(athlete_id) if athlete_id else None
     values = {k: v for k, v in form.items() if isinstance(v, str) and k != "csrf_token"}
+    chosen = [str(k) for k in form.getlist("documents")]
+    kept = [int(k) for k in map(str, form.getlist("kept")) if re.fullmatch(r"[0-9]{1,3}", k)]
+    letter_id = str(form.get("letter") or "")
+    place = ListPlace.parse(form.get("list"))
+    # Each address the form showed, with its mailbox: the click is good for that one only.
+    shown = dict(str(s).split(" ", 1) for s in form.getlist("sender") if " " in str(s))
+
+    def gone() -> Response:
+        """The letter was sent or replaced meanwhile: by the first of two clicks, or by
+        somebody else, and then what was written here must not be lost."""
+        again = _file_names(form)
+        if svc.is_written(mailbox, values, len(kept) + len(again) + len(chosen)):
+            return redirect(f"/mail{_qs(mb=mailbox.id)}", flash=("info", "mail.flash.retry_noop"))
+        try:
+            old = enumerate(svc.outbox_item(letter_id).attachments or [])
+        except NotFound:
+            old = enumerate(())
+        names = [str(a.get("name")) for i, a in old if i in kept and a.get("own")]
+        return _compose_page(
+            page,
+            svc,
+            mailbox,
+            values,
+            source=source,
+            athlete=person,
+            status=409,
+            chosen=chosen,
+            lost_files=[*names, *again],
+            place=place,
+            gone=True,
+        )
+
+    try:
+        letter = svc.rewritable(letter_id) if letter_id else None
+    except (LetterGone, NotFound):
+        return gone()
     try:
         uploads = await _uploads(form)
-        files = _athlete_files(
-            svc, person.id if person else "", [str(k) for k in form.getlist("documents")]
-        )
+        files = _athlete_files(svc, person.id if person else "", chosen)
         raw: dict[str, Any] = dict(values)
         if person is not None:
             raw["link_to"] = [["athlete", person.id]]
-        item = svc.queue_send(mailbox, raw, uploads, storage, source=source, athlete_files=files)
+        item = svc.queue_send(
+            mailbox,
+            raw,
+            uploads,
+            storage,
+            source=source,
+            athlete_files=files,
+            replaces=letter,
+            kept=kept,
+            sender=shown.get(mailbox.id),
+        )
+    except LetterGone:
+        db.rollback()
+        return gone()
     except ValidationFailed as exc:
         db.rollback()
         return _compose_page(
-            page, svc, mailbox, values, source=source, athlete=person, errors=exc.errors, status=422
+            page,
+            svc,
+            mailbox,
+            values,
+            source=source,
+            athlete=person,
+            errors=exc.errors,
+            status=422,
+            chosen=chosen,
+            lost_files=_file_names(form),
+            letter=letter,
+            kept=kept,
+            place=place,
         )
     db.commit()
     _kick(item.mailbox_id, settings)
@@ -503,11 +757,17 @@ async def outbox_retry(
     svc = _svc(db, ctx, settings)
     item = svc.outbox_item(outbox_id)
     form = await request.form()
-    if not svc.retry(item, confirm=form.get("confirm") == "1"):
+    # The button names the address the letter goes from: the click is good for it only.
+    sender = str(form.get("sender") or "")
+    if not svc.retry(item, confirm=form.get("confirm") == "1", sender=sender):
         db.rollback()
-        if item.status == "error" and item.last_error == "unconfirmed":
+        if item.last_error == "unconfirmed" and form.get("confirm") != "1":
             return redirect(
                 f"/mail{_qs(mb=item.mailbox_id)}", flash=("error", "mail.error.retry_unconfirmed")
+            )
+        if item.status in BY_HAND and sender != svc.mailbox(item.mailbox_id).address:
+            return redirect(
+                f"/mail{_qs(mb=item.mailbox_id)}", flash=("error", "mail.error.retry_sender")
             )
         return redirect(f"/mail{_qs(mb=item.mailbox_id)}", flash=("info", "mail.flash.retry_noop"))
     db.commit()
@@ -528,6 +788,7 @@ def _mailbox_form(
     just_saved: bool = False,
     can_write: bool = True,
     queued_n: int = 0,
+    unsent: UnsentLetters | None = None,
 ) -> Response:
     return _render(
         page,
@@ -537,6 +798,7 @@ def _mailbox_form(
         just_saved=just_saved,
         can_write=can_write,
         queued_n=queued_n,
+        unsent=unsent,
         v=values,
         errors=errors or {},
         presets=list(PRESETS.values()),
@@ -622,6 +884,7 @@ def mailbox_settings(
         just_saved=saved,
         can_write=svc.module_write,
         queued_n=svc.queued_counts([mb]).get(mb.id, 0),
+        unsent=svc.unsent_letters(mb),
     )
 
 
@@ -686,19 +949,26 @@ async def mailbox_update(
     except ValidationFailed as exc:
         db.rollback()
         values.pop("password", None)
-        return _mailbox_form(page, mb, values, exc.errors, 422)
+        return _mailbox_form(page, mb, values, exc.errors, 422, unsent=svc.unsent_letters(mb))
     db.commit()
     _kick(mb.id, settings)
     return redirect(f"/mail/mailboxes/{mb.id}?saved=1")
 
 
 @web.post("/mail/mailboxes/{mailbox_id}/delete")
-def mailbox_delete(
-    mailbox_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, storage: StorageDep
+async def mailbox_delete(
+    mailbox_id: str, request: Request, db: DbSession, ctx: ClubCtx, settings: SettingsDep
 ) -> Response:
     svc = _svc(db, ctx, settings)
     mb = svc.mailbox(mailbox_id)
-    svc.disconnect(mb)
+    form = await request.form()
+    try:
+        svc.disconnect(mb, shown=set(str(form.get("letters") or "").split()))
+    except ValidationFailed as exc:  # letters not shown, or one on its way
+        db.rollback()
+        return redirect(
+            f"/mail/mailboxes/{mailbox_id}#del-h", flash=("error", exc.errors["mailbox"])
+        )
     db.commit()
     return redirect("/mail", flash=("success", "mail.flash.disconnected"))
 
@@ -1050,7 +1320,7 @@ class OutboxOut(BaseModel):
     recipients: int
     # What happened and what next (codes only); "To" only, never Bcc.
     to: list[str] = Field(default_factory=list)
-    state: str = "queued"  # queued | accepted | error
+    state: str = "queued"  # queued | accepted | error | paused
     category: str | None = None
     held_by_mailbox: bool = False
     auto_retry: bool = False
@@ -1160,10 +1430,24 @@ def api_mailbox_update(
 
 @api.delete("/mail/mailboxes/{mailbox_id}", status_code=204)
 def api_mailbox_delete(
-    mailbox_id: str, db: DbSession, ctx: ClubCtx, settings: SettingsDep, storage: StorageDep
+    mailbox_id: str,
+    db: DbSession,
+    ctx: ClubCtx,
+    settings: SettingsDep,
+    storage: StorageDep,
+    letter: Annotated[list[str] | None, Query()] = None,
 ) -> Response:
+    """Unsent letters exist only in the program and go with the mailbox: each is named by
+    ``?letter=<id>``. While there is another one the answer is 409 with all their ids
+    (``letters``), and also while a letter is being sent."""
     svc = _svc(db, ctx, settings)
-    svc.disconnect(svc.mailbox(mailbox_id))
+    mb = svc.mailbox(mailbox_id)
+    try:
+        svc.disconnect(mb, shown=letter or ())
+    except ValidationFailed as exc:
+        db.rollback()
+        ids = list(svc.unsent_letters(mb).ids)
+        return JSONResponse({"detail": exc.errors["mailbox"], "letters": ids}, status_code=409)
     db.commit()
     return Response(status_code=204)
 
@@ -1196,7 +1480,7 @@ def api_messages(
     folder: Annotated[str, Query()] = "",
     q: Annotated[str, Query(max_length=200)] = "",
     unread: Annotated[bool, Query()] = False,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> Any:
     svc = _svc(db, ctx, settings)
@@ -1332,7 +1616,8 @@ def api_outbox_retry(
 ) -> Any:
     """The same row back in the queue; a second call, or a row no longer failed, changes
     nothing (200 with the row as it is). A letter the server may have taken already
-    (``unconfirmed``) needs ``?confirm=true``."""
+    (``unconfirmed``) and one paused by a change of the mailbox settings (it goes from the
+    present address) need ``?confirm=true``."""
     svc = _svc(db, ctx, settings)
     item = svc.outbox_item(outbox_id)
     if svc.retry(item, confirm=confirm):
@@ -1341,8 +1626,10 @@ def api_outbox_retry(
     else:
         db.rollback()
         db.refresh(item)
-        if item.status == "error" and item.last_error == "unconfirmed":
+        if item.status in BY_HAND and item.last_error == "unconfirmed":
             return JSONResponse({"detail": "mail.error.retry_unconfirmed"}, status_code=409)
+        if item.status == "paused":
+            return JSONResponse({"detail": "mail.error.retry_paused"}, status_code=409)
     return _outbox_out(item, svc.mailbox(item.mailbox_id), ctx)
 
 

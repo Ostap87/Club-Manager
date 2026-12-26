@@ -3,8 +3,6 @@ QR attendance: the athletes' personal codes and the entrance devices that scan t
 
 from pathlib import Path
 
-from fastapi import APIRouter
-
 from app.core.attention import ATTENTION_EXTENSION_POINT
 from app.core.audit.labels import AUDIT_ENTITY_EXTENSION_POINT
 from app.core.modules.registry import (
@@ -18,8 +16,10 @@ from app.core.modules.registry import (
     ModuleSpec,
     NavItem,
 )
+from app.core.options import CLUB_OPTION_EXTENSION_POINT
 from app.core.rbac.permissions import Resource
 from app.core.trash import TRASH_EXTENSION_POINT
+from app.core.web.release import APIRouter
 from app.modules.athletes.extensions import (
     ENTRY_CODE,
     PORTAL_CARD,
@@ -36,6 +36,7 @@ from app.modules.attendance.audit import ENTITIES as AUDIT_ENTITIES
 from app.modules.attendance.entry_code import ENTRY
 from app.modules.attendance.events import AttendanceRecorded, AttendanceScanned
 from app.modules.attendance.handlers import AttendanceChangeHandler
+from app.modules.attendance.options import OPTIONS
 from app.modules.attendance.picture_routes import my_api
 from app.modules.attendance.portal import CARD as PORTAL
 from app.modules.attendance.qr import SCAN
@@ -136,6 +137,7 @@ module = ModuleSpec(
             58,
             lead_key="attendance.devices.hint",
             affects=("admins", "coaches"),
+            rare=True,
         )
     ],
     # ``qr_routes`` put the QR pages on these routers, the device's own (public) ones too.
@@ -147,6 +149,7 @@ module = ModuleSpec(
     extensions={
         ATTENTION_EXTENSION_POINT: ATTENTION_SOURCES,
         AUDIT_ENTITY_EXTENSION_POINT: AUDIT_ENTITIES,
+        CLUB_OPTION_EXTENSION_POINT: OPTIONS,
         TRASH_EXTENSION_POINT: TRASH_KINDS,
         PORTAL_CARD: [PORTAL],
         ENTRY_CODE: [ENTRY],

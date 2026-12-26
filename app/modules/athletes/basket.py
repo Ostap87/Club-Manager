@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
@@ -34,6 +34,7 @@ from app.core.reports import (
 )
 from app.core.tenancy import NotFound
 from app.core.watch import count_export
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.athletes.bulk import bulk_actions, selection_links
 from app.modules.athletes.models import Athlete, AthleteBasketItem

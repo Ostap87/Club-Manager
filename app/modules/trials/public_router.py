@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.auth.deps import DbSession, OptionalAuth, SettingsDep, client_ip, csrf_token_for
 from app.core.errors import ValidationFailed
 from app.core.tenancy import NotFound
+from app.core.web.release import APIRouter
 from app.core.web.templating import PageDep, redirect
 from app.modules.trials.models import TrialLink
 from app.modules.trials.public import (
@@ -137,7 +138,7 @@ async def public_send(
     if not _is_form(request):
         raise HTTPException(status_code=415)  # no files, ever
     raw = await request.form()
-    values = {k: str(raw.get(k) or "") for k in FIELDS}
+    values = {k: str(raw.get(k) or "") for k in (*FIELDS, "consent")}
     form = PublicForm(db, settings, link, client_ip(request))
     done = redirect(PUBLIC_PATH + token + "/done")
     done.headers.update(PRIVATE)
@@ -145,7 +146,7 @@ async def public_send(
         return done  # the same answer, nothing is kept
     # The lock and the database work run in the thread pool, like the API route's: waiting
     # for the lock must never block the event loop (and every other request with it).
-    return await run_in_threadpool(_store, page, db, form, token, values, raw.get("consent"), done)
+    return await run_in_threadpool(_store, page, db, form, token, values, done)
 
 
 def _store(
@@ -154,7 +155,6 @@ def _store(
     form: PublicForm,
     token: str,
     values: dict[str, str],
-    consent: Any,
     done: Response,
 ) -> Response:
     with SUBMIT_LOCK:
@@ -163,7 +163,7 @@ def _store(
         except RateLimited:
             return _page(page, form, token, values, {"_": "trials.public.too_many"}, 429)
         try:
-            cleaned = form.clean({**values, "consent": consent})
+            cleaned = form.clean(values)
         except ValidationFailed as exc:
             return _page(page, form, token, values, exc.errors, 422)
         try:

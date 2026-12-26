@@ -28,7 +28,7 @@ JOBS = [
     ScheduledJob(
         "cloud.verify",
         session_job(_verify),
-        {"hour": 4, "minute": 30},
+        {"hour": 4, "minute": 31},  # not in a minute of cloud.sync
         description="Check cloud copies still exist; queue files of automatic areas",
     ),
 ]
