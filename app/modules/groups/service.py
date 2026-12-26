@@ -1346,6 +1346,28 @@ def training_closed(
     return closed_of(off, day) if off is not None else None
 
 
+def training_leader(
+    session: Session, ctx: ClubContext, value: str, day: date, start: str
+) -> str | None:
+    """``attendance.roster_source``: who leads the training of the group ``value`` on
+    ``day`` at ``start``: the substitute, else the coach of the group; the responsible
+    person only of a group that has no coach. No viewer: a rule of the schedule."""
+    group = session.scalar(
+        select(TrainingGroup).where(
+            TrainingGroup.id == value,
+            TrainingGroup.club_id == ctx.club_id,
+            TrainingGroup.deleted_at.is_(None),
+        )
+    )
+    if group is None:
+        return None
+    if in_range(day):
+        for o in sessions.trainings_between(session, ctx.club_id, [value], day, day):
+            if o.day == day and o.starts_at == start and o.substitute_id:
+                return o.substitute_id
+    return group.coach_user_id or group.responsible_user_id
+
+
 def coach_trainings(
     session: Session, ctx: ClubContext, day: date, user_id: str | None = None
 ) -> list[Cell]:

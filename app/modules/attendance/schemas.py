@@ -27,7 +27,11 @@ class SessionIn(BaseModel):
         max_length=64,
         description='Whose roster it is, e.g. "group:<id>"; it decides the club and discipline',
     )
-    note: str | None = Field(default=None, max_length=500)
+    note: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Left out: a sheet that is opened again keeps the note it has",
+    )
     marks: list[MarkIn] = Field(default_factory=list, max_length=500)
 
 

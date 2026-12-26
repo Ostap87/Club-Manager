@@ -22,7 +22,7 @@
         {% for m in marks %}
         {% set a = names.get(m.athlete_id) %}
         <tr>
-          <td>{% if a %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% else %}<span class="text-muted">—</span>{% endif %}{% if m.source == qr_source %} <span class="badge badge-muted" title="{{ _('attendance.qr.mark_title') }}" data-qr-mark>{{ _("attendance.qr.mark") }}</span>{% endif %}</td>
+          <td>{% if a %}<a class="hover:underline" href="/athletes/{{ a.id }}">{{ a.full_name }}</a>{% else %}<span class="text-muted" data-mark-unseen>{{ _("attendance.session.unseen") }}</span>{% endif %}{% if m.source == qr_source %} <span class="badge badge-muted" title="{{ _('attendance.qr.mark_title') }}" data-qr-mark>{{ _("attendance.qr.mark") }}</span>{% endif %}</td>
           <td class="text-right"><span class="badge {{ badge[m.status] }}">{{ _("attendance.status." ~ m.status) }}</span></td>
         </tr>
         {% endfor %}
