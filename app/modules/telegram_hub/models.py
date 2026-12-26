@@ -84,6 +84,7 @@ class MediaKind(StrEnum):
 class MediaState(StrEnum):
     NONE = ""
     PENDING = "pending"  # to be downloaded by the job
+    WAITING = "waiting"  # from a chat linked to nobody: downloaded once it is linked
     STORED = "stored"
     TOO_LARGE = "too_large"
     ERROR = "error"

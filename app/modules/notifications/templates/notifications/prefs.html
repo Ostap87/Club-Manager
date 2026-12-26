@@ -60,10 +60,10 @@
     {% else %}
     <p class="text-sm text-muted">{{ _("notifications.me.telegram_not_linked") }}</p>
     {% if pref.link_code %}
-    <p class="text-sm">{{ _("notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}{% if bot_username %}{{ copy_btn("@" ~ bot_username, _("notifications.me.telegram")) }}{% endif %}</p>
-    <p class="flex items-center gap-1"><code class="copy-value block min-w-0 flex-1 rounded-xl bg-tint px-4 py-3 text-center font-mono text-lg tracking-wider" data-link-code>/start {{ pref.link_code }}</code>{{ copy_btn("/start " ~ pref.link_code, _("common.copy_what.code")) }}</p>
-    <p class="field-hint">{{ _("notifications.me.code_expires", time=fmt_dt(pref.link_code_expires_at)) }}</p>
+    <p class="text-sm">{{ _("notifications.me.telegram_steps_link" if bot_url else "notifications.me.telegram_steps", bot=(" @" ~ bot_username) if bot_username else "") }}{% if bot_username %}{{ copy_btn("@" ~ bot_username, _("notifications.me.telegram")) }}{% endif %}</p>
     {% if bot_url %}<a class="btn btn-secondary" href="{{ bot_url }}" target="_blank" rel="noopener">{{ icon("external", "size-4") }}{{ _("notifications.me.telegram_open_bot") }}</a>{% endif %}
+    <p class="flex items-center gap-1"><code class="copy-value block min-w-0 flex-1 rounded-xl bg-tint px-4 py-3 text-center font-mono text-lg tracking-wider" data-link-code>/start {{ pref.link_code|batch(4)|map("join")|join("-") }}</code>{{ copy_btn("/start " ~ pref.link_code, _("common.copy_what.code")) }}</p>
+    <p class="field-hint">{{ _("notifications.me.code_expires", time=fmt_dt(pref.link_code_expires_at)) }}</p>
     {% endif %}
     <form method="post" action="/me/notifications/telegram" class="grid gap-3">{{ csrf() }}
       <div>

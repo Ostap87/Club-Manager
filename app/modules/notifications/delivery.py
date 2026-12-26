@@ -45,6 +45,7 @@ from app.modules.notifications.channels import (
     OutgoingMessage,
     TelegramChannel,
 )
+from app.modules.notifications.codes import read_code, tries
 from app.modules.notifications.events import NotificationSent
 from app.modules.notifications.guard import INTERRUPTED, guards
 from app.modules.notifications.messages import Rendered, render
@@ -1287,8 +1288,10 @@ def telegram_poll(
     """The single ``getUpdates`` consumer of the bot. Every update goes to the handlers of
     the extension point ``telegram.update_handler`` (see :mod:`.telegram`); this module's
     own handler links a user's chat (``/start <code>``) and answers ``/chatid``. A
-    ``/start <code>`` no handler recognised gets the "unknown code" answer. Returns the
-    number of user links made."""
+    ``/start <code>`` no handler took gets one answer, the same whatever the reason
+    (unknown, used, expired, sent in a group). After several of them the chat's codes are
+    not looked up for a while (:mod:`.codes`): it is told so once. Returns the number of
+    user links made."""
     from app.modules.notifications.telegram import (
         LAST_POLL_KEY,
         TelegramUpdate,
@@ -1314,12 +1317,20 @@ def telegram_poll(
     for raw in updates:
         upd = TelegramUpdate(session, raw, telegram, now, t)
         last = max(last or upd.update_id, upd.update_id)
+        cmd = upd.command()
+        has_code = cmd is not None and cmd[0] == "/start" and bool(cmd[1])
+        if has_code and upd.chat_id is not None and tries.paused(upd.chat_id, now):
+            continue
         dispatch(upd, handlers)
         linked += int(upd.notes.get("notifications_linked", 0))
-        cmd = upd.command()
-        unknown_code = cmd is not None and cmd[0] == "/start" and bool(cmd[1])
-        if unknown_code and not upd.handled and upd.chat_id is not None:
-            telegram.send_plain(upd.chat_id, t.gettext("notifications.telegram.bad_code"))
+        if has_code and not upd.handled and upd.chat_id is not None:
+            if tries.wrong(upd.chat_id, now):
+                answer = "notifications.telegram.many_codes"
+            elif upd.chat.get("type") in ("group", "supergroup", "channel"):
+                answer = "notifications.telegram.private_only"
+            else:
+                answer = "notifications.telegram.bad_code"
+            telegram.send_plain(upd.chat_id, t.gettext(answer))
     if last is not None and updates:
         state = _state(session, TELEGRAM_OFFSET_KEY)
         if state is None:
@@ -1350,30 +1361,28 @@ def _handle_update(upd: TelegramUpdate) -> None:
     if command != "/start" or not arg:
         return
     session = upd.session
-    pref = session.scalar(select(NotificationPref).where(NotificationPref.link_code == arg.upper()))
+    code = read_code(arg)
+    pref = session.scalar(select(NotificationPref).where(NotificationPref.link_code == code))
     if pref is None:
         return  # maybe another module's code; the poll loop answers if nobody took it
-    upd.handled = True
     if upd.chat.get("type") != "private":
         # A personal chat only: in a group everybody would get the person's messages
         # and password reset links. The code was seen by the group: it stops working.
         pref.link_code = None
         pref.link_code_expires_at = None
         session.commit()
-        upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.private_only"))
-        return
+        return  # not taken: the poll loop answers as to any other code in a group
     expires = _aware(pref.link_code_expires_at)
     if expires is None or expires < upd.now:
-        upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
-        return
+        return  # the poll loop answers as to an unknown code
     owner = session.get(User, pref.user_id)
     if owner is not None:
         hold_account(session, owner)
     session.refresh(pref)
-    if pref.link_code != arg.upper():  # dropped a moment ago
+    if pref.link_code != code:  # dropped a moment ago
         session.rollback()
-        upd.telegram.send_plain(chat_id, t.gettext("notifications.telegram.bad_code"))
         return
+    upd.handled = True
     if pref.telegram_chat_id and pref.telegram_chat_id != str(chat_id):
         cancel_resets(session, pref.user_id)
     link_made(session, pref.user_id, Channel.TELEGRAM.value, pref.telegram_chat_id, str(chat_id))

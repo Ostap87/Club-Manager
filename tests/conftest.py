@@ -29,6 +29,7 @@ from app.core.config import DEFAULT_MODULES, Settings
 from app.core.context import Actor
 from app.core.db import get_db, utcnow
 from app.core.models import Club, Role, User, UserClub
+from app.modules.notifications.codes import tries
 from tests.support import postgres, shard
 
 TEST_MODULES = [*DEFAULT_MODULES, "tests.support.sample_module"]
@@ -197,6 +198,12 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, exitstatu
 def session_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test begins with the club's clock at the moment of the run."""
     monkeypatch.setattr(clock, "_utcnow", lambda: SESSION_MOMENT)
+
+
+@pytest.fixture(autouse=True)
+def no_wrong_codes_yet() -> None:
+    """The count of wrong Telegram codes lives in the process: every test has its own."""
+    tries.reset()
 
 
 @pytest.fixture(autouse=True)

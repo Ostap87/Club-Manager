@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import secrets
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -50,6 +49,7 @@ from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
 from app.modules.athletes.queries import search
 from app.modules.athletes.service import CONTACTS, AthleteRepository
+from app.modules.notifications.codes import new_code
 from app.modules.notifications.models import Channel, NotificationPref
 from app.modules.telegram_hub.bot import clean_html, esc, plain, storage_ext
 from app.modules.telegram_hub.models import (
@@ -1185,10 +1185,9 @@ class HubService:
             ok = False
         if not ok:
             raise NotFound(f"{entity_type} {entity_id}")
-        code = "T" + secrets.token_hex(4).upper()
         row = TgLinkCode(
             club_id=self.club_id,
-            code=code,
+            code=new_code(),
             entity_type=entity_type,
             entity_id=entity_id,
             created_by=self.me,
