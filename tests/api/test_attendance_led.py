@@ -19,7 +19,7 @@ from app.modules.attendance.models import AttendanceSession
 from tests.api.conftest_b import athlete, club, set_level
 from tests.api.test_attendance_qr import Hall, _at, _scan
 from tests.api.test_attendance_scanner import _assign
-from tests.api.test_filters_trainings import JOURNAL, _get, _sessions
+from tests.api.test_filters_trainings import JOURNAL, _get, _offers, _sessions
 from tests.api.test_session_changes import _change, _slot_id
 from tests.conftest import ADMIN_PASSWORD, Seed, add_user, club_day, web_login
 
@@ -76,7 +76,7 @@ def test_the_coach_who_marks_a_scanned_sheet_is_named(
     # The same mark again changes nothing.
     _mark(coach_client, sheet.id, hall.athlete, "absent")
     assert _sheet(db).coach_user_id is None
-    assert _sessions(_get(admin_client, JOURNAL, coach=seed.coach.id)) == []
+    assert not _offers(_get(admin_client, JOURNAL), "coach")  # no sheet names anybody
     _mark(coach_client, sheet.id, hall.athlete, "present")
     assert _sheet(db).coach_user_id == seed.coach.id
     assert _sessions(_get(admin_client, JOURNAL, coach=seed.coach.id)) == [sheet.id]
