@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.backup import keys
 from app.modules.cloud import crypto
 
 KEY = crypto.file_key("app-secret-for-tests")
@@ -49,6 +50,17 @@ def test_files_round_trip(tmp_path: Path) -> None:
     crypto.encrypt_file(src, enc, KEY)
     crypto.decrypt_file(enc, out, KEY)
     assert out.read_bytes() == src.read_bytes()
+
+
+def test_the_key_from_the_page_reads_old_copies() -> None:
+    copy = crypto.encrypt_bytes(b"scan", KEY)
+    shown = keys.recovery_text(keys.BackupKey(KEY))
+    for typed in (shown, shown.lower().replace("-", " "), shown.replace("-", "")):
+        assert crypto.decrypt_bytes(copy, crypto.file_key("another secret", typed)) == b"scan"
+    slip = ("B" if shown[0] == "A" else "A") + shown[1:]
+    for wrong in (slip, shown[:-5]):  # never another key instead
+        with pytest.raises(crypto.CryptoError):
+            crypto.file_key("another secret", wrong)
 
 
 def test_exported_key_reads_old_copies() -> None:

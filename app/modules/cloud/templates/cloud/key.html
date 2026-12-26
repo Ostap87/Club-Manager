@@ -1,0 +1,74 @@
+{% extends "core/admin/layout.html" %}
+{% from "core/partials/_icons.html" import icon %}
+{% from "core/partials/_form.html" import csrf, field_error with context %}
+{% from "core/partials/_key_card.html" import key_card with context %}
+{% set settings_subpage = true %}
+{% block heading %}{{ _("cloud.key.title") }}{% endblock %}
+{% block subheading %}<p class="mt-1 max-w-2xl text-sm text-muted">{{ _("cloud.key.lead") }}</p>{% endblock %}
+{% macro show_button(label, cls) %}
+<form method="post" action="/admin/cloud/key/show" data-confirm-again>
+  {{ csrf() }}
+  <button type="submit" class="btn {{ cls }}">{{ icon("key", "size-4") }}{{ label }}</button>
+</form>
+{% endmacro %}
+{% block settings_content %}
+<div class="grid max-w-2xl gap-4" data-cloud-key="{{ k.state }}">
+
+{% if shown %}
+{{ key_card(shown, shown_number, {
+     "title": _("cloud.key.title"),
+     "text": _("cloud.key.show.text"),
+     "warning": _("cloud.key.show.warning"),
+     "file_title": _("cloud.key.file.title", number=shown_number),
+     "file_text": _("cloud.key.file.text"),
+     "file_name": _("cloud.key.file.name", number=shown_number),
+   }, "/admin/cloud/key", _("backup.enc.key.done") if k.saved else _("backup.enc.key.saved")) }}
+
+{% else %}
+<section class="card grid gap-3 p-5" aria-labelledby="ck-state">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="ck-state" class="card-title">{{ icon("lock", "size-5") }}{{ _("backup.enc.now") }}</h2>
+    <span class="badge {{ 'badge-success' if k.saved else 'badge-danger' if k.need or k.state == 'invalid' else 'badge-muted' }}">{{ _("cloud.key.state." ~ ("unsaved" if k.state == "changed" else k.state)) }}</span>
+  </div>
+  <p class="text-sm">{{ _("cloud.key.text." ~ k.state, number=(k.key.number if k.key else ""), old=k.saved_number) }}</p>
+  {% if k.copies %}
+  <p class="text-sm text-muted" data-cloud-key-copies>{{ ngettext("cloud.key.copies", k.copies) }}</p>
+  {% elif not k.need %}
+  <p class="text-sm text-muted">{{ _("cloud.key.unused") }}</p>
+  {% endif %}
+  {% if k.sealed %}<p class="text-sm text-muted" data-cloud-key-sealed>{{ _("cloud.key.sealed") }}</p>{% endif %}
+  {% if k.state != "invalid" %}
+  {% if not k.saved %}
+  <ol class="list-inside list-decimal space-y-1 text-sm text-muted">
+    <li>{{ _("cloud.key.step1") }}</li>
+    <li>{{ _("backup.enc.step2") }}</li>
+    <li>{{ _("cloud.key.step3") }}</li>
+  </ol>
+  {{ show_button(_("backup.enc.start"), "btn-primary") }}
+  {% else %}
+  <p class="text-sm text-muted">{{ _("backup.enc.key.keep") }}</p>
+  {{ show_button(_("backup.enc.key.again"), "btn-secondary") }}
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if not k.saved and k.state != "invalid" %}
+<section class="card grid gap-3 p-5" aria-labelledby="ck-confirm" data-cloud-key-confirm>
+  <h2 id="ck-confirm" class="card-title">{{ icon("check", "size-5") }}{{ _("backup.enc.confirm.title") }}</h2>
+  <p class="text-sm">{{ _("cloud.key.confirm.text") }}</p>
+  <form method="post" action="/admin/cloud/key/confirm" data-confirm-again class="grid gap-3">
+    {{ csrf() }}
+    <div>
+      <label class="label" for="f-answer">{{ _("backup.enc.confirm.field") }}</label>
+      <input class="input max-w-xs font-mono tracking-wider" id="f-answer" name="cloud_key_secret" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" required{% if errors.get("answer") %} aria-invalid="true" aria-describedby="answer-error"{% endif %}>
+      {{ field_error(errors, "answer") }}
+    </div>
+    <div><button type="submit" class="btn btn-primary">{{ icon("check", "size-4") }}{{ _("cloud.key.confirm.button") }}</button></div>
+  </form>
+</section>
+{% endif %}
+{% endif %}
+
+<p class="text-sm"><a class="font-medium text-accent-700 hover:underline dark:text-accent-400" href="/admin/cloud">{{ _("cloud.key.back") }}</a></p>
+</div>
+{% endblock %}

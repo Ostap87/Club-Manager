@@ -25,7 +25,12 @@ Not included, on purpose:
   up again, or an admin resets it (page `/admin/2fa`, or
   `python -m app.cli reset-2fa --username <name>`). To avoid that, copy `data/.secret_key`
   (or keep the same `SCM_SECRET_KEY`) to the new installation yourself and store it as
-  carefully as the backups.
+  carefully as the backups. Other secrets in the database are sealed with keys derived from
+  it too, so with a new key they are entered once more: the passwords of the mailboxes
+  ([mail.md](mail.md)), the password of the club's own outgoing mail server
+  ([notifications.md](notifications.md)) and the sign-in to Google Drive. The encrypted
+  copies in the cloud need the
+  [key of the cloud copies](cloud.md#encryption-and-the-key), saved beforehand.
 - `.backup-keys.json`: the keys of [encrypted backups](#encrypted-backups).
 - `restore-previous-*` folders (see below).
 

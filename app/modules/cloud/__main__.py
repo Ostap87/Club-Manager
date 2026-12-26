@@ -1,6 +1,7 @@
 """Cloud command line (disaster recovery and key export)::
 
-    python -m app.modules.cloud key-export        # print the cloud encryption key
+    python -m app.modules.cloud key-export        # print the cloud encryption key (the page
+                                                  # /admin/cloud/key shows it too)
     python -m app.modules.cloud fetch-backup [--name scm-backup-....zip]
     python -m app.modules.cloud restore-missing   # download files missing locally
     python -m app.modules.cloud decrypt FILE.enc [--out FILE]   # a copy downloaded by hand
@@ -50,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
         except crypto.WrongKey:
             target.unlink(missing_ok=True)
             raise SystemExit(
-                "Wrong encryption key: set SCM_CLOUD_ENCRYPTION_KEY to the exported key."
+                "Wrong encryption key: set SCM_CLOUD_ENCRYPTION_KEY to the saved key."
             ) from None
         except crypto.CryptoError:
             target.unlink(missing_ok=True)

@@ -756,7 +756,8 @@ new host; see [backup-restore.md](backup-restore.md#moving-between-docker-and-no
   - **Setup.** Create your own OAuth client of type "TVs and Limited Input devices" with
     the publishing status "In production", and set `SCM_CLOUD_GOOGLE_CLIENT_ID` /
     `SCM_CLOUD_GOOGLE_CLIENT_SECRET`.
-  - **Export the encryption key.** Run `python -m app.modules.cloud key-export` and keep
+  - **Save the encryption key.** *Копії в хмарі → Ключ хмарних копій* shows it to the
+    super-admin (or run `python -m app.modules.cloud key-export`). Keep
     the key away from the server. Without it, encrypted copies cannot be read after a
     disk loss.
   - Step by step, including disaster recovery: [cloud.md](cloud.md).

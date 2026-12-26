@@ -3,10 +3,11 @@
 **Files** (``SCMC1`` format): AES-256-GCM in chunks of 4 MiB, the format of
 ``app.core.sealed`` with the mark ``SCMC1``.
 
-The 32-byte key is ``SCM_CLOUD_ENCRYPTION_KEY`` when set (exported earlier with
+The 32-byte key is ``SCM_CLOUD_ENCRYPTION_KEY`` when set (saved earlier from the page
+``/admin/cloud/key`` as groups of letters and digits, or as the one line of
 ``python -m app.modules.cloud key-export``), otherwise derived with HKDF-SHA256 from the
 app secret key. **Losing that key makes encrypted cloud copies unreadable**: keep the
-exported key in a password manager. The key id (first 8 bytes of SHA-256 of the key) lets
+saved key in a password manager or on paper. The key id (first 8 bytes of SHA-256 of the key) lets
 a restore say "wrong key" instead of "corrupted".
 
 **Tokens** are encrypted like 2FA secrets: Fernet with a key derived (HKDF) from the app
@@ -24,6 +25,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.core import sealed
+from app.core.backup import keys
 from app.core.sealed import CHUNK, HEADER_LEN, Corrupted, CryptoError, WrongKey, key_id
 
 __all__ = [
@@ -42,6 +44,7 @@ __all__ = [
     "is_encrypted",
     "key_id",
     "open_token",
+    "parse_key",
     "seal_token",
 ]
 
@@ -54,16 +57,25 @@ def _hkdf(secret: str, info: bytes) -> bytes:
 
 
 def file_key(app_secret: str, configured: str = "") -> bytes:
-    """The 32-byte file key: the configured (exported) key, or derived from the app secret."""
+    """The 32-byte file key: the configured (saved) key, or derived from the app secret."""
     if configured:
-        try:
-            raw = base64.urlsafe_b64decode(configured.strip() + "==")
-        except ValueError as e:
-            raise CryptoError("SCM_CLOUD_ENCRYPTION_KEY is not valid base64") from e
-        if len(raw) != 32:
-            raise CryptoError("SCM_CLOUD_ENCRYPTION_KEY must encode 32 bytes")
-        return raw
+        return parse_key(configured)
     return _hkdf(app_secret, b"scm-cloud-files-v1")
+
+
+def parse_key(text: str) -> bytes:
+    """A saved key: the groups the page shows, or the line ``key-export`` prints."""
+    try:
+        return keys.parse_recovery(text).secret
+    except keys.KeyMistyped:
+        pass
+    try:
+        raw = base64.urlsafe_b64decode(text.strip() + "==")
+    except ValueError as e:
+        raise CryptoError("SCM_CLOUD_ENCRYPTION_KEY is not a saved key") from e
+    if len(raw) != sealed.KEY_LEN:
+        raise CryptoError("SCM_CLOUD_ENCRYPTION_KEY is not a whole key")
+    return raw
 
 
 def export_key(key: bytes) -> str:

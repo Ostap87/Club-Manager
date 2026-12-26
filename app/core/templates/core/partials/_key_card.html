@@ -1,0 +1,19 @@
+{% from "core/partials/_icons.html" import icon %}
+{# A key to save outside the server: of the backups (backup_encryption.html) and of the
+   cloud copies (cloud/key.html). Only ever in the answer to a POST, never on a page that can
+   be opened again. "words": title, text, warning, file_title, file_text, file_name. #}
+{% macro key_card(shown, number, words, back, back_label) %}
+<section class="card grid gap-4 p-5" aria-labelledby="enc-key" x-data="{ lines: {{ [words.file_title, shown, words.file_text]|tojson|forceescape }} }" data-encryption-key>
+  <h2 id="enc-key" class="card-title">{{ icon("key", "size-5") }}{{ words.title }}</h2>
+  <p class="text-sm">{{ words.text }}</p>
+  <p class="flex flex-wrap gap-x-3 gap-y-1 rounded-xl bg-tint/70 p-4 font-mono text-base tracking-wider" data-recovery-key="{{ shown }}">{% for group in shown.split("-") %}<span>{{ group }}{% if not loop.last %}<span class="sr-only">-</span>{% endif %}</span>{% endfor %}</p>
+  <p class="text-sm text-muted">{{ _("backup.enc.key.number") }}: <span class="font-mono">{{ number }}</span></p>
+  <div class="flex flex-wrap gap-2">
+    <button type="button" class="btn btn-secondary" data-filename="{{ words.file_name }}"
+            @click="const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], {type: 'text/plain'})); a.download = $el.dataset.filename; a.click(); URL.revokeObjectURL(a.href)">{{ icon("download", "size-4") }}{{ _("backup.enc.key.save_file") }}</button>
+    <button type="button" class="btn btn-secondary" data-copy="{{ shown }}">{{ icon("copy", "size-4") }}{{ _("common.copy") }}</button>
+  </div>
+  <div class="alert alert-warning" role="note">{{ words.warning }}</div>
+  <p><a class="btn btn-primary" href="{{ back }}">{{ back_label }}</a></p>
+</section>
+{% endmacro %}
