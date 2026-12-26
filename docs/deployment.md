@@ -553,10 +553,10 @@ settings).
    ```powershell
    git clone https://github.com/Ostap87/Club-Manager.git $env:USERPROFILE\club-manager
    cd $env:USERPROFILE\club-manager
-   uv sync --no-dev
+   uv sync --frozen --no-dev
    Copy-Item .env.example .env       # then edit it, see below
-   uv run --no-dev python scripts/tailwind.py build
-   uv run --no-dev python -m app.cli db upgrade
+   uv run --frozen --no-dev python scripts/tailwind.py build
+   uv run --frozen --no-dev python -m app.cli db upgrade
    ```
 
    In `.env` keep `SCM_ENV=prod` (secure cookies: Funnel serves HTTPS) and set
@@ -594,7 +594,8 @@ settings).
    ```
 
    The log is `%USERPROFILE%\club-manager-ops\logs\server.log` (one previous file is
-   kept once it passes 20 MB).
+   kept once it passes 20 MB). Every line of the program and of uvicorn begins with the
+   date, the time and the offset from UTC.
 
 4. Publish it and keep Tailscale running when nobody is signed in:
 
@@ -636,7 +637,7 @@ is refused.
 | the new version does not answer in 2 minutes | prints the commands that go back to the old version and the backup; what was entered after the backup is then no longer in the program | the new code and its migrations are in place; see `logs\server.log` |
 
 After failed migrations either remove the cause and run `update.cmd` again, or follow the
-printed commands (`git reset --keep <old commit>`, `uv sync --no-dev`, the CSS build,
+printed commands (`git reset --keep <old commit>`, `uv sync --frozen --no-dev`, the CSS build,
 `backup restore "<the backup>" --yes`, `db upgrade`,
 `schtasks /Change /TN ClubManager /ENABLE`, `schtasks /Run /TN ClubManager`; the
 restore keeps the present data in `data\restore-previous-<time>`).
@@ -654,9 +655,9 @@ cannot run at once: the second one ends with a message.
 `SCMUP_OLD` is the version before that update, `SCMUP_BACKUP` the backup made then,
 `SCMUP_WHEN` its date. **What was entered after that date is no longer in the program
 afterwards.** As administrator, in `club-manager`: `stop.cmd`, `git reset --keep <SCMUP_OLD>`,
-`uv sync --no-dev`, `uv run --no-dev python scripts\tailwind.py build`,
-`uv run --no-dev python -m app.cli backup restore "<SCMUP_BACKUP>" --yes`,
-`uv run --no-dev python -m app.cli db upgrade`, `schtasks /Run /TN ClubManager`.
+`uv sync --frozen --no-dev`, `uv run --frozen --no-dev python scripts\tailwind.py build`,
+`uv run --frozen --no-dev python -m app.cli backup restore "<SCMUP_BACKUP>" --yes`,
+`uv run --frozen --no-dev python -m app.cli db upgrade`, `schtasks /Run /TN ClubManager`.
 
 `run.cmd` does not start the server either when the migrations fail (an older version always
 fails on the database of a newer one), when the port is taken, or when `update-pending.txt`

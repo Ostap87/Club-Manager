@@ -111,7 +111,7 @@ set "SCM_BACKUP_OUT=%SCM_OPS%\update-backup.txt"
 rem (call) sets the code to 1: when the file after ">" cannot be opened, cmd does not run the
 rem command and keeps the code from before, which could be 0.
 (call)
-uv run --no-dev python -m app.cli backup create > "%SCM_BACKUP_OUT%"
+uv run --frozen --no-dev python -m app.cli backup create > "%SCM_BACKUP_OUT%"
 if not "%ERRORLEVEL%"=="0" goto backup_failed
 type "%SCM_BACKUP_OUT%"
 rem "Created <path> (<size>, <seconds> s)". Only the name is kept: "backup restore" finds it
@@ -164,10 +164,10 @@ if defined TARGET if not "%NEW%"=="%TARGET%" goto back
 
 echo [4/6] Dependencies and CSS
 set "WHY=uv sync (dependencies)"
-uv sync --no-dev
+uv sync --frozen --no-dev
 if not "%ERRORLEVEL%"=="0" goto back
 set "WHY=the CSS build"
-uv run --no-dev python scripts\tailwind.py build
+uv run --frozen --no-dev python scripts\tailwind.py build
 if not "%ERRORLEVEL%"=="0" goto back
 
 echo [5/6] Migrations
@@ -181,7 +181,7 @@ set "WASDIRTY=%SCMUP_DIRTY%"
 set SCMUP_DIRTY=1
 call :save
 if not "%ERRORLEVEL%"=="0" goto not_marked
-uv run --no-dev python -m app.cli db upgrade
+uv run --frozen --no-dev python -m app.cli db upgrade
 if not "%ERRORLEVEL%"=="0" goto migration_failed
 
 echo [6/6] Start server
@@ -236,7 +236,7 @@ goto untouched
 :backup_failed
 type "%SCM_BACKUP_OUT%"
 del "%SCM_BACKUP_OUT%" >nul 2>&1
-echo UPDATE NOT STARTED: the backup failed.
+echo UPDATE NOT STARTED: the backup failed (the reason is above).
 goto untouched
 
 :backup_unnamed
@@ -320,9 +320,9 @@ echo UPDATE FAILED at %WHY%. No migration was applied: the database is as it was
 echo Going back to the version that was running (%SCMUP_OLD%).
 git reset --keep %SCMUP_OLD%
 if not "%ERRORLEVEL%"=="0" goto back_failed
-uv sync --no-dev
+uv sync --frozen --no-dev
 if not "%ERRORLEVEL%"=="0" goto back_failed
-uv run --no-dev python scripts\tailwind.py build
+uv run --frozen --no-dev python scripts\tailwind.py build
 if not "%ERRORLEVEL%"=="0" goto back_failed
 del "%PENDING%"
 echo UPDATE FAILED at %WHY%. Remove the cause and run update.cmd once more.
@@ -343,8 +343,8 @@ echo The server is NOT started. No migration was applied. Run update.cmd again, 
 echo as administrator:
 echo   pushd "%SCM_APP%"
 echo   git reset --keep %SCMUP_OLD%
-echo   uv sync --no-dev
-echo   uv run --no-dev python scripts\tailwind.py build
+echo   uv sync --frozen --no-dev
+echo   uv run --frozen --no-dev python scripts\tailwind.py build
 echo   schtasks /Change /TN "%SCM_TASK%" /ENABLE
 echo   schtasks /Run /TN "%SCM_TASK%"
 exit /b 1
@@ -407,10 +407,10 @@ echo   pushd "%SCM_APP%"
 echo   schtasks /Change /TN "%SCM_TASK%" /DISABLE
 echo   powershell -NoProfile -ExecutionPolicy Bypass -File "%HELPER%" stop
 echo   git reset --keep %SCMUP_OLD%
-echo   uv sync --no-dev
-echo   uv run --no-dev python scripts\tailwind.py build
-echo   uv run --no-dev python -m app.cli backup restore "%SCMUP_BACKUP%" --yes
-echo   uv run --no-dev python -m app.cli db upgrade
+echo   uv sync --frozen --no-dev
+echo   uv run --frozen --no-dev python scripts\tailwind.py build
+echo   uv run --frozen --no-dev python -m app.cli backup restore "%SCMUP_BACKUP%" --yes
+echo   uv run --frozen --no-dev python -m app.cli db upgrade
 echo   schtasks /Change /TN "%SCM_TASK%" /ENABLE
 echo   schtasks /Run /TN "%SCM_TASK%"
 echo The restore keeps the present data in data\restore-previous-^<time^>. An encrypted

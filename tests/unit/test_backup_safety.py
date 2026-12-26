@@ -279,6 +279,67 @@ def test_a_database_that_is_not_one_can_still_be_replaced(data: Settings) -> Non
     assert (previous / "scm.db").read_bytes().startswith(b"this is not sqlite")
 
 
+# ---- the live database is damaged ----------------------------------------------------------
+
+
+def damage(settings: Settings) -> None:
+    """Every second page behind the first ones is overwritten: SQLite still opens the file."""
+    path = settings.data_dir / "scm.db"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE filler (value TEXT)")
+        conn.executemany("INSERT INTO filler VALUES (?)", [("x" * 500,)] * 400)
+        size = conn.execute("PRAGMA page_size").fetchone()[0]
+    pages = path.stat().st_size // size
+    with path.open("r+b") as fh:
+        for page in range(pages - 40, pages, 2):
+            fh.seek(page * size)
+            fh.write(b"\x5a" * size)
+
+
+@pytest.mark.parametrize("how", ["pages", "beginning"])
+def test_a_damaged_database_costs_no_good_backup(
+    data: Settings, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    data.backup_retention_count = 2
+    good = [backup.create_backup(data).name for _ in range(2)]
+    if how == "pages":
+        damage(data)
+    else:
+        (data.data_dir / "scm.db").write_bytes(b"this is not sqlite" * 300)
+    for _night in range(3):
+        with pytest.raises(backup.DatabaseDamaged, match="integrity check"):
+            backup.create_backup(data)
+    assert sorted(b.name for b in backup.list_backups(data)) == sorted(good)
+    assert not list(data.backups_dir.glob("*.part"))
+    health = backup.get_health(data)
+    assert (health.level, health.note) == ("error", "damaged")
+    assert health.status is not None and health.status["last_success_file"] == good[-1]
+    # update.cmd begins with this command: it ends with an error and says why.
+    monkeypatch.setattr(cli, "get_settings", lambda: data)
+    with pytest.raises(SystemExit, match="The database is damaged"):
+        cli.main(["backup", "create"])
+    # The way out stays open: the last good backup goes over the damaged database.
+    backup.restore_backup(data, data.backups_dir / good[-1])
+    assert marker(data) == ["live"]
+    backup.create_backup(data)
+    assert (backup.get_health(data).level, backup.get_health(data).note) == ("ok", None)
+
+
+def test_a_full_disk_is_not_called_a_damaged_database(
+    data: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(_conn: sqlite3.Connection) -> bool:
+        error = sqlite3.OperationalError("database or disk is full")
+        error.sqlite_errorcode = sqlite3.SQLITE_FULL
+        raise error
+
+    monkeypatch.setattr(service, "_is_whole", full)
+    with pytest.raises(backup.BackupError) as caught:
+        backup.create_backup(data)
+    assert not isinstance(caught.value, backup.DatabaseDamaged)
+    assert backup.get_health(data).note is None
+
+
 def test_a_restore_that_fails_while_moving_leaves_no_folder(
     data: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

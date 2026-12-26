@@ -131,6 +131,8 @@ def backups_create(db: DbSession, settings: SettingsDep, actor: SuperAdminActor)
         info = backup.create_backup(settings)
     except backup.BackupLocked:
         return redirect("/admin/backups", flash=("error", "backup.flash.locked"))
+    except backup.DatabaseDamaged:  # the page says what to do
+        return redirect("/admin/backups", flash=("error", "backup.flash.damaged"))
     except backup.BackupError:
         return redirect("/admin/backups", flash=("error", "backup.flash.failed"))
     _audit(db, "created", info.name)

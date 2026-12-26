@@ -51,6 +51,18 @@ Not included, on purpose:
 - With several uvicorn workers each worker schedules the job. A lock file
   (`data/backups/.lock`) prevents overlapping runs, and a run is skipped if a backup
   newer than 6 hours already exists, so you get one backup per day.
+- Whoever holds the lock freshens it every 30 seconds. One not freshened for 5 minutes was
+  left behind (the power went, the process was ended) and is taken over; until then a
+  backup or a restore answers "already running". The nightly backup that meets a lock does
+  not count as made: it is looked at again every 10 minutes.
+- **A damaged database.** Every backup checks its copy of the database
+  (`PRAGMA integrity_check`) before the archive is written. If the check fails, no backup
+  is made and **no older one is deleted**, so the last good copies stay, however many nights
+  pass. The page, the dashboard and "Потребує уваги" say "Базу даних пошкоджено"
+  (`database_damaged` in `status.json`), and `backup create` ends with an error, which also
+  stops `update.cmd` before it changes anything. Then: check the disk and
+  [restore](#restore-step-by-step) the newest backup that `backup check` calls whole. A
+  restore works over a damaged database, too: it is moved to `data/restore-previous-*`.
 - Retention applies to every backup, manual ones included. Only files named
   `scm-backup-YYYYMMDD-HHMMSS.zip` or `.scmenc` are ever deleted. The newest ones by
   name are kept, and always the backup that was just made, whatever its name says.
@@ -263,7 +275,7 @@ A backup you have never restored is a hope, not a backup. Every few months:
 
 The built-in backup supports SQLite only. With `SCM_DATABASE_URL` pointing to
 PostgreSQL, `backup create` fails with a clear message and the scheduler is not
-started. Use the database's own tools instead, for example:
+started; the check of the database above does not apply either. Use the database's own tools instead, for example:
 
 ```bash
 pg_dump --format=custom --file=scm-$(date +%Y%m%d).dump "$DATABASE_URL"

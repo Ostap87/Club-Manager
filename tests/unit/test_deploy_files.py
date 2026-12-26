@@ -210,7 +210,7 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
         ("call :server stop", "stop_failed"),
         ("git pull --ff-only", "pull_failed"),
         ("git merge --ff-only", "pull_failed"),
-        ("uv sync --no-dev", "back"),
+        ("uv sync --frozen --no-dev", "back"),
         ("tailwind.py build", "back"),
         ("db upgrade", "migration_failed"),
         ("call :start", "new_silent"),
@@ -249,7 +249,7 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
     assert (
         back.index("if defined SCMUP_DIRTY goto dirty")
         < back.index("git reset --keep %SCMUP_OLD%")
-        < back.index("uv sync --no-dev")
+        < back.index("uv sync --frozen --no-dev")
         < back.index("tailwind.py build")
         < back.index("goto start_old")
     )
@@ -267,6 +267,22 @@ def test_the_windows_update_never_calls_a_failure_fine() -> None:
     assert "call :server confirm -Since %SINCE%" in parts["start"]
     confirm = _read("deploy/windows/server.ps1").partition("function Confirm-Start")[2]
     assert "Get-Health) -ne 200" in confirm and "-lt $Since" in confirm
+
+
+def test_uv_on_windows_installs_what_the_lock_file_says() -> None:
+    """Without ``--frozen`` uv may choose other versions and write them into ``uv.lock``,
+    which then stands in the way of the next ``git pull``."""
+    cmd = [f"deploy/windows/{name}.cmd" for name in ("run", "update", "reset-2fa")]
+    for name in cmd:
+        code = "\n".join(_sections(_read(name)).values())
+        commands = re.findall(r"^(?:echo +)?uv (?:sync|run) .*", code, re.MULTILINE)
+        assert commands, name
+        for command in commands:  # those that are printed to be typed, too
+            assert re.match(r"(?:echo +)?uv (?:sync|run) --frozen --no-dev\b", command), command
+    # What people copy: every command for an installation (without the tools of tests).
+    for name in (*cmd, "docs/deployment.md", "docs/security/incident.md"):
+        text = _read(name)
+        assert text.count("--no-dev") == text.count("--frozen --no-dev") > 0, name
 
 
 def test_the_windows_stop_says_how_it_ended() -> None:

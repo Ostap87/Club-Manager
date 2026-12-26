@@ -556,6 +556,11 @@ def test_backups_until_one_succeeds(
     [item] = _of(admin_client, "attention.backup")
     assert item["title"].startswith("Дата останньої копії давніша")
     assert "дату й час на комп'ютері" in item["title"]
+    # The database itself is damaged: said so, with what to do.
+    health.level, health.note = "error", "damaged"
+    [item] = _of(admin_client, "attention.backup")
+    assert item["title"].startswith("Базу даних пошкоджено")
+    assert "Не видаляйте їх" in item["detail"] and item["tone"] == "danger"
     health.note, archive[0] = None, None
     health.level, health.last_success_at = "ok", utcnow()
     [item] = _of(admin_client, "attention.backup")
