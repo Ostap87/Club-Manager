@@ -34,7 +34,9 @@
   {% if health.note == "clock" %}
   <p class="mt-3 text-sm" data-backup-clock>{{ _("backup.status.clock") }}</p>
   {% endif %}
-  {% if health.level == "error" and st.error %}
+  {% if health.note == "damaged" %}
+  <p class="mt-3 text-sm text-danger-fg" data-backup-database-damaged>{{ _("backup.status.damaged") }}</p>
+  {% elif health.level == "error" and st.error %}
   <p class="mt-3 text-sm text-rose-700 dark:text-rose-300">{{ _("backup.status.error") }}: <span class="font-mono text-xs">{{ st.error }}</span></p>
   {% endif %}
   <p class="mt-3 text-sm text-muted">{{ _("backup.create.hint", n=retention) }}</p>

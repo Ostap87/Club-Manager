@@ -84,6 +84,24 @@ def test_admin_backups_page_and_form(admin_client: TestClient) -> None:
     assert "/download" in page.text
 
 
+@pytest.mark.sqlite_only("the built-in backups are of SQLite; PostgreSQL has pg_dump")
+def test_a_damaged_database_is_named_to_the_owner(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.backup import service
+
+    create(admin_client)
+    enable_widgets(admin_client, "last_backup")
+    monkeypatch.setattr(service, "_is_whole", lambda _conn: False)
+    token = page_csrf(admin_client, "/admin/backups")
+    r = admin_client.post("/admin/backups", data={"csrf_token": token})
+    assert "Копію не створено: базу даних пошкоджено" in r.text
+    assert "data-backup-database-damaged" in r.text
+    assert "відновити дані з останньої справної копії" in r.text
+    assert "integrity check" not in r.text  # the technical words stay in the file
+    assert "Базу даних пошкоджено" in admin_client.get("/").text
+
+
 def test_dashboard_widget_for_admin(admin_client: TestClient, coach_client: TestClient) -> None:
     # The block itself: "no backup yet" on «Потребує уваги» leads to the same page.
     block = 'aria-labelledby="w-last_backup"'

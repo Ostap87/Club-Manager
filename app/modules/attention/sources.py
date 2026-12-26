@@ -48,6 +48,8 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
         level = "missing"  # the last archive is not where it was written
     elif level == "warn" and health.note == "clock":
         level = "clock"  # the backup is there; its date is before that of older ones
+    elif level == "error" and health.note == "damaged":
+        level = "damaged"  # the database itself: older backups are kept, no new one is made
     since = q.day(health.last_success_at) if health.last_success_at else None
     subject = q.t.gettext("attention.backup.subject")
     if level != "ok":
@@ -56,6 +58,7 @@ def backups(q: AttentionQuery) -> Iterator[AttentionItem]:
             occurrence=level,
             title=q.t.gettext(f"attention.backup.{level}"),
             subject=subject,
+            detail=q.t.gettext("attention.backup.damaged_detail") if level == "damaged" else "",
             since=since,
             tone=WARNING if level in ("warn", "clock") else DANGER,
             href=PAGE,

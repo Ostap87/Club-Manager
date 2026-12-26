@@ -19,7 +19,7 @@ from app.core.backup.service import (
 )
 from app.core.config import Settings
 from app.core.db import utcnow
-from app.core.jobs import ScheduledJob, run_due
+from app.core.jobs import JobPostponed, ScheduledJob, run_due
 
 log = logging.getLogger("scm.backup")
 
@@ -30,6 +30,9 @@ MIN_INTERVAL = timedelta(hours=6)
 
 
 def run_scheduled_backup(settings: Settings) -> None:
+    """``JobPostponed`` when somebody else holds the lock: the night counts as done only when
+    a backup is there. The next look (``jobs.catch_up``) finds the one that was being made,
+    or makes it; a lock left by a process that is gone is dead by then."""
     now = utcnow()
     # A copy dated later than now was made while the clock was ahead: it says nothing.
     latest = next((b for b in list_backups(settings) if b.created_at <= now), None)
@@ -38,8 +41,8 @@ def run_scheduled_backup(settings: Settings) -> None:
         return
     try:
         create_backup(settings)
-    except BackupLocked:
-        log.info("Scheduled backup skipped: another run holds the lock")
+    except BackupLocked as e:
+        raise JobPostponed from e
     except BackupError:
         log.error("Scheduled backup failed; see data/backups/status.json")
 
