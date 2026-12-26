@@ -148,6 +148,8 @@ if not "%ERRORLEVEL%"=="0" goto stop_failed
 
 echo [3/6] git pull
 set "WHY=git pull"
+rem uv of an earlier version may have rewritten this file: git would then refuse the new one.
+git checkout -q HEAD -- uv.lock 2>nul
 if defined TARGET goto release
 git pull --ff-only
 if not "%ERRORLEVEL%"=="0" goto pull_failed

@@ -211,6 +211,7 @@ class Pc:
 
     def release(self, version: str) -> str:
         (self.origin / "VERSION").write_text(version)
+        (self.origin / "uv.lock").write_text(f"packages of {version}\n")
         _git(self.origin, "add", "-A")
         _git(self.origin, "commit", "-q", "-m", version)
         _git(self.origin, "tag", f"v{version}.0.0")
@@ -818,6 +819,14 @@ def test_a_failed_pull_starts_the_old_version_again(pc: Pc) -> None:
     assert code == 1 and "is running again" in out
     assert pc.untouched() is False and pc.head == pc.v1  # run.cmd did its own "db upgrade"
     assert pc.read("schema") == "1" and pc.answer() == "1" and not pc.disabled
+
+
+def test_a_rewritten_package_list_does_not_stop_the_update(pc: Pc) -> None:
+    pc.serve()
+    (pc.app / "uv.lock").write_text("written again by uv\n")
+    code, out = pc.script("update.cmd")
+    assert code == 0, out
+    assert pc.head == pc.v2 and (pc.app / "uv.lock").read_text() == "packages of 2\n"
 
 
 def test_an_old_server_is_not_taken_for_the_new_one(pc: Pc) -> None:
