@@ -59,7 +59,7 @@
   </div>
   <div>
     <label class="flex items-start gap-2 text-sm" for="f-consent">
-      <input class="checkbox mt-0.5" id="f-consent" name="consent" type="checkbox" required{% if errors.consent %} aria-invalid="true" aria-describedby="consent-error"{% endif %}>
+      <input class="checkbox mt-0.5" id="f-consent" name="consent" type="checkbox" required{% if v.get("consent") %} checked{% endif %}{% if errors.consent %} aria-invalid="true" aria-describedby="consent-error"{% endif %}>
       <span>{{ _("trials.field.consent_text") }}{% if info.privacy_url %} <a class="text-accent-700 hover:underline dark:text-accent-400" href="{{ info.privacy_url }}" target="_blank" rel="noopener noreferrer" data-trial-privacy>{{ _("trials.public.privacy") }}</a>{% endif %}</span>
     </label>
     {{ field_error(errors, "consent") }}

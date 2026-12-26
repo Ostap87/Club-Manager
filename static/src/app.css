@@ -940,11 +940,13 @@
     backdrop-filter: var(--backdrop-card);
   }
   .toast::before { @apply size-2 shrink-0 rounded-full bg-info-dot content-['']; }
-  .toast > span { @apply flex-1; }
+  .toast > span { @apply min-w-0 flex-1; overflow-wrap: anywhere; }
   .toast-success::before { @apply bg-success-dot; }
   .toast-warning::before { @apply bg-warning-dot; }
   .toast-error::before { @apply bg-danger-dot; }
-  .toast-close { @apply text-lg leading-none text-icon hover:text-fg; }
+  .toast-close {
+    @apply -my-1 -mr-2 grid size-8 shrink-0 place-items-center rounded-full text-lg leading-none text-icon hover:text-fg;
+  }
   .modal-backdrop { @apply fixed inset-0 z-40 bg-overlay backdrop-blur-sm; }
   .modal {
     @apply fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2
@@ -1040,7 +1042,7 @@
   @media (pointer: coarse) {
     .btn { min-height: 2.75rem; }
     .btn-sm { @apply px-3 text-sm; min-height: 2.75rem; }
-    .btn-icon { @apply size-11; }
+    .btn-icon, .toast-close { @apply size-11; }
     .btn-icon-sm, .btn-sm.btn-icon { @apply size-11; }
     .input { min-height: 2.75rem; font-size: 1rem; }
     .nav-link, .nav-link-child { @apply py-2.5; }

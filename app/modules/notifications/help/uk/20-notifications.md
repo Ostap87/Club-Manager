@@ -4,7 +4,7 @@ summary: Де читати сповіщення, як обрати, про що 
 section: comms
 order: 20
 audience: staff
-paths: /notifications
+paths: /notifications, /admin/notifications
 ---
 
 Програма сама нагадує про важливе. Сповіщення надходять у програму, а за вашим вибором — ще й у Telegram або на пошту.

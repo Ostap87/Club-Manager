@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -248,8 +249,8 @@ def test_a_bad_file_is_left_out_and_reported_once(
         for _ in range(5):
             assert [c.title for c in all_chapters(fresh=True)] == ["Good"]
         # The help button of every page asks too: it must not fail either.
-        actor = Actor("u", "u", "c", Role.ADMIN)
-        assert page_help(actor, "/athletes") == "/help"
+        nobody = cast(Any, None)  # no chapter for the page: nothing to ask the database
+        assert page_help(nobody, Actor("u", "u", None, Role.ADMIN), nobody, "/athletes") == "/help"
     assert len(caplog.records) == 3  # two unreadable files and one repeated address, once
 
 
@@ -337,6 +338,21 @@ def test_chapter_for_path_takes_the_longest_prefix() -> None:
     assert chapter_for_path([a, home], "/") is home
     assert chapter_for_path([a, home], "/athletes") is a
     assert chapter_for_path([a, home], "/help") is None
+
+
+def test_a_star_in_a_path_is_one_part_of_the_address() -> None:
+    people = _chapter("people", "P", "", ("/athletes",))
+    csv = _chapter("csv", "C", "", ("/athletes/csv/family",))
+    family = _chapter("family", "F", "", ("/athletes/*/family", "/family"))
+    every = [people, family, csv]
+    assert chapter_for_path(every, "/athletes/01ABC/family") is family
+    assert chapter_for_path(every, "/athletes/01ABC/family/add") is family
+    assert chapter_for_path(every, "/athletes/01ABC") is people
+    assert chapter_for_path(every, "/athletes/family") is people
+    assert chapter_for_path(every, "/athletes/csv/family") is csv  # the exact one wins
+    # "Open this page" needs one address.
+    assert family.page == "/family" and people.page == "/athletes"
+    assert _chapter("x", "X", "", ("/athletes/*/family",)).page is None
 
 
 # ---- Every chapter of the manual ---------------------------------------------------------

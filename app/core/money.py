@@ -26,6 +26,11 @@ def parse_money(raw: object) -> Decimal | None:
         return None
 
 
+def currency_sign(currency: str) -> str:
+    """How a sum shows its currency: "₴"; one without a sign by its code."""
+    return SYMBOLS.get(currency, currency)
+
+
 def fmt_money(value: Decimal | None, currency: str = "UAH") -> str:
     if value is None:
         return ""
@@ -34,4 +39,4 @@ def fmt_money(value: Decimal | None, currency: str = "UAH") -> str:
     text = whole.replace(",", NBSP)
     if frac != "00":
         text += "," + frac
-    return f"{text}{NBSP}{SYMBOLS.get(currency, currency)}"
+    return f"{text}{NBSP}{currency_sign(currency)}"

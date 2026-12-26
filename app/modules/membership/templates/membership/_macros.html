@@ -56,7 +56,7 @@
       {{ error_summary(pe, {"amount": _("membership.payment.amount"), "paid_on": _("membership.payment.paid_on"), "method": _("membership.payment.method")}, {"amount": "pay-amount-" ~ m.id, "paid_on": "pay-date-" ~ m.id, "method": "pay-method-" ~ m.id}) }}
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
-          {{ field_label("pay-amount-" ~ m.id, _("membership.payment.amount"), required=True) }}
+          {{ field_label("pay-amount-" ~ m.id, _("membership.payment.amount_in", currency=m.currency|currency_sign) if m.currency else _("membership.payment.amount"), required=True) }}
           <input class="input tabular-nums{% if pe.amount %} input-invalid{% endif %}" id="pay-amount-{{ m.id }}" name="amount" inputmode="decimal" required x-ref="amount" value="{{ pv.amount or '' }}"{{ pay_invalid(pe, "amount", pid) }}>
           {{ pay_error(pe, "amount", pid) }}
           {% if debt > 0 %}

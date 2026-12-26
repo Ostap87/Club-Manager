@@ -228,6 +228,13 @@ page without any code in the template. The styles are in `static/src/behaviour.c
 - A refused payment reopens the payment dialog with the entered values and its errors
   (no second flash); when the page cannot show that dialog, the error comes as the flash.
 
+### Messages
+
+- A success or a piece of news goes away after 4 seconds, not while the pointer or the
+  focus is on a message. An error and a warning stay until they are closed.
+- At most three that stay are shown at once, two on a phone, and one that goes away by
+  itself; the same message again replaces the old one. Closing one with the keyboard gives the focus to the next, or back to the page.
+
 ### No connection
 
 - When an HTMX request cannot reach the server, the toast «Немає зв'язку із сервером.»
