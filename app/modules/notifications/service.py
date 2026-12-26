@@ -4,7 +4,6 @@ user's own preferences and inbox, and the admin delivery log."""
 from __future__ import annotations
 
 import re
-import secrets
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -31,6 +30,7 @@ from app.modules.athletes.domain import normalize_email
 from app.modules.athletes.models import Discipline, MemberClub
 from app.modules.athletes.service import MemberClubService
 from app.modules.notifications.cabinet import RULE_KINDS as CABINET_KINDS
+from app.modules.notifications.codes import new_code
 from app.modules.notifications.delivery import (
     Recipient,
     cancel_resets,
@@ -548,7 +548,7 @@ class PrefService:
             raise ValidationFailed({"current_password": problem})
         note(self.session, user, Channel.TELEGRAM.value)  # link_made: what the code did
         pref = self.get()
-        pref.link_code = secrets.token_hex(4).upper()
+        pref.link_code = new_code()
         pref.link_code_expires_at = (now or utcnow()) + LINK_CODE_TTL
         if pref not in self.session:
             self.session.add(pref)

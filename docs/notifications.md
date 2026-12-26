@@ -53,7 +53,10 @@ update that fails in one handler still reaches the others, and the offset still 
 
 A module that knows whether a person has blocked the bot says so at `telegram.chat_closed`
 (`(session, chat_id) -> bool`); «Це не я» does not link such a chat again.
-A `/start CODE` that no handler recognises gets the "code is invalid" answer. A handler
+A `/start CODE` that no handler takes gets one and the same answer, whether the code is
+unknown, used or expired. After 5 of them in an hour the chat is told so once, and for an
+hour its codes are neither looked up nor answered; ordinary messages still arrive. The
+count is kept in the memory of the process (a restart forgets it). A handler
 that answered a command marks the update as handled (`update.handled`), so that the poll
 loop does not answer it a second time.
 
@@ -267,7 +270,8 @@ in their own rules. Entries with no member club are for admins only.
 1. The user opens **My profile -> Notifications** (`/me/notifications`) and presses
    **Connect Telegram**.
 2. They send the shown command `/start CODE` to the bot. When
-   `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` is set, the "Open the bot" button fills it in.
+   `SCM_NOTIFY_TELEGRAM_BOT_USERNAME` is set, the "Open the bot" button fills it in. A
+   typed code may be in small letters, with or without hyphens.
 3. The code is valid for 15 minutes. The connection appears within a minute.
 4. **Disconnect** removes the chat id.
 

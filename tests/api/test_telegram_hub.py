@@ -480,7 +480,7 @@ def test_link_code_reply_and_incoming_files(
     code = admin_client.post(
         "/api/v1/telegram/link-codes", json={"entity_type": "athlete", "entity_id": athlete_id}
     ).json()["code"]
-    assert code.startswith("T")
+    assert re.fullmatch(r"[A-Z2-7]{16}", code)
     small, large = "f-small", "f-large"
     tg.files[small] = b"%PDF small"
     tg.updates = [

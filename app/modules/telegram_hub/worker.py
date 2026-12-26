@@ -713,7 +713,16 @@ def _media(session: Session, bot: BotApi, on: Callable[[str], bool], stats: dict
         return
     rows = session.scalars(
         select(TgMessage)
-        .where(TgMessage.media_state == MediaState.PENDING.value)
+        .outerjoin(TgConversation, TgConversation.id == TgMessage.conversation_id)
+        .where(
+            or_(
+                TgMessage.media_state == MediaState.PENDING.value,
+                and_(
+                    TgMessage.media_state == MediaState.WAITING.value,
+                    TgConversation.entity_type.is_not(None),
+                ),
+            )
+        )
         .order_by(TgMessage.created_at)
         .limit(MEDIA_PER_RUN)
     ).all()
