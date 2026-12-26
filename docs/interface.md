@@ -232,8 +232,8 @@ page without any code in the template. The styles are in `static/src/behaviour.c
 
 - A success or a piece of news goes away after 4 seconds, not while the pointer or the
   focus is on a message. An error and a warning stay until they are closed.
-- At most three are shown at once, two on a phone; the same message again replaces the old
-  one. Closing one with the keyboard gives the focus to the next, or back to the page.
+- At most three that stay are shown at once, two on a phone, and one that goes away by
+  itself; the same message again replaces the old one. Closing one with the keyboard gives the focus to the next, or back to the page.
 
 ### No connection
 

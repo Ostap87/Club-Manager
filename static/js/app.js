@@ -60,17 +60,16 @@
           this.since = Date.now();
           this.follow();
         },
-        // So few at once that they do not cover the page: the oldest one that would go away
-        // by itself goes first, then the oldest one.
+        // So few at once that they do not cover the page: the newest of those that stay, and
+        // one that goes away by itself. News never takes the place of an unread error.
         makeRoom: function () {
-          var most = window.matchMedia("(max-width: 767px)").matches ? 2 : 3;
+          var narrow = window.matchMedia("(max-width: 767px)").matches;
           var shown = this.items.filter(function (t) { return t.visible; });
-          while (shown.length > most) {
-            var older = shown.slice(0, -1);
-            var gone = older.filter(function (t) { return !t.stays; })[0] || older[0];
-            shown.splice(shown.indexOf(gone), 1);
-            this.dismiss(gone.id);
-          }
+          var stay = shown.filter(function (t) { return t.stays; });
+          var pass = shown.filter(function (t) { return !t.stays; });
+          stay.slice(0, narrow ? -2 : -3).concat(pass.slice(0, -1)).forEach(function (t) {
+            this.dismiss(t.id);
+          }, this);
         },
         wait: function (item) {
           if (item.stays) return;

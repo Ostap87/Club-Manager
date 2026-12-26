@@ -272,15 +272,19 @@ def test_messages_do_not_pile_up(browser: Browser, base_url: str) -> None:
         _say(page, "error", f"Не вдалося зберегти зміни номер {i}. Спробуйте ще раз трохи згодом.")
     expect(toasts).to_have_count(2)
     expect(toasts.last).to_contain_text("номер 3")
-    # News takes no place of an error that nobody closed for long.
+    # News stands under the errors and takes the place of older news, not of an error.
     _say(page, "success", "Збережено")
-    expect(page.locator(".toast-error:visible")).to_have_count(1)
+    _say(page, "success", "Збережено ще раз")
+    expect(page.locator(".toast-success:visible")).to_have_count(1)
+    expect(page.locator(".toast-error:visible")).to_have_count(2)
     box = page.locator("[data-toasts]").bounding_box()
-    assert box and box["height"] < 740 / 3
+    assert box and box["height"] < 740 * 0.4
     for close in page.locator(".toast-close:visible").all():
         size = close.bounding_box()
         assert size and size["width"] >= 44 and size["height"] >= 44
-    page.locator(".toast-error:visible .toast-close").tap()
+    for left in (1, 0):
+        page.locator(".toast-error:visible .toast-close").first.tap()
+        expect(page.locator(".toast-error:visible")).to_have_count(left)
     expect(page.locator(".toast-error")).to_have_count(0)
     expect(toasts).to_have_count(0, timeout=7000)  # the success does not wait for the finger
     context.close()
