@@ -24,6 +24,7 @@ from app.modules.cloud import __main__ as cli
 from app.modules.cloud import crypto, service, sync
 from app.modules.cloud.models import CloudAccount, CloudObject, CloudSettings
 from tests.api.conftest_b import athlete, club
+from tests.api.test_admin_rights import RIGHTS
 from tests.api.test_attention import _of
 from tests.api.test_cloud import (  # noqa: F401 - ``fake`` is a fixture
     _cert,
@@ -51,9 +52,13 @@ def no_key_in_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def manager(app: FastAPI, db: Session, seed: Seed) -> Iterator[TestClient]:
-    """An administrator who is not the super-administrator."""
-    add_user(db, seed.club, "manager", ADMIN_PASSWORD, Role.ADMIN)
+def manager(
+    app: FastAPI, admin_client: TestClient, db: Session, seed: Seed
+) -> Iterator[TestClient]:
+    """An administrator with the right to the cloud's settings, not the super-administrator."""
+    user = add_user(db, seed.club, "manager", ADMIN_PASSWORD, Role.ADMIN)
+    right = {"user_id": user.id, "right": "admin.options", "level": "write"}
+    assert admin_client.put(RIGHTS, json=right).status_code < 300
     with TestClient(app) as c:
         web_login(c, "manager", ADMIN_PASSWORD)
         yield c
