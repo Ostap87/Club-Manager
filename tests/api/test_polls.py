@@ -558,8 +558,12 @@ def test_coach_reads_the_own_poll_and_needs_write_to_close(
     poll = ask(coach_client, [a])
     vote(_signed_in(app, "pupil"), a, poll, 0)
     assert [x["athlete_id"] for x in results(coach_client, poll)["answers"]] == [a]
-    set_level(admin_client, seed, "broadcast", "read")
     assert _csv(coach_client, poll).status_code == 200
+    assert "data-poll-csv" in coach_client.get(f"/polls/{poll}").text
+    set_level(admin_client, seed, "broadcast", "read")
+    # Reads the results, takes no file of them.
+    assert {_csv(coach_client, poll, p).status_code for p in ("", "/api/v1")} == {403}
+    assert "data-poll-csv" not in coach_client.get(f"/polls/{poll}").text
     assert coach_client.post(f"/api/v1/polls/{poll}/close").status_code == 403
     assert f'action="/polls/{poll}/close"' not in coach_client.get(f"/polls/{poll}").text
     # The athlete moves to a club the coach does not work with: counted, not named.
@@ -568,6 +572,7 @@ def test_coach_reads_the_own_poll_and_needs_write_to_close(
     assert r.status_code == 200, r.text
     r2 = results(coach_client, poll)
     assert (r2["voted"], r2["answers"], r2["unseen"]) == (1, [], 1)
+    set_level(admin_client, seed, "broadcast", "write")
     assert "Учень" not in _csv(coach_client, poll).text
     assert "Учень" not in coach_client.get(f"/polls/{poll}").text
 

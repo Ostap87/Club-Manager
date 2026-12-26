@@ -17,12 +17,14 @@ from app.core.errors import ValidationFailed
 from app.core.filters import QUICK, Field, FilterBar, Option, multi_params
 from app.core.i18n import Translator
 from app.core.models import Role
+from app.core.rbac.service import PermissionService
 from app.core.search import matches, words
 from app.core.watch import count_export
 from app.core.web.release import APIRouter
 from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.extensions import PortalBrief
 from app.modules.athletes.models import Athlete
+from app.modules.broadcast.engine import RESOURCE
 from app.modules.broadcast.service import CREATE
 from app.modules.polls.models import Poll, PollChannel
 from app.modules.polls.results import to_csv
@@ -39,6 +41,8 @@ from app.modules.polls.service import MyPoll, PollService, polls_of, waiting_for
 from app.modules.polls.voting import aware, cast_vote, is_open
 from app.modules.portal.pages import choose
 from app.modules.portal.service import PortalService, cabinets_on
+
+EXPORT = f"{RESOURCE}.export"
 
 web = APIRouter(include_in_schema=False)
 api = APIRouter(tags=["polls"])
@@ -102,11 +106,17 @@ def results_page(
         waiting=waiting,
         open=is_open(poll),
         can_close=svc.can_close(poll),
+        can_export=perms.can(EXPORT),
     )
 
 
-def _csv(svc: PollService, poll_id: str, page: Page, db: Session) -> Response:
+def _csv(
+    poll_id: str, page: Page, db: Session, ctx: ClubContext, perms: PermissionService
+) -> Response:
+    """The file needs the right to export broadcasts, not only to read them."""
+    svc = PollService(db, ctx, perms)
     poll, b = svc.get(poll_id)
+    perms.require(EXPORT)
     results = svc.results(poll, b)
     body = to_csv(poll, results, page.t, page.fmt_dt)
     # An anonymous poll names nobody: no people leave with its file.
@@ -125,7 +135,7 @@ def _csv(svc: PollService, poll_id: str, page: Page, db: Session) -> Response:
 def results_csv(
     poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, _confirmed: Confirmed
 ) -> Response:
-    return _csv(PollService(db, ctx, perms), poll_id, page, db)
+    return _csv(poll_id, page, db, ctx, perms)
 
 
 @web.post("/polls/{poll_id}/close")
@@ -275,7 +285,7 @@ def api_csv(
     poll_id: str, page: PageDep, db: DbSession, ctx: ClubCtx, perms: Perms, _confirmed: Confirmed
 ) -> Response:
     """The same results as a file (UTF-8 with BOM, ``;``)."""
-    return _csv(PollService(db, ctx, perms), poll_id, page, db)
+    return _csv(poll_id, page, db, ctx, perms)
 
 
 @api.post("/polls/{poll_id}/close", response_model=PollOut)

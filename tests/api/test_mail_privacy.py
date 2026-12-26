@@ -16,11 +16,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.models import AuditLog, PermissionGrant, Role, User
+from app.modules.helpers.models import Helper
 from app.modules.mail import sync
 from app.modules.mail.fake import FakeServer
 from app.modules.mail.models import MailMessage, MailOutbox
 from app.modules.mail.router import MAX_UPLOADS
-from tests.api.conftest_b import club, disable_module, menu_with_tabs
+from tests.api.conftest_b import club, disable_module, menu_with_tabs, set_level
 from tests.api.test_athletes import ADULT
 from tests.api.test_mail_sync import PASSWORD, connect, full_sync, inbox_raw, messages, run_jobs
 from tests.conftest import ADMIN_PASSWORD, COACH_PASSWORD, Seed, add_user, page_csrf, web_login
@@ -590,3 +591,23 @@ def test_a_paused_letter_opened_by_another_writer_shows_no_hidden_copy_and_no_do
     own = {**send, "csrf_token": page_csrf(coach2, "/mail"), "letter": new.id}
     assert coach2.post("/mail/compose", data=own, follow_redirects=False).status_code == 303
     assert len(db.scalars(select(AuditLog).where(AuditLog.action == "mail_rewritten")).all()) == 1
+
+
+def test_compose_takes_the_address_of_a_helper_from_readers_of_helpers(
+    clients: dict[str, TestClient], db: Session, seed: Seed, server: FakeServer, jobs: list
+) -> None:
+    coach = clients["coach"]
+    connect(coach)
+    person = Helper(
+        club_id=seed.club.id,
+        owner_user_id=seed.coach.id,
+        first_name="Помічник",
+        email="helper@example.org",
+    )
+    db.add(person)
+    db.commit()
+    page = f"/mail/compose?helper={person.id}"
+    for level, filled in (("none", False), ("read", True)):
+        assert set_level(clients["admin"], seed, "helper", level) == 204
+        r = coach.get(page)
+        assert r.status_code == 200 and ('value="helper@example.org"' in r.text) is filled

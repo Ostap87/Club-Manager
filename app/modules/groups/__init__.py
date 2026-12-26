@@ -46,6 +46,7 @@ from app.modules.groups.service import (
     resolve_roster,
     source_names,
     training_closed,
+    training_leader,
 )
 from app.modules.groups.spells import sizes, spells
 from app.modules.groups.summary import summary as block_summary
@@ -119,6 +120,7 @@ module = ModuleSpec(
                 trainings=day_trainings,
                 resource=GROUP,
                 closed=training_closed,
+                leader=training_leader,
                 names=source_names,
                 spells=spells,
                 sizes=sizes,

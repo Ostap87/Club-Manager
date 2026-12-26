@@ -120,6 +120,10 @@ class RosterSource:
     # (session, ctx, value, day, start as "HH:MM" or "") -> why the training of that day
     # and hour cannot be marked, or None
     closed: Callable[[Session, ClubContext, str, date, str], Closed | None] | None = None
+    # (session, ctx, value, day, start as "HH:MM" or "") -> the account of the one who
+    # leads the training of that day and hour (the substitute instead of the coach), or
+    # None. No viewer: a rule of the schedule
+    leader: Callable[[Session, ClubContext, str, date, str], str | None] | None = None
     # (session, ctx) -> everything of this source the viewer may see, the switched-off too:
     # the journal names its trainings by it and is filtered by it
     names: Callable[[Session, ClubContext], list[SourceName]] | None = None

@@ -22,6 +22,7 @@ from app.core.web.templating import Page, PageDep, redirect
 from app.modules.athletes.disciplines import expand_ids
 from app.modules.athletes.filters import club_field, people_bar
 from app.modules.athletes.models import Athlete
+from app.modules.athletes.queries import scoped
 from app.modules.attendance.extensions import SourceName
 from app.modules.attendance.marking import DAY, JOURNAL, tabs
 from app.modules.attendance.models import MARK_SOURCE_QR, AttendanceSession, MarkStatus
@@ -106,6 +107,14 @@ async def mark_save(
 
 
 # ---- web: history ---------------------------------------------------------------------
+
+
+def _marked(db: DbSession, ctx: ClubContext, s: AttendanceSession) -> dict[str, Athlete]:
+    """The athletes marked on the sheet whom the viewer sees, by id. Somebody who has
+    moved to a member club the viewer does not work with stays in the numbers only."""
+    ids = [m.athlete_id for m in s.marks]
+    stmt = select(Athlete).where(Athlete.club_id == ctx.club_id, Athlete.id.in_(ids))
+    return {a.id: a for a in db.scalars(scoped(stmt, ctx)).unique()}
 
 
 def _journal_fields(
@@ -202,13 +211,10 @@ def session_page(
     perms.require(f"{ATTENDANCE}.read")
     svc = _svc(db, ctx, perms)
     s = svc.get(session_id, include_deleted=ctx.actor.is_admin)
-    names = {
-        a.id: a
-        for a in db.scalars(select(Athlete).where(Athlete.id.in_([m.athlete_id for m in s.marks])))
-    }
-    marks = sorted(
-        s.marks, key=lambda m: names[m.athlete_id].sort_name if m.athlete_id in names else ""
-    )
+    names = _marked(db, ctx, s)
+    seen = [m for m in s.marks if m.athlete_id in names]
+    marks = sorted(seen, key=lambda m: names[m.athlete_id].sort_name)
+    marks += [m for m in s.marks if m.athlete_id not in names]
     listed = svc.source_roster(s.source, s.held_on)
     return page.render(
         "attendance/session.html",
@@ -261,20 +267,17 @@ def session_restore(
 # ---- JSON API -------------------------------------------------------------------------
 
 
-def _out(db: Any, s: AttendanceSession, *, with_marks: bool = False) -> SessionOut:
+def _out(
+    db: Any, ctx: ClubContext, s: AttendanceSession, *, with_marks: bool = False
+) -> SessionOut:
     counts = counts_by_session(db, [s.id])[s.id]
     marks = None
     if with_marks:
-        names = {
-            a.id: a.full_name
-            for a in db.scalars(
-                select(Athlete).where(Athlete.id.in_([m.athlete_id for m in s.marks]))
-            )
-        }
+        names = _marked(db, ctx, s)
         marks = [
             MarkOut(
                 athlete_id=m.athlete_id,
-                athlete_name=names.get(m.athlete_id, ""),
+                athlete_name=names[m.athlete_id].full_name if m.athlete_id in names else "",
                 status=MarkStatus(m.status),
                 source=m.source,
             )
@@ -297,11 +300,11 @@ def _out(db: Any, s: AttendanceSession, *, with_marks: bool = False) -> SessionO
     )
 
 
-def _api_result(db: Any, result: SaveResult) -> Response:
+def _api_result(db: Any, ctx: ClubContext, result: SaveResult) -> Response:
     if result.change is not None:
         return JSONResponse(ProposalOut(change_id=result.change.id).model_dump(), 202)
     assert result.session is not None
-    body = _out(db, result.session, with_marks=True).model_dump(mode="json")
+    body = _out(db, ctx, result.session, with_marks=True).model_dump(mode="json")
     return JSONResponse(body, 201 if result.created else 200)
 
 
@@ -311,14 +314,14 @@ def api_sessions(request: Request, db: DbSession, ctx: ClubCtx, perms: Perms) ->
     f = SessionFilter.from_params(request.query_params)
     if f.deleted and not ctx.actor.is_admin:
         f.deleted = False
-    return [_out(db, s) for s in _svc(db, ctx, perms).sessions(f)]
+    return [_out(db, ctx, s) for s in _svc(db, ctx, perms).sessions(f)]
 
 
 @api.get("/sessions/{session_id}", response_model=SessionOut)
 def api_session(session_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> SessionOut:
     perms.require(f"{ATTENDANCE}.read")
     s = _svc(db, ctx, perms).get(session_id, include_deleted=ctx.actor.is_admin)
-    return _out(db, s, with_marks=True)
+    return _out(db, ctx, s, with_marks=True)
 
 
 @api.post(
@@ -331,10 +334,12 @@ def api_create(body: SessionIn, db: DbSession, ctx: ClubCtx, perms: Perms) -> Re
     """Record a session. Marking the same club, date, discipline and time again
     re-opens (updates) the existing session and answers 200."""
     raw = body.model_dump(mode="json")
+    if "note" not in body.model_fields_set:
+        del raw["note"]  # the sheet opened again keeps the note it has
     raw["marks"] = {m["athlete_id"]: m["status"] for m in raw["marks"]}
     result = _svc(db, ctx, perms).save(raw, None, today=ctx.today())
     db.commit()
-    return _api_result(db, result)
+    return _api_result(db, ctx, result)
 
 
 @api.patch(
@@ -351,7 +356,7 @@ def api_update(
     raw["marks"] = {m["athlete_id"]: m["status"] for m in raw.get("marks", [])}
     result = svc.save(raw, s, today=ctx.today())
     db.commit()
-    return _api_result(db, result)
+    return _api_result(db, ctx, result)
 
 
 @api.delete("/sessions/{session_id}", status_code=204)
@@ -370,7 +375,7 @@ def api_restore(session_id: str, db: DbSession, ctx: ClubCtx, perms: Perms) -> S
     s = svc.get(session_id, include_deleted=True)
     svc.restore(s)
     db.commit()
-    return _out(db, s, with_marks=True)
+    return _out(db, ctx, s, with_marks=True)
 
 
 @api.get("/roster", response_model=RosterOut)

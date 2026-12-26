@@ -48,7 +48,7 @@ from app.core.storage.names import clean_name
 from app.core.tenancy import NotFound
 from app.modules.athletes.models import Athlete, Discipline, athlete_discipline
 from app.modules.athletes.queries import search
-from app.modules.athletes.service import CONTACTS, AthleteRepository
+from app.modules.athletes.service import CONTACTS, CORE, AthleteRepository
 from app.modules.notifications.codes import new_code
 from app.modules.notifications.models import Channel, NotificationPref
 from app.modules.telegram_hub.bot import clean_html, esc, plain, storage_ext
@@ -562,7 +562,12 @@ class HubService:
         on the athlete (``consent_given``; for a minor it is the guardian's consent)."""
         return bool(athlete.consent_given)
 
+    def can_see_athletes(self) -> bool:
+        return self.perms.can(f"{CORE}.read")
+
     def consented_athletes(self, q: str = "") -> list[Athlete]:
+        if not self.can_see_athletes():
+            return []
         repo = AthleteRepository(self.session, self.ctx)
         stmt = repo.query().where(Athlete.consent_given.is_(True), Athlete.photo_key.is_not(None))
         if q:
@@ -841,9 +846,11 @@ class HubService:
         post.media_key = new_key(self.club_id, "telegram", ext)
 
     def _attach_athlete_photo(self, post: TgPost, athlete_id: str, errors: dict[str, str]) -> None:
-        athlete: Athlete | None = self.session.scalar(  # type: ignore[assignment]
-            AthleteRepository(self.session, self.ctx).query().where(Athlete.id == athlete_id)
-        )
+        athlete: Athlete | None = None
+        if self.can_see_athletes():
+            athlete = self.session.scalar(  # type: ignore[assignment]
+                AthleteRepository(self.session, self.ctx).query().where(Athlete.id == athlete_id)
+            )
         if athlete is None or not athlete.photo_key:
             errors["athlete_photo"] = "telegram_hub.error.photo"
             return
@@ -996,7 +1003,10 @@ class HubService:
         return list(reversed(list(rows)))
 
     def mark_read(self, conv: TgConversation) -> None:
-        conv.unread = 0
+        """The number of unread messages is one for everybody who answers people. Whoever
+        only reads leaves it as it is: the messages still wait for an answer."""
+        if self.can_write:
+            conv.unread = 0
 
     def reply(self, conv: TgConversation, raw: Mapping[str, Any]) -> TgMessage:
         self.require_write()
