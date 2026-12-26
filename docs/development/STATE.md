@@ -300,6 +300,11 @@ branch and read by a reviewer who had not written it. One migration: `notificati
 | `perf/151-home` | Asked for by the owner: the home page and the cabinet read the same lists once a request |
 | `fix/151-stale-reminders` | Asked for by the owner: every reminder of a rule is asked again before it is sent, also whether its recipient is still one |
 | `feat/151-long-absent` | Asked for by the owner: "Needs attention" names who has a membership and has not come for some trainings |
+| `fix/151a-backup` | From the second review (26.12.2026): a backup checks the database, an abandoned lock is dead after 5 minutes, dates in the server's log, `uv --frozen` on Windows |
+| `fix/151a-cloud` | The key of the cloud copies on a page of its own, with a reminder until it is confirmed as saved |
+| `fix/151a-attend` | The coach of a sheet begun by a scan; the export right for shares and polls; names and photos by the viewer's rights; the month of a debt |
+| `fix/151a-tg` | Codes of 80 bits, a pause after wrong ones, limits for chats linked to nobody |
+| `fix/151a-ui` | Help on the pages of the cabinet, errors that stay until closed, plurals |
 
 Decisions worth keeping in mind:
 
@@ -312,6 +317,9 @@ Decisions worth keeping in mind:
 
 Left for the next version:
 
+- Groups B, C and D of the review of 26.12.2026 (reliability, convenience, what the club lacks,
+  what to simplify), then an entry QR code that changes with time: asked for by the owner.
+- Old sheets begun by a scan keep no coach: who coached a group on a past day is not stored.
 - A letter to the staff without a rule (a notice, not a reminder) goes to the old Telegram
   chat when the person relinked it meanwhile.
 - A letter flagged and unflagged while two processes talk to the mail server may keep the

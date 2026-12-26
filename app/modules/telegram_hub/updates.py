@@ -414,6 +414,7 @@ def _receive(
     unlinked = conv.entity_type is None
     kept = _kept_today(session, conv, upd.now) if unlinked else 0
     if unlinked and kept >= UNLINKED_PER_DAY:
+        _tell_limit(session, conv, upd)
         return
     row = _message_row(msg, conv.club_id, upd.now, conversation_id=conv.id)
     if unlinked and row.media_state == MediaState.PENDING.value:
@@ -423,8 +424,23 @@ def _receive(
     conv.last_message_at = upd.now
     conv.last_text = (row.text or row.media_name or row.media_kind or "")[:200]
     if unlinked and kept + 1 == UNLINKED_PER_DAY:
-        session.commit()
-        upd.telegram.send_plain(conv.chat_id, upd.t.gettext("telegram_hub.bot.many_messages"))
+        _tell_limit(session, conv, upd)
+
+
+# When each chat was told of the limit. In memory: after a restart it may be told once more.
+_told: dict[int, datetime] = {}
+
+
+def _tell_limit(session: Session, conv: TgConversation, upd: TelegramUpdate) -> None:
+    """Say, once a day, that further messages are not kept."""
+    for chat, told in list(_told.items()):
+        if upd.now - told >= timedelta(days=1):
+            del _told[chat]
+    if conv.chat_id in _told:
+        return
+    _told[conv.chat_id] = upd.now
+    session.commit()  # no database lock while Telegram is being called
+    upd.telegram.send_plain(conv.chat_id, upd.t.gettext("telegram_hub.bot.many_messages"))
 
 
 def _kept_today(session: Session, conv: TgConversation, now: datetime) -> int:

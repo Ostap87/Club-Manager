@@ -73,11 +73,9 @@ def test_the_coach_who_marks_a_scanned_sheet_is_named(
     # Somebody else corrects a mark: still nobody's.
     _mark(admin_client, sheet.id, hall.athlete, "absent")
     assert _sheet(db).coach_user_id is None
-    # The same mark again changes nothing.
-    _mark(coach_client, sheet.id, hall.athlete, "absent")
-    assert _sheet(db).coach_user_id is None
     assert not _offers(_get(admin_client, JOURNAL), "coach")  # no sheet names anybody
-    _mark(coach_client, sheet.id, hall.athlete, "present")
+    # The one who leads it saves it, with nothing to correct.
+    _mark(coach_client, sheet.id, hall.athlete, "absent")
     assert _sheet(db).coach_user_id == seed.coach.id
     assert _sessions(_get(admin_client, JOURNAL, coach=seed.coach.id)) == [sheet.id]
     # Nobody takes a sheet that has a coach.
@@ -177,7 +175,7 @@ def test_an_athlete_of_another_club_is_counted_and_not_named(
 
     page = coach_client.get(f"/attendance/sessions/{sheet}").text
     assert "Лишився" in page and "Перейшов" not in page and moves not in page
-    assert page.count("data-mark-unseen") == 1 and "Спортсмен іншого клубу" in page
+    assert page.count("data-mark-unseen") == 1 and "Спортсмен не з ваших клубів" in page
     told = coach_client.get(f"{API}/sessions/{sheet}").json()
     assert told["present"] == 2
     assert {m["athlete_id"]: m["athlete_name"] for m in told["marks"]}[moves] == ""

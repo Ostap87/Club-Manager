@@ -30,6 +30,7 @@ from app.core.context import Actor
 from app.core.db import get_db, utcnow
 from app.core.models import Club, Role, User, UserClub
 from app.modules.notifications.codes import tries
+from app.modules.telegram_hub import updates
 from tests.support import postgres, shard
 
 TEST_MODULES = [*DEFAULT_MODULES, "tests.support.sample_module"]
@@ -204,6 +205,7 @@ def session_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_wrong_codes_yet() -> None:
     """The count of wrong Telegram codes lives in the process: every test has its own."""
     tries.reset()
+    updates._told.clear()
 
 
 @pytest.fixture(autouse=True)

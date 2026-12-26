@@ -175,8 +175,8 @@ Delete the key file afterwards.
 - **CLI:**
 
   ```bash
-  uv run python -m app.cli backup create
-  uv run python -m app.cli backup list
+  uv run --frozen python -m app.cli backup create
+  uv run --frozen python -m app.cli backup list
   # Docker:
   docker compose exec app python -m app.cli backup create
   ```
@@ -204,7 +204,7 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
 
    ```bash
    # No Docker
-   uv run python -m app.cli backup restore data/backups/scm-backup-20261212-030000.zip --yes
+   uv run --frozen python -m app.cli backup restore data/backups/scm-backup-20261212-030000.zip --yes
 
    # Docker (one-off container with the same volume; the server stays stopped)
    docker compose run --rm app python -m app.cli backup restore scm-backup-20261212-030000.zip --yes
@@ -217,7 +217,7 @@ current data is **not deleted**: it is moved to `data/restore-previous-<timestam
    nothing is changed and no `restore-previous-*` folder is left.
 4. **Migrate and start.** A backup from an older version is brought up to date by the
    normal migration step.
-   - No Docker: `uv run python -m app.cli db upgrade`, then start uvicorn.
+   - No Docker: `uv run --frozen python -m app.cli db upgrade`, then start uvicorn.
    - Docker: `docker compose up -d` (the container runs `db upgrade` on start).
 5. **Check** that you can sign in and that athletes and photos are there. When you are
    sure, delete `data/restore-previous-*` (it contains personal data too).
@@ -253,7 +253,7 @@ A backup you have never restored is a hope, not a backup. Every few months:
    nothing and may run while the server is working:
 
    ```bash
-   uv run python -m app.cli backup check scm-backup-20261212-030000.zip
+   uv run --frozen python -m app.cli backup check scm-backup-20261212-030000.zip
    # Docker:
    docker compose exec app python -m app.cli backup check scm-backup-20261212-030000.zip
    ```

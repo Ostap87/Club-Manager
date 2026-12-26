@@ -361,6 +361,23 @@ def _write_status(
         log.exception("Could not write backup status")
 
 
+def _forget_damage(settings: Settings) -> None:
+    """The damaged database was replaced: what is known now is the last good backup."""
+    status = read_status(settings) or {}
+    if not status.get("database_damaged"):
+        return
+    path = settings.backups_dir / STATUS_NAME
+    try:
+        if not status.get("last_success_at"):
+            path.unlink(missing_ok=True)
+            return
+        file, size = status.get("last_success_file"), status.get("last_success_size")
+        good = {"ok": True, "error": None, "database_damaged": False, "file": file, "size": size}
+        _atomic_write_json(path, {**status, **good})
+    except OSError:
+        log.exception("Could not write backup status")
+
+
 def _parse_dt(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
@@ -986,5 +1003,6 @@ def restore_backup(settings: Settings, zip_path: Path, typed: Iterable[BackupKey
             raise BackupError(f"Restore failed ({type(exc).__name__}).") from exc
         finally:
             shutil.rmtree(stage, ignore_errors=True)
+        _forget_damage(settings)
         log.info("Restore finished; previous data kept in %s", previous.name)
         return previous

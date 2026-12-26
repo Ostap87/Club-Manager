@@ -173,17 +173,17 @@ def test_after_several_unknown_codes_the_chat_waits(
     assert poll(db, bot, now) == 0  # a right code is not looked up either
     answers = told(bot, 71)
     assert len(answers) == MAX_TRIES  # nothing after the last one
-    assert "Протягом години" in answers[-1] and "Протягом години" not in answers[-2]
+    assert "10 хвилин" in answers[-1] and "10 хвилин" not in answers[-2]
     # An ordinary message still arrives, and another chat is not concerned.
     assert db.scalar(select(func.count()).select_from(TgMessage)) == 1
     bot.updates = [private(92, 72, "/start WRONG")]
     poll(db, bot, now)
     assert "недійсний" in told(bot, 72)[0]
-    # An hour later the chat may try again.
+    # After the pause the chat may try again.
     db.scalars(select(NotificationPref)).one().link_code_expires_at = now + timedelta(hours=3)
     db.commit()
     bot.updates = [private(93, 71, f"/start {code}")]
-    assert poll(db, bot, now + timedelta(minutes=61)) == 1
+    assert poll(db, bot, now + timedelta(minutes=11)) == 1
 
 
 def test_tries_are_forgotten_and_the_memory_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -235,9 +235,17 @@ def test_an_unlinked_chat_has_a_daily_number_of_messages(
     assert stored() == conv.unread == UNLINKED_PER_DAY
     assert conv.last_text == f"m{UNLINKED_PER_DAY}"
     assert len(told(bot, 71)) == 1 and "збережено" in told(bot, 71)[0]
+    # Room again for one, while the chat is still told only once a day.
+    old = db.scalars(select(TgMessage).order_by(TgMessage.created_at)).first()
+    assert old is not None
+    old.created_at = now - timedelta(hours=30)
+    db.commit()
+    bot.updates = [private(90, 71, "one more"), private(91, 71, "dropped")]
+    poll(db, bot, now + timedelta(minutes=5))
+    assert stored() == UNLINKED_PER_DAY + 1 and len(told(bot, 71)) == 1
     bot.updates = [private(100, 71, "tomorrow")]
     poll(db, bot, now + timedelta(hours=25))
-    assert stored() == UNLINKED_PER_DAY + 1
+    assert stored() == UNLINKED_PER_DAY + 2
 
     # A linked chat has no such limit.
     aid = athlete(admin_client, "Коваль", None)
@@ -246,4 +254,4 @@ def test_an_unlinked_chat_has_a_daily_number_of_messages(
     db.commit()
     bot.updates = [private(200 + n, 71, f"l{n}") for n in range(many)]
     poll(db, bot, now + timedelta(hours=26))
-    assert stored() == UNLINKED_PER_DAY + 1 + many
+    assert stored() == UNLINKED_PER_DAY + 2 + many

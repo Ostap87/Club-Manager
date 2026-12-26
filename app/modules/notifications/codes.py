@@ -23,7 +23,7 @@ _ALIKE = str.maketrans("018", "OIB")
 
 MAX_TRIES = 5
 TRIES_WINDOW = timedelta(hours=1)
-TRIES_PAUSE = timedelta(hours=1)
+TRIES_PAUSE = timedelta(minutes=10)
 MAX_CHATS = 10_000
 
 

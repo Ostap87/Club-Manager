@@ -46,7 +46,7 @@
 
   "attendance.session.marks": "Відмітки",
   "attendance.session.no_marks": "Відміток немає.",
-  "attendance.session.unseen": "Спортсмен іншого клубу",
+  "attendance.session.unseen": "Спортсмен не з ваших клубів",
   "attendance.session.info": "Тренування",
   "attendance.session.danger": "Небезпечна зона",
   "attendance.session.delete_confirm": "Видалити це тренування? Відновити: Налаштування → Резервні копії та дані → Видалені записи.",

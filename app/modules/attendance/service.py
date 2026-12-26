@@ -899,7 +899,7 @@ class AttendanceService:
                 changes[f"marks.{aid}"] = [mark.status, status]
                 mark.status = status
                 mark.source = mark_source
-        if led and changes:
+        if led:
             self._name_coach(s, by)
         self.session.flush()
         if changes:
@@ -909,7 +909,7 @@ class AttendanceService:
 
     def _name_coach(self, s: AttendanceSession, user_id: str | None) -> None:
         """A sheet without a coach gets one when the person who leads its training (the
-        coach of the group or the substitute) changes a mark on it. An assistant, the
+        coach of the group or the substitute) saves it. An assistant, the
         reception or an administrator who corrects a mark does not become the coach."""
         if s.coach_user_id is not None or user_id is None:
             return

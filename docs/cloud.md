@@ -281,7 +281,7 @@ them.**
 - **The same key on the command line**, as one line of 43 characters:
 
   ```powershell
-  uv run python -m app.modules.cloud key-export
+  uv run --frozen python -m app.modules.cloud key-export
   ```
 
   (Docker: `docker compose exec app python -m app.modules.cloud key-export`.)
@@ -321,8 +321,8 @@ returned by the API and never written to the audit log.
        OAuth client) and run:
 
        ```powershell
-       uv run python -m app.modules.cloud fetch-backup
-       uv run python -m app.cli backup restore scm-backup-YYYYMMDD-HHMMSS.zip --yes
+       uv run --frozen python -m app.modules.cloud fetch-backup
+       uv run --frozen python -m app.cli backup restore scm-backup-YYYYMMDD-HHMMSS.zip --yes
        ```
 
        A fresh installation has no list of uploaded copies, so `fetch-backup` looks in
@@ -335,7 +335,7 @@ returned by the API and never written to the audit log.
        web site and decrypt it:
 
        ```powershell
-       uv run python -m app.modules.cloud decrypt scm-backup-YYYYMMDD-HHMMSS.zip.enc
+       uv run --frozen python -m app.modules.cloud decrypt scm-backup-YYYYMMDD-HHMMSS.zip.enc
        ```
 
        It needs the same key (step 1) and refuses to overwrite an existing file. The
@@ -348,7 +348,7 @@ returned by the API and never written to the audit log.
      locally:
 
      ```powershell
-     uv run python -m app.modules.cloud restore-missing
+     uv run --frozen python -m app.modules.cloud restore-missing
      ```
 
      If it says that a cloud account must be connected again, do step 3 first.
