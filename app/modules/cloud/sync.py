@@ -1180,7 +1180,7 @@ def _fetch_backup_by_listing(
                         crypto.decrypt_file(enc, plain, files_key(settings, env))
                 except crypto.WrongKey:
                     raise SystemExit(
-                        "Wrong encryption key: set SCM_CLOUD_ENCRYPTION_KEY to the exported key."
+                        "Wrong encryption key: set SCM_CLOUD_ENCRYPTION_KEY to the saved key."
                     ) from None
                 os.replace(plain, settings.backups_dir / target_name)
             return target_name
