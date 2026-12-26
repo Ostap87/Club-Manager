@@ -40,7 +40,7 @@ if not "%ERRORLEVEL%"=="0" goto pending_stuck
 rem (call) sets the code to 1: when the file after ">" cannot be opened, cmd does not run the
 rem command and keeps the code from before, which could be 0.
 (call)
-uv run --no-dev python -m app.cli db upgrade > "%UPLOG%" 2>&1
+uv run --frozen --no-dev python -m app.cli db upgrade > "%UPLOG%" 2>&1
 rem Not "if errorlevel 1": the code of a program that crashed is negative.
 if not "%ERRORLEVEL%"=="0" goto upgrade_failed
 if not exist "%PENDING%" goto serve
@@ -55,7 +55,7 @@ if exist "%PENDING%" goto pending_stuck
 echo ===== %DATE% %TIME% start >> "%LOG%"
 type "%UPLOG%" >> "%LOG%"
 (call)
-uv run --no-dev uvicorn app.main:create_app --factory --host 127.0.0.1 --port %SCM_PORT% --proxy-headers --forwarded-allow-ips=127.0.0.1 >> "%LOG%" 2>&1
+uv run --frozen --no-dev uvicorn app.main:create_app --factory --host 127.0.0.1 --port %SCM_PORT% --proxy-headers --forwarded-allow-ips=127.0.0.1 >> "%LOG%" 2>&1
 exit /b %ERRORLEVEL%
 
 :upgrade_failed

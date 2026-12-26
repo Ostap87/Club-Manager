@@ -8,4 +8,4 @@ if not defined SCM_APP if exist "%~dp0..\..\pyproject.toml" for %%I in ("%~dp0..
 if not defined SCM_APP set "SCM_APP=%USERPROFILE%\club-manager"
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 cd /d "%SCM_APP%" || exit /b 1
-uv run --no-dev python -m app.cli reset-2fa --username "%~1"
+uv run --frozen --no-dev python -m app.cli reset-2fa --username "%~1"
