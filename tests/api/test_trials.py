@@ -430,8 +430,12 @@ def test_csrf_size_and_files_are_refused(
         assert r.status_code == 422
         for field in ("f-phone", "f-email", "f-last_name"):
             assert field in r.text
+        # What was ticked stays ticked, like the other values; what was not is not.
+        tick = re.compile(r'<input[^>]* id="f-consent"[^>]*>')
+        assert " checked" in tick.findall(r.text)[0]
         r = _send(c, token, {k: v for k, v in _person().items() if k != "consent"})
         assert r.status_code == 422
+        assert " checked" not in tick.findall(r.text)[0]
     assert _count(db, Trial) == 0
 
 
