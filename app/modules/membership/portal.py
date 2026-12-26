@@ -159,17 +159,18 @@ def details_card(
         return None
     found, debts = _own(session, club_id, athlete, today)
     current = found.current if found else None
-    # With the current one paid and the next one not, the money is for the next one.
-    owing = {m.id for m, _ in debts}
-    after = found.next if found else None
-    paid_for = current
-    if current is not None and after is not None and current.id not in owing and after.id in owing:
-        paid_for = after
+    # The money is for the membership that owes: the current one, else the oldest of the
+    # others (an earlier one, or the next one issued in advance).
+    owing = [m for m, _ in debts]
+    owes: Membership | None = None
+    if owing:
+        oldest = min(owing, key=lambda m: (m.start_date, m.id))
+        owes = next((m for m in owing if current is not None and m.id == current.id), oldest)
     month = paid_month(
         today,
-        paid_for.start_date if paid_for else None,
+        owes.start_date if owes else None,
         freezes.overview(current, today).end if current else None,
-        paid_for is not None and bool(debts),
+        owes is not None,
     )
     by_bank = details.iban or details.card_number
     t = get_translator(get_settings().default_locale)

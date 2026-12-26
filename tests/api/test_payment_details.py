@@ -4,7 +4,7 @@ shown in the cabinet, closed to everybody else."""
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -14,14 +14,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.i18n import get_translator
 from app.core.models import AuditLog, Role, UserClub
 from app.core.rbac.defaults import BUILT_IN
 from app.core.rbac.permissions import Level, resources
 from app.core.rbac.presets import PRESETS, level_for
-from app.modules.athletes.models import MemberClub, member_club_coach
+from app.modules.athletes.models import Athlete, MemberClub, member_club_coach
 from app.modules.membership.audit import ENTITIES
 from app.modules.membership.models import Membership, MembershipPlan, PaymentDetails
 from app.modules.membership.payment_details import PaymentDetailsService
+from app.modules.membership.portal import details_card
 from app.modules.notifications.models import Delivery
 from tests.api.conftest_b import club, disable_module
 from tests.api.test_admin import set_level
@@ -620,3 +622,56 @@ def test_the_administrators_are_told_when_the_club_goes_or_comes_back(
         assert r.status_code == 204
     assert len(told()) == 3 and any("Клуб відновлено" in b for b in told())
     assert all("Південь" in b and CARD not in b for b in told())
+
+
+@pytest.mark.parametrize(
+    ("owing", "named"),
+    [
+        ({"earlier"}, "earlier"),
+        ({"oldest", "earlier"}, "oldest"),
+        ({"earlier", "current"}, "current"),
+        ({"earlier", "next"}, "earlier"),
+        ({"next"}, "next"),
+        (set(), "today"),
+    ],
+)
+def test_the_purpose_names_the_membership_that_owes(
+    app: FastAPI,
+    admin_client: TestClient,
+    db: Session,
+    seed: Seed,
+    owing: set[str],
+    named: str,
+) -> None:
+    aid = _athlete(admin_client, "Боржник", _born(10))
+    _put(admin_client, card_number=CARD, purpose="{Місяць}")
+    plan = MembershipPlan(club_id=seed.club.id, name="Місяць", price=Decimal("500"))
+    db.add(plan)
+    db.flush()
+    starts = {
+        "oldest": date(2026, 9, 15),
+        "earlier": date(2026, 10, 15),
+        "current": date(2026, 11, 15),
+        "next": date(2027, 1, 15),
+    }
+    for key, start in starts.items():
+        db.add(
+            Membership(
+                club_id=seed.club.id,
+                athlete_id=aid,
+                plan_id=plan.id,
+                start_date=start,
+                # The current one ends later than soon: a payment now is for this month.
+                end_date=date(2027, 1, 14) if key == "current" else start + timedelta(days=30),
+                price=Decimal("500") if key in owing else Decimal("0"),
+            )
+        )
+    db.commit()
+    today = date(2026, 12, 10)
+    person = db.get(Athlete, aid)
+    assert person is not None
+    card = details_card(db, seed.club.id, person, today)
+    assert card is not None
+    month = {**starts, "today": today}[named]
+    said = get_translator("uk").gettext(f"membership.pay.month.{month.month}")
+    assert card["purpose"] == f"{said} {month.year}"
