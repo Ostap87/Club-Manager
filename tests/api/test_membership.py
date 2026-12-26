@@ -502,7 +502,7 @@ def test_the_sum_of_a_payment_names_its_currency(
 ) -> None:
     body = {"name": "Тариф", "price": "50", "duration_months": 1, "currency": currency}
     plan = admin_client.post("/api/v1/membership/plans", json=body).json()["id"]
-    m = _membership(admin_client, athlete(admin_client, "Валютний"), plan)
+    m = _membership(admin_client, athlete(admin_client, "Валютний", None), plan)
     page = admin_client.get(f"/membership/{m['id']}").text
     assert f"Сума, {sign}" in page
     # The blocks of the page lead to the chapters about them.

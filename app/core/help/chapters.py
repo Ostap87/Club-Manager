@@ -231,7 +231,10 @@ def _module_usable(
     ):
         return False
     role = actor.role.value if actor.role is not None else ""
-    entries = [n for n in spec.nav if not n.roles or role in n.roles]
+    # An entry that names no role is the staff's: a cabinet has only the entries that name it.
+    entries = [
+        n for n in spec.nav if role in n.roles or (not n.roles and actor.role != Role.ATHLETE)
+    ]
     return not entries or any(in_menu(n.href) for n in entries)
 
 
