@@ -8,6 +8,7 @@ from app.core.auth.passwords import (
     password_policy_errors,
     verify_password,
 )
+from tests.conftest import REAL_HASHER
 
 
 def test_hash_roundtrip_and_unknown_user() -> None:
@@ -47,3 +48,9 @@ def test_generated_passwords_pass_the_policy() -> None:
     seen = {generate_password() for _ in range(50)}
     assert len(seen) == 50
     assert all(len(p) == 16 and not password_policy_errors(p, min_length=12) for p in seen)
+
+
+def test_the_program_hashes_with_the_full_cost() -> None:
+    """The tests hash cheaply (tests/conftest.py); the program must not."""
+    assert REAL_HASHER.memory_cost >= 64 * 1024
+    assert REAL_HASHER.time_cost >= 3
