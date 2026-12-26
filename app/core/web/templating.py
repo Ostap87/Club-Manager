@@ -53,6 +53,7 @@ from app.core.modules.registry import (
     actor_role_label,
     registry,
 )
+from app.core.money import currency_sign
 from app.core.numbers import fmt_number
 from app.core.phones import compact_phone, messenger_links
 from app.core.rbac.admin_rights import admin_levels
@@ -102,6 +103,7 @@ def build_environment() -> Environment:
     # ``{{ w.weight_kg|num }}`` -> "76,5"; ``|num(signed=true)`` -> "+1,5".
     env.filters["num"] = fmt_number
     env.filters["percent"] = whole_percent
+    env.filters["currency_sign"] = currency_sign  # "UAH" -> "₴"
     env.filters["clipboard_phone"] = compact_phone
     env.filters["messenger_links"] = messenger_links
     env.filters["mailto"] = mail_href
@@ -703,6 +705,8 @@ class Page:
             "tour_auto": "",
             "tours_off": False,
             "show_help": False,
+            # A cabinet has no tours: a plain link to the chapter about the page.
+            "cabinet_help": False,
             "manual_href": "/help",
             # The shell (stage 2): the club's mark, the search, hints, the theme and the
             # user menu, each answered by its own module of app.core.
@@ -738,14 +742,17 @@ class Page:
             ctx["section_tabs"] = section_tabs(ctx["nav"])
             if not self.is_htmx:
                 try:
-                    ctx["manual_href"] = page_help(actor, self.request.url.path, self.t.lang)
+                    ctx["manual_href"] = page_help(
+                        self.db, actor, perms, self.request.url.path, self.t.lang
+                    )
                 except Exception:  # the manual must never take a page away
                     log.exception("The help link of %s failed", self.request.url.path)
             # Hints belong to whole pages of somebody who can already use the application
             # (not to HTMX fragments, not while the password must be changed).
-            # The hints are written for the staff; a personal cabinet has none yet.
-            usable = not self.auth.user.must_change_password and actor.role != Role.ATHLETE
-            if actor.club_id is not None and usable and not self.is_htmx:
+            # The hints are written for the staff; a personal cabinet has a link instead.
+            whole = not self.auth.user.must_change_password and not self.is_htmx
+            ctx["cabinet_help"] = whole and actor.role == Role.ATHLETE
+            if actor.club_id is not None and whole and actor.role != Role.ATHLETE:
                 ctx["show_help"] = True
                 found = page_tours(self.db, actor, perms, self.request.url.path)
                 state = tour_state(self.db, actor)

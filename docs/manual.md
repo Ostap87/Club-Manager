@@ -50,7 +50,7 @@ paths: /attendance
 | `section`   | Where it stands in the contents: `start`, `athletes`, `competitions`, `comms`, `club`, `data`, `admin`, `cabinet`. Required. |
 | `order`     | Position inside the section (default 100). |
 | `audience`  | Who reads it: `all`, `staff` (coaches and administrators; the default), `admin`, `cabinet` (athletes and parents; the staff see these too). |
-| `paths`     | Pages the chapter explains, comma separated (`/attendance, /attendance/sessions`). The help button of those pages opens the chapter; the chapter gets an "open this page" button for the first one. |
+| `paths`     | Pages the chapter explains, comma separated (`/attendance, /attendance/sessions`). The help button of those pages opens the chapter; the chapter gets an "open this page" button for the first one. `*` is one part of an address: `/athletes/*/family`. |
 
 The text is Markdown, but only this much of it (`app/core/help/markdown.py`); anything
 else is shown as plain text, and HTML is not supported on purpose:

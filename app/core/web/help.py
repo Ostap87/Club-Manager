@@ -162,7 +162,7 @@ def manual_chapter(
         sections=by_section(chapters),
         previous=chapters[index - 1] if index else None,
         following=chapters[index + 1] if index + 1 < len(chapters) else None,
-        open_href=chapter.paths[0] if chapter.paths and own else None,
+        open_href=chapter.page if own else None,
     )
 
 

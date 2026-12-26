@@ -21,7 +21,8 @@ A chapter starts with a few ``key: value`` lines between two ``---`` lines::
 ``section`` is one of ``SECTIONS``; ``audience`` says who reads it: ``all``, ``staff``
 (coaches and administrators), ``admin``, or ``cabinet`` (athletes and parents; the staff
 see these too, to help them). ``paths`` (optional, comma separated) are the pages the
-chapter explains: the help button of such a page leads straight to it.
+chapter explains: the help button of such a page leads straight to it. ``*`` stands for one
+part of the address: ``/athletes/*/family`` is the family page of any athlete.
 
 The file name gives the address: ``30-attendance.md`` is ``/help/attendance``. Pictures
 are in ``static/manual/<lang>/`` and are named in the text by file name only.
@@ -32,6 +33,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -75,6 +77,11 @@ class Chapter:
     @property
     def href(self) -> str:
         return f"/help/{self.slug}"
+
+    @property
+    def page(self) -> str | None:
+        """The first page it explains that has one address (not that of any athlete)."""
+        return next((p for p in self.paths if "*" not in p), None)
 
 
 class BadChapter(ValueError):
@@ -207,6 +214,27 @@ def audiences_of(actor: Actor) -> frozenset[str]:
     return frozenset({"all", "staff", "cabinet"})
 
 
+def _module_usable(
+    db: Session,
+    actor: Actor,
+    access: ModuleAccess | None,
+    name: str,
+    in_menu: Callable[[str], bool],
+) -> bool:
+    """Whether this person can use the module, and so read its chapters."""
+    spec = registry.get(name)
+    if (
+        spec is None
+        or access is None
+        or not access.is_enabled(name, actor.role)
+        or module_hidden(db, actor, name)
+    ):
+        return False
+    role = actor.role.value if actor.role is not None else ""
+    entries = [n for n in spec.nav if not n.roles or role in n.roles]
+    return not entries or any(in_menu(n.href) for n in entries)
+
+
 def visible_chapters(
     db: Session, actor: Actor, perms: PermissionService, lang: str = DEFAULT_LANG
 ) -> list[Chapter]:
@@ -221,23 +249,12 @@ def visible_chapters(
     chapters = all_chapters(lang)
     audiences = audiences_of(actor)
     access = ModuleAccess(db, actor.club_id) if actor.club_id is not None else None
-    role = actor.role.value if actor.role is not None else ""
     in_menu = {n.href for n in visible_nav_items(db, actor, perms)} if access else set()
     usable: dict[str, bool] = {}
 
     def module_on(name: str) -> bool:
         if name not in usable:
-            spec = registry.get(name)
-            on = bool(
-                spec is not None
-                and access is not None
-                and access.is_enabled(name, actor.role)
-                and not module_hidden(db, actor, name)
-            )
-            if on and spec is not None:
-                entries = [n for n in spec.nav if not n.roles or role in n.roles]
-                on = not entries or any(n.href in in_menu for n in entries)
-            usable[name] = on
+            usable[name] = _module_usable(db, actor, access, name, in_menu.__contains__)
         return usable[name]
 
     return [
@@ -245,25 +262,56 @@ def visible_chapters(
     ]
 
 
-def chapter_for_path(chapters: list[Chapter], path: str) -> Chapter | None:
-    """The chapter that explains the page: the longest declared prefix wins. "/" is the
-    home page only, not a prefix of everything."""
-    best: tuple[int, Chapter] | None = None
+def _parts(path: str) -> list[str]:
+    return [part for part in path.split("/") if part]
+
+
+def _closeness(declared: str, path: str) -> tuple[int, int] | None:
+    """How exactly a declared page names this one: its parts, and those of them that are
+    not ``*``; None when it is another page. "/" is the home page only, not a prefix of
+    everything."""
+    want, have = _parts(declared), _parts(path)
+    if not want:
+        return (0, 0) if not have else None
+    if len(want) > len(have) or any(w not in ("*", h) for w, h in zip(want, have, strict=False)):
+        return None
+    return len(want), sum(w != "*" for w in want)
+
+
+def chapters_for_path(chapters: list[Chapter], path: str) -> list[Chapter]:
+    """The chapters that explain the page, the one that names it most exactly first."""
+    found = []
     for c in chapters:
-        for p in c.paths:
-            under = p != "/" and path.startswith(p.rstrip("/") + "/")
-            if (path == p or under) and (best is None or len(p) > best[0]):
-                best = (len(p), c)
-    return best[1] if best else None
+        close = [x for p in c.paths if (x := _closeness(p, path)) is not None]
+        if close:
+            found.append((max(close), c))
+    # A stable sort: of two equally exact ones the first in reading order.
+    return [c for _, c in sorted(found, key=lambda x: x[0], reverse=True)]
 
 
-def page_help(actor: Actor, path: str, lang: str = DEFAULT_LANG) -> str:
-    """Where the help button of a page leads: the chapter about the page, written for
-    the person's role, or the table of contents."""
+def chapter_for_path(chapters: list[Chapter], path: str) -> Chapter | None:
+    """The chapter that explains the page: the longest declared prefix wins."""
+    return next(iter(chapters_for_path(chapters, path)), None)
+
+
+def page_help(
+    db: Session, actor: Actor, perms: PermissionService, path: str, lang: str = DEFAULT_LANG
+) -> str:
+    """Where the help of a page leads: the chapter about the page that this person may read
+    (the same rules as ``visible_chapters``), or the table of contents."""
+    # Imported here: the page helpers import this module for the help button.
+    from app.core.web.templating import visible_nav_items
+
     audiences = audiences_of(actor)
-    chapters = [c for c in all_chapters(lang) if c.audience in audiences]
-    chapter = chapter_for_path(chapters, path)
-    return chapter.href if chapter else "/help"
+    access = ModuleAccess(db, actor.club_id) if actor.club_id is not None else None
+
+    def in_menu(href: str) -> bool:
+        return bool(visible_nav_items(db, actor, perms, only=href))
+
+    for c in chapters_for_path([c for c in all_chapters(lang) if c.audience in audiences], path):
+        if c.module is None or _module_usable(db, actor, access, c.module, in_menu):
+            return c.href
+    return "/help"
 
 
 def search(chapters: list[Chapter], query: str) -> list[Chapter]:

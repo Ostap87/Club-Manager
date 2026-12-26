@@ -87,6 +87,11 @@ def test_two_children_on_a_phone(page: Page, browser: Browser, base_url: str) ->
             for name in PAGES:
                 phone.goto(f"/my{name}")
                 _fits(phone, f"{name} at {width}")
+                # The chapter about the page, under the thumb and not only in a menu.
+                about = phone.locator("[data-cabinet-help]")
+                expect(about).to_be_visible()
+                box = about.bounding_box()
+                assert box and box["height"] >= 44, name
         phone.set_viewport_size({"width": 390, "height": 844})
 
         # The child chosen on one page is the child of the next ones and of the code.

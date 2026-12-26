@@ -146,7 +146,10 @@ the result is put into the page as it is). `app/core/web/help.py` has the pages 
   module itself: on for the club and the role, not hidden from the person, and, when the
   module has menu entries for the role, at least one of them in the person's menu.
 - **The help button** (`page_help`): a chapter names the pages it explains (`paths`); the
-  layout links the chapter with the longest matching prefix, else the contents.
+  layout links the chapter with the longest matching prefix that the person may read, else
+  the contents. `*` in a path is one part of an address (`/athletes/*/family`). A cabinet
+  has no "?" button: its pages show the link itself (`cabinet_help`), when there is a
+  chapter.
 - The athlete role may open `/help` and `/api/v1/help` (`ATHLETE_PATHS`).
 - Writing rules, pictures and checks: [manual.md](manual.md).
 
