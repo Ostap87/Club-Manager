@@ -36,6 +36,8 @@
       return {
         items: [],
         following: false,
+        since: 0,
+        from: null, // where the focus was before it came to a message
         init: function () {
           var self = this;
           window.addEventListener("app:toast", function (e) { self.push(e.detail); });
@@ -44,13 +46,61 @@
         },
         push: function (t) {
           if (!t || !t.message) return;
-          var id = ++toastSeq;
-          this.items.push({ id: id, level: t.level || "info", message: t.message, visible: true });
+          var level = t.level || "info";
+          // The same message again stands in the place of the old one: a repeated action
+          // does not make a pile. A new element, so that a screen reader says it once more.
+          this.items = this.items.filter(function (x) { return x.level !== level || x.message !== t.message; });
+          var item = {
+            id: ++toastSeq, level: level, message: t.message, visible: true, timer: 0,
+            stays: level === "error" || level === "warning", // until it is closed
+          };
+          this.items.push(item);
+          this.makeRoom();
+          if (!this.held()) this.wait(item);
+          this.since = Date.now();
           this.follow();
+        },
+        // So few at once that they do not cover the page: the oldest one that would go away
+        // by itself goes first, then the oldest one.
+        makeRoom: function () {
+          var most = window.matchMedia("(max-width: 767px)").matches ? 2 : 3;
+          var shown = this.items.filter(function (t) { return t.visible; });
+          while (shown.length > most) {
+            var older = shown.slice(0, -1);
+            var gone = older.filter(function (t) { return !t.stays; })[0] || older[0];
+            shown.splice(shown.indexOf(gone), 1);
+            this.dismiss(gone.id);
+          }
+        },
+        wait: function (item) {
+          if (item.stays) return;
           var self = this;
-          setTimeout(function () { self.dismiss(id); }, t.level === "error" ? 8000 : 4000);
+          clearTimeout(item.timer);
+          item.timer = setTimeout(function () { self.dismiss(item.id); }, 4000);
+        },
+        // While the pointer or the focus is on a message, none of them goes away.
+        held: function () { return !!this.$root.querySelector(":hover, :focus"); },
+        hold: function (e) {
+          if (e.type === "focusin" && !this.$root.contains(e.relatedTarget)) this.from = e.relatedTarget;
+          this.items.forEach(function (t) { clearTimeout(t.timer); });
+        },
+        release: function (e) {
+          if (this.$root.contains(e.relatedTarget) || this.held()) return;
+          this.items.forEach(this.wait, this);
+        },
+        // Closed from the keyboard: the focus goes to the next message, or back to where it was.
+        close: function (id) {
+          var root = this.$root;
+          var shown = this.items.filter(function (t) { return t.visible && t.id !== id; });
+          var keyboard = !!root.querySelector(".toast-close:focus-visible");
+          this.dismiss(id);
+          // The pointer has nothing to leave any more: the others go on waiting.
+          if (!keyboard) return shown.forEach(this.wait, this);
+          var next = shown.length ? root.querySelector('[data-toast="' + shown[0].id + '"] .toast-close') : this.from;
+          if (next && next.isConnected && next.focus) next.focus({ preventScroll: true });
         },
         // While a message is shown: the page may scroll, grow or get the bar at any moment.
+        // One that stays is followed less often after a while: a phone need not work for it.
         follow: function () {
           if (this.following) return;
           this.following = true;
@@ -58,7 +108,9 @@
           (function step() {
             liftToasts();
             self.following = self.items.length > 0;
-            if (self.following) window.requestAnimationFrame(step);
+            if (!self.following) return;
+            if (Date.now() - self.since < 8000) window.requestAnimationFrame(step);
+            else setTimeout(step, 250);
           })();
         },
         dismiss: function (id) {

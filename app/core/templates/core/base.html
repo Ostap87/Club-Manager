@@ -57,11 +57,12 @@
 
   {# Toasts: fed by HX-Trigger {"toast": {...}} events and by the server flash below. #}
   <div x-data="toasts" class="toasts pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6" data-toasts
+       @mouseover="hold($event)" @mouseout="release($event)" @focusin="hold($event)" @focusout="release($event)"
        aria-live="polite" role="status">
     <template x-for="t in items" :key="t.id">
-      <div class="toast pointer-events-auto" :class="'toast-' + t.level" x-show="t.visible" x-transition.opacity.duration.200ms>
+      <div class="toast pointer-events-auto" :class="'toast-' + t.level" :data-toast="t.id" x-show="t.visible" x-transition.opacity.duration.200ms>
         <span x-text="t.message"></span>
-        <button type="button" class="toast-close" @click="dismiss(t.id)" aria-label="{{ _('common.close') }}">&times;</button>
+        <button type="button" class="toast-close" @click="close(t.id)" aria-label="{{ _('common.close') }}">&times;</button>
       </div>
     </template>
   </div>

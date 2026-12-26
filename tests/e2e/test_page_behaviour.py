@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Browser, Page, Route, expect
 
 from tests.e2e.conftest import open_folds
 from tests.e2e.test_smoke import create_athlete, login
@@ -216,3 +216,71 @@ def test_a_slow_htmx_form_is_busy_until_it_fails(page: Page) -> None:
     expect(row).not_to_have_attribute("aria-busy", "true")
     expect(page.locator("[data-page-progress]")).not_to_have_class(re.compile("page-progress-on"))
     page.unroute("**/admin/options")
+
+
+def _say(page: Page, level: str, message: str) -> None:
+    page.evaluate(
+        "d => window.dispatchEvent(new CustomEvent('app:toast', {detail: d}))",
+        {"level": level, "message": message},
+    )
+
+
+def test_an_error_stays_and_a_success_goes_away(page: Page) -> None:
+    login(page)
+    page.goto("/athletes")
+    toasts = page.locator(".toast:visible")
+    _say(page, "error", "Помилка")
+    _say(page, "warning", "Застереження")
+    _say(page, "success", "Збережено")
+    expect(toasts).to_have_count(3)
+    # Under the pointer nothing goes away, then the time is counted again.
+    page.locator(".toast-success").hover()
+    page.wait_for_timeout(5000)
+    expect(page.locator(".toast-success")).to_be_visible()
+    page.mouse.move(5, 5)
+    expect(page.locator(".toast-success")).to_have_count(0, timeout=7000)
+    page.wait_for_timeout(4500)  # past the eight seconds an error had
+    expect(toasts).to_have_count(2)
+
+    # Closed from the keyboard, one after another; the focus comes back to the page.
+    before = page.locator("main a[href], main button").last
+    before.focus()
+    page.locator(".toast-error .toast-close").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(".toast-warning .toast-close")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(toasts).to_have_count(0)
+    expect(before).to_be_focused()
+
+
+def test_messages_do_not_pile_up(browser: Browser, base_url: str) -> None:
+    context = browser.new_context(
+        base_url=base_url,
+        viewport={"width": 360, "height": 740},
+        is_mobile=True,
+        has_touch=True,
+        locale="uk-UA",
+    )
+    page = context.new_page()
+    login(page)
+    page.goto("/athletes")
+    toasts = page.locator(".toast:visible")
+    for _ in range(5):
+        _say(page, "error", "Немає зв'язку")
+    expect(toasts).to_have_count(1)
+    for i in range(4):
+        _say(page, "error", f"Не вдалося зберегти зміни номер {i}. Спробуйте ще раз трохи згодом.")
+    expect(toasts).to_have_count(2)
+    expect(toasts.last).to_contain_text("номер 3")
+    # News takes no place of an error that nobody closed for long.
+    _say(page, "success", "Збережено")
+    expect(page.locator(".toast-error:visible")).to_have_count(1)
+    box = page.locator("[data-toasts]").bounding_box()
+    assert box and box["height"] < 740 / 3
+    for close in page.locator(".toast-close:visible").all():
+        size = close.bounding_box()
+        assert size and size["width"] >= 44 and size["height"] >= 44
+    page.locator(".toast-error:visible .toast-close").tap()
+    expect(page.locator(".toast-error")).to_have_count(0)
+    expect(toasts).to_have_count(0, timeout=7000)  # the success does not wait for the finger
+    context.close()
