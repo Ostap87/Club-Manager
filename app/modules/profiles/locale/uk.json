@@ -65,7 +65,7 @@
 
   "profiles.hint.telegram_placeholder": "@username",
 
-  "profiles.form.has_errors": "Перевірте поля, позначені червоним.",
+  "profiles.form.has_errors": "Перевірте поля нижче.",
   "profiles.form.photo_area": "Фото профілю",
   "profiles.form.photo_drop": "Перетягніть фото сюди або натисніть, щоб вибрати",
   "profiles.form.photo_limits": "JPEG, PNG або WebP, до {mb} МБ",

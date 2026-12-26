@@ -57,6 +57,6 @@
   "clubinfo.error.link": "Вкажіть посилання, наприклад https://garda.example.com",
   "clubinfo.error.contact": "У кожному рядку потрібне ім'я (до 150 символів); телефон — лише цифри, пробіли, дужки, дефіс і «+».",
   "clubinfo.error.contacts_many": "Забагато контактних осіб.",
-  "clubinfo.form.has_errors": "Перевірте поля, позначені червоним.",
+  "clubinfo.form.has_errors": "Перевірте поля нижче.",
   "clubinfo.hint.payment": "Реквізити для оплати вказують на окремій сторінці"
 }

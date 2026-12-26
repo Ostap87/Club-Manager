@@ -154,7 +154,7 @@ def test_the_error_summary_texts() -> None:
         )
     )
     text = unescape(html)
-    assert "Перевірте поля, позначені червоним." in text
+    assert "Перевірте поля нижче." in text
     assert f"Прізвище: {t.gettext('validation.required')}" in text
 
 
