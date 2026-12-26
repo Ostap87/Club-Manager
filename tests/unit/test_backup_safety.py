@@ -289,7 +289,6 @@ def damage(settings: Settings) -> None:
         conn.execute("CREATE TABLE filler (value TEXT)")
         conn.executemany("INSERT INTO filler VALUES (?)", [("x" * 500,)] * 400)
         size = conn.execute("PRAGMA page_size").fetchone()[0]
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     pages = path.stat().st_size // size
     with path.open("r+b") as fh:
         for page in range(pages - 40, pages, 2):
